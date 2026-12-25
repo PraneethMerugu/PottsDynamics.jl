@@ -33,8 +33,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as
-  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched.
-  Every other device ensemble uses `EnsembleThreads()` (#330).
+  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched and
+  the lattice has at most 3200 blocks. Every other device ensemble uses `EnsembleThreads()`
+  (#330).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).

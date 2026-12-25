@@ -1,6 +1,7 @@
 # Batched device ensembles (`EnsembleBatched`) on the host: the arena layout and the
-# replica slice, the refusals that name `EnsembleThreads()`, and the default ensemble's
-# choice. The device runs are in gpu_ensemble_tests.jl.
+# replica slice, the refusals that name `EnsembleThreads()`, the default ensemble's choice,
+# and the batched kernels on PoCL against solo runs. The device runs are in
+# gpu_ensemble_tests.jl.
 
 @testsetup module CP_batched
 using Test, CorePotts, StaticArrays
@@ -20,6 +21,36 @@ CorePotts._arena_supported(::BatchDevice) = true
 CorePotts._auto_batched_supported(::BatchDevice) = true
 struct UntestedDevice <: KernelAbstractions.Backend end
 CorePotts._arena_supported(::UntestedDevice) = true
+# A batch on the CPU, which `solve` refuses: an arena in host memory whose records are
+# plain `Array`s (`unsafe_wrap`; the batch keeps the memory alive), so their kernel form is
+# PoCL's device array, moved by a byte offset as the device extensions move theirs.
+struct HostArena
+    bytes::Vector{UInt8}
+end
+function CorePotts._arena_slice_array(
+        a::HostArena, ::Type{T}, dims::Dims, off::Int
+    ) where {T}
+    return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
+end
+const CLArray = KernelAbstractions.POCL.CLDeviceArray
+@inline function CorePotts._slice_device_array(
+        a::CLArray{T, N, A}, off::Int
+    ) where {T, N, A}
+    return CLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
+end
+function host_batch(probs, alg)
+    cpu = KernelAbstractions.CPU()
+    nosave = (; save_start = false, save_everystep = false, save_end = false)
+    plan = CorePotts._ArenaAlloc(nothing, 0, 0)
+    init(first(probs), alg; nosave..., _rng_seeds = false, _arena = plan)
+    S = CorePotts._arena_record(plan)
+    arena = HostArena(zeros(UInt8, S * length(probs)))
+    integs = [
+        init(q, alg; nosave..., _arena = CorePotts._ArenaAlloc(arena, (r - 1) * S, S))
+            for (r, q) in enumerate(probs)
+    ]
+    return CorePotts._batch_check(integs, arena, S, cpu)
+end
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
 function stub_field_phase()
     return CorePotts.FieldPhase{
@@ -47,6 +78,18 @@ end
         @test CP._batch_replica_max(10_000, 1000, 0) == 5
         @test CP._batch_replica_max(10_000, 1000, 3) == 3
         @test CP._batch_replica_max(100, 1000, 0) == 1
+        # past one workgroup, at most BATCH_ITEMS_MAX work items in a phase launch, unless
+        # `cap` says otherwise; the packed work items of a launch stay in 32 bits
+        @test CP._batch_replica_max(nothing, 1000, 0, 1024) == CP.BATCH_ITEMS_MAX ÷ 1024
+        @test CP._batch_replica_max(nothing, 1000, 0, 2^20) == 1
+        @test CP._batch_replica_max(nothing, 1000, 300, 1024) == 300
+        @test CP._batch_replica_max(nothing, 1000, 500, 2^24) == 127
+        @test CP._batch_replica_max(nothing, 1000, 0, 0, 2^24) == 127
+        @test CP._batch_replica_max(2^30, 2^28, 0, 4096) == 2
+        for (i, x) in ((1, (1, 1)), (7, (7, 1)), (8, (1, 2)), (21, (7, 3)))
+            @test CP._replica_item(i, 7) == x
+        end
+        @test CP._replica_item(127 * 2^24, 2^24) == (2^24, 127)
         @test CP._device_free_memory(cpu) === nothing
         @test !CP._arena_supported(cpu)
         # the sizing run: plain arrays, the record's offsets aligned per element type
@@ -178,5 +221,93 @@ end
         @test occursin("FieldPhase", CP._auto_order_refusal(model(; phases = field).f))
         @test occursin("lifecycle", CP._auto_order_refusal(model(; lifecycle = lc).f))
         @test ddef(model(; phases = batched)) isa EnsembleBatched
+    end
+end
+
+# The per-phase batched kernels (`batched_phase_kernel!`, `batched_recenter_kernel!`), which
+# a device runs past `FUSED_GROUP_MAX` blocks, here on PoCL. As for the fused MCS
+# (checkerboard_passes_tests.jl): on one Julia thread every model equals its solo runs
+# bitwise; with more threads only the model whose copies read nothing that another work
+# item writes (no volume term), and the others by their invariants.
+@testitem "EnsembleBatched: batched phase launches equal solo runs" setup = [
+    CP_batched,
+] tags = [:corepotts, :sciml] begin
+    @testset "EnsembleBatched: batched phase launches equal solo runs" begin
+        CP = CorePotts
+        ordered = Threads.nthreads() == 1
+        d = (60, 60)
+        lat = Lattice(d)
+        σ, kinds = blocks(d, 5)
+        n = length(kinds)
+        gg = CPMFunction(gg_delta_H; temperature = gg_temperature)
+        mm = CPMFunction(gg_delta_H; temperature = gg_temperature, commit! = gg_commit!)
+        u0 = initial_state(σ, kinds)
+        um = initial_state(σ, kinds; cell = CP.init_moments(σ, lat, n))
+        free = merge(gg_params(), (; λ = 0.0))
+        fz = falses(d)
+        fz[1:6, :] .= σ[1:6, :] .== 0
+        temps(r) = merge(free, (; T = 5.0 * r))
+        recount(u) = [count(==(c), u.ownership) for c in 1:n]
+        # (name, function, state, parameters of replica r, frozen mask, bitwise)
+        models = (
+            ("no volume term", gg, u0, r -> free, nothing, true),
+            ("parameters per replica", gg, u0, temps, nothing, true),
+            ("a frozen mask", gg, u0, r -> free, fz, true),
+            ("Graner–Glazier", gg, u0, r -> gg_params(), nothing, ordered),
+            ("moments re-centered", mm, um, r -> gg_params(), nothing, ordered),
+        )
+        for (name, f, u, p, frozen, bitwise) in models, passes in (1, 4)
+            @testset "$name, $passes passes per MCS" begin
+                R = 5
+                prob = PottsProblem(f, u, lat, (0, 10), p(1); seed = 3, frozen)
+                probs = [
+                    remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R
+                ]
+                alg = CheckerboardCPM()
+                B = host_batch(probs, alg)
+                c = B.integs[1].cache
+                # R replicas do not share whole workgroups: the items are packed
+                @test B.G == 0 && CP.nblocks(c.layout) == 49
+                @test (B.ps === nothing) == (name != "parameters per replica")
+                rec = CP._recenters(c.args.st.cell, c.args.ctx)
+                @test rec == (name == "moments re-centered")
+                solos = [
+                    init(q, alg; save_start = false, save_everystep = false) for q in probs
+                ]
+                for t in 0:5, j in 1:passes
+                    part = (j, passes)
+                    l = CP._batch_phases!(B, c, B.integs[1].p, t, part)
+                    @test l == length(c.order) ÷ passes + rec
+                    for s in solos
+                        @test CP.checkerboard_mcs!(s.cache, s.p, t, part) == l
+                    end
+                end
+                for (b, s) in zip(B.integs, solos)
+                    @test b.state.cell.volume == recount(b.state)
+                    @test sum(b.cache.cnt) > 0 && b.cache.status == [0]
+                    bitwise || continue
+                    @test b.state.ownership == s.state.ownership
+                    @test b.cache.cnt == s.cache.cnt
+                    for k in keys(b.state.cell)
+                        @test getfield(b.state.cell, k) == getfield(s.state.cell, k)
+                    end
+                end
+                @test allunique([b.state.ownership for b in B.integs])
+            end
+        end
+        @testset "the batch's step" begin
+            prob = PottsProblem(gg, u0, lat, (0, 6), free; seed = 7)
+            probs = [remake(prob; replica = prob.replica + UInt32(r)) for r in 1:3]
+            B = host_batch(probs, CheckerboardCPM())
+            sols = CP._batch_solve!(B)
+            for (r, q) in enumerate(probs)
+                s = init(q, CheckerboardCPM(); save_start = false, save_everystep = false)
+                foreach(_ -> step!(s), 1:6)
+                b = B.integs[r]
+                @test sols[r].retcode == ReturnCode.Success && b.t == 6
+                @test b.state.ownership == s.state.ownership
+                @test b.stats.launches == s.stats.launches
+            end
+        end
     end
 end

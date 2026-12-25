@@ -2584,10 +2584,10 @@ included (`--threads=auto`). A CPU `CheckerboardCPM` trajectory in an ensemble r
 phases on its own thread. It is slower per site than `SequentialCPM`.
 
 On ROCm, a `CheckerboardCPM` ensemble of at least two trajectories whose whole MCS
-batches runs as one batch ([`EnsembleBatched`](@ref)): each MCS of all of them is one
-kernel launch. Every other device ensemble (a callback, a field phase, a lifecycle, a host
-phase, a lattice whose blocks do not fit in one workgroup, trajectories of different sizes,
-a backend other than ROCm) runs `EnsembleThreads()`: as many trajectories at once as Julia
+batches runs as one batch ([`EnsembleBatched`](@ref)): each MCS, or on a larger lattice
+each checkerboard phase, of all of them is one kernel launch. Every other device ensemble
+(a callback, a field phase, a lifecycle, a host phase, a lattice of more than about 450²
+sites in 2D, trajectories of different sizes, a backend other than ROCm) runs `EnsembleThreads()`: as many trajectories at once as Julia
 has threads, each on its own queue, so their kernels overlap. A waiting
 trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware
 queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set

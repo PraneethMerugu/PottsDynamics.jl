@@ -75,12 +75,14 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
 !!! details "Advanced: batches, threads and AMD queues"
     **What batches by itself.** On ROCm, `solve` uses `EnsembleBatched()` when all of these hold:
 
-    - the lattice has at most 640 blocks, so that one MCS fits in one workgroup;
+    - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings). Larger
+      runs nearly fill the GPU, and run faster side by side;
     - there is no `callback`;
     - the model has no fields, lifecycle rules or host phases;
     - `prob_func` changes only the seed and the parameter values.
 
-    A batch holds at most 512 replicates, and more run as consecutive batches. Every other ensemble
+    A batch holds at most 512 replicates, fewer on a large lattice, and more run as consecutive
+    batches. Every other ensemble
     runs with `EnsembleThreads()`: several runs at once, each on its own GPU queue.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),

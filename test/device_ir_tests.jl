@@ -411,7 +411,8 @@ end
 # in a temperature sweep, its parameters read from device vectors) and the batched phase
 # bodies (WortelAct's Act `SitePhase` through `_replica_body!`; the history pushes and
 # copies of a model with lags through `_replica_arrays_body!`) have no throw exit, as the
-# solo kernels (`_NoSlice`) above.
+# solo kernels (`_NoSlice`) above. Nor have the kernels of a batch past one workgroup, one
+# launch per phase and one re-centering.
 @testitem "device IR: the batched sweep and phases have no throw exit" setup = [
     DeviceIR,
 ] tags = [
@@ -435,6 +436,19 @@ end
             ulag ~ lag(u, 2)
         end
         @sweep Metropolis(; temperature = 1.0)
+    end
+    # past one workgroup (1024 blocks): moments with anchors and contact pairs to re-center
+    @potts_model BatchWide begin
+        @kinds medium cell
+        @lattice Lattice((256, 256); neighborhood = Moore(1))
+        @energy begin
+            cells(cell) => (volume - 100)^2
+            contacts => 2.0
+            interfaces(cell, cell) => -common_surface_area *
+                (eccentricity[a] * axis_distance(a, interface_centroid)) *
+                (eccentricity[b] * axis_distance(b, interface_centroid))
+        end
+        @sweep Metropolis(; temperature = 10.0)
     end
     CP = PottsDynamics.CorePotts
     backend = PottsDevices.device_backend()
@@ -474,6 +488,31 @@ end
                 for (sig, m) in bodies
                     @test isempty(throw_exits(m))
                 end
+            end
+        end
+    end
+    @testset "past one workgroup: the phase and the re-centering" begin
+        bσ = zeros(Int32, 256, 256)
+        for i in 0:9, j in 0:9
+            bσ[20 + 10i .+ (1:10), 20 + 10j .+ (1:10)] .= 10i + j + 1
+        end
+        bprob = PottsProblem(
+            BatchWide(; name = :bw), [ownership => bσ, kind => fill(:cell, 100)], (0, 10);
+            T = Float32
+        )
+        ir = kernels_ir() do
+            B = CP._batch_build(
+                [rep(bprob, r) for r in 1:3], CheckerboardCPM(); backend,
+                save_everystep = false
+            )
+            @test B.G == 0
+            CP._bstep!(B)
+        end
+        for kernel in ("gpu_batched_phase_kernel!", "gpu_batched_recenter_kernel!")
+            ks = filter(k -> occursin(kernel, first(k)), ir)
+            @test !isempty(ks)
+            for (sig, m) in ks
+                @test isempty(throw_exits(m))
             end
         end
     end

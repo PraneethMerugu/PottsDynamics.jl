@@ -1,9 +1,10 @@
 # Batched device ensembles (`EnsembleBatched`, D-408): R replicas of a fused MCS
-# (`fused_mcs_kernel!` with `_ArenaSlice`) in one launch of R workgroups, their state in one
-# arena, and the batched site, cell, model, copy and history phases. A model whose copies
-# read nothing another work item writes (no volume term) runs the same in any order of the
-# work items, so its replicas are compared bitwise with solo runs. A volume-coupled model is
-# not repeatable on a device (D-370): two solo runs of one problem agreed bitwise in 12 of
+# (`fused_mcs_kernel!` with `_ArenaSlice`) in one launch of R workgroups, or past
+# `FUSED_GROUP_MAX` blocks in one launch per phase (`batched_phase_kernel!`), their state in
+# one arena, and the batched site, cell, model, copy and history phases. A model whose
+# copies read nothing another work item writes (no volume term) runs the same in any order
+# of the work items, so its replicas are compared bitwise with solo runs. A volume-coupled
+# model is not repeatable on a device (D-370): two solo runs of one problem agreed bitwise in 12 of
 # 16 replicas (96², λ = 1, 40 MCS, measured 2026-12-22), the batch and solo runs in 10 of
 # 16. It is compared by its invariants, its mean acceptance, and at least 2 replicas
 # bitwise (a replica that read another's slice would match none). Uses CP_gpu
@@ -31,7 +32,7 @@
         R, N = 16, 40
         # replica r of the batch against a solo run of the same problem: bitwise equal
         # ownership, the same copies, status 0 and exact volumes
-        function compare(probs; exact = true, nmcs = N)
+        function compare(probs; exact = true, nmcs = N, atleast = 2)
             B = batch(probs)
             @test length(B.integs) == length(probs)
             for _ in 1:nmcs
@@ -58,7 +59,7 @@
             if exact
                 @test same == length(probs)
             else
-                @test same >= 2
+                @test same >= atleast
                 sd = std(acc_s) + 1
                 @test abs(mean(acc_b) - mean(acc_s)) <= 3 * sd / sqrt(length(probs))
             end
@@ -197,12 +198,60 @@
             end
         end
 
-        @testset "refusals: past FUSED_GROUP_MAX, unequal capacities" begin
-            mσ, mk = blocks((216, 216), 6)
-            big = PottsProblem(
-                gg, initial_state(mσ, mk), Lattice((216, 216)), (0, 2), pf(0.0f0)
+        @testset "past FUSED_GROUP_MAX: one launch per phase" begin
+            stepped(B) = @allocated CP._bstep!(B)
+            function wide(d, λ; kw...)
+                wσ, wk = blocks((d, d), 6)
+                return PottsProblem(
+                    gg, initial_state(wσ, wk), Lattice((d, d)), (0, 100), pf(λ); kw...
+                )
+            end
+            # no volume term, 729 and 1024 blocks; replicas that differ in temperature
+            big = wide(216, 0.0f0; seed = 13)
+            for probs in (
+                    [rep(big, r) for r in 1:8],
+                    [rep(wide(256, 0.0f0; seed = 14), r) for r in 1:4],
+                    [remake(rep(big, r); p = pf(0.0f0, 5.0f0 * r)) for r in 1:4],
+                )
+                B = compare(probs)
+                ig = B.integs[1]
+                @test B.G == 0 && ig.cache.group == 0
+                @test ig.stats.launches == N * length(ig.cache.order)
+                foreach(_ -> stepped(B), 1:3)
+                @test stepped(B) == 0
+            end
+            # with the volume term, 1024 blocks: two solo runs of one problem agreed in 0
+            # of 32 replicas after 40 MCS, as the batch and solo runs (measured
+            # 2026-12-25), so only the invariants and the mean acceptance are compared
+            coupled = wide(256, 1.0f0; seed = 15)
+            compare([rep(coupled, r) for r in 1:16]; exact = false, atleast = 0)
+            # an order-independent run with the volume term and re-centered moments:
+            # region = 3 puts the work items 21 sites apart (D-370), 784 blocks
+            d = (672, 672)
+            wσ, wk = blocks(d, 6)
+            m = CP.init_moments(wσ, Lattice(d), length(wk))
+            f = CPMFunction(gg_delta_H; temperature = gg_temperature, commit! = gg_commit!)
+            prob = PottsProblem(
+                f, initial_state(wσ, wk; cell = m), Lattice(d), (0, 100), pf(1.0f0);
+                seed = 16
             )
-            @test_throws CP._BatchIneligible batch([rep(big, r) for r in 1:2])
+            a3 = CheckerboardCPM(; proposal = Moore(1), region = 3)
+            probs = [rep(prob, r) for r in 1:4]
+            B = CP._batch_build(probs, a3; backend, nosave...)
+            @test B.G == 0 && CP.nblocks(B.integs[1].cache.layout) == 784
+            foreach(_ -> CP._bstep!(B), 1:20)
+            for (b, q) in zip(B.integs, probs)
+                s = init(q, a3; backend, nosave...)
+                foreach(_ -> step!(s), 1:20)
+                hb, hs = host(b), host(s)
+                @test hb.ownership == hs.ownership != wσ
+                @test all(k -> hb.cell[k] == hs.cell[k], keys(hb.cell))
+                @test b.stats.launches == s.stats.launches ==
+                    20 * (length(s.cache.order) + 1)
+            end
+        end
+
+        @testset "refusals: unequal capacities" begin
             free = PottsProblem(
                 gg, initial_state(σ, kinds), lat, (0, 2), pf(0.0f0); seed = 2
             )
@@ -263,23 +312,39 @@ end
         rs = solve(ea, alg, EnsembleSerial(); kw..., seed = 5)
         @test reruns[] == 2 && all(i -> r.u[i] == rs.u[i], 1:16)
         @test r.u[3][3] == rs.u[3][3] && r.u[3][3][2] != r.u[4][3][2]
-        # past FUSED_GROUP_MAX: explicit is refused naming EnsembleThreads(); the default
-        # runs EnsembleThreads
+        # past FUSED_GROUP_MAX: the explicit batch and the default run one launch per phase
         mσ, mk = blocks((216, 216), 6)
         big = PottsProblem(
             gg, initial_state(mσ, mk), Lattice((216, 216)), (0, 3), pf(0.0f0); seed = 1
         )
         be = EnsembleProblem(big; output_func = out)
-        err = try
-            solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
-            nothing
-        catch x
-            x
-        end
-        @test err isa ArgumentError && occursin("EnsembleThreads()", sprint(showerror, err))
-        a = solve(be, alg; backend, trajectories = 2)
+        rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per checkerboard phase")
+        a = @test_logs rec2 min_level = dbg match_mode = :any solve(
+            be, alg; backend, trajectories = 2
+        )
+        x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
-        @test a.u == b.u
+        @test a.u == b.u && x.u == b.u
+        # past BATCH_AUTO_BLOCKS (4096 blocks): the default runs EnsembleThreads, an
+        # explicit batch runs, in batches of at most BATCH_ITEMS_MAX work items
+        lσ, lk = blocks((512, 512), 6)
+        large = PottsProblem(
+            gg, initial_state(lσ, lk), Lattice((512, 512)), (0, 2), pf(0.0f0); seed = 1
+        )
+        nosave = (; backend, save_start = false, save_everystep = false)
+        lprobs = [remake(large; replica = UInt32(r)) for r in 1:33]
+        @test_throws CP._BatchIneligible CP._batch_build(
+            lprobs, alg; nosave..., whole = true
+        )
+        le = EnsembleProblem(large; output_func = out)
+        recs = (
+            (:debug, r"EnsembleBatched: 32 replicas"),
+            (:debug, r"EnsembleBatched: 1 replicas"),
+        )
+        lx = @test_logs recs... min_level = dbg match_mode = :any solve(
+            le, alg, EnsembleBatched(); nosave..., trajectories = 33
+        )
+        @test lx.u == solve(le, alg; nosave..., trajectories = 33).u
         # a capacity that a prob_func changes for one trajectory: the default falls back
         n = length(kinds)
         widen(q, ctx) = ctx.sim_id == 2 ?

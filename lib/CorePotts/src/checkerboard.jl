@@ -397,6 +397,37 @@ end
     end
 end
 
+# Replicas past one workgroup (`EnsembleBatched` on a lattice that does not fuse): a phase
+# of R replicas is one launch over nblocks × R work items, and the launch boundary is the
+# barrier of every replica, as in a solo run's per-phase launches. The items are packed, so
+# a workgroup can hold the last blocks of one replica and the first of the next: item i is
+# block `blk` of replica `r` (`_replica_item`). Each replica draws its own offset for phase
+# number `q` in the kernel (`_drawn_offset`, the host's draw), so the replicas run
+# different sub-regions in one launch and each makes the attempts of its solo run.
+@kernel function batched_phase_kernel!(a)
+    i = @index(Global, Linear)
+    blk, r = _replica_item(i, nblocks(a.layout))
+    key = _rk(a.keys, a.key, r)
+    off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+    block_stay!(block_coords(a.layout, blk), _fused_stay_args(a, a.q, off, r, key)...)
+end
+
+# `recenter_kernel!` of R replicas in one launch over capacity × R work items
+@kernel function batched_recenter_kernel!(a)
+    i = @index(Global, Linear)
+    # the replicas' cell columns have one length (one record layout, `_batch_check`)
+    c, r = _replica_item(i, length(a.st.cell.volume))
+    _between_sweeps!(_rs(a.st.cell, r, a.m), a.ctx, c)
+end
+
+# work item i of a packed launch over n × R: item 1:n of replica 1:R. In 32 bits, with no
+# zero check: 1 ≤ i ≤ n·R ≤ typemax(Int32) (`_batch_replica_max`), so n ≥ 1
+@inline function _replica_item(i::Int, n::Int)
+    j, m = (i - 1) % UInt32, n % UInt32
+    q = _udiv(j, m)
+    return Int(j - q * m) + 1, Int(q) + 1
+end
+
 mutable struct CheckerboardCache{N, B, TK, CN, SL, K1, K2, K3, K4, L, A}
     const layout::BlockLayout{N}
     const switches::Int               # a stay makes n / switches attempts (n sites)
