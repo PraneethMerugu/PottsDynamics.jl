@@ -155,8 +155,9 @@ end
         foreach(_ -> CP._bstep!(B), 1:N)
         same = map(enumerate(probs)) do (r, q)
             s, b = solo(q, N), B.integs[r]
+            c = bits(b.state.site.c)
             Array(b.state.ownership) == Array(s.state.ownership) &&
-                bits(b.state.site.c) == bits(s.state.site.c) && any(!iszero, bits(b.state.site.c))
+                c == bits(s.state.site.c) && any(!iszero, c)
         end
         @test all(same)
         stepped(B) = @allocated CP._bstep!(B)

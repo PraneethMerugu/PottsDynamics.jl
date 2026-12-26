@@ -1,7 +1,9 @@
 # Batched field phases (TRACK2_FIELDS_HOOKS.md): a check against solo runs and timings, on
 # ROCm, from the repository root (not a gate):
 #   julia -t 16 --project=benchmark <this file> check <cases>
+#   julia -t 16 --project=benchmark <this file> trace <cases>
 #   julia -t 16 --project=benchmark <this file> time <cases> <R,R,...>
+#   julia -t 16 --project=benchmark <this file> threads <cases> <R,R,...>
 # cases: merks_100, merks2006_100, merks2008_202 (benchmark/gate.jl).
 # `check`: R = 32 replicas with other Dc, secretion and decay, 40 MCS, then one field step
 #   of the batch and of solo runtimes from the same evolved states, compared bit for bit.
@@ -29,7 +31,8 @@ function replicas(case, R; vary = true)
         vary || return q
         s = (r - 1) / R
         a, b, c = names_of(case)
-        return remake(q; p = [a => 0.75 * (0.6 + 0.4s), b => 5.4e-3 * (1 + s), c => 5.4e-3 * (2 - s)])
+        p = [a => 0.75 * (0.6 + 0.4s), b => 5.4e-3 * (1 + s), c => 5.4e-3 * (2 - s)]
+        return remake(q; p)
     end
 end
 is_field(ph) = ph isa CP.BatchedFieldCache
@@ -98,6 +101,35 @@ function check(case; R = 32, N = 40)
     return nothing
 end
 
+# Where a batch leaves its solo runs: in lockstep, the first MCS after which replica r's
+# cells differ, and the first after which its field (or an input of it) differs. A field
+# phase at fault makes the field differ first, or in the same MCS as equal cells. The batch
+# runs with batched field phases, and with one field phase per replica.
+function trace(case; R = 32, N = 40)
+    probs = replicas(case, R)
+    for (name, form) in (("batched fields", identity), ("fields per replica", loop_batch))
+        B = form(CP._batch_build(probs, CheckerboardCPM(); backend = BE, kw0...))
+        solos = [init(q, CheckerboardCPM(); backend = BE, kw0...) for q in probs]
+        cells, field = fill(0, R), fill(0, R)
+        for t in 1:N
+            CP._bstep!(B)
+            foreach(step!, solos)
+            KA.synchronize(BE)
+            for r in 1:R
+                x, y = B.integs[r].state, solos[r].state
+                cells[r] == 0 && bits(x.ownership) != bits(y.ownership) && (cells[r] = t)
+                field[r] == 0 && bits(x.site.c) != bits(y.site.c) && (field[r] = t)
+            end
+        end
+        first_field = count(r -> field[r] != 0 && (cells[r] == 0 || field[r] < cells[r]), 1:R)
+        println(
+            case, "\t", name, "\tequal runs ", count(==(0), cells), "/", R,
+            "\tfield differs before the cells: ", first_field, "\tfirst MCS of the cells: ", cells
+        )
+    end
+    return nothing
+end
+
 function window(f, n)
     foreach(_ -> f(), 1:5)
     KA.synchronize(BE)
@@ -142,4 +174,35 @@ function timing(case)
     end
     return nothing
 end
-foreach(MODE == "check" ? check : timing, CASES)
+# `solve` of R trajectories as a batch and with `EnsembleThreads()`, from two run lengths (the
+# difference drops `init` and the end of the runs)
+function against_threads(case)
+    for R in RS
+        probs = replicas(case, R)
+        function run(ens, n)
+            e = EnsembleProblem(probs[1]; prob_func = (q, c) -> remake(probs[c.sim_id]; tspan = (0, n)))
+            return @elapsed solve(e, CheckerboardCPM(), ens; backend = BE, trajectories = R, kw0...)
+        end
+        # alternating, so that a change of the load meets both
+        ts = Dict(:batch => Float64[], :threads => Float64[])
+        ens = (:batch => EnsembleBatched(), :threads => EnsembleThreads())
+        n1, n2 = 20, 220
+        foreach(((_, e),) -> run(e, n1), ens)
+        for _ in 1:3, (k, e) in ens
+            push!(ts[k], 1.0e3 * (run(e, n2) - run(e, n1)) / ((n2 - n1) * R))
+        end
+        for k in (:batch, :threads)
+            @printf(
+                "%s\tsolve %s\tR=%d\tms_per_run_mcs: min %.5f, all %s\tload=%s\n", case, k, R,
+                minimum(ts[k]), join(round.(ts[k]; digits = 5), " "), load()
+            )
+        end
+        @printf(
+            "%s\tR=%d\tthreads / batch = %.2f\n", case, R,
+            minimum(ts[:threads]) / minimum(ts[:batch])
+        )
+    end
+    return nothing
+end
+
+foreach(Dict("threads" => against_threads, "check" => check, "trace" => trace, "time" => timing)[MODE], CASES)
