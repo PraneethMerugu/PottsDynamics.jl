@@ -228,57 +228,59 @@ ROCm ISA of the sweep kernels, with the default order of Atomix (sequentially co
 
 These timings are of `model.jl`, `geometry.jl` and `contact_pairs.jl`. The commit atomics of `compartments.jl`, `contact_counts.jl`, `euler.jl` and `pieces.jl` were relaxed later, each after the same check: a commutative add that no other work item uses to order its reads. `_euler_add!` (also used by the cold rebuild), the status word and the serial counters keep the default order.
 
-**Paired A/B of single runs** (`~/potts-queue/ab.sh`, all gate cases, `97ff0c382` against `main` `02c933e86`). The numbers are the median of candidate / base over the rounds, with a 95 % bootstrap interval. The ablation compares the branch with the same branch and `main`'s order of the commit atomics.
+**Paired A/B of single runs** (`~/potts-queue/ab.sh`, all gate cases, `353f06f2c` against `main` `02c933e86`, 2026-12-26; 8 rounds on ROCm, 16 on the CPU). The numbers are the median of candidate / base over the rounds, with a 95 % bootstrap interval. The ablation (4 rounds) compared the earlier commit `97ff0c382` with the same code and `main`'s order of the commit atomics.
 
-| ROCm case | Run 1 (8 rounds) | Run 2 (8 rounds) | Ablation: atomics only (4 rounds) |
-|---|---|---|---|
-| `akeeb_99x60` | 0.722 [0.709, 0.731] | 0.722 [0.711, 0.731] | 0.729 [0.725, 0.730] |
-| `compartments_100` | 0.941 [0.937, 0.944] | 0.938 [0.935, 0.939] | 0.936 [0.930, 0.944] |
-| `divisions_100` | 0.776 [0.771, 0.778] | 0.780 [0.772, 0.783] | 0.779 [0.776, 0.782] |
-| `divisions_logged_100` | 0.774 [0.771, 0.781] | 0.772 [0.760, 0.777] | 0.773 [0.771, 0.777] |
-| `events_logged_100` | 0.774 [0.770, 0.778] | 0.771 [0.760, 0.780] | 0.779 [0.775, 0.782] |
-| `fortuna_80` | 0.929 [0.911, 0.940] | 0.934 [0.928, 0.955] | 0.920 [0.913, 0.935] |
-| `graner_glazier_72` | 0.881 [0.879, 0.882] | 0.880 [0.878, 0.883] | 0.883 [0.879, 0.888] |
-| `merks2006_100` | 0.875 [0.865, 0.915] | 0.873 [0.825, 0.916] | 0.896 [0.873, 0.913] |
-| `merks2008_202` | 0.922 [0.906, 0.940] | 0.923 [0.914, 0.949] | 0.928 [0.921, 0.937] |
-| `merks_100` | 0.873 [0.872, 0.875] | 0.875 [0.874, 0.877] | 0.875 [0.869, 0.876] |
-| `openvt_monolayer_100` | 0.932 [0.925, 0.942] | 0.937 [0.932, 0.939] | 0.944 [0.933, 0.953] |
-| `openvt_reference_100` | 0.863 [0.855, 0.868] | 0.862 [0.855, 0.870] | 0.866 [0.864, 0.875] |
-| `wortel_act_100` | 0.971 [0.970, 0.973] | 0.973 [0.969, 0.976] | 0.971 [0.968, 0.973] |
-| `zajac_150` | 0.912 [0.911, 0.912] | 0.911 [0.908, 0.913] | 0.911 [0.910, 0.912] |
+| ROCm case | Candidate / base | Earlier ablation: atomics only |
+|---|---|---|
+| `akeeb_99x60` | 0.718 [0.709, 0.729] | 0.729 [0.725, 0.730] |
+| `compartments_100` | 0.891 [0.884, 0.894] | 0.936 [0.930, 0.944] |
+| `divisions_100` | 0.778 [0.771, 0.784] | 0.779 [0.776, 0.782] |
+| `divisions_logged_100` | 0.775 [0.761, 0.780] | 0.773 [0.771, 0.777] |
+| `events_logged_100` | 0.772 [0.769, 0.779] | 0.779 [0.775, 0.782] |
+| `fortuna_80` | 0.923 [0.906, 0.933] | 0.920 [0.913, 0.935] |
+| `graner_glazier_72` | 0.881 [0.878, 0.884] | 0.883 [0.879, 0.888] |
+| `merks2006_100` | 0.870 [0.825, 0.898] | 0.896 [0.873, 0.913] |
+| `merks2008_202` | 0.923 [0.896, 0.948] | 0.928 [0.921, 0.937] |
+| `merks_100` | 0.874 [0.871, 0.876] | 0.875 [0.869, 0.876] |
+| `openvt_monolayer_100` | 0.932 [0.927, 0.944] | 0.944 [0.933, 0.953] |
+| `openvt_reference_100` | 0.802 [0.796, 0.805] | 0.866 [0.864, 0.875] |
+| `wortel_act_100` | 0.971 [0.969, 0.975] | 0.971 [0.968, 0.973] |
+| `zajac_150` | 0.910 [0.910, 0.911] | 0.911 [0.910, 0.912] |
 
-Every ROCm case is faster, by 3 to 28 %. The ablation gives the same ratios within 0.025, so the order of the atomics explains the gain, also in the models with divisions. Run 2 and the ablation pass the harness. Run 1 has one disturbed run of 32 (exit 3).
+The ROCm A/B passes (exit 0). Every case is faster, by 3 to 28 %. The ablation gave the same gains as the A/B of its commit within 0.025, so the order of the atomics explains them. `compartments_100` and `openvt_reference_100` gained about 5 and 7 % more after the atomics of the cluster columns, the contact counts, the Euler counts and the pieces were relaxed. These were not ablated one by one.
 
-| CPU case | Sequential, run 1 | Sequential, run 2 | Checkerboard, run 1 | Checkerboard, run 2 |
-|---|---|---|---|---|
-| `akeeb_99x60` | 1.013 [1.013, 1.015] | 1.014 [1.013, 1.015] | 0.995 [0.993, 0.998] | 0.999 [0.991, 1.003] |
-| `compartments_100` | 1.000 [0.989, 1.004] | 1.004 [1.002, 1.005] | 0.998 [0.995, 1.000] | 0.999 [0.996, 1.001] |
-| `divisions_100` | 1.005 [1.004, 1.007] | 1.007 [1.006, 1.009] | 1.004 [1.002, 1.006] | 1.004 [1.002, 1.006] |
-| `divisions_logged_100` | 1.006 [1.003, 1.007] | 1.006 [1.005, 1.008] | 1.003 [1.002, 1.006] | 1.004 [1.002, 1.005] |
-| `events_logged_100` | 1.004 [1.003, 1.006] | 1.006 [1.004, 1.007] | 1.004 [1.002, 1.006] | 1.005 [1.004, 1.006] |
-| `fortuna_80` | 0.998 [0.996, 1.018] | 0.999 [0.989, 1.021] | 1.000 [0.998, 1.010] | 1.003 [0.991, 1.009] |
-| `graner_glazier_72` | 1.006 [1.005, 1.007] | 1.004 [1.003, 1.005] | 0.996 [0.991, 1.003] | 0.998 [0.994, 1.001] |
-| `merks2006_100` | 1.003 [1.002, 1.004] | 1.003 [1.003, 1.004] | 0.999 [0.999, 1.000] | 1.000 [0.999, 1.001] |
-| `merks2008_202` | 0.999 [0.999, 1.000] | 1.000 [0.999, 1.001] | 1.000 [0.998, 1.000] | 1.000 [0.999, 1.001] |
-| `merks_100` | 1.000 [0.998, 1.002] | 1.000 [0.999, 1.002] | 1.000 [0.999, 1.001] | 1.000 [0.998, 1.003] |
-| `openvt_monolayer_100` | 0.999 [0.998, 1.000] | 1.000 [0.999, 1.000] | 1.000 [0.998, 1.003] | 0.997 [0.996, 0.998] |
-| `openvt_reference_100` | 1.003 [1.002, 1.004] | 1.003 [1.001, 1.004] | 1.001 [0.997, 1.005] | 0.997 [0.994, 1.002] |
-| `wortel_act_100` | 0.995 [0.994, 0.995] | 0.995 [0.994, 0.996] | 0.999 [0.997, 1.002] | 0.999 [0.993, 1.001] |
-| `zajac_150` | 1.003 [0.999, 1.006] | 0.998 [0.987, 1.000] | 1.002 [0.998, 1.005] | 1.005 [0.996, 1.012] |
+| CPU case | Sequential | Checkerboard |
+|---|---|---|
+| `akeeb_99x60` | 1.048 [1.045, 1.050] | 0.997 [0.995, 1.006] |
+| `compartments_100` | 1.001 [0.996, 1.006] | 1.000 [0.999, 1.003] |
+| `divisions_100` | 1.006 [1.004, 1.008] | 1.002 [1.001, 1.004] |
+| `divisions_logged_100` | 1.006 [1.004, 1.008] | 1.005 [1.003, 1.006] |
+| `events_logged_100` | 1.004 [1.002, 1.006] | 1.006 [1.002, 1.007] |
+| `fortuna_80` | 0.999 [0.993, 1.004] | 0.996 [0.995, 0.998] |
+| `graner_glazier_72` | 1.003 [1.002, 1.005] | 1.001 [0.997, 1.007] |
+| `merks2006_100` | 1.005 [1.004, 1.006] | 1.003 [1.002, 1.004] |
+| `merks2008_202` | 0.998 [0.997, 0.999] | 0.997 [0.997, 0.999] |
+| `merks_100` | 0.998 [0.996, 1.003] | 0.999 [0.998, 1.001] |
+| `openvt_monolayer_100` | 0.999 [0.998, 1.000] | 0.999 [0.995, 1.002] |
+| `openvt_reference_100` | 0.997 [0.992, 0.999] | 1.000 [0.995, 1.006] |
+| `wortel_act_100` | 0.996 [0.995, 0.997] | 0.999 [0.997, 1.002] |
+| `zajac_150` | 0.998 [0.981, 1.000] | 0.999 [0.989, 1.010] |
 
-No CPU case is near the tolerance of 1.05, but the harness gives no pass on the CPU. Run 1 has two disturbed runs of 64 (exit 3), and run 2 is unreadable (exit 2). Two checkouts of the candidate differ by 4.6 to 4.9 % on `akeeb_99x60` sequential, which narrows the pass margin to 1.004. The 1.014 of that case is inside this difference.
+**The CPU A/B gives no verdict** (exit 2, unreadable), as in two earlier attempts. Two checkouts of the same code differ by up to 4.6 % (`akeeb_99x60` sequential), which narrows the pass margin to 1.0043.
 
-The models with divisions and event logs read 0.3 to 0.7 % slower on the CPU in both runs. Their intervals exclude 1, and their controls differ by about 0.2 % at most. This is a small slowdown or an offset of the checkout. The A/B cannot tell which. The shared lifecycle pipeline is a possible cause, not tested.
+- `akeeb_99x60` sequential reads 1.048, but the second checkout of the candidate takes 0.954 of the time of the first, and the second checkout of `main` takes 1.034 of the time of the first. The reading is an effect of the checkout as far as this A/B can tell.
+- The models with divisions and event logs read 0.2 to 0.6 % slower, as in both earlier runs (0.3 to 0.7 %). `merks2006_100` sequential reads 0.5 % slower. These are small, but the repeats agree on the division models, so a real slowdown of this size is not excluded. The shared lifecycle pipeline is a possible cause, not tested.
+- Every other case is within 0.5 % of `main`.
 
 **Contact pairs.** `_pair_add!` already groups the links of a copy to one partner into one add per column. Further merging (register-coalesced updates over a stay) was not tried: other work items read the store during a phase.
 
-**Register spills.** The batched Zajac kernel at a workgroup of 1024 spills 130 SGPRs and 99 VGPRs. A kernel with 1587 spilled SGPRs gave wrong values before (PR 316). `test/gpu_ensemble_tests.jl` therefore compares the pair store of this kernel with a rebuild at 288².
+**Register spills.** The batched Zajac kernel at a workgroup of 1024 spills 130 SGPRs and 99 VGPRs. A kernel with 1587 spilled SGPRs gave wrong values before (PR 316). `test/gpu_ensemble_tests.jl` therefore compares the pair store of this kernel with a rebuild at 288², and compares each trajectory with its solo run bit for bit at 672² with `region = 3`.
 
 ## Not done
 
 - The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
 - Any device but gfx1151. Metal and CUDA are written but not run on a device.
-- The cause of the 0.3 to 0.7 % on the CPU in the models with divisions and event logs.
+- The cause of the 0.2 to 0.7 % on the CPU in the models with divisions and event logs.
 - `EnsembleThreads()` itself slows with 16 large lattices at once (above). Its number of tasks is not changed here.
 
 Scripts: `matrix.jl` (the tables above), `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).
