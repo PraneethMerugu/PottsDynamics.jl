@@ -18,6 +18,9 @@
 # inactive replica is not in the list: it costs no work item. The second half of `order`
 # lists the replicas with an odd count, whose fields are copied back to slot 1.
 #
+# The gate. `ended[r] >= 0` in a device vector stops replica r on the device at once, before
+# the host knows it (a stop rule evaluated in a kernel). Its work items then do nothing.
+#
 # On the host the batch steps the solo runtimes, spread over the threads by replica.
 
 """
@@ -72,9 +75,10 @@ end
 
 # What a launch of the batch covers: `count` replicas of `order` from `lo + 1`, at substep
 # `j` of the window that starts at `t` with clock step `k`
-struct _Substep{O}
+struct _Substep{O, E}
     backend::Any
     order::O
+    ended::E
     horder::Vector{Int32}
     hs::Vector{Float64}
     lo::Int
@@ -94,7 +98,7 @@ function (l::ReplicaLaunch)(w::_Substep)
         _replica_item!,
         (
             l.body, l.S, l.strides, P, _with_time(l.G, w.t + w.j * h, h), rt, l.vals,
-            w.order, w.lo, l.dims,
+            w.order, w.ended, w.lo, l.dims,
         ), n; ndrange = (n, w.count), workgroupsize = (min(n, Exec.BATCH_GROUP), 1)
     )
     return nothing
@@ -143,14 +147,16 @@ end
 # bounds: q ≤ count, and lo + count ≤ length(order); r ≤ R, the length of every
 # per-replica vector
 @inline function _replica_item!(
-        i, q, body::B, S, strides, P, G, rt, vals, order, lo, dims
+        i, q, body::B, S, strides, P, G, rt, vals, order, ended, lo, dims
     ) where {B}
     r = Int(@inbounds order[lo + q])
-    f = _replica_body(body, vals, r)
-    f(
-        _replica_site(i, dims), _replica_arrays(S, strides, r), _replica_value(P, r),
-        _replica_geometry(G, rt, r)
-    )
+    if @inbounds(ended[r]) < 0
+        f = _replica_body(body, vals, r)
+        f(
+            _replica_site(i, dims), _replica_arrays(S, strides, r), _replica_value(P, r),
+            _replica_geometry(G, rt, r)
+        )
+    end
     return nothing
 end
 @inline _replica_value(x, r) = x
@@ -196,7 +202,9 @@ function compile!(l::ReplicaLaunch, w::_Substep)
     rt = l.rt isa _Upload ? l.rt.dev : l.rt
     l.kernel(
         _replica_item!,
-        (l.body, l.S, l.strides, P, l.G, rt, l.vals, w.order, w.lo, l.dims), 0;
+        (
+            l.body, l.S, l.strides, P, l.G, rt, l.vals, w.order, w.ended, w.lo, l.dims,
+        ), 0;
         ndrange = (1, 1), workgroupsize = (1, 1)
     )
     return nothing
@@ -213,6 +221,7 @@ struct _DeviceBatch{M, C, S1, S2, CP, O}
     even::S2                            # the step from slot 2
     copies::CP
     order::O
+    ended::O                            # all -1: no replica ended on the device
     hold::Vector{Any}
 end
 
@@ -377,7 +386,7 @@ function set_active!(b::GroupBatch, active::AbstractVector{Bool})
 end
 
 """
-    advance_batch!(b::GroupBatch, clock) -> Int
+    advance_batch!(b::GroupBatch, clock, ended = nothing) -> Int
 
 One window of every active replica, as [`advance!`](@ref)`(rt, clock)` steps each: the masks
 and the clamps at the window's start, each replica's substeps, and the copy back to slot 1
@@ -388,25 +397,29 @@ synchronizes. A replica with fewer substeps leaves the later launches.
 - `b::GroupBatch`: the batch.
 - `clock::Tuple{Real, Integer}`: `(t0, k)`, the window's start time and the clock's step
   index.
+- `ended = nothing`: a vector of `Int32` on the backend, one per replica. An active replica
+  `r` with `ended[r] >= 0` does nothing: a kernel can end a replica before the host calls
+  [`set_active!`](@ref).
 
 # Returns
 - The number of device launches (0 on the host).
 """
-function advance_batch!(b::GroupBatch, clock::Tuple{Real, Integer})
+function advance_batch!(b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing)
     t, k = Float64(clock[1]), Int(clock[2])
     b.nactive == 0 && return 0
-    return _advance_batch!(b, b.dev, t, k)
+    return _advance_batch!(b, b.dev, t, k, ended)
 end
-function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int)
-    Exec.host_replicas!(_advance_replica!, b.nactive, b.sites, (b, t, k))
+function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int, ended)
+    Exec.host_replicas!(_advance_replica!, b.nactive, b.sites, (b, t, k, ended))
     return 0
 end
-function _advance_replica!(q, b::GroupBatch, t, k)
-    # q ≤ nactive ≤ length(order)
-    advance!(b.rts[b.order[q]], (t, k))
+function _advance_replica!(q, b::GroupBatch, t, k, ended)
+    r = b.order[q]
+    (ended === nothing || ended[r] < 0) && advance!(b.rts[r], (t, k))
     return nothing
 end
-function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int)
+function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, stops)
+    ended = stops === nothing ? d.ended : stops
     c, order, ns = b.nactive, b.order, b.ns
     if b.window > 0
         # the windows of the status texts and of the bounds check, as `advance!` counts them
@@ -417,7 +430,7 @@ function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int)
         end
     end
     launches = length(d.masks.launches) + length(d.clamps.launches)
-    w0 = _Substep(b.backend, d.order, order, b.hs, 0, c, t, 0, k)
+    w0 = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, 0, k)
     d.masks(w0)
     d.clamps(w0)
     nmax = ns[order[1]]
@@ -427,12 +440,12 @@ function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int)
         while ns[order[c]] <= j
             c -= 1                      # order[1] has nmax > j substeps, so c ≥ 1
         end
-        w = _Substep(b.backend, d.order, order, b.hs, 0, c, t, j, k)
+        w = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, j, k)
         iseven(j) ? d.odd(w) : d.even(w)
         launches += length(d.odd.launches)
     end
     if b.nodd > 0
-        d.copies(_Substep(b.backend, d.order, order, b.hs, length(b.rts), b.nodd, t, 0, k))
+        d.copies(_Substep(b.backend, d.order, ended, order, b.hs, length(b.rts), b.nodd, t, 0, k))
         launches += length(d.copies.launches)
     end
     return launches
@@ -447,7 +460,7 @@ for a batch on the host.
 function compile!(backend, b::GroupBatch)
     d = b.dev
     d === nothing && return nothing
-    w = _Substep(backend, d.order, b.order, b.hs, 0, 1, 0.0, 0, 0)
+    w = _Substep(backend, d.order, d.ended, b.order, b.hs, 0, 1, 0.0, 0, 0)
     ls = Any[
         d.masks.launches..., d.clamps.launches..., d.odd.launches..., d.even.launches...,
         d.copies.launches...,
@@ -504,10 +517,11 @@ function _device_batch(rts, ns, hs, record::Int, scratch)
         )
     )
     order = _device_vector(bb, zeros(Int32, 2R))
+    ended = _device_vector(bb, fill(Int32(-1), R))
     for s in (masks, clamps, odd, even, copies), l in s.launches
         _check_argument_bytes(bb, l, order)
     end
-    return _DeviceBatch(masks, clamps, odd, even, copies, order, bb.hold)
+    return _DeviceBatch(masks, clamps, odd, even, copies, order, ended, bb.hold)
 end
 _stage(ls::Tuple) = BoundStep(ls, each(length(ls)))
 _reads_time_slot(k) = any(n -> n.op == RUNTIME && n.imm == RT_T, k.nodes)
@@ -655,7 +669,7 @@ function _check_argument_bytes(bb, l::ReplicaLaunch, order)
     P = l.P isa _Upload ? l.P.dev : l.P
     rt = l.rt isa _Upload ? l.rt.dev : l.rt
     args = (
-        _replica_item!, (l.body, l.S, l.strides, P, l.G, rt, l.vals, order, 0, l.dims), l.n,
+        _replica_item!, (l.body, l.S, l.strides, P, l.G, rt, l.vals, order, order, 0, l.dims), l.n,
     )
     bytes = Exec.batched_argument_bytes(l.kernel, l.n, bb.R, args)
     bytes <= budget || throw(

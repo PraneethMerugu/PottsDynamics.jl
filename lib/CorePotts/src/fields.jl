@@ -432,7 +432,9 @@ function phase_context(
     rt.totals.where = ph.start ? Problems.StartText() : _MCSWindow(ph.period, per)
     # on a device the kernels of a step (its launches, the masks, the clamp at the step's
     # start and the slot-1 copies) compile on host tasks, awaited before the first enqueue
-    Exec.ishost(backend) || (rt.pending = Threads.@spawn _field_compile!(backend, rt))
+    # (a batch launches its own kernels: `batched_field_cache`)
+    Exec.ishost(backend) || _RUN_ARENA[] !== nothing ||
+        (rt.pending = Threads.@spawn _field_compile!(backend, rt))
     return NamedTuple{(K,)}((FieldHandle(rt),))
 end
 
@@ -664,6 +666,88 @@ function (ph::FieldPhase{K})(
     )
     isodd(n) && (launches += length(rt.copies))
     return launches
+end
+
+# ---------------------------------------------------------------------------------------
+# The field phase of a batch of trajectories (ensemble_fields.jl binds it to
+# `EnsembleBatched`)
+
+"""
+    BatchedFieldCache
+
+A [`FieldPhase`](@ref) of R trajectories in batched launches: the phase and the
+`Problems.GroupBatch` of the trajectories' field runtimes. Made by
+[`batched_field_cache`](@ref), stepped by [`batched_field_step!`](@ref).
+"""
+struct BatchedFieldCache{P <: FieldPhase, B <: Problems.GroupBatch}
+    phase::P
+    batch::B
+end
+
+"""
+    batched_field_cache(ph::FieldPhase, sts, ps, ctxs, backend; record = 0,
+        device = nothing) -> BatchedFieldCache
+
+Bind the field phase `ph` of R trajectories as one batch. Each trajectory keeps its own
+field runtime in its run context, so its substep count, its parameters and its tables are
+those of its solo run; they can differ between trajectories.
+
+On a device the state arrays of trajectory `r` must lie `(r - 1) * record` bytes after those
+of trajectory 1, or in dense `(sites..., R)` arrays. The cache holds the parameter values: make
+it again after a parameter change.
+
+# Arguments
+- `ph::FieldPhase`: the phase of an explicit algorithm.
+- `sts`, `ps`, `ctxs`: the state, the parameter object and the run context
+  (`phase_contexts`) of each trajectory.
+- `backend`: the KernelAbstractions backend.
+
+# Keywords
+- `record::Integer = 0`: the bytes between the records of two trajectories.
+- `device = nothing`: whether to use the batched kernels (`Problems.group_batch`).
+
+# Returns
+- The [`BatchedFieldCache`](@ref). A batch that cannot be made (an implicit algorithm,
+  derivative parts, arrays at no fixed distance) throws a `Problems.BatchRefusal`.
+"""
+function batched_field_cache(
+        ph::FieldPhase{K}, sts, ps, ctxs, backend; record::Integer = 0, device = nothing
+    ) where {K}
+    (ph.init || ph.start) &&
+        throw(Problems.BatchRefusal("the phase runs once, at the start of each run"))
+    any(ctx -> tangent_on(ctx) === Val(true), ctxs) &&
+        throw(Problems.BatchRefusal("the parameters have derivative parts"))
+    rts = map(sts, ps, ctxs) do st, p, ctx
+        rt = _runtime(getfield(ctx, K))
+        return _rebind!(rt, ph, st, p, backend)
+    end
+    scratch = [i for (i, a) in enumerate(ph.arrays) if a[1] isa BindingScratch]
+    batch = Problems.group_batch(rts; record, scratch, device)
+    Problems.compile!(backend, batch)
+    return BatchedFieldCache(ph, batch)
+end
+
+"""
+    batched_field_step!(c::BatchedFieldCache, mcs, part = (1, 1), ended = nothing) -> Int
+
+Run the field phase of every active trajectory after `mcs` completed MCS, as the phase runs
+in each solo run: its masks, its substeps and the copy back to the state's array. `part =
+(r, R)` is the pass of a sub-MCS [`Repeat`](@ref). `Problems.set_active!(c.batch, active)`
+chooses the trajectories, and one with `ended[r] >= 0` in the backend vector `ended` does
+nothing (`Problems.advance_batch!`).
+
+# Returns
+- The number of device launches (0 on the host).
+"""
+function batched_field_step!(
+        c::BatchedFieldCache, mcs::Integer, part::NTuple{2, Int} = (1, 1),
+        ended = nothing
+    )
+    ph = c.phase
+    # a map, and a group with no state, run in the first pass only (as in a solo run)
+    (ph.alg isa Problems.ExplicitMap || _stateless(ph)) && part[1] != 1 && return 0
+    t0 = mcs * ph.period + (part[1] - 1) * ph.dt
+    return Problems.advance_batch!(c.batch, (t0, mcs), ended)
 end
 
 # a field phase takes the pass of a sub-MCS `repeat` (`run_phases`); other phases do not.

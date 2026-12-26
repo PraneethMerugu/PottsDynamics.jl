@@ -85,6 +85,12 @@ end
             KA.synchronize(b.backend)
             @test advance_batch!(set_active!(b, falses(5)), (0.0, 0)) == 0
             @test_throws DimensionMismatch set_active!(b, trues(4))
+            # a replica that ended on the device stops before the host drops it
+            before = [case_read(c, rt.store) for rt in b.rts]
+            advance_batch!(set_active!(b, trues(5)), (0.1, 1), Int32[-1, 3, -1, 0, -1])
+            KA.synchronize(b.backend)
+            @test [case_read(c, rt.store) == x for (rt, x) in zip(b.rts, before)] ==
+                [false, true, false, true, false]
         end
     end
     @testset "shared values stay in the kernel arguments" begin
@@ -171,7 +177,7 @@ end
     b, stores, hold = case_batch(c, :kernel, nothing, 5; layout = :arena)
     l = only(b.dev.odd.launches)
     conv(x) = KA.argconvert(l.kernel, x)
-    args = map(conv, (l.body, l.S, l.strides, l.P, l.G, l.rt, l.vals, b.dev.order, 0, l.dims))
+    args = map(conv, (l.body, l.S, l.strides, l.P, l.G, l.rt, l.vals, b.dev.order, b.dev.ended, 0, l.dims))
     @test isbits(args)
     # the time and the parameters stay in Float32 on their way to a device
     holds64(T) = T === Float64 || (T isa DataType && any(holds64, T.parameters))
