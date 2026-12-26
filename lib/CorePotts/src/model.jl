@@ -607,7 +607,7 @@ copy's own change. The generated commit calls it for these writes only
     T = eltype(a)
     if _lockless(ctx) && T <: Union{Integer, AbstractFloat} && !(T <: Bool)
         # a cell id is in 1:capacity
-        Atomix.@atomic a[j] += convert(T, v) - convert(T, pre)
+        Atomix.@atomic :monotonic a[j] += convert(T, v) - convert(T, pre)
     else
         # bounds: j is a cell id in 1:capacity = length(a)
         @inbounds a[j] = convert(T, v)
@@ -638,11 +638,15 @@ at a time, and they are plain loads and stores.
 See also [`volume_delta`](@ref).
 """
 @inline function commit_volume!(st, p, prop, ctx)
+    # `:monotonic`: the adds only need to be atomic. The barrier or launch boundary that
+    # ends a phase orders them before the next phase, and inside a phase no copy relies on
+    # another one's writes. The default order would also empty the caches of the compute
+    # unit at every accepted copy (ROCm). The same holds for the other commits.
     v = st.cell.volume
     # bounds: nonzero owners are cell ids ≤ capacity = length(volume)
     if _lockless(ctx)
-        prop.old != 0 && @inbounds(Atomix.@atomic v[prop.old] -= Int32(1))
-        prop.new != 0 && @inbounds(Atomix.@atomic v[prop.new] += Int32(1))
+        prop.old != 0 && @inbounds(Atomix.@atomic :monotonic v[prop.old] -= Int32(1))
+        prop.new != 0 && @inbounds(Atomix.@atomic :monotonic v[prop.new] += Int32(1))
     else
         prop.old != 0 && @inbounds(v[prop.old] -= Int32(1))
         prop.new != 0 && @inbounds(v[prop.new] += Int32(1))
@@ -810,8 +814,8 @@ See also [`surface_change`](@ref), [`recompute_surface`](@ref).
 """
 @inline function commit_surface!(surface, prop, δ)
     # atomic: as `commit_volume!`
-    prop.old != 0 && @inbounds(Atomix.@atomic surface[prop.old] += δ[1])
-    prop.new != 0 && @inbounds(Atomix.@atomic surface[prop.new] += δ[2])
+    prop.old != 0 && @inbounds(Atomix.@atomic :monotonic surface[prop.old] += δ[1])
+    prop.new != 0 && @inbounds(Atomix.@atomic :monotonic surface[prop.new] += δ[2])
     return nothing
 end
 

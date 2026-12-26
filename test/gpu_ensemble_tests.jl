@@ -47,6 +47,9 @@
         cσ[(i + 2):(i + 5), (j + 2):(j + 5)] .= 36 + nc
     end
     @potts_model BatchZajac begin
+        @structural_parameters begin
+            n = 48
+        end
         @kinds medium cell
         @parameters begin
             λ = 2.0
@@ -54,7 +57,7 @@
             J[kind, kind] = [0 8; 8 4]
             α = 1.5
         end
-        @lattice Lattice((48, 48); neighborhood = Moore(1))
+        @lattice Lattice((n, n); neighborhood = Moore(1))
         @energy begin
             cells(cell) => λ * (volume - V₀)^2
             contacts => J[kind, neighbor_kind]
@@ -64,9 +67,14 @@
         end
         @sweep Metropolis(; temperature = 6.0)
     end
-    zσ = zeros(Int32, 48, 48)
-    for i in 0:5, j in 0:5
-        zσ[3 + 8i .+ (1:5), 3 + 8j .+ (1:5)] .= 6i + j + 1
+    # n ÷ 8 by n ÷ 8 cells of 5 × 5 sites
+    function zajac_cells(n)
+        m = n ÷ 8
+        zσ = zeros(Int32, n, n)
+        for i in 0:(m - 1), j in 0:(m - 1)
+            zσ[2 + 8i .+ (1:5), 2 + 8j .+ (1:5)] .= m * i + j + 1
+        end
+        return zσ
     end
     gg = graner_glazier_state()
     wσ = zeros(Int32, 100, 100)
@@ -137,10 +145,18 @@
         end
     end
 
-    @testset "the Zajac term: the pair store and the acceptance rate" begin
+    # 48² in one workgroup, and 288² (1296 blocks) per phase and strided over a workgroup of
+    # 1024: the largest kernel of the package on the most lanes (a register spill there has
+    # given wrong values on ROCm, PR 316)
+    @testset "the Zajac term, $(n)², workgroup $G: pair store, acceptance rate" for (
+            n, G,
+        ) in ((48, -1), (288, 0), (288, 1024))
+
+        nc = (n ÷ 8)^2
         prob = PottsProblem(
-            BatchZajac(; name = :z), [ownership => zσ, kind => fill(:cell, 36)], (0, 100);
-            T = Float32
+            BatchZajac(; name = :z, n), [
+                ownership => zajac_cells(n), kind => fill(:cell, nc),
+            ], (0, 100); T = Float32
         )
         lat = prob.lattice
         function rows(cell)
@@ -155,7 +171,8 @@
             ]
         end
         probs = [rep(prob, r) for r in 1:R]
-        B = CP._batch_build(probs, alg; backend, nosave...)
+        B = CP._batch_build(probs, alg; backend, nosave..., group = G)
+        n == 48 || @test B.G == G
         foreach(_ -> CP._bstep!(B), 1:N)
         acc_b, acc_s = Float64[], Float64[]
         for (r, q) in enumerate(probs)
@@ -168,7 +185,7 @@
             end
             u = host(b)
             own = Array(u.ownership)
-            @test u.cell.volume[1:36] == [count(==(c), own) for c in 1:36]
+            @test u.cell.volume[1:nc] == [count(==(c), own) for c in 1:nc]
             h = CorePotts.contact_pair_state(
                 own, lat, Moore(1), size(u.cell.pair_cell, 2);
                 degree = size(u.cell.pair_cell, 1), anchor = Array(u.cell.anchor)
@@ -177,7 +194,7 @@
             push!(acc_b, b.stats.committed / N)
             push!(acc_s, s.stats.committed / N)
         end
-        @info "EnsembleBatched, Zajac term: accepted per MCS batched \
+        @info "EnsembleBatched, Zajac term, $(n)², G = $G: accepted per MCS batched \
             $(round(mean(acc_b); digits = 1)) ± $(round(std(acc_b); digits = 1)), solo \
             $(round(mean(acc_s); digits = 1)) ± $(round(std(acc_s); digits = 1))"
         @test abs(mean(acc_b) - mean(acc_s)) <= 3 * (std(acc_s) + 1) / sqrt(R)

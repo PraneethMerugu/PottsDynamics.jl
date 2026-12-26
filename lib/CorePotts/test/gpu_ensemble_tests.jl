@@ -285,7 +285,7 @@
         @testset "past FUSED_GROUP_MAX: every launch form" begin
             stepped(B) = @allocated CP._bstep!(B)
             # (workgroup, most MCS in one launch)
-            forms = ((0, 1), (256, 1), (256, 7), (64, 40))
+            forms = ((0, 1), (1024, 1), (256, 7), (64, 40))
             function wide(d, λ; kw...)
                 wσ, wk = blocks((d, d), 6)
                 return PottsProblem(
@@ -411,24 +411,25 @@ end
         rs = solve(ea, alg, EnsembleSerial(); kw..., seed = 5)
         @test reruns[] == 2 && all(i -> r.u[i] == rs.u[i], 1:16)
         @test r.u[3][3] == rs.u[3][3] && r.u[3][3][2] != r.u[4][3][2]
-        # past FUSED_GROUP_MAX: the explicit batch and the default run one launch per phase
+        # 729 blocks, past FUSED_GROUP_MAX: the explicit batch and the default run every
+        # block of a replica in its workgroup
         mσ, mk = blocks((216, 216), 6)
         big = PottsProblem(
             gg, initial_state(mσ, mk), Lattice((216, 216)), (0, 3), pf(0.0f0); seed = 1
         )
         be = EnsembleProblem(big; output_func = out)
-        rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per checkerboard phase")
+        rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per \d+ MCS")
         a = @test_logs rec2 min_level = dbg match_mode = :any solve(
             be, alg; backend, trajectories = 2
         )
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # past BATCH_AUTO_BLOCKS (4096 blocks): the default runs EnsembleThreads, an
-        # explicit batch runs, in batches of at most BATCH_ITEMS_MAX work items
-        lσ, lk = blocks((512, 512), 6)
+        # 9216 blocks: the default runs EnsembleThreads, an explicit batch runs, in batches
+        # of at most BATCH_STRIDE_ITEMS_MAX blocks × replicas (28), the rest per phase
+        lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
-            gg, initial_state(lσ, lk), Lattice((512, 512)), (0, 2), pf(0.0f0); seed = 1
+            gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
         )
         nosave = (; backend, save_start = false, save_everystep = false)
         lprobs = [remake(large; replica = UInt32(r)) for r in 1:33]
@@ -437,8 +438,8 @@ end
         )
         le = EnsembleProblem(large; output_func = out)
         recs = (
-            (:debug, r"EnsembleBatched: 32 replicas"),
-            (:debug, r"EnsembleBatched: 1 replicas"),
+            (:debug, r"EnsembleBatched: 28 replicas, one launch per \d+ MCS"),
+            (:debug, r"EnsembleBatched: 5 replicas, one launch per checkerboard phase"),
         )
         lx = @test_logs recs... min_level = dbg match_mode = :any solve(
             le, alg, EnsembleBatched(); nosave..., trajectories = 33
