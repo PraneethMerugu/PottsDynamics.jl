@@ -116,6 +116,11 @@ end
     return nothing
 end         # c ≤ ncells < 2^31
 
+# The launch of phase code that a batch of runs shares (`_brun_phase!`, ensembles.jl): `b`
+# is a backend, or the batch, which launches the body for every replica
+_launcher_backend(b) = b
+_run_launch!(b, body::F, n, args) where {F} = Exec.launch!(b, body, n, args)
+
 function (ph::SitePhase{F})(st, p, ctx, key, mcs, backend) where {F}
     Exec.launch!(
         backend, _site_phase_body!, nsites(ctx.lattice), (
@@ -392,9 +397,9 @@ function HistoryFill(pair::Pair; filled::Symbol)
 end
 
 # bounds: i ≤ n = m * length(gen), so c ≤ length(gen) = length(stamp) (checked on the
-# host); every slot ≤ depth, so each index ≤ length(ring)
+# host); every slot ≤ depth, so each index ≤ length(ring). m ≥ 1, as for the push
 @inline function _history_fill_body!(i, ring, src, stamp, gen, depth, n, m)
-    c = (i - 1) ÷ m + 1
+    c = Int(_udiv((i - 1) % UInt, m % UInt)) + 1
     if @inbounds(stamp[c] != gen[c])
         @inbounds v = src[i]
         for s in 1:depth
@@ -405,6 +410,10 @@ end
 end
 
 function (ph::HistoryFill)(st, p, ctx, key, mcs, backend)
+    return _history_fill!(ph, st, backend)
+end
+# the launches of the fill on `launcher`: a backend, or a batch (`_run_launch!`)
+function _history_fill!(ph::HistoryFill, st, launcher)
     ring, s, stamp = ph.ring(st), ph.src(st), ph.filled(st)
     gen = st.cell.generation
     size(ring)[1:(end - 1)] == size(s) || throw(
@@ -422,10 +431,10 @@ function (ph::HistoryFill)(st, p, ctx, key, mcs, backend)
     n = length(s)
     n == 0 && return 0
     depth = size(ring, ndims(ring))
-    Exec.launch!(
-        backend, _history_fill_body!, n, (ring, s, stamp, gen, depth, n, n ÷ length(gen))
+    _run_launch!(
+        launcher, _history_fill_body!, n, (ring, s, stamp, gen, depth, n, n ÷ length(gen))
     )
-    _device_copy!(backend, stamp, gen)
+    _device_copy!(launcher, stamp, gen)
     return 1
 end
 

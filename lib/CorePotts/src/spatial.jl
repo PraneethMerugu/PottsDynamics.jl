@@ -208,7 +208,7 @@ function _cell_reduce!(
 end
 function _cell_reduce_atomic!(op::O, f::F, dst, st, p, ctx, key, mcs, backend) where {O, F}
     _device_fill!(backend, dst, _identity(op, eltype(dst)))
-    Exec.launch!(
+    _run_launch!(
         backend, _cell_reduce_body!, length(st.ownership), (
             f, op, dst, st, p, ctx, key, mcs,
         )
@@ -541,7 +541,7 @@ function _cell_reduce!(
     # for the range warning
     col = UInt32(something(findfirst(==(_part_name(D)), keys(st.cell)), 0))
     parts = ntuple(Val, Val(_nparts(T)))
-    return if _paired(backend)
+    return if _paired(_launcher_backend(backend))
         sum(map(_CrPart(f, dst, st, p, ctx, key, mcs, backend, col, Val(true)), parts))
     else
         sum(map(_CrPart(f, dst, st, p, ctx, key, mcs, backend, col, Val(false)), parts))
@@ -567,18 +567,18 @@ function (r::_CrPart)(part::Val)
     n = length(st.ownership)
     L = _reduce_bits(n)
     ncap = length(dst)
-    k = _cr_run_length(backend)
-    Exec.launch!(backend, _cr_zero_body!, ncap, (sc,))
-    Exec.launch!(
+    k = _cr_run_length(_launcher_backend(backend))
+    _run_launch!(backend, _cr_zero_body!, ncap, (sc,))
+    _run_launch!(
         backend, _cr_exp_body!, _cr_runs(n, k), (
             k, f, dst, sc, st, p, ctx, key, mcs, part,
         )
     )
-    Exec.launch!(
+    _run_launch!(
         backend, _cr_sum_body!, _cr_runs(n, k),
         (k, f, dst, L, sc, st, p, ctx, key, mcs, paired, part)
     )
-    Exec.launch!(backend, _cr_final_body!, ncap, (dst, L, sc, paired, col, part))
+    _run_launch!(backend, _cr_final_body!, ncap, (dst, L, sc, paired, col, part))
     return 4
 end
 
@@ -964,11 +964,15 @@ end
     return nothing
 end
 
-function (ph::ContactPhase{R})(st, p, ctx, key, mcs, backend) where {R}
+function (ph::ContactPhase)(st, p, ctx, key, mcs, backend)
+    return _contact_table!(ph, st, ctx, backend)
+end
+# the launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`)
+function _contact_table!(::ContactPhase{R}, st, ctx, launcher) where {R}
     c = st.cell
     rel = getfield(ctx, R)
     n = length(st.ownership)
-    u = _units_for(eltype(c.contact_measure), rel, n, backend)
+    u = _units_for(eltype(c.contact_measure), rel, n, _launcher_backend(launcher))
     u === nothing || haskey(c, _CT_ACC) || throw(
         ArgumentError(
             string(
@@ -984,12 +988,12 @@ function (ph::ContactPhase{R})(st, p, ctx, key, mcs, backend) where {R}
     else
         (; acc = getfield(c, _CT_ACC), lo = getfield(c, _CT_LO), hi = getfield(c, _CT_HI))
     end
-    _device_fill!(backend, c.contact_nbr, 0)
-    _device_fill!(backend, c.contact_measure, 0)
-    _device_fill!(backend, c.contact_medium, 0)
-    _device_fill!(backend, c.contact_overflow, 0)
-    Exec.launch!(
-        backend, _contact_body!,
+    _device_fill!(launcher, c.contact_nbr, 0)
+    _device_fill!(launcher, c.contact_measure, 0)
+    _device_fill!(launcher, c.contact_medium, 0)
+    _device_fill!(launcher, c.contact_overflow, 0)
+    _run_launch!(
+        launcher, _contact_body!,
         n,
         (
             c.contact_nbr, c.contact_measure, c.contact_medium,
@@ -998,13 +1002,13 @@ function (ph::ContactPhase{R})(st, p, ctx, key, mcs, backend) where {R}
         )
     )
     if u !== nothing
-        Exec.launch!(
-            backend, _contact_fold_body!, size(c.contact_measure, 2),
+        _run_launch!(
+            launcher, _contact_fold_body!, size(c.contact_measure, 2),
             (c.contact_measure, c.contact_medium, sc, u)
         )
     end
-    Exec.launch!(
-        backend, _contact_sort_body!, size(c.contact_nbr, 2),
+    _run_launch!(
+        launcher, _contact_sort_body!, size(c.contact_nbr, 2),
         (c.contact_nbr, c.contact_measure)
     )
     return u === nothing ? 6 : 7

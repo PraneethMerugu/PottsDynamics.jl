@@ -350,11 +350,11 @@ end
 # `off` of a fused MCS, for replica `r` with key `key`: the per-replica arrays through the
 # slice `a.m` (`_rs`), the parameters through `_rp`. A solo MCS has `m = _NoSlice()`, so
 # every argument is the one in the launch arguments (ensembles.jl).
-function _fused_stay_args(a, q, off, r, key)
+function _fused_stay_args(a, q, off, r, key, mcs = a.mcs)
     m = a.m
     return (
-        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), a.mcs),
-        a.law, key, a.mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
+        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), mcs),
+        a.law, key, mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
         _rs(a.status, r, m), _rs(a.sl, r, m),
     )
 end
@@ -397,35 +397,70 @@ end
     end
 end
 
-# Replicas past one workgroup (`EnsembleBatched` on a lattice that does not fuse): a phase
-# of R replicas is one launch over nblocks × R work items, and the launch boundary is the
-# barrier of every replica, as in a solo run's per-phase launches. The items are packed, so
-# a workgroup can hold the last blocks of one replica and the first of the next: item i is
-# block `blk` of replica `r` (`_replica_item`). Each replica draws its own offset for phase
-# number `q` in the kernel (`_drawn_offset`, the host's draw), so the replicas run
-# different sub-regions in one launch and each makes the attempts of its solo run.
-@kernel function batched_phase_kernel!(a)
-    i = @index(Global, Linear)
-    blk, r = _replica_item(i, nblocks(a.layout))
-    key = _rk(a.keys, a.key, r)
-    off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
-    block_stay!(block_coords(a.layout, blk), _fused_stay_args(a, a.q, off, r, key)...)
+# The kernels of a batch (`EnsembleBatched`, ensembles.jl). The solo kernels above keep
+# their own code. In a batch, launch position g runs replica `slots[g]`, or nothing when
+# that is 0: a trajectory that ended leaves the batch (`_run_slot`).
+
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, of a batch in one launch: workgroup g
+# runs replica `slots[g]`. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a
+# phase (G the workgroup size; the blocks of a phase are independent), so a lattice of more
+# blocks than a workgroup keeps one launch and its arrays stay with one compute unit. A
+# workgroup barrier follows each phase and each re-centering, and every MCS draws what a
+# solo run draws for it. The bounds of the loops around the barriers are round values, and
+# no value lives across a barrier.
+@kernel function batched_mcs_kernel!(a)
+    for mcs in (a.mcs):(a.mcs + a.K - 1)
+        for q in (a.q0):(a.q1)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                key = _rk(a.keys, a.key, r)
+                off = _drawn_offset(a.layout, key, mcs, q, a.kN)
+                args = _fused_stay_args(a, q, off, r, key, mcs)
+                blk = @index(Local, Linear)
+                while blk <= nblocks(a.layout)
+                    block_stay!(block_coords(a.layout, blk), args...)
+                    blk += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+        if _recenters(a.st.cell, a.ctx)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                cell = _rs(a.st.cell, r, a.m)
+                c = @index(Local, Linear)
+                # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
+                while c <= length(cell.volume)
+                    _between_sweeps!(cell, a.ctx, c)
+                    c += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+    end
 end
 
-# `recenter_kernel!` of R replicas in one launch over capacity × R work items
-@kernel function batched_recenter_kernel!(a)
-    i = @index(Global, Linear)
-    # the replicas' cell columns have one length (one record layout, `_batch_check`)
-    c, r = _replica_item(i, length(a.st.cell.volume))
-    _between_sweeps!(_rs(a.st.cell, r, a.m), a.ctx, c)
+# One phase of a batch in one launch over an (n, R) grid, n the blocks rounded up to whole
+# workgroups of (BLOCK_GROUP, 1): the launch boundary is the barrier of every replica, as in
+# a solo run's per-phase launches, and a workgroup holds blocks of one replica.
+@kernel unsafe_indices = true function batched_phase_kernel!(a)
+    blk, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if blk <= nblocks(a.layout) && r != 0
+        key = _rk(a.keys, a.key, r)
+        off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+        block_stay!(block_coords(a.layout, blk), _fused_stay_args(a, a.q, off, r, key)...)
+    end
 end
 
-# work item i of a packed launch over n × R: item 1:n of replica 1:R. In 32 bits, with no
-# zero check: 1 ≤ i ≤ n·R ≤ typemax(Int32) (`_batch_replica_max`), so n ≥ 1
-@inline function _replica_item(i::Int, n::Int)
-    j, m = (i - 1) % UInt32, n % UInt32
-    q = _udiv(j, m)
-    return Int(j - q * m) + 1, Int(q) + 1
+# `recenter_kernel!` of a batch in one launch over (capacity rounded up, R) work items
+@kernel unsafe_indices = true function batched_recenter_kernel!(a)
+    c, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if r != 0
+        cell = _rs(a.st.cell, r, a.m)
+        c <= length(cell.volume) && _between_sweeps!(cell, a.ctx, c)
+    end
 end
 
 mutable struct CheckerboardCache{N, B, TK, CN, SL, K1, K2, K3, K4, L, A}

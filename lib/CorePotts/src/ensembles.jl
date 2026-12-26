@@ -142,6 +142,13 @@ const BATCH_ITEMS_MAX = 2^17
 # `EnsembleThreads()`, the batch was faster to 3136 blocks (448²), faster or slower from
 # run to run at 4096, equal at 5184 and 1.4–2× slower from 9216.
 const BATCH_AUTO_BLOCKS = 3200
+# The launch of a batch past one workgroup's blocks: the workgroup that strides over them,
+# the replicas and the blocks for which it runs instead of one launch per phase, and the
+# size of a launch of several MCS
+const BATCH_STRIDE_GROUP = 256
+const BATCH_FUSE_MAX = 64
+const BATCH_LAUNCH_SITES = 2^22
+_batch_strides(blocks, R) = R >= 16
 
 """
     _batch_replica_max(free, S, cap, blocks = 0, cells = 0) -> Int
@@ -311,15 +318,22 @@ free device memory holds (ROCm), and past one workgroup at most as many as make
 trajectories (SciMLBase's `batch_size`) runs as consecutive batches, in order;
 `output_func`, `reduction` and `batch_size` see the trajectories as without the split.
 
-When a trajectory ends early (a failed status, `maxiters`), the batch stops, and the
-other trajectories finish their runs concurrently, one task each, as with
-`EnsembleThreads()`.
+A trajectory that ends early (the stop rule, a failed status, `maxiters`) leaves the batch,
+and the others run on in it.
 
 # Keywords
 - `fallback = false`: with `true`, an ensemble that cannot batch runs with
   `EnsembleThreads()`; with `false` it throws an `ArgumentError` that names the reason.
   The check builds the trajectories first, so a fallback calls `prob_func` and `rng_func`
   again for the trajectories that it had already built.
+- `observe = (;)`: a `NamedTuple` of [`CorePotts.BatchObservable`](@ref)s, folded on the
+  device for every trajectory. `sol.observables` holds the sampled MCS as `t` and one
+  vector per name.
+- `every = 1`: the MCS between two samples; the first sample is `every` MCS after the
+  start.
+- `stop = nothing`: a device function `stop(values, p, mcs) -> Bool` of a trajectory's
+  sampled values (a `NamedTuple` with the names of `observe`) and its parameters. A
+  trajectory for which it is true ends at that MCS with `ReturnCode.Terminated`.
 
 # Examples
 ```julia
@@ -335,21 +349,45 @@ See also [`CheckerboardCPM`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct EnsembleBatched <: SciMLBase.BasicEnsembleAlgorithm
+struct EnsembleBatched{O <: NamedTuple, S} <: SciMLBase.BasicEnsembleAlgorithm
     fallback::Bool
     # private: the default's choice (a batch only when the whole MCS order batches), and
     # the most replicas in one batch (0: `BATCH_REPLICA_MAX` and the device memory)
     auto::Bool
     cap::Int
+    observe::O
+    every::Int
+    stop::S
 end
-EnsembleBatched(; fallback::Bool = false) = EnsembleBatched(fallback, false, 0)
+function EnsembleBatched(;
+        fallback::Bool = false, observe::NamedTuple = (;), every::Integer = 1,
+        stop = nothing
+    )
+    (fallback && !isempty(observe)) && throw(
+        ArgumentError(
+            "EnsembleBatched: only a batch computes `observe`, so it does not go with \
+                `fallback = true`"
+        )
+    )
+    return EnsembleBatched(fallback, false, 0, observe, Int(every), stop)
+end
+function EnsembleBatched(fallback::Bool, auto::Bool, cap::Integer)
+    return EnsembleBatched(fallback, auto, Int(cap), (;), 1, nothing)
+end
 
 """How a phase runs in a batch: `:batched` (one launch for every replica), `:replica` (once
 per replica, on its own arrays) or `:refuse` (no batch: the phase runs on the host). A
 package adds methods for its own phase types."""
 _batch_phase_kind(ph) = :replica
 _batch_phase_kind(::HostPhase) = :refuse
-const _BatchedPhase = Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}
+"""How a lifecycle runs in a batch, by its type: `:replica`, or `:batched` for one that has
+a batched pipeline (`_batch_lifecycle`). The default ensemble reads it before a batch is
+built; the batch itself reads `_batch_entry_kind` of the entry it got."""
+_batch_lifecycle_kind(lc) = :replica
+const _BatchedPhase = Union{
+    SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush, HistoryFill, CellReduce,
+    ContactPhase,
+}
 _batch_phase_kind(::_BatchedPhase) = :batched
 
 # the reason a backend cannot batch, or `nothing`
@@ -407,6 +445,7 @@ _auto_entry_refusal(e, lifecycle) = "the MCS entry $(nameof(typeof(e))) does not
 _auto_entry_refusal(::SweepPhase, lifecycle) = nothing
 _auto_entry_refusal(::LifecyclePhase, ::Nothing) = nothing
 function _auto_entry_refusal(::LifecyclePhase, lifecycle)
+    _batch_lifecycle_kind(lifecycle) === :batched && return nothing
     return "the lifecycle runs once per trajectory"
 end
 function _auto_entry_refusal(e::Repeat, lifecycle)
@@ -460,29 +499,63 @@ end
 # ---------------------------------------------------------------------------------------
 # The batch
 
+# The observables and the stop rule of a running batch (`_batch_observe!`): `outs` holds
+# one (samples, R) device matrix per observable and `parts` its (lanes, R) partial folds,
+# `mcs` the sampled MCS, `ended` the MCS at which the rule ended each replica (-1: it did
+# not), all of them device arrays, and the same in kernel form (`kouts`, `kparts`, `kended`)
+mutable struct _BatchObserver{F, S, O, P, E, KO, KP, KE, K1, K2}
+    const observe::F                # NamedTuple of BatchObservable
+    const stop::S
+    const every::Int
+    const t0::Int
+    const mcs::Vector{Int}
+    const outs::O
+    const parts::P
+    const ended::E
+    const kouts::KO
+    const kparts::KP
+    const kended::KE
+    const fold!::K1
+    const stop!::K2
+    unread::Int                     # samples since the host last read `ended`
+end
+
 """
     _EnsembleBatch
 
-R trajectories stepped together: their integrators (`integs`, built in `arena`), the
-slice `m`, their keys and (when they differ) converted parameters as device vectors in
-kernel form (`keys`, `ps`; converted once, as the sweep's run-constant arguments, and
-kept alive by `hold`), the fused workgroup `G` (0: one launch per phase, with the kernels
-`phase!` and `recenter!`), whether their phases batch (`phases`), and each trajectory's
-attempts of the current MCS.
+R trajectories stepped together. `integs` are their integrators, built in `arena`, with
+the slice `m`. `order` is the MCS order with each phase in its batched form
+(`_batch_phase`), and `phases` whether the phases may run as batched launches. `kargs`
+holds the slots, the keys and (when they differ) the parameters of the replicas in kernel
+form (`slots`, `keys`, `ps`; converted once, as the sweep's run-constant arguments), and
+`hargs` the same for `Exec` launches; `hold` keeps their arrays alive.
+
+`running` lists the replicas that still run, in launch order: launch position g runs
+replica `running[g]`, which the device reads from `slots`.
+
+`G` is the workgroup of a whole MCS in one launch (`mcs!`), or 0: one launch per phase
+(`phase!`) and one that re-centers (`recenter!`). `fuse` is the most MCS in one launch.
 """
-mutable struct _EnsembleBatch{I, A, K, PS, K1, K2}
+mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O}
     const integs::Vector{I}
     const arena::A
     const m::_ArenaSlice
-    const keys::K
-    const ps::PS
-    const hold::Any
-    const G::Int
-    const phase!::K1
-    const recenter!::K2
+    const order::M
     const phases::Bool
+    const kargs::KA
+    const hargs::HA
+    const hold::H
+    const slots::S
+    const running::Vector{Int}
     const attempts::Vector{Int}
+    const G::Int
+    const fuse::Int
+    const mcs!::K1
+    const phase!::K2
+    const recenter!::K3
+    const observer::O
 end
+_nrunning(B::_EnsembleBatch) = length(B.running)
 
 """
     _batch_build(probs, alg; backend, whole = false, cap = 0, kwargs...) -> _EnsembleBatch
@@ -496,12 +569,17 @@ device memory), all `R` when they fit. Throws a `_BatchIneligible` that names th
 when they cannot batch; with `whole`, also when a phase of the MCS order would run once
 per trajectory (`_auto_order_refusal`, `_EnsembleBatch.phases`) or the MCS does not fuse
 and the lattice has more than `BATCH_AUTO_BLOCKS` blocks.
+
+`group` and `fuse` are the tests' and probes' choice of the launch: the workgroup of a
+whole MCS (0: one launch per phase, -1: `_batch_group`) and the most MCS in one launch (0:
+`_batch_fuse`). `observe`, `every` and `stop` are the keywords of `EnsembleBatched`.
 """
 function _batch_build(probs::AbstractVector, alg; backend = CPU(), kwargs...)
     return _batch_build(k -> (probs[k], (;)), length(probs), alg; backend, kwargs...)
 end
 function _batch_build(
         next::F, R::Int, alg; backend = CPU(), whole::Bool = false, cap::Int = 0,
+        group::Int = -1, fuse::Int = 0, observe = (;), every::Int = 1, stop = nothing,
         kwargs...
     ) where {F}
     R >= 1 || throw(ArgumentError("a batch needs at least one trajectory"))
@@ -514,40 +592,72 @@ function _batch_build(
     whole && (r = _auto_order_refusal(prob1.f)) !== nothing && throw(_BatchIneligible(r))
     # trajectory 1 with plain arrays measures the record (no random draw, no save)
     plan = _ArenaAlloc(nothing, 0, 0)
-    sizing = init(
-        prob1, alg; kw..., backend, save_start = false, verbose = false,
-        _rng_seeds = false, _arena = plan
+    sizing = _arena_init(
+        prob1, alg, plan;
+        kw..., backend, save_start = false, verbose = false, _rng_seeds = false
     )
     (r = _batch_integ_refusal(sizing)) === nothing || throw(_BatchIneligible(r))
     S = _arena_record(plan)
-    # the blocks of a phase launch per replica (0: the MCS fuses)
-    nb = sizing.cache.group > 0 ? 0 : nblocks(sizing.cache.layout)
-    whole && nb > BATCH_AUTO_BLOCKS && throw(
+    nb = nblocks(sizing.cache.layout)
+    whole && sizing.cache.group == 0 && nb > BATCH_AUTO_BLOCKS && throw(
         _BatchIneligible("runs of $nb blocks are faster side by side than in a batch")
     )
     free = _device_free_memory(backend)
-    R = min(R, _batch_replica_max(free, S, cap, nb, ncells(sizing.state)))
+    items = sizing.cache.group > 0 ? 0 : nb
+    R = min(R, _batch_replica_max(free, S, cap, items, ncells(sizing.state)))
     arena = KernelAbstractions.zeros(backend, UInt8, R * S)
     rec(k) = _ArenaAlloc(arena, (k - 1) * S, S)
-    ig1 = init(prob1, alg; kw..., kw1..., backend, _arena = rec(1))
+    ig1 = _arena_init(prob1, alg, rec(1); kw..., kw1..., backend)
     integs = [ig1]
     for k in 2:R
         q, kwk = next(k)
-        ig = init(q, alg; kw..., kwk..., backend, _arena = rec(k))
+        ig = _arena_init(q, alg, rec(k); kw..., kwk..., backend)
         ig isa typeof(ig1) || throw(
             _BatchIneligible("trajectory $k's run has other types than the first's")
         )
         push!(integs, ig)
     end
-    B = _batch_check(integs, arena, S, backend)
-    whole && !B.phases && throw(
+    B = _batch_check(integs, arena, S, backend; group, fuse, observe, every, stop)
+    whole && !_batch_whole(B) && throw(
         _BatchIneligible("the phases run once per trajectory (their context holds arrays \
             outside the arena)")
     )
     return B
 end
 
-function _batch_check(integs::Vector{I}, arena, S, backend) where {I}
+# `init` with its arrays in the record `a`: the state, the mask and the sweep's arrays by
+# the argument, and the scratch of a phase or a lifecycle that allocates it with
+# `_run_zeros` by the scoped record
+const _RUN_ARENA = Base.ScopedValues.ScopedValue{Union{Nothing, _ArenaAlloc}}(nothing)
+function _arena_init(prob, alg, a::_ArenaAlloc; kw...)
+    return Base.ScopedValues.with(() -> init(prob, alg; kw..., _arena = a), _RUN_ARENA => a)
+end
+
+"""
+    _run_zeros(backend, T, dims) -> AbstractArray
+    _run_copy(backend, x) -> AbstractArray
+
+A zeroed array of `T` and size `dims` (a `Tuple`), or a copy of the host array `x`, on
+`backend`: in the trajectory's record while a batch initializes it, so that `_rs` moves it
+to any replica, and a plain array otherwise. A phase, its context (`phase_context`) and a
+lifecycle cache allocate their per-trajectory device arrays with it, each trajectory in the
+same order. `T` must be plain data.
+"""
+function _run_zeros(backend, ::Type{T}, dims::Dims) where {T}
+    a = _RUN_ARENA[]
+    a === nothing && return KernelAbstractions.zeros(backend, T, dims)
+    return _arena_zeros!(a, backend, T, dims)
+end
+function _run_copy(backend, x::Array)
+    a = _RUN_ARENA[]
+    a === nothing && return _to_backend(backend, x)
+    return _arena_copy!(a, backend, x)
+end
+
+function _batch_check(
+        integs::Vector{I}, arena, S, backend; group::Int = -1, fuse::Int = 0,
+        observe = (;), every::Int = 1, stop = nothing
+    ) where {I}
     R = length(integs)
     ig1 = first(integs)
     c1 = ig1.cache
@@ -574,19 +684,26 @@ function _batch_check(integs::Vector{I}, arena, S, backend) where {I}
             )
         )
     end
+    kernel = c1.fused
+    slots = _to_backend(backend, Int32.(1:R))
     hkeys = _to_backend(backend, [ig.key for ig in integs])
-    hps = _batch_parameters(integs, c1.fused, backend)
-    keys = _argconvert(c1.fused, hkeys)
-    ps = hps === nothing ? nothing : _argconvert(c1.fused, hps)
-    # the batched kernel can hold fewer work items than the solo one: then per phase
-    G = c1.group
-    a = _batch_args(c1, ig1.p, ig1.t, (1, 1), m, keys, ps)
-    G > 0 && _max_group(backend, c1.fused, G, a) < G && (G = 0)
-    phases = _batch_phases_ok(integs, m, c1.fused)
-    hold = (hkeys, hps)
+    hps = _batch_parameters(integs, kernel, backend)
+    conv(x) = x === nothing ? nothing : _argconvert(kernel, x)
+    kargs = (; slots = conv(slots), keys = conv(hkeys), ps = conv(hps))
+    # the host executor (tests) reads host arrays
+    hargs = Exec.ishost(backend) ? (; slots, keys = hkeys, ps = hps) : kargs
+    phases = _batch_phases_ok(integs, m, kernel)
+    order = phases ? _batch_order(integs, m, kernel) : ig1.f.phases.mcs
+    pure = ig1.f.lifecycle === nothing && all(_pure_entry, order)
+    mcs! = batched_mcs_kernel!(backend)
+    a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
+    G = group >= 0 ? group : _batch_group(backend, mcs!, c1, a, R)
+    K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
+    observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
-        integs, arena, m, keys, ps, hold, G, batched_phase_kernel!(backend),
-        batched_recenter_kernel!(backend), phases, zeros(Int, R)
+        integs, arena, m, order, phases, kargs, hargs, (slots, hkeys, hps), slots,
+        collect(1:R), zeros(Int, R), G, K, mcs!, batched_phase_kernel!(backend),
+        batched_recenter_kernel!(backend), observer
     )
 end
 
@@ -617,20 +734,199 @@ end
 # replica 1's moved by `_rs`. Otherwise (the context holds per-replica arrays outside the
 # arena) each phase runs once per replica.
 function _batch_phases_ok(integs, m, kernel)
-    conv(ig) = _argconvert(kernel, (; st = ig.state, ctx = ig.ctx))
-    # a context that does not convert to device form (a host array) does not batch
-    a1 = try
-        conv(first(integs))
+    return _batch_sliced(ig -> (; st = ig.state), integs, m, kernel) && begin
+        c1 = _batch_convert(first(integs).ctx, kernel)
+        c1 !== nothing && all(2:length(integs)) do k
+            _batch_convert(integs[k].ctx, kernel) === _rs_ctx(c1, k, m)
+        end
+    end
+end
+
+# `x` in kernel form, or `nothing` when it does not convert to plain data (a host array)
+function _batch_convert(x, kernel)
+    c = try
+        _argconvert(kernel, x)
     catch err
         err isa Union{MethodError, ArgumentError} || rethrow()
-        return false
+        return nothing
     end
-    isbits(a1) || return false
-    for k in 2:length(integs)
-        a = conv(integs[k])
-        (a.st === _rs(a1.st, k, m) && a.ctx === _rs_ctx(a1.ctx, k, m)) || return false
+    return isbits(c) ? c : nothing
+end
+
+"""
+    _batch_sliced(get, integs, m, kernel) -> Bool
+
+Whether the launch arguments `get(integ)` of every replica are replica 1's moved by `_rs`,
+bit for bit in kernel form: then one launch with replica 1's arguments runs them all. The
+check of a phase that batches its own arrays (`_batch_phase`).
+"""
+function _batch_sliced(get::F, integs, m, kernel) where {F}
+    a1 = _batch_convert(get(first(integs)), kernel)
+    a1 === nothing && return false
+    return all(2:length(integs)) do k
+        _batch_convert(get(integs[k]), kernel) === _rs(a1, k, m)
     end
-    return true
+end
+
+# ---------------------------------------------------------------------------------------
+# The hooks of a batched phase (docs/design/research/v05/ensemble-multiwg/TRACK1_HOOKS.md)
+
+"""
+    _batch_phase(phase, integs, m, kernel) -> phase
+
+The form in which `phase` runs in the batch of the integrators `integs` (slice `m`),
+called once when the batch is built: `phase` itself, or a phase object of the package's
+own that holds what its batched launches need (converted arguments, a batched solver). The
+batch runs the result through `_brun_phase!`. `kernel` converts arguments
+(`_argconvert(kernel, x)`, `_batch_sliced`). Return `phase` when these replicas cannot
+batch it: it then runs once per replica.
+"""
+_batch_phase(ph, integs, m, kernel) = ph
+
+"""
+    _batch_lifecycle(lifecycle, integs, m, kernel) -> entry
+
+The entry of the batch's MCS order at which the lifecycle runs, called once when the batch
+is built: `LifecyclePhase()` (each replica's own pipeline, one after another), or an entry
+type of the package's own with a method `_brun_entry!(B, entry, part)` (its
+`_batch_entry_kind` is `:batched`). Such a lifecycle also has `_batch_lifecycle_kind(lc) =
+:batched`.
+"""
+_batch_lifecycle(lc, integs, m, kernel) = LifecyclePhase()
+
+function _batch_order(integs, m, kernel)
+    f = first(integs).f
+    tup(e) = map(ph -> _batch_phase(ph, integs, m, kernel), e)
+    form(e::Tuple) = tup(e)
+    form(e::SweepPhase) = e
+    form(e::Repeat) = Repeat(e.n, map(form, e.entries))
+    function form(e::LifecyclePhase)
+        f.lifecycle === nothing && return e
+        return _batch_lifecycle(f.lifecycle, integs, m, kernel)
+    end
+    return map(form, f.phases.mcs)
+end
+
+"""How an entry of the batch's order runs: `:batched` or `:replica` (once per replica)."""
+_batch_entry_kind(e, lifecycle) = :batched
+function _batch_entry_kind(e::Tuple, lifecycle)
+    return all(ph -> _batch_phase_kind(ph) === :batched, e) ? :batched : :replica
+end
+function _batch_entry_kind(e::Repeat, lifecycle)
+    ok = all(x -> _batch_entry_kind(x, lifecycle) === :batched, e.entries)
+    return ok ? :batched : :replica
+end
+_batch_entry_kind(::LifecyclePhase, ::Nothing) = :batched
+_batch_entry_kind(::LifecyclePhase, lifecycle) = :replica
+# whether every entry of the batch's order runs in batched launches
+function _batch_whole(B::_EnsembleBatch)
+    lc = first(B.integs).f.lifecycle
+    ok = all(e -> _batch_entry_kind(e, lc) === :batched, B.order)
+    return ok && (B.phases || all(_pure_entry, B.order))
+end
+# an entry that is the sweep, or nothing: MCS of only these can share a launch
+_pure_entry(e) = false
+_pure_entry(::SweepPhase) = true
+_pure_entry(::LifecyclePhase) = true      # without a lifecycle (`_batch_check`)
+_pure_entry(e::Tuple) = isempty(e)
+
+"""A launch argument with one value per replica, `xs[r]`, or `x` for all (`xs` is
+`nothing`): the parameters, the key."""
+struct _PerReplica{X, XS}
+    x::X
+    xs::XS
+end
+Adapt.@adapt_structure _PerReplica
+@inline _rs(a::_PerReplica, r, ::_ArenaSlice) = _rp(a.xs, a.x, r)
+"""The run context as a launch argument of a batch (`_rs_ctx`)."""
+struct _ReplicaCtx{C}
+    ctx::C
+end
+Adapt.@adapt_structure _ReplicaCtx
+@inline _rs(a::_ReplicaCtx, r, m::_ArenaSlice) = _rs_ctx(a.ctx, r, m)
+
+"""
+    _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B)
+
+The state, the parameters, the context, the key and the completed MCS of the replicas, as
+arguments of `_batch_launch!`: the body receives replica r's.
+"""
+_batch_st(B::_EnsembleBatch) = first(B.integs).state
+_batch_p(B::_EnsembleBatch) = _PerReplica(first(B.integs).p, B.hargs.ps)
+_batch_ctx(B::_EnsembleBatch) = _ReplicaCtx(first(B.integs).ctx)
+_batch_key(B::_EnsembleBatch) = _PerReplica(first(B.integs).key, B.hargs.keys)
+_batch_mcs(B::_EnsembleBatch) = @inbounds B.integs[first(B.running)].t
+
+"""
+    _batch_launch!(B, body, n, args)
+
+One launch of `body(i, args...)` for `i in 1:n` and every running replica, without
+synchronizing (`Exec.launch_batched!`). Each argument reaches the body as replica r's:
+device arrays of replica 1's record move to r's (also inside a `NamedTuple`, a tuple or a
+`CPMState`), `_PerReplica` and `_ReplicaCtx` give r's value, and anything else is shared.
+Count it with `_count_launches!`.
+"""
+function _batch_launch!(B::_EnsembleBatch, body::BD, n::Integer, args::A) where {BD, A}
+    n > 0 && Exec.launch_batched!(
+        first(B.integs).backend, _batch_body!, n, (body, B.hargs.slots, B.m, args),
+        _nrunning(B)
+    )
+    return nothing
+end
+@inline function _batch_body!(i, g, body::BD, slots, m, args::A) where {BD, A}
+    r = _run_slot(slots, g)
+    r == 0 || body(i, map(x -> _rs(x, r, m), args)...)
+    return nothing
+end
+
+# the replica at launch position g, or 0 (its trajectory ended)
+# bounds: g ≤ the launch's replicas = length(running) ≤ length(slots) = R
+@inline _run_slot(slots, g) = Int(@inbounds slots[g])
+
+"""Add `n` launches to the statistics of each running replica."""
+function _count_launches!(B::_EnsembleBatch, n::Integer)
+    for r in B.running
+        _stats(@inbounds B.integs[r]).launches += n       # running ⊆ eachindex(integs)
+    end
+    return nothing
+end
+
+# A phase of a solo run launches through its backend; the phase code that a batch shares
+# (`_cell_reduce!`) takes the batch in its place
+_launcher_backend(B::_EnsembleBatch) = first(B.integs).backend
+function _run_launch!(B::_EnsembleBatch, body::F, n, args) where {F}
+    return _batch_launch!(B, body, n, args)
+end
+function _device_fill!(B::_EnsembleBatch, dst::AbstractArray, v)
+    return _batch_launch!(B, _fill_body!, length(dst), (dst, convert(eltype(dst), v)))
+end
+function _device_copy!(B::_EnsembleBatch, dst::AbstractArray, src::AbstractArray)
+    length(dst) >= length(src) || throw(
+        DimensionMismatch("destination has $(length(dst)) elements, the source \
+            $(length(src))")
+    )
+    return _batch_launch!(B, _copy_body!, length(src), (dst, src))
+end
+
+# ---------------------------------------------------------------------------------------
+# One launch of a batch: its workgroup, its MCS, its arguments
+
+# The workgroup of a batch's MCS in one launch, or 0 for one launch per phase. A lattice
+# that fuses in a solo run keeps the solo workgroup when the batched kernel holds it. A
+# larger one runs its blocks `BATCH_STRIDE_GROUP` at a time in one workgroup per replica
+# when there are enough replicas for the device (`_batch_strides`).
+function _batch_group(backend, mcs!, c::CheckerboardCache, a, R)
+    G = c.group
+    G > 0 && _max_group(backend, mcs!, G, a) >= G && return G
+    _batch_strides(nblocks(c.layout), R) || return 0
+    return min(BATCH_STRIDE_GROUP, _max_group(backend, mcs!, BATCH_STRIDE_GROUP, a))
+end
+
+# the most MCS of a pure sweep in one launch: about `BATCH_LAUNCH_SITES` attempts per
+# replica, so that a launch stays short
+function _batch_fuse(l::BlockLayout)
+    n = prod(l.nblocks) * prod(l.box)
+    return clamp(BATCH_LAUNCH_SITES ÷ n, 1, BATCH_FUSE_MAX)
 end
 
 # the phases of pass `part = (j, n)` of an MCS (`checkerboard_mcs!`)
@@ -640,55 +936,101 @@ function _pass_phases(c::CheckerboardCache, part::NTuple{2, Int})
     return ((j - 1) * P ÷ np + 1):(j * P ÷ np)
 end
 
-# The batched kernel's launch arguments for pass `part` of the MCS after `t`
-function _batch_args(c::CheckerboardCache, p, t, part, m, keys, ps)
+# The launch arguments of `K` MCS after `t` (or of pass `part` of one) in one launch
+function _batch_args(c::CheckerboardCache, p, t, part, K, m, kargs)
     qs = _pass_phases(c, part)
-    round = _fused_round(c, p, t, first(qs), last(qs))
-    return _with_round(c.args, merge(round, (; m, keys, ps)))
+    kN = c.layout.k^length(c.layout.nblocks)
+    round = (; p, mcs = Int(t), K, q0 = first(qs), q1 = last(qs), kN, m, kargs...)
+    return _with_round(c.args, round)
 end
 
-# Pass `part` of the MCS after `t` of every replica, one launch per phase, then one that
-# re-centers all their cells; returns the number of launches (a solo run's,
-# `checkerboard_mcs!`)
-function _batch_phases!(B::_EnsembleBatch, c::CheckerboardCache, p, t, part)
-    a0 = c.args
-    R = length(B.integs)
-    backend = KernelAbstractions.get_backend(c.status)
-    kN = c.layout.k^length(c.layout.nblocks)
+# Pass `part` of the MCS after `t` (or `K` whole MCS) of every running replica. Returns
+# the number of launches: one, or those of a solo run (`checkerboard_mcs!`)
+function _batch_sweep!(B::_EnsembleBatch, t, part, K)
+    ig = first(B.integs)
+    c = ig.cache
+    sync_launch!(c, _sweep_objects(ig))
+    n = _nrunning(B)
+    if B.G > 0
+        a = _batch_args(c, ig.p, t, part, K, B.m, B.kargs)
+        B.mcs!(a; ndrange = B.G * n, workgroupsize = B.G)
+        return 1
+    end
     launches = 0
+    W = BLOCK_GROUP
+    kN = c.layout.k^length(c.layout.nblocks)
+    nb = cld(nblocks(c.layout), W) * W
     for q in _pass_phases(c, part)
-        a = _with_round(a0, (; p, mcs = Int(t), q, kN, B.m, B.keys, B.ps))
-        _phase_launch!(backend, B.phase!, a, nblocks(c.layout) * R)
+        a = _with_round(c.args, (; ig.p, mcs = Int(t), q, kN, B.m, B.kargs...))
+        B.phase!(a; ndrange = (nb, n), workgroupsize = (W, 1))
         launches += 1
     end
-    if _recenters(a0.st.cell, a0.ctx)
-        a = _with_round(a0, (; B.m))
-        _phase_launch!(backend, B.recenter!, a, length(a0.st.cell.volume) * R)
+    if _recenters(c.args.st.cell, c.args.ctx)
+        a = _with_round(c.args, (; B.m, B.kargs.slots))
+        nc = cld(length(c.args.st.cell.volume), W) * W
+        B.recenter!(a; ndrange = (nc, n), workgroupsize = (W, 1))
         launches += 1
     end
     return launches
 end
 
 # ---------------------------------------------------------------------------------------
-# One batched MCS
+# The MCS of a batch
 
 """
-    _bstep!(B::_EnsembleBatch)
+    _bstep!(B::_EnsembleBatch, K = 1)
 
-One MCS of every trajectory of the batch, in the model's MCS order, then each
+`K` MCS of every running trajectory of the batch, in the model's MCS order, then each
 trajectory's bookkeeping as its own `step!` does (`_after_mcs!`: the MCS count, the stops,
-the saves). Enqueues without synchronizing, as `step!`.
+the saves), and the observables. `K > 1` only as `_fuse_count` allows. Enqueues without
+synchronizing, as `step!`, unless a save is due or the stop rule is read.
 """
-function _bstep!(B::_EnsembleBatch)
+function _bstep!(B::_EnsembleBatch, K::Int = 1)
     integs = B.integs
-    for k in eachindex(integs)
-        ig = integs[k]
-        @inbounds B.attempts[k] = ig.nmobile * ig.f.attempts    # length(attempts) = R
+    for r in B.running
+        ig = integs[r]
+        @inbounds B.attempts[r] = ig.nmobile * ig.f.attempts    # length(attempts) = R
     end
-    _brun_mcs!(B, first(integs).f.phases.mcs)
-    for k in eachindex(integs)
-        _after_mcs!(integs[k], @inbounds B.attempts[k])
+    t = _batch_mcs(B)
+    if K > 1
+        _count_launches!(B, _batch_sweep!(B, t, (1, 1), K))
+    else
+        _brun_mcs!(B, B.order)
     end
+    _batch_observe!(B, B.observer, t + K)
+    # an ended trajectory leaves before a save would store it past its end
+    _batch_reads(B, t + K) && _batch_poll!(B, B.observer)
+    for r in B.running, _ in 1:K
+        _after_mcs!(integs[r], @inbounds B.attempts[r])
+    end
+    _drop_ended!(B)
+    return nothing
+end
+
+# The most MCS that the next launch may run: up to the next MCS at which the host acts (a
+# save, the end of the run, `maxiters`) or an observable is sampled. The replicas share
+# their time, options and stops (`_batch_check`).
+function _fuse_count(B::_EnsembleBatch)
+    B.fuse > 1 || return 1
+    ig = B.integs[first(B.running)]
+    o = ig.opts
+    o.save_everystep && return 1
+    t = ig.t
+    k = min(B.fuse, _final_stop(ig) - t, o.maxiters - ig.iter)
+    i = searchsortedfirst(o.saveat, t + 1)
+    i <= length(o.saveat) && (k = min(k, o.saveat[i] - t))
+    return max(min(k, _until_sample(B.observer, t)), 1)
+end
+
+# The trajectories that ended (a stop rule, a failed status, `maxiters`) leave the batch:
+# the launches run the others only
+function _drop_ended!(B::_EnsembleBatch)
+    ended(r) = B.integs[r].retcode != SciMLBase.ReturnCode.Default
+    any(ended, B.running) || return nothing
+    filter!(!ended, B.running)
+    s = zeros(Int32, length(B.integs))
+    copyto!(s, B.running)
+    copyto!(B.slots, s)
     return nothing
 end
 
@@ -696,22 +1038,18 @@ function _brun_mcs!(B::_EnsembleBatch, t::Tuple)
     (Base.afoldl((_, e) -> (_brun_entry!(B, e, (1, 1)); nothing), nothing, t...); nothing)
 end
 
+"""
+    _brun_entry!(B, entry, part)
+
+Run one entry of the batch's MCS order for every running replica. `part` is the pass
+`(j, n)` of a `Repeat`.
+"""
 function _brun_entry!(B::_EnsembleBatch, ::SweepPhase, part::NTuple{2, Int})
-    ig = first(B.integs)
-    c = ig.cache
-    sync_launch!(c, _sweep_objects(ig))
-    launches = if B.G > 0
-        a = _batch_args(c, ig.p, ig.t, part, B.m, B.keys, B.ps)
-        c.fused(a; ndrange = B.G * length(B.integs), workgroupsize = B.G)
-        1
-    else
-        _batch_phases!(B, c, ig.p, ig.t, part)
-    end
-    foreach(x -> (_stats(x).launches += launches; nothing), B.integs)
+    _count_launches!(B, _batch_sweep!(B, _batch_mcs(B), part, 1))
     return nothing
 end
 function _brun_entry!(B::_EnsembleBatch, e::LifecyclePhase, part::NTuple{2, Int})
-    foreach(ig -> _run_entry!(ig, e), B.integs)
+    foreach(r -> _run_entry!(B.integs[r], e), B.running)
     return nothing
 end
 function _brun_entry!(B::_EnsembleBatch, r::Repeat, part::NTuple{2, Int})
@@ -724,67 +1062,77 @@ function _brun_entry!(B::_EnsembleBatch, r::Repeat, part::NTuple{2, Int})
     return nothing
 end
 function _brun_entry!(B::_EnsembleBatch, phases::Tuple, part::NTuple{2, Int})
-    _each(ph -> _brun_phase!(B, ph, part), phases)
+    if B.phases
+        _each(ph -> _brun_phase!(B, ph, part), phases)
+    else
+        _each(ph -> _brun_replicas!(B, ph, part), phases)
+    end
     return nothing
 end
 
-# A phase of every replica: once per replica, on its own arrays
-function _brun_phase!(B::_EnsembleBatch, ph::P, part) where {P}
-    for ig in B.integs
+"""
+    _brun_phase!(B, phase, part)
+
+Run `phase` (the batched form that `_batch_phase` returned) for every running replica, and
+count its launches (`_count_launches!`). Without a method, once per replica.
+"""
+_brun_phase!(B::_EnsembleBatch, ph::P, part) where {P} = _brun_replicas!(B, ph, part)
+
+# a phase once per replica, on its own arrays
+function _brun_replicas!(B::_EnsembleBatch, ph::P, part) where {P}
+    for r in B.running
+        ig = B.integs[r]
         _stats(ig).launches += run_phase(
             ph, ig.state, ig.p, ig.ctx, ig.key, ig.t, ig.backend, _stats(ig), part
         )
     end
     return nothing
 end
-# one launch for every replica: the phase's body on replica r's slice, key and parameters
-function _brun_batched!(B::_EnsembleBatch, body::BD, f!::F, n::Int) where {BD, F}
-    ig = first(B.integs)
-    n > 0 && Exec.launch_batched!(
-        ig.backend, _replica_body!, n,
-        (body, f!, ig.state, ig.p, B.ps, ig.ctx, ig.key, B.keys, ig.t, B.m),
-        length(B.integs)
+
+# the solo body of a site, cell or model phase
+function _brun_body!(B::_EnsembleBatch, body::BD, f!::F, n::Int) where {BD, F}
+    _batch_launch!(
+        B, body, n, (
+            f!, _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B),
+        )
     )
-    foreach(x -> (_stats(x).launches += n > 0; nothing), B.integs)
+    _count_launches!(B, n > 0)
     return nothing
 end
 function _brun_phase!(B::_EnsembleBatch, ph::SitePhase{F}, part) where {F}
-    B.phases || return invoke(_brun_phase!, Tuple{_EnsembleBatch, Any, Any}, B, ph, part)
-    return _brun_batched!(B, _site_phase_body!, ph.f!, nsites(first(B.integs).ctx.lattice))
+    return _brun_body!(B, _site_phase_body!, ph.f!, nsites(first(B.integs).ctx.lattice))
 end
 function _brun_phase!(B::_EnsembleBatch, ph::CellPhase{F}, part) where {F}
-    B.phases || return invoke(_brun_phase!, Tuple{_EnsembleBatch, Any, Any}, B, ph, part)
-    return _brun_batched!(B, _cell_phase_body!, ph.f!, ncells(first(B.integs).state))
+    return _brun_body!(B, _cell_phase_body!, ph.f!, ncells(_batch_st(B)))
 end
 function _brun_phase!(B::_EnsembleBatch, ph::ModelPhase{F}, part) where {F}
-    B.phases || return invoke(_brun_phase!, Tuple{_EnsembleBatch, Any, Any}, B, ph, part)
-    return _brun_batched!(B, _model_phase_body!, ph.f!, 1)
+    return _brun_body!(B, _model_phase_body!, ph.f!, 1)
 end
-
-# array-only bodies (copies, history pushes) on replica r's slice of every array argument
-function _brun_arrays!(B::_EnsembleBatch, body::BD, n::Int, args::A) where {BD, A}
-    ig = first(B.integs)
-    n > 0 && Exec.launch_batched!(
-        ig.backend, _replica_arrays_body!, n, (body, B.m, args...), length(B.integs)
+# a cell reduction: the solo run's launches, each for every replica
+function _brun_phase!(B::_EnsembleBatch, ph::CellReduce{D, F, O}, part) where {D, F, O}
+    n = _cell_reduce!(
+        ph.op, ph.f, ph.dst(_batch_st(B)), D, _batch_st(B), _batch_p(B), _batch_ctx(B),
+        _batch_key(B), _batch_mcs(B), B
     )
+    _count_launches!(B, n)
+    return nothing
+end
+function _brun_phase!(B::_EnsembleBatch, ph::ContactPhase, part)
+    _count_launches!(B, _contact_table!(ph, _batch_st(B), first(B.integs).ctx, B))
+    return nothing
+end
+function _brun_phase!(B::_EnsembleBatch, ph::HistoryFill, part)
+    _count_launches!(B, _history_fill!(ph, _batch_st(B), B))
     return nothing
 end
 function _brun_phase!(B::_EnsembleBatch, ph::CopyPhase, part)
-    B.phases || return invoke(_brun_phase!, Tuple{_EnsembleBatch, Any, Any}, B, ph, part)
-    st = first(B.integs).state
-    dst, src = ph.dst(st), ph.src(st)
-    length(dst) >= length(src) || throw(
-        DimensionMismatch("destination has $(length(dst)) elements, the source \
-            $(length(src))")
-    )
-    _brun_arrays!(B, _copy_body!, length(src), (dst, src))
-    foreach(x -> (_stats(x).launches += 1; nothing), B.integs)
+    st = _batch_st(B)
+    _device_copy!(B, ph.dst(st), ph.src(st))
+    _count_launches!(B, 1)
     return nothing
 end
 function _brun_phase!(B::_EnsembleBatch, ph::HistoryPush, part)
-    B.phases || return invoke(_brun_phase!, Tuple{_EnsembleBatch, Any, Any}, B, ph, part)
-    ig = first(B.integs)
-    st = ig.state
+    st = _batch_st(B)
     ring, s = ph.ring(st), ph.src(st)
     size(ring)[1:(end - 1)] == size(s) || throw(
         DimensionMismatch(
@@ -794,9 +1142,9 @@ function _brun_phase!(B::_EnsembleBatch, ph::HistoryPush, part)
     )
     depth = size(ring, ndims(ring))
     n = length(s)
-    slot = mod1(ig.t + 1, depth)
+    slot = mod1(_batch_mcs(B) + 1, depth)
     if ph.births === nothing
-        _brun_arrays!(B, _history_body!, n, (ring, s, slot, n))
+        _batch_launch!(B, _history_body!, n, (ring, s, slot, n))
     else
         stamp, gen = ph.births(st), st.cell.generation
         (size(s, ndims(s)) == length(gen) == length(stamp)) || throw(
@@ -807,29 +1155,224 @@ function _brun_phase!(B::_EnsembleBatch, ph::HistoryPush, part)
         )
         if n > 0
             m = n ÷ length(gen)
-            _brun_arrays!(
+            _batch_launch!(
                 B, _history_births_body!, n, (ring, s, stamp, gen, slot, depth, n, m)
             )
-            _brun_arrays!(B, _copy_body!, length(gen), (stamp, gen))
+            _batch_launch!(B, _copy_body!, length(gen), (stamp, gen))
         end
     end
-    foreach(x -> (_stats(x).launches += 1; nothing), B.integs)
+    _count_launches!(B, 1)
     return nothing
 end
 
-# The batched phase bodies: work item `(i, r)` runs the solo body of item `i` on replica
-# r's state slice, context, parameters and key (`_rs`, `_rs_ctx`, `_rp`, `_rk`)
-@inline function _replica_body!(
-        i, r, body::BD, f!::F, st, p, ps, ctx, key, keys, mcs, m
-    ) where {BD, F}
-    body(i, f!, _rs(st, r, m), _rp(ps, p, r), _rs_ctx(ctx, r, m), _rk(keys, key, r), mcs)
+# ---------------------------------------------------------------------------------------
+# Observables and the stop rule
+
+"""
+    BatchObservable{T}(f; over = :cells, op = +)
+
+One number per trajectory, folded on the device while a batch runs
+([`EnsembleBatched`](@ref)`(; observe)`).
+
+At each sampled MCS the batch folds `f(st, p, ctx, key, mcs, i)` with `op` over the cell
+slots (`over = :cells`; `i` is an `Int32` slot, free slots included, volume 0) or the sites
+(`over = :sites`; `i` is the linear site index) of every trajectory, in one launch. The
+arguments are those of a [`CellPhase`](@ref) or [`SitePhase`](@ref) function, with the
+trajectory's own parameters. The fold order is fixed, so a float sum repeats.
+
+# Arguments
+- `T`: the type of the value. A device without Float64 needs `Float32` or an integer.
+- `f`: the function; its values convert to `T`.
+
+# Keywords
+- `over = :cells`: `:cells` or `:sites`.
+- `op = +`: `+`, `max` or `min`.
+
+# Examples
+```julia
+alive = CorePotts.BatchObservable{Int32}(
+    (st, p, ctx, key, mcs, c) -> Int32(st.cell.volume[c] > 0))
+ens = EnsembleBatched(; observe = (; alive), every = 10)
+```
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+struct BatchObservable{T, F, O}
+    f::F
+    op::O
+    sites::Bool
+    function BatchObservable{T}(f::F; over::Symbol = :cells, op::O = +) where {T, F, O}
+        isbitstype(T) || throw(ArgumentError("BatchObservable{$T}: `T` must be plain data"))
+        over in (:cells, :sites) || throw(
+            ArgumentError("BatchObservable: `over` is :cells or :sites; got $(repr(over))")
+        )
+        op in (+, max, min) || throw(
+            ArgumentError("BatchObservable: `op` is +, max or min; got $op")
+        )
+        return new{T, F, O}(f, op, over === :sites)
+    end
+end
+_observable_type(::BatchObservable{T}) where {T} = T
+
+# the lanes of a fold: one workgroup per replica
+const OBSERVE_GROUP = 256
+# samples between two reads of the stop rule's result; the trajectories that ended in
+# between are skipped on the device
+const OBSERVE_POLL = 8
+
+# One observable of every running replica, workgroup g on replica `slots[g]`: lane l folds
+# the elements l, l + W, … into `part[l, r]`, then lane 1 folds the lanes into `out[s, r]`
+@kernel function observe_kernel!(o, a, n, s, part, out)
+    r = _run_slot(a.slots, @index(Group, Linear))
+    if r != 0
+        l = @index(Local, Linear)
+        # bounds: l ≤ OBSERVE_GROUP, the rows of part; r ≤ R, its columns
+        @inbounds part[l, r] = _observe_lane(
+            o, l, prod(@groupsize()), n, _rs(a.st, r, a.m), _rp(a.ps, a.p, r),
+            _rs_ctx(a.ctx, r, a.m), _rk(a.keys, a.key, r), a.mcs
+        )
+    end
+    @synchronize
+    r = _run_slot(a.slots, @index(Group, Linear))
+    if r != 0 && @index(Local, Linear) == 1
+        # bounds: s ≤ the samples of the run, the rows of out; r ≤ R, its columns
+        @inbounds out[s, r] = _observe_fold(o, part, prod(@groupsize()), r)
+    end
+end
+@inline function _observe_lane(
+        o::BatchObservable{T}, l, W, n, st, p, ctx, key, mcs
+    ) where {T}
+    acc = _identity(o.op, T)
+    i = l
+    while i <= n
+        if o.sites
+            in_domain(ctx.lattice, i) &&
+                (acc = o.op(acc, convert(T, o.f(st, p, ctx, key, mcs, i))))
+        else
+            acc = o.op(acc, convert(T, o.f(st, p, ctx, key, mcs, i % Int32)))
+        end
+        i += W
+    end
+    return acc
+end
+@inline function _observe_fold(o::BatchObservable{T}, part, W, r) where {T}
+    acc = _identity(o.op, T)
+    for l in 1:W
+        acc = o.op(acc, @inbounds part[l, r])       # bounds: as `observe_kernel!`
+    end
+    return acc
+end
+
+# The stop rule on the sampled values: an ended replica gives up its launch position and
+# keeps the MCS at which it ended
+@kernel function batch_stop_kernel!(stop, a, s, outs, ended)
+    g = @index(Global, Linear)
+    r = _run_slot(a.slots, g)
+    # bounds: s and r index the (samples, R) matrices; g ≤ length(slots)
+    if r != 0 && stop(map(o -> @inbounds(o[s, r]), outs), _rp(a.ps, a.p, r), a.mcs)
+        @inbounds ended[r] = a.mcs % Int32
+        @inbounds a.slots[g] = Int32(0)
+    end
+end
+
+_batch_observer(::NamedTuple{()}, every, ::Nothing, integs, backend, conv) = nothing
+function _batch_observer(observe::NamedTuple, every, stop, integs, backend, conv)
+    isempty(observe) &&
+        throw(ArgumentError("EnsembleBatched: `stop` reads the values of `observe`"))
+    all(o -> o isa BatchObservable, values(observe)) || throw(
+        ArgumentError("EnsembleBatched: `observe` is a NamedTuple of `BatchObservable`s")
+    )
+    every >= 1 || throw(ArgumentError("EnsembleBatched: `every` must be at least 1"))
+    ig = first(integs)
+    R = length(integs)
+    n = fld(_final_stop(ig) - ig.t, every)
+    z(T, dims...) = KernelAbstractions.zeros(backend, T, dims)
+    outs = map(o -> z(_observable_type(o), max(n, 1), R), observe)
+    parts = map(o -> z(_observable_type(o), OBSERVE_GROUP, R), observe)
+    ended = z(Int32, R)
+    fill!(ended, Int32(-1))
+    mcs = sizehint!(Int[], n)
+    return _BatchObserver(
+        observe, stop, every, ig.t, mcs, outs, parts, ended, conv(outs), conv(parts),
+        conv(ended), observe_kernel!(backend), batch_stop_kernel!(backend), 0
+    )
+end
+
+_until_sample(::Nothing, t) = typemax(Int)
+_until_sample(ob::_BatchObserver, t) = ob.every - mod(t - ob.t0, ob.every)
+
+# Fold the observables at MCS `t` when it is a sampled one, and apply the stop rule
+_batch_observe!(B::_EnsembleBatch, ::Nothing, t) = nothing
+function _batch_observe!(B::_EnsembleBatch, ob::_BatchObserver, t)
+    mod(t - ob.t0, ob.every) == 0 || return nothing
+    push!(ob.mcs, t)
+    s = length(ob.mcs)
+    ig = first(B.integs)
+    a = _with_round(ig.cache.args, (; ig.p, mcs = Int(t), B.m, B.kargs...))
+    R = _nrunning(B)
+    lattice = ig.ctx.lattice
+    nc = ncells(ig.state)
+    W = OBSERVE_GROUP
+    map(ob.observe, ob.kparts, ob.kouts) do o, part, out
+        n = o.sites ? nsites(lattice) : nc
+        ob.fold!(o, a, n, s, part, out; ndrange = W * R, workgroupsize = W)
+        nothing
+    end
+    n = length(ob.observe)
+    if ob.stop !== nothing
+        ob.stop!(ob.stop, a, s, ob.kouts, ob.kended; ndrange = R)
+        n += 1
+        ob.unread += 1
+    end
+    _count_launches!(B, n)
     return nothing
 end
-@inline function _replica_arrays_body!(
-        i, r, body::BD, m, args::Vararg{Any, N}
-    ) where {BD, N}
-    body(i, map(x -> _rs(x, r, m), args)...)
+
+# Whether the host reads the stop rule's result after MCS `t`: before a save and at the end
+# of the run, every `OBSERVE_POLL` samples, and at each sample when a phase runs once per
+# replica (it does not see that a replica ended)
+_batch_reads(B::_EnsembleBatch, t) = _batch_reads(B, B.observer, t)
+_batch_reads(B, ::Nothing, t) = false
+function _batch_reads(B, ob::_BatchObserver, t)
+    ob.unread > 0 || return false
+    ig = B.integs[first(B.running)]
+    return ob.unread >= OBSERVE_POLL || t >= _final_stop(ig) || ig.opts.save_everystep ||
+        insorted(t, ig.opts.saveat) || !_batch_whole(B)
+end
+
+# Read the stop rule's result: a trajectory that ended has its end as its time and stops
+# with `Terminated`, as a callback's `terminate!` stops a solo run
+_batch_poll!(B, ::Nothing) = nothing
+function _batch_poll!(B::_EnsembleBatch, ob::_BatchObserver)
+    ob.unread = 0
+    ended = Array(ob.ended)
+    for r in B.running
+        e = Int(ended[r])
+        e < 0 && continue
+        ig = B.integs[r]
+        d = e - ig.t                    # MCS counted past the end (≤ 0), or not yet
+        ig.t += d
+        ig.iter += d
+        _stats(ig).mcs += d
+        _stats(ig).attempts += d * B.attempts[r]
+        ig.retcode = SciMLBase.ReturnCode.Terminated
+    end
+    _drop_ended!(B)
     return nothing
+end
+
+# trajectory r's sampled values: `(; t, name = values, …)` to its end, or `nothing`
+_batch_observed(::Nothing) = r -> nothing
+function _batch_observed(ob::_BatchObserver)
+    outs = map(Array, ob.outs)
+    ended = Array(ob.ended)
+    return function (r)
+        n = ended[r] < 0 ? length(ob.mcs) : searchsortedlast(ob.mcs, Int(ended[r]))
+        return merge((; t = ob.mcs[1:n]), map(o -> o[1:n, r], outs))
+    end
 end
 
 # ---------------------------------------------------------------------------------------
@@ -838,19 +1381,17 @@ end
 """
     _batch_solve!(B::_EnsembleBatch) -> Vector{PottsSolution}
 
-Run the batch to its end: batched MCS while every trajectory runs on, then each one to
-its own end as `solve!` does, with the end of the run of each. When a trajectory's run
-ends early (a failed status, `maxiters`), the batch stops: after a device wait, the
-trajectories finish concurrently, one task each, as with `EnsembleThreads()` (each
-writes only its own record of the arena).
+Run the batch to its end, then end each trajectory's run as `solve!` does. A trajectory
+that ends early (the stop rule, a failed status, `maxiters`) leaves the batch, and the
+others run on in it.
 """
 function _batch_solve!(B::_EnsembleBatch)
     integs = B.integs
-    ig1 = first(integs)
     kerr = nothing
     try
-        while ig1.t < _final_stop(ig1) && _batch_running(integs)
-            _bstep!(B)
+        _drop_ended!(B)
+        while _nrunning(B) > 0 && _batch_mcs(B) < _final_stop(integs[first(B.running)])
+            _bstep!(B, _fuse_count(B))
         end
     catch err
         # past an inference barrier, as `_solve!`
@@ -858,26 +1399,11 @@ function _batch_solve!(B::_EnsembleBatch)
         kerr === nothing && rethrow()
     end
     kerr === nothing || throw(kerr)
-    # every trajectory at its final stop: only the end of each run is left
-    _batch_running(integs) && return map(solve!, integs)
-    # the batch's launches are on this task's queue; the tasks wait on their own
-    _device_wait(ig1.backend)
-    tasks = map(ig -> Threads.@spawn(solve!(ig)), integs)
-    return map(_fetch_unwrapped, tasks)
-end
-function _fetch_unwrapped(t::Task)
-    try
-        return fetch(t)
-    catch err
-        err isa TaskFailedException && throw(err.task.exception)
-        rethrow()
+    observed = _batch_observed(B.observer)
+    # every trajectory at its end: only the end of each run is left
+    return map(eachindex(integs)) do r
+        _with_observables(solve!(integs[r]), observed(r))
     end
-end
-function _batch_running(integs)
-    for ig in integs
-        ig.retcode == SciMLBase.ReturnCode.Default || return false
-    end
-    return true
 end
 
 # ---------------------------------------------------------------------------------------
@@ -943,7 +1469,7 @@ function SciMLBase.solve_batch(
         B = try
             _batch_build(
                 k -> next(lo + k - 1), R - lo + 1, alg; kw..., whole = ens.auto,
-                cap = ens.cap
+                cap = ens.cap, ens.observe, ens.every, ens.stop
             )
         catch err
             err isa _BatchIneligible || rethrow()
@@ -966,7 +1492,7 @@ function SciMLBase.solve_batch(
         hi = lo + n - 1
         snaps[hi] = _rng_snapshot(ctxs[hi].rng)
         @debug "EnsembleBatched: $n replicas, one launch per \
-            $(B.G > 0 ? "MCS" : "checkerboard phase")"
+            $(B.G > 0 ? "$(B.fuse) MCS" : "checkerboard phase")"
         sols = _batch_solve!(B)
         for k in lo:hi
             sol = sols[k - lo + 1]
