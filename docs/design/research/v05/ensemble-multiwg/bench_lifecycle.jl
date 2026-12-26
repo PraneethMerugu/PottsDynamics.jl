@@ -18,7 +18,7 @@ onlysetup(ex) = ex isa Expr && ex.head === :macrocall ?
     (occursin("testsetup", string(ex.args[1])) ? ex.args[end] : nothing) : ex
 function problem(case)
     case == "convert" || return Dict(cases(Float32))[
-        case == "openvt" ? "openvt_monolayer_100" : "akeeb_99x60"
+        case == "openvt" ? "openvt_monolayer_100" : "akeeb_99x60",
     ]()
     Base.include(
         onlysetup, Main, joinpath(pwd(), "lib/CorePotts/test/convert_pipeline_tests.jl")
@@ -34,6 +34,7 @@ reps(prob) = [remake(prob; replica = prob.replica + UInt32(r)) for r in 1:R]
 unbatch(e::CP.BatchedLifecycle) = CP.LifecyclePhase()
 unbatch(e::Tuple) = map(ph -> ph isa CP.BatchedConvert ? ph.pass : ph, e)
 unbatch(e) = e
+short(x) = round(x; digits = 5)
 load() = first(split(read("/proc/loadavg", String)))
 function main(prob)
     b = device_backend()
@@ -54,7 +55,7 @@ function main(prob)
         return nothing
     end
     function threads!(n)
-        @sync for ig in thr
+        return @sync for ig in thr
             Threads.@spawn begin
                 foreach(_ -> step!(ig), 1:n)
                 sync()
@@ -80,8 +81,8 @@ function main(prob)
         println(
             join(
                 (
-                    CASE, "R=$R", "n=$n", k, "ms=$(round(median(t); digits = 5))",
-                    "range=$(round(minimum(t); digits = 5))-$(round(maximum(t); digits = 5))",
+                    CASE, "R=$R", "n=$n", k, "ms=$(short(median(t)))",
+                    "range=$(short(minimum(t)))-$(short(maximum(t)))",
                     "speedup_of_batch=$(round(median(t) / median(ts.batch); digits = 2))",
                     "divisions=$div", "load=$(load())",
                 ), '\t'
