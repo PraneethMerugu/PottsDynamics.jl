@@ -1,25 +1,21 @@
-# Batched device ensembles (D-408): R trajectories of a `CheckerboardCPM` MCS in one launch
-# of R workgroups when the MCS fuses, else in one launch per phase, and their site, cell,
-# model, copy and history phases in one launch each.
+# Batched device ensembles (D-408, D-416): R trajectories of a `CheckerboardCPM` stepped
+# together, their sweeps, phases and lifecycles in launches that they share.
 #
-# The fused kernel is the solo kernel. `fused_mcs_kernel!` reads a slice marker `m`, a key
-# source `keys` and a parameter source `ps` from its round values (checkerboard.jl). A solo
-# run passes `_NoSlice()`, `nothing` and `nothing`, so every argument is the one in its
-# launch arguments and the kernel compiles to the code it had without them. A batch passes
-# `_ArenaSlice(S)`, the replicas' keys and, when their parameters differ, their converted
-# parameters. Workgroup r then runs replica r: each per-replica device array is replica 1's
-# array moved by (r - 1)·S bytes (`_rs`), rebuilt as a device array of the same type, so
-# the generated copy functions and the atomics see the solo types; everything else (the
-# context, the layout, the device functions, the law) is read in place from the one launch
-# argument, as in a solo run.
+# One kernel source. The kernels of a solo run and of a batch read the slots `slots`, a
+# slice marker `m`, the keys `keys` and the parameters `ps` from their round values
+# (checkerboard.jl). A solo run passes `nothing`, `_NoSlice()`, `nothing` and `nothing`, and
+# its kernel compiles to the code without them. In a batch, launch position g runs replica
+# r = `slots[g]`: each per-replica device array is replica 1's array moved by (r - 1)·S bytes
+# (`_rs`), rebuilt as a device array of the same type, so the generated copy functions and
+# the atomics see the solo types; everything else (the context, the layout, the device
+# functions, the law) is read in place from the one launch argument, as in a solo run.
 #
-# Past one workgroup. A batch of a pure sweep runs `batched_mcs_kernel!` (checkerboard.jl):
-# one workgroup per replica, whose work items stride over the blocks of each phase with a
-# barrier after it, for one or several MCS per launch. With few replicas on a large lattice
-# one workgroup each would leave the device idle, so the batch launches per phase, as a solo
-# run: `batched_phase_kernel!` over (blocks, R), and `batched_recenter_kernel!` after the
-# last phase (`_batch_group`). A lattice of many blocks fills the device without a batch
-# (`_batch_auto_blocks`).
+# The launches of a sweep. A lattice of at most `BATCH_GROUP_MAX` blocks runs one workgroup
+# per replica (`fused_mcs_kernel!`), whose work items stride over the blocks of each phase
+# with a barrier after it, for one or several MCS per launch. A larger lattice launches per
+# phase, as a solo run: `batched_phase_kernel!` over (blocks, R), and
+# `batched_recenter_kernel!` after the last phase. Its replicas run as several batches at
+# once, each on a queue of its own, and in rounds of a bounded size (`_batch_plan`).
 #
 # The arena. The per-replica arrays of the R trajectories live in one device buffer of
 # R records of S bytes: replica r's record at (r - 1)·S, each array at the same offset in
@@ -30,7 +26,7 @@
 #
 # What a batch needs, checked on the host before the first MCS (`_batch_build`): a device
 # backend with an arena (`_arena_supported`), no host callbacks and no phase that runs on
-# the host (`_batch_phase_kind`), and replicas of one type, one time span and one record.
+# the host (`_batch_trait`), and replicas of one type, one time span and one record.
 # The last check is generic: the converted launch arguments of replica r must equal those
 # of replica 1 moved by `_rs`, bit for bit (apart from the key). A per-replica array that
 # is not in the arena (a field runtime, a lattice mask) fails it, and the
@@ -52,15 +48,17 @@ end
 @inline _roff(r, m::_ArenaSlice) = (r - 1) * m.S
 
 # `x` of replica r: device arrays moved to replica r's record, through `NamedTuple`s,
-# tuples and the state; every other value unchanged. `ntuple` with an inlined body, not
-# `map`: Base's `map` over more than 31 entries is not device code.
+# tuples and the state; every other value unchanged. A tuple of at most 31 entries goes
+# through Base's `map`, which inference follows into nested tuples; over more, `map` is not
+# device code, and `ntuple` with an inlined body is, but not nested (`_map_entries`).
 @inline _rs(x, r, ::_NoSlice) = x
 @inline _rs(x, r, m::_ArenaSlice) = _slice_device_array(x, _roff(r, m))
-@inline function _rs(x::NamedTuple{K}, r, m::_ArenaSlice) where {K}
-    return NamedTuple{K}(ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(K))))
-end
-@inline function _rs(x::Tuple, r, m::_ArenaSlice)
-    return ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(x)))
+@inline _rs(x::Tuple, r, m::_ArenaSlice) = _map_entries(y -> _rs(y, r, m), x)
+@inline _rs(x::NamedTuple, r, m::_ArenaSlice) = _map_entries(y -> _rs(y, r, m), x)
+@inline function _map_entries(f::F, x::X) where {F, X}
+    length(x) <= 31 && return map(f, x)
+    y = ntuple(@inline(i -> f(getfield(x, i))), Val(length(x)))
+    return X <: NamedTuple ? NamedTuple{fieldnames(X)}(y) : y
 end
 @inline function _rs(x::CPMState, r, m::_ArenaSlice)
     return CPMState(
@@ -136,41 +134,28 @@ extensions add one: ROCm).
 """
 _device_free_memory(backend) = nothing
 
-"""The most replicas in one batch: past it, more replicas do not fill the device more."""
+# The launches of a batch, measured on gfx1151 (40 compute units; the tables are in
+# docs/design/research/v05/ensemble-multiwg). A lattice of at most `BATCH_GROUP_MAX` blocks
+# runs one workgroup per replica, with all the phases of an MCS in one launch, on one queue.
+# A larger lattice fills the device with one launch per phase, where several queues are
+# faster than one: on one queue, every replica waits for the others at each phase.
+const BATCH_GROUP_MAX = 1024
+"""The most queues that a batch of large lattices uses: HIP's default of hardware queues."""
+const BATCH_QUEUES = 4
+# The most replicas at once, and the most blocks × replicas at once: with one workgroup per
+# replica, and with one launch per phase on all the queues together. Past the second limit
+# (about 8 lattices of 1024², or 4 of 128³) each replica takes up to twice the time, also in
+# solo runs side by side.
 const BATCH_REPLICA_MAX = 512
-# The launch of a batch past one workgroup's blocks, measured on gfx1151 (40 compute units,
-# Graner–Glazier 256² to 1024², docs/design/research/v05/ensemble-multiwg):
-# - `BATCH_STRIDE_GROUP`: the workgroup that strides over the blocks. 1024 work items ran
-#   1.1–1.6× as fast as 640 and up to 2.3× as fast as 256.
-# - `BATCH_STRIDE_REPLICAS`: with fewer replicas than this, one workgroup per replica
-#   leaves compute units idle, and one launch per phase is faster (3.7× at 128³ with 4).
-# - `BATCH_ITEMS_MAX`, `BATCH_STRIDE_ITEMS_MAX`: the most blocks × replicas in one batch,
-#   per phase and strided. Past it a batch is slower per trajectory, not only larger.
-const BATCH_STRIDE_GROUP = 1024
-const BATCH_STRIDE_REPLICAS = 16
-const BATCH_ITEMS_MAX = 2^17
-const BATCH_STRIDE_ITEMS_MAX = 2^18
-_batch_strides(blocks, R) = blocks <= BATCH_STRIDE_GROUP || R >= BATCH_STRIDE_REPLICAS
-# the most replicas of `blocks` blocks (0: a fused MCS); `serial`: with the serial pass
-function _batch_items_max(blocks::Int, serial::Bool)
-    n = fld(BATCH_STRIDE_ITEMS_MAX, max(blocks, 1))
-    !serial && _batch_strides(blocks, n) && return n
-    return fld(BATCH_ITEMS_MAX, max(blocks, 1))
-end
-# The most blocks of a lattice that `solve` batches by itself when its MCS does not fuse,
-# with fewer than `BATCH_STRIDE_REPLICAS` replicas and with more. A phase of more blocks
-# nearly fills the device in one run, and runs that overlap on several queues do not wait
-# for each other's phases. On gfx1151 (2026-12-25) `EnsembleThreads()` took 1.0 times the
-# time of a batch of 4 at 4096 blocks and 0.94 at 5184; 1.17 and 1.24 times that of 16 and
-# 64 at 5184 blocks, and 0.91 and 0.69 at 9216.
-const BATCH_AUTO_BLOCKS = 3200
-const BATCH_AUTO_STRIDE_BLOCKS = 5200
-_batch_auto_blocks(R) =
-    R >= BATCH_STRIDE_REPLICAS ? BATCH_AUTO_STRIDE_BLOCKS : BATCH_AUTO_BLOCKS
-# The same limits of a model with a heavy phase or a lifecycle (`_BatchTrait`). On gfx1151
-# `EnsembleThreads()` took 1.3 to 6 times the time of a batch of 16 or 64 on lattices of 100²
-# to 256² (1024 blocks), and 0.85 to 1.35 times that of 4 or 8; no larger lattice was timed.
-const BATCH_AUTO_HEAVY_REPLICAS = 16
+const BATCH_GROUP_ITEMS_MAX = 2^18
+const BATCH_PHASE_ITEMS_MAX = 2^17
+# When `solve` batches by itself: with at least 2 replicas of a lattice that runs in one
+# workgroup, and with at least `BATCH_AUTO_REPLICAS` of a larger one, up to the largest
+# lattice of which a replica per queue fits the limit above. A model with a heavy phase or a
+# lifecycle (`_BatchTrait`) needs `BATCH_AUTO_REPLICAS` on every lattice, of at most
+# `BATCH_AUTO_HEAVY_BLOCKS`, the largest that was timed.
+const BATCH_AUTO_REPLICAS = 16
+const BATCH_AUTO_BLOCKS = BATCH_PHASE_ITEMS_MAX ÷ BATCH_QUEUES
 const BATCH_AUTO_HEAVY_BLOCKS = 1024
 # the most MCS of a pure sweep in one launch, and the most attempts per replica in it (a
 # short launch). Several MCS in one launch save 1–4 % and most of the host's launches.
@@ -178,24 +163,33 @@ const BATCH_FUSE_MAX = 64
 const BATCH_LAUNCH_SITES = 2^22
 
 """
-    _batch_replica_max(free, S, cap, blocks = 0, cells = 0, serial = false) -> Int
+    _batch_plan(R, blocks; serial = false, cells = 0, S = 0, free = nothing, cap = 0,
+                queues = 1) -> (n, q)
 
-The most replicas of `S` bytes each in one batch: `cap` when it is positive, else
-`BATCH_REPLICA_MAX` and `_batch_items_max` for `blocks` per replica (0 for a fused MCS) and
-a model with the `serial` pass; and at most half of the `free` device memory
-(when it is known) in the arena. At least one. A launch over the `blocks` or the `cells`
-of every replica keeps its work items in 32 bits.
+How the next batches run `R` trajectories of `blocks` blocks: the next `n` of them at once,
+in `q` batches of a queue each. The rounds that `R` needs have equal sizes, up to one
+trajectory. A round holds:
+- at most `BATCH_GROUP_ITEMS_MAX` blocks with one workgroup per replica, on one queue, or
+  `BATCH_PHASE_ITEMS_MAX` with one launch per phase (a larger lattice, or a model with the
+  `serial` pass); a larger lattice uses at most `queues` queues;
+- at most `BATCH_REPLICA_MAX` replicas, and `cap` when it is positive;
+- at most half of the `free` device memory (when it is known) in records of `S` bytes;
+- at most `typemax(Int32)` blocks and `cells`: a launch counts its work items in 32 bits.
 """
-function _batch_replica_max(
-        free, S::Integer, cap::Integer, blocks::Integer = 0, cells::Integer = 0,
-        serial::Bool = false
+function _batch_plan(
+        R::Int, blocks::Int; serial::Bool = false, cells::Int = 0, S::Int = 0,
+        free = nothing, cap::Int = 0, queues::Int = 1
     )
-    n = cap > 0 ? Int(cap) :
-        min(BATCH_REPLICA_MAX, _batch_items_max(Int(blocks), serial))
-    free === nothing || (n = min(n, fld(Int(free) ÷ 2, max(Int(S), 1))))
-    n = min(n, fld(Int(typemax(Int32)), max(Int(blocks), Int(cells), 1)))
-    return max(n, 1)
+    group = blocks <= BATCH_GROUP_MAX && !serial
+    items = group ? BATCH_GROUP_ITEMS_MAX : BATCH_PHASE_ITEMS_MAX
+    most = min(BATCH_REPLICA_MAX, fld(items, blocks), fld(typemax(Int32), max(blocks, cells)))
+    cap > 0 && (most = min(most, cap))
+    free === nothing || (most = min(most, fld(Int(free) ÷ 2, max(S, 1))))
+    n = cld(R, cld(R, max(most, 1)))
+    return n, blocks <= BATCH_GROUP_MAX ? 1 : min(queues, n)
 end
+# the queues of a solve: a task of its own drives each
+_batch_queues() = min(BATCH_QUEUES, Threads.nthreads())
 
 # The size of an element of `T` in an array (its stride)
 _esize(::Type{T}) where {T} = Base.aligned_sizeof(T)
@@ -311,11 +305,13 @@ end
     EnsembleBatched(; fallback = false, observe = (;), every = 1, stop = nothing)
 
 A SciML ensemble algorithm that runs the trajectories of a `CheckerboardCPM` ensemble on a
-device as one batch. The sweeps of all trajectories share one launch: one workgroup per
-trajectory runs every phase of an MCS, and of several MCS when nothing else runs between
-them. With fewer than `$(BATCH_STRIDE_REPLICAS)` trajectories of a large lattice (more than
-`$(BATCH_STRIDE_GROUP)` blocks), each checkerboard phase is one launch for all of them. So
-is each other phase that batches. Their states live in one device buffer.
+device as one batch: the trajectories share the launches of their sweeps, phases and
+lifecycles, and their states live in one device buffer. On a lattice of at most
+`$(BATCH_GROUP_MAX)` blocks (256² at the default `region` and `parts`), one launch runs a
+whole MCS of all the trajectories, or several MCS when nothing else runs between them. On a
+larger lattice, each checkerboard phase is one launch, and up to `$(BATCH_QUEUES)` batches
+run at once, each on its own device queue in a Julia task. Start Julia with at least
+`$(BATCH_QUEUES)` threads for them.
 
 A batch needs:
 - a device backend with batch support (ROCm; Metal and CUDA untested);
@@ -334,20 +330,19 @@ run slower in a batch than with `EnsembleThreads()`.
 the whole MCS order batches, on ROCm (Metal and CUDA are untested and need an explicit
 `EnsembleBatched()`), without a callback, and within these limits (the lattice sizes are
 those of the default `region` and `parts`):
-- only sweeps and site, cell, model, copy and history phases: at least 2 trajectories and at
-  most `$(BATCH_AUTO_BLOCKS)` blocks (about 450²), or `$(BATCH_AUTO_STRIDE_BLOCKS)` (about
-  576²) with at least `$(BATCH_STRIDE_REPLICAS)` trajectories;
-- also a lifecycle, a conversion pass, explicit fields or a cell reduction: at least
-  `$(BATCH_AUTO_HEAVY_REPLICAS)` trajectories and at most `$(BATCH_AUTO_HEAVY_BLOCKS)` blocks
-  (256²).
+- at least 2 trajectories of at most `$(BATCH_GROUP_MAX)` blocks (256²), or
+  `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
+- with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least
+  `$(BATCH_AUTO_REPLICAS)` trajectories of at most `$(BATCH_AUTO_HEAVY_BLOCKS)` blocks.
 Every other ensemble runs with `EnsembleThreads()`. An explicit `EnsembleBatched()` batches any
 model that can batch, also where it measured slower than `EnsembleThreads()`.
 
-A batch holds at most `$(BATCH_REPLICA_MAX)` trajectories, at most as many as half of the
-free device memory holds (ROCm), and past one workgroup at most as many as make
-`$(BATCH_STRIDE_ITEMS_MAX)` blocks together (more run slower, not faster). A larger set of
-trajectories (SciMLBase's `batch_size`) runs as consecutive batches, in order;
-`output_func`, `reduction` and `batch_size` see the trajectories as without the split.
+At most `$(BATCH_REPLICA_MAX)` trajectories run at once, at most as many as half of the
+free device memory holds (ROCm), and at most as many as make `$(BATCH_GROUP_ITEMS_MAX)` blocks
+together, or `$(BATCH_PHASE_ITEMS_MAX)` with one launch per phase (more run slower, not
+faster). A larger set of trajectories (SciMLBase's `batch_size`) runs in consecutive rounds
+of equal size, in order; `output_func`, `reduction` and `batch_size` see the trajectories as
+without the split.
 
 A trajectory that ends early (the stop rule, a failed status, `maxiters`) leaves the batch,
 and the others run on in it.
@@ -407,26 +402,18 @@ function EnsembleBatched(fallback::Bool, auto::Bool, cap::Integer)
 end
 
 """
-How a phase runs in a batch, for a package's own phase types: `:replica` (once per replica,
-on its own arrays) or `:refuse` (no batch: the phase runs on the host). `_batch_trait` reads
-it. PottsDynamics 0.5 adds methods, so the name stays while CorePotts supports that release.
-"""
-_batch_phase_kind(ph) = :replica
-_batch_phase_kind(::HostPhase) = :refuse
-
-"""
-    _BatchTrait(kind, cost, polls, name)
+    _BatchTrait(x, kind; cost = 2, polls = kind !== :batched)
 
 How a batch runs a phase, a lifecycle or an entry of the MCS order (`_batch_trait`):
 - `kind`: `:batched` (one launch for every replica), `:replica` (once per replica, on its
   own arrays) or `:refuse` (no batch: it runs on the host);
 - `cost`: 0 for nothing but the sweep (MCS of only these can share a launch), 1 for a phase
   that costs little beside it, 2 for a heavy one, which the default ensemble batches only
-  within narrower limits (`_auto_limits`);
+  within narrower limits (`_auto_replicas`);
 - `polls`: whether it takes its replicas from the host's list (`running`) and not from the
   device's `slots`. It then does not see that the stop rule ended a replica on the device,
   so the host reads the rule's result at each sample (`_batch_reads`);
-- `name`: the type that decides `kind`, for the messages.
+- `name`: the type of `x`, the one that decides `kind`, for the messages.
 """
 struct _BatchTrait
     kind::Symbol
@@ -434,26 +421,30 @@ struct _BatchTrait
     polls::Bool
     name::Symbol
 end
-_batched(x, cost; polls = false) = _BatchTrait(:batched, cost, polls, nameof(typeof(x)))
+function _BatchTrait(x, kind::Symbol; cost = 2, polls = kind !== :batched)
+    return _BatchTrait(kind, cost, polls, nameof(typeof(x)))
+end
 const _SWEEP_ONLY = _BatchTrait(:batched, 0, false, :SweepPhase)
 
 """
     _batch_trait(x) -> _BatchTrait
 
 The trait of a phase or a lifecycle by its type, or of an entry of a batch's order. A new
-type is heavy and runs once per replica until it has a method.
+type is heavy and runs once per replica until it has a method: a package adds methods for
+its own phase types.
 """
-_batch_trait(x) = _BatchTrait(_batch_phase_kind(x), 2, true, nameof(typeof(x)))
+_batch_trait(x) = _BatchTrait(x, :replica)
+_batch_trait(x::HostPhase) = _BatchTrait(x, :refuse)
 _batch_trait(::Union{Nothing, SweepPhase}) = _SWEEP_ONLY
 _batch_trait(x::Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}) =
-    _batched(x, 1)
-_batch_trait(x::Union{HistoryFill, CellReduce, ContactPhase}) = _batched(x, 2)
+    _BatchTrait(x, :batched; cost = 1)
+_batch_trait(x::Union{HistoryFill, CellReduce, ContactPhase}) = _BatchTrait(x, :batched)
 
 """A phase that a batch runs once per replica, since these replicas cannot batch it."""
 struct _ReplicaPhase{P}
     phase::P
 end
-_batch_trait(x::_ReplicaPhase) = _BatchTrait(:replica, 2, true, nameof(typeof(x.phase)))
+_batch_trait(x::_ReplicaPhase) = _BatchTrait(x.phase, :replica)
 
 # the trait of two phases that both run: the kind that batches less, the higher cost
 _kind_rank(k::Symbol) = k === :batched ? 1 : k === :replica ? 2 : 3
@@ -499,18 +490,17 @@ function _auto_order_refusal(f)
 end
 
 """
-    _auto_limits(f) -> (; replicas, blocks)
+    _auto_replicas(f, blocks = 0) -> Int
 
-The limits of the default ensemble for the model `f`: the fewest trajectories, and the
-function `blocks(R)`, the most blocks of a lattice with R trajectories.
+The fewest trajectories of `blocks` blocks of the model `f` that the default ensemble
+batches: `typemax(Int)` for a lattice that it never batches.
 """
-function _auto_limits(f)
-    heavy = _order_trait(f.phases.mcs, f.lifecycle).cost > 1
-    heavy || return (; replicas = 2, blocks = _batch_auto_blocks)
-    return (;
-        replicas = BATCH_AUTO_HEAVY_REPLICAS,
-        blocks = R -> R >= BATCH_AUTO_HEAVY_REPLICAS ? BATCH_AUTO_HEAVY_BLOCKS : 0,
-    )
+function _auto_replicas(f, blocks::Int = 0)
+    if _order_trait(f.phases.mcs, f.lifecycle).cost > 1
+        return blocks <= BATCH_AUTO_HEAVY_BLOCKS ? BATCH_AUTO_REPLICAS : typemax(Int)
+    end
+    blocks <= BATCH_GROUP_MAX && return 2
+    return blocks <= BATCH_AUTO_BLOCKS ? BATCH_AUTO_REPLICAS : typemax(Int)
 end
 
 # the reason an integrator (the sizing run's) prevents a batch, or `nothing`
@@ -525,11 +515,11 @@ end
 """
 The ensemble that `solve(ens, alg; backend)` runs without an ensemble algorithm: a
 batch (`EnsembleBatched` with `fallback` and `auto`) for a `CheckerboardCPM` ensemble of
-at least two trajectories (16 of a heavy model, `_auto_limits`) on a device whose batches are tested
+enough trajectories (`_auto_replicas`) on a device whose batches are tested
 (`_auto_batched_supported`), without callbacks, and whose whole MCS order batches
 (`_auto_order_refusal`); `EnsembleThreads()` otherwise. In a batch, `auto` also needs the
-phases to run as batched launches (`_EnsembleBatch.phases`) and at most
-`_auto_limits(f).blocks(R)` blocks, else it falls back.
+phases to run as batched launches (`_EnsembleBatch.whole`) and enough trajectories for the
+lattice, else it falls back.
 """
 function _default_ensemble(prob, alg, backend, kw::NamedTuple)
     alg isa CheckerboardCPM || return EnsembleThreads()
@@ -540,7 +530,7 @@ function _default_ensemble(prob, alg, backend, kw::NamedTuple)
     p isa PottsProblem || return EnsembleThreads()
     _batch_kwargs_refusal(p.kwargs) === nothing || return EnsembleThreads()
     _auto_order_refusal(p.f) === nothing || return EnsembleThreads()
-    get(kw, :trajectories, 1) >= _auto_limits(p.f).replicas || return EnsembleThreads()
+    get(kw, :trajectories, 1) >= _auto_replicas(p.f) || return EnsembleThreads()
     return EnsembleBatched(true, true, 0)
 end
 
@@ -636,11 +626,10 @@ _nrunning(B::_EnsembleBatch) = length(B.running)
 The batch of the problems `probs` (or of the first of the `R` problems `next(k)` returns,
 with its extra `init` keywords: `next(k) = (prob_k, kw_k)`, called once for each `k` in
 order), each initialized with `init(prob, alg; backend, kwargs...)`. The batch holds the
-first `_batch_replica_max(free, S, cap)` of them (S the record size, `free` the free
-device memory), all `R` when they fit. Throws a `_BatchIneligible` that names the reason
-when they cannot batch; with `whole`, also when a phase of the MCS order would run once
-per trajectory (`_auto_order_refusal`, `_EnsembleBatch.phases`) or the MCS does not fuse
-and the lattice has more than `_auto_limits(f).blocks(R)` blocks.
+first of them that one round holds (`_batch_plan`), all `R` when they fit. Throws a
+`_BatchIneligible` that names the reason when they cannot batch; with `whole`, also when a
+phase of the MCS order would run once per trajectory (`_auto_order_refusal`,
+`_EnsembleBatch.whole`) or `R` is too small for the lattice (`_auto_replicas`).
 
 `group` and `fuse` are the tests' and probes' choice of the launch: the workgroup of a
 whole MCS (0: one launch per phase, -1: `_batch_group`) and the most MCS in one launch (0:
@@ -649,10 +638,22 @@ whole MCS (0: one launch per phase, -1: `_batch_group`) and the most MCS in one 
 function _batch_build(probs::AbstractVector, alg; backend = CPU(), kwargs...)
     return _batch_build(k -> (probs[k], (;)), length(probs), alg; backend, kwargs...)
 end
-function _batch_build(
-        next::F, R::Int, alg; backend = CPU(), whole::Bool = false, cap::Int = 0,
-        group::Int = -1, fuse::Int = 0, observe = (;), every::Int = 1, stop = nothing,
-        kwargs...
+function _batch_build(next::F, R::Int, alg; kwargs...) where {F}
+    return only(_batch_builds(next, R, alg; queues = 1, kwargs...))
+end
+
+"""
+    _batch_builds(next, R, alg; queues, kwargs...) -> Vector{<:_EnsembleBatch}
+
+The batches of the next trajectories, to run at once on a queue each (`_batch_plan` chooses
+how many trajectories, in how many batches of at most `queues`). Each batch has its own
+arena: a buffer belongs to one queue at a time, and another queue's launch waits for it. The
+other arguments are those of `_batch_build`.
+"""
+function _batch_builds(
+        next::F, R::Int, alg; queues::Int, backend = CPU(), whole::Bool = false,
+        cap::Int = 0, group::Int = -1, fuse::Int = 0, observe = (;), every::Int = 1,
+        stop = nothing, kwargs...
     ) where {F}
     R >= 1 || throw(ArgumentError("a batch needs at least one trajectory"))
     (r = _batch_backend_refusal(backend)) === nothing || throw(_BatchIneligible(r))
@@ -671,32 +672,44 @@ function _batch_build(
     (r = _batch_integ_refusal(sizing)) === nothing || throw(_BatchIneligible(r))
     S = _arena_record(plan)
     nb = nblocks(sizing.cache.layout)
-    whole && nb > _auto_limits(prob1.f).blocks(R) && throw(
+    whole && R < _auto_replicas(prob1.f, nb) && throw(
         _BatchIneligible("runs of $nb blocks are faster side by side than in a batch")
     )
     free = _device_free_memory(backend)
-    items = sizing.cache.group > 0 ? 0 : nb
     serial = _serial_pass(sizing.cache.serial, sizing.cache.args.f)
-    R = min(R, _batch_replica_max(free, S, cap, items, ncells(sizing.state), serial))
-    arena = KernelAbstractions.zeros(backend, UInt8, R * S)
-    rec(k) = _ArenaAlloc(arena, (k - 1) * S, S)
-    ig1 = _arena_init(prob1, alg, rec(1); kw..., kw1..., backend)
-    integs = [ig1]
-    for k in 2:R
-        q, kwk = next(k)
-        ig = _arena_init(q, alg, rec(k); kw..., kwk..., backend)
-        ig isa typeof(ig1) || throw(
-            _BatchIneligible("trajectory $k's run has other types than the first's")
+    n, q = _batch_plan(
+        R, nb; serial, cells = ncells(sizing.state), S, free, cap, queues
+    )
+    integs = nothing
+    Bs = map(1:q) do j
+        part = _even_part(n, q, j)
+        arena = KernelAbstractions.zeros(backend, UInt8, length(part) * S)
+        igs = map(enumerate(part)) do (i, k)
+            p, kwk = k == 1 ? (prob1, kw1) : next(k)
+            _arena_init(p, alg, _ArenaAlloc(arena, (i - 1) * S, S); kw..., kwk..., backend)
+        end
+        integs === nothing && (integs = Vector{typeof(first(igs))}())
+        for (i, ig) in enumerate(igs)
+            ig isa eltype(integs) || throw(
+                _BatchIneligible(
+                    "trajectory $(part[i])'s run has other types than the first's"
+                )
+            )
+        end
+        _batch_check(
+            convert(typeof(integs), igs), arena, S, backend;
+            group, fuse, observe, every, stop
         )
-        push!(integs, ig)
     end
-    B = _batch_check(integs, arena, S, backend; group, fuse, observe, every, stop)
-    whole && !B.whole && throw(
+    whole && !all(B -> B.whole, Bs) && throw(
         _BatchIneligible("the phases run once per trajectory (their context holds arrays \
             outside the arena)")
     )
-    return B
+    return Bs
 end
+
+# part `j` of `q` of `1:n`, their lengths equal or one apart
+_even_part(n, q, j) = ((j - 1) * n ÷ q + 1):(j * n ÷ q)
 
 # `init` with its arrays in the record `a`: the state, the mask and the sweep's arrays by
 # the argument, and the scratch of a phase or a lifecycle that allocates it with
@@ -774,11 +787,11 @@ function _batch_check(
     pure = trait.cost == 0
     whole = trait.kind === :batched && (phases || pure)
     polls = trait.polls || !whole
-    mcs! = batched_mcs_kernel!(backend)
+    mcs! = c1.fused
     a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
     group > 0 && _serial_pass(c1.serial, c1.args.f) &&
         throw(ArgumentError("a model with the serial pass runs one launch per phase"))
-    G = group >= 0 ? group : _batch_group(backend, mcs!, c1, a, R)
+    G = group >= 0 ? group : _batch_group(backend, c1, a)
     K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
@@ -938,6 +951,7 @@ end
 # the replica at launch position g, or 0 (its trajectory ended)
 # bounds: g ≤ the launch's replicas = length(running) ≤ length(slots) = R
 @inline _run_slot(slots, g) = Int(@inbounds slots[g])
+@inline _run_slot(::Nothing, g) = 1            # a solo run
 
 """Add `n` launches to the statistics of each running replica."""
 function _count_launches!(B::_EnsembleBatch, n::Integer)
@@ -968,16 +982,14 @@ end
 # One launch of a batch: its workgroup, its MCS, its arguments
 
 # The workgroup of a batch's MCS in one launch, or 0 for one launch per phase. A lattice
-# that fuses in a solo run keeps the solo workgroup when the batched kernel holds it. A
-# larger one runs its blocks `BATCH_STRIDE_GROUP` at a time in one workgroup per replica
-# when there are enough replicas for the device (`_batch_strides`).
-function _batch_group(backend, mcs!, c::CheckerboardCache, a, R)
+# that fuses in a solo run keeps the solo workgroup when the batched kernel holds it. One of
+# up to `BATCH_GROUP_MAX` blocks strides over them in the largest workgroup that it holds.
+function _batch_group(backend, c::CheckerboardCache, a)
     # the serial pass (whole-cell connectivity) is a launch after each phase
     _serial_pass(c.serial, c.args.f) && return 0
-    G = c.group
-    G > 0 && _max_group(backend, mcs!, G, a) >= G && return G
-    _batch_strides(nblocks(c.layout), R) || return 0
-    return min(BATCH_STRIDE_GROUP, _max_group(backend, mcs!, BATCH_STRIDE_GROUP, a))
+    nblocks(c.layout) <= BATCH_GROUP_MAX || return 0
+    G = c.group > 0 ? c.group : BATCH_GROUP_MAX
+    return min(G, _max_group(backend, c.fused, G, a))
 end
 
 # the most MCS of a pure sweep in one launch: about `BATCH_LAUNCH_SITES` attempts per
@@ -1451,18 +1463,21 @@ end
 # A batch's run
 
 """
-    _batch_solve!(B::_EnsembleBatch) -> Vector{PottsSolution}
+    _batch_solve!(B::_EnsembleBatch, abort = nothing) -> Vector{PottsSolution}
 
 Run the batch to its end, then end each trajectory's run as `solve!` does. A trajectory
 that ends early (the stop rule, a failed status, `maxiters`) leaves the batch, and the
-others run on in it.
+others run on in it. When the flag `abort` is set (a batch beside this one failed), the run
+stops at the next launch and returns no solution.
 """
-function _batch_solve!(B::_EnsembleBatch)
+function _batch_solve!(B::_EnsembleBatch, abort = nothing)
+    aborted() = abort !== nothing && abort[]
     integs = B.integs
     kerr = nothing
     try
         _drop_ended!(B)
-        while _nrunning(B) > 0 && _batch_mcs(B) < _final_stop(integs[first(B.running)])
+        while _nrunning(B) > 0 && !aborted() &&
+                _batch_mcs(B) < _final_stop(integs[first(B.running)])
             _bstep!(B, _fuse_count(B))
         end
     catch err
@@ -1471,11 +1486,37 @@ function _batch_solve!(B::_EnsembleBatch)
         kerr === nothing && rethrow()
     end
     kerr === nothing || throw(kerr)
+    aborted() && return PottsSolution[]
     observed = _batch_observed(B.observer, integs)
     # every trajectory at its end: only the end of each run is left
     return map(eachindex(integs)) do r
         _with_observables(solve!(integs[r]), observed(r))
     end
+end
+
+"""
+    _batch_solve!(Bs::Vector) -> Vector{PottsSolution}
+
+Run the batches `Bs` at once, each in a task and so on a queue of its own, and return their
+solutions in order. A failure stops the others at their next launch. It is thrown when all
+of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too.
+"""
+function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
+    length(Bs) == 1 && return _batch_solve!(only(Bs))
+    # the arrays that `init` filled on this task's queue are complete before another queue
+    # reads them: the launch arguments hold plain pointers, which no queue waits for
+    KernelAbstractions.synchronize(first(first(Bs).integs).backend)
+    abort = Threads.Atomic{Bool}(false)
+    tasks = map(Bs) do B
+        Threads.@spawn try
+            _batch_solve!(B, abort)
+        catch
+            abort[] = true
+            rethrow()
+        end
+    end
+    foreach(t -> wait(t; throw = false), tasks)
+    return reduce(vcat, map(fetch, tasks))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1506,8 +1547,8 @@ function _output(prob, sol, ctx)
     return (x, false)
 end
 
-# The trajectories `II` as consecutive batches of at most `_batch_replica_max` replicas, in
-# order (or, past a refusal, as `EnsembleThreads()` with `fallback = true`); the outputs
+# The trajectories `II` in consecutive rounds of one batch, or of several at once
+# (`_batch_plan`), in order (or, past a refusal, as `EnsembleThreads()` with `fallback = true`); the outputs
 # of `output_func`, a requested rerun as a solo run.
 function SciMLBase.solve_batch(
         prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
@@ -1538,10 +1579,10 @@ function SciMLBase.solve_batch(
     outs = Vector{Any}(undef, R)
     lo = 1
     while lo <= R
-        B = try
-            _batch_build(
-                k -> next(lo + k - 1), R - lo + 1, alg; kw..., whole = ens.auto,
-                cap = ens.cap, ens.observe, ens.every, ens.stop
+        Bs = try
+            _batch_builds(
+                k -> next(lo + k - 1), R - lo + 1, alg; kw..., whole = ens.auto && lo == 1,
+                cap = ens.cap, queues = _batch_queues(), ens.observe, ens.every, ens.stop
             )
         catch err
             err isa _BatchIneligible || rethrow()
@@ -1560,12 +1601,13 @@ function SciMLBase.solve_batch(
             outs[lo:R] .= rest
             break
         end
-        n = length(B.integs)
-        hi = lo + n - 1
+        ns = [length(B.integs) for B in Bs]
+        hi = lo + sum(ns) - 1
         snaps[hi] = _rng_snapshot(ctxs[hi].rng)
-        @debug "EnsembleBatched: $n replicas, one launch per \
+        B = first(Bs)
+        @debug "EnsembleBatched: $(join(ns, " + ")) replicas, one launch per \
             $(B.G > 0 ? "$(B.fuse) MCS" : "checkerboard phase")"
-        sols = _batch_solve!(B)
+        sols = _batch_solve!(Bs)
         for k in lo:hi
             sol = sols[k - lo + 1]
             outs[k] = _batch_output(prob, alg, ens, sol, ctxs[k], snaps[k], mode, kw)

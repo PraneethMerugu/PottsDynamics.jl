@@ -1,5 +1,5 @@
 # Batched device ensembles (`EnsembleBatched`, D-408): R replicas of a fused MCS
-# (`batched_mcs_kernel!`) in one launch of R workgroups, each workgroup over all the blocks
+# (`fused_mcs_kernel!`) in one launch of R workgroups, each workgroup over all the blocks
 # of its replica, for one or several MCS, or in one launch per phase
 # (`batched_phase_kernel!`), their state in one arena, and the batched site, cell, model,
 # copy and history phases. A model whose copies read nothing another work item writes (no
@@ -103,6 +103,18 @@
             @test B.kargs.ps !== nothing
             acc = [ig.stats.committed for ig in B.integs]
             @test acc[end] > acc[1]
+        end
+
+        @testset "a state of more than 31 cell columns" begin
+            cols = NamedTuple{ntuple(i -> Symbol(:x, i), 40)}(
+                ntuple(_ -> zeros(Float32, n), 40)
+            )
+            free = PottsProblem(
+                gg, initial_state(σ, kinds; cell = cols), lat, (0, 100), pf(0.0f0); seed = 2
+            )
+            for group in (0, -1)
+                compare([rep(free, r) for r in 1:2]; nmcs = 5, group)
+            end
         end
 
         @testset "a frozen mask is sliced per replica" begin
@@ -387,10 +399,10 @@ end
         @test same(auto)
         @test same(solve(e, alg, EnsembleBatched(); kw...))
         @test same(solve(e, alg, EnsembleBatched(); kw..., batch_size = 8))
-        # batches of at most 5 replicas (the private cap), in order: 5, 5, 5 and 1, and
-        # within SciMLBase batches of 8: 5 and 3 twice
+        # rounds of at most 5 replicas (the private cap), in order: four of 4, and within
+        # SciMLBase batches of 8: 4 and 4 twice
         capped = CP.EnsembleBatched(false, false, 5)
-        rec5 = (:debug, r"EnsembleBatched: 5 replicas")
+        rec5 = (:debug, r"EnsembleBatched: 4 replicas")
         c5 = @test_logs rec5 min_level = dbg match_mode = :any solve(e, alg, capped; kw...)
         @test same(c5)
         @test same(solve(e, alg, capped; kw..., batch_size = 8))
@@ -425,26 +437,45 @@ end
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # 9216 blocks: the default runs EnsembleThreads, an explicit batch runs, in batches
-        # of at most BATCH_STRIDE_ITEMS_MAX blocks × replicas (28), the rest per phase
+        # 9216 blocks: rounds of 11 trajectories, one launch per phase, in several batches at
+        # once when Julia has the threads. The default batches from 16 trajectories.
         lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
             gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
         )
         nosave = (; backend, save_start = false, save_everystep = false)
-        lprobs = [remake(large; replica = UInt32(r)) for r in 1:33]
         @test_throws CP._BatchIneligible CP._batch_build(
-            lprobs, alg; nosave..., whole = true
+            [remake(large; replica = UInt32(r)) for r in 1:15], alg; nosave..., whole = true
         )
         le = EnsembleProblem(large; output_func = out)
-        recs = (
-            (:debug, r"EnsembleBatched: 28 replicas, one launch per \d+ MCS"),
-            (:debug, r"EnsembleBatched: 5 replicas, one launch per checkerboard phase"),
+        q = CP._batch_queues()
+        ns = join([length(CP._even_part(11, q, j)) for j in 1:q], " + ")
+        recl = (:debug, "EnsembleBatched: $ns replicas, one launch per checkerboard phase")
+        lx = @test_logs recl recl recl min_level = dbg match_mode = :any solve(
+            le, alg; nosave..., trajectories = 33
         )
-        lx = @test_logs recs... min_level = dbg match_mode = :any solve(
-            le, alg, EnsembleBatched(); nosave..., trajectories = 33
+        @test lx.u == solve(le, alg, EnsembleThreads(); nosave..., trajectories = 33).u
+        # batches at once: a failure in one ends the others and reaches the caller
+        lp = [remake(large; replica = UInt32(r)) for r in 1:6]
+        Bs = CP._batch_builds(k -> (lp[k], (;)), 6, alg; queues = 3, nosave...)
+        @test [length(B.integs) for B in Bs] == [2, 2, 2]
+        @test allunique(pointer(B.arena) for B in Bs)
+        push!(Bs[2].attempts, 0)
+        empty!(Bs[2].integs)
+        @test_throws TaskFailedException CP._batch_solve!(Bs)
+        # a rerun of a trajectory with observables is a batch of one, with its stop rule
+        medium = CP.BatchObservable{Int32}(
+            (st, p, ctx, key, mcs, i) -> Int32(@inbounds(st.ownership[i]) == 0);
+            over = :sites
         )
-        @test lx.u == solve(le, alg; nosave..., trajectories = 33).u
+        stopped(v, p, mcs) = mcs >= 7
+        seen(sol, ctx) = ((sol.t, sol.observables, sol.retcode), ctx.repeat < 2)
+        eo = EnsembleProblem(free; output_func = seen)
+        ob = EnsembleBatched(; observe = (; medium), stop = stopped)
+        for (_, o, code) in solve(eo, alg, ob; backend, trajectories = 3).u
+            @test o.t == 1:7 && length(o.medium) == 7 && all(>(0), o.medium)
+            @test code == ReturnCode.Terminated
+        end
         # a capacity that a prob_func changes for one trajectory: the default falls back
         n = length(kinds)
         widen(q, ctx) = ctx.sim_id == 2 ?

@@ -79,24 +79,37 @@ end
         @test CP._arena_align(Float32) == 256 && CP._arena_align(Int64) == 256
         @test CP._arena_align(Twelve) == 768
         @test CP._esize(Twelve) == 12 && CP._esize(Float64) == 8
-        # the replicas of one batch: the cap, else BATCH_REPLICA_MAX, and half the free
-        # device memory when it is known; at least one
-        @test CP._batch_replica_max(nothing, 1000, 0) == CP.BATCH_REPLICA_MAX
-        @test CP._batch_replica_max(10_000, 1000, 0) == 5
-        @test CP._batch_replica_max(10_000, 1000, 3) == 3
-        @test CP._batch_replica_max(100, 1000, 0) == 1
-        # past one workgroup, at most BATCH_STRIDE_ITEMS_MAX blocks × replicas in a batch
-        # that strides, and BATCH_ITEMS_MAX in one that launches per phase (too few
-        # replicas fit, or the serial pass), unless `cap` says otherwise
-        @test CP._batch_replica_max(nothing, 1000, 0, 1024) == 256
-        @test CP._batch_replica_max(nothing, 1000, 0, 4096) == 64
-        @test CP._batch_replica_max(nothing, 1000, 0, 4096, 0, true) == 32
-        @test CP._batch_replica_max(nothing, 1000, 0, 32768) == 4
-        @test CP._batch_replica_max(nothing, 1000, 0, 2^20) == 1
-        @test CP._batch_replica_max(nothing, 1000, 300, 1024) == 300
-        @test CP._batch_replica_max(nothing, 1000, 500, 2^24) == 127
-        @test CP._batch_replica_max(nothing, 1000, 0, 0, 2^24) == 127
-        @test CP._batch_replica_max(2^30, 2^28, 0, 4096) == 2
+        # the rounds of an ensemble: `(n, q)`, n trajectories at once in q batches
+        plan(R, blocks; kw...) = CP._batch_plan(R, blocks; queues = 4, kw...)
+        # one workgroup per replica, on one queue: at most 512 replicas or 2^18 blocks
+        @test plan(64, 256) == (64, 1) && plan(600, 256) == (300, 1)
+        @test plan(256, 1024) == (256, 1) && plan(257, 1024) == (129, 1)
+        # one launch per phase: at most 2^17 blocks at once, on four queues, in equal rounds
+        @test plan(4, 1025) == (4, 4) && plan(3, 4096) == (3, 3)
+        @test plan(33, 9216) == (11, 4) && plan(10, 16384) == (5, 4)
+        @test plan(64, 32768) == (4, 4) && plan(5, 2^20) == (1, 1)
+        @test CP._batch_plan(10, 16384) == (5, 1)
+        # every round holds its limit, and the rounds differ by one trajectory at most
+        for blocks in (300, 1024, 1100, 9216, 16384), R in 1:130
+            left, sizes = R, Int[]
+            while left > 0
+                n, q = plan(left, blocks)
+                push!(sizes, n)
+                left -= n
+                @test 1 <= q <= n
+                @test n * blocks <= (blocks <= 1024 ? 2^18 : 2^17)
+                parts = [length(CP._even_part(n, q, j)) for j in 1:q]
+                @test sum(parts) == n && maximum(parts) - minimum(parts) <= 1
+            end
+            @test sum(sizes) == R && maximum(sizes) - minimum(sizes) <= 1
+        end
+        # the serial pass launches per phase on any lattice
+        @test plan(200, 1024; serial = true) == (100, 1)
+        # half the free device memory, the private cap, 32-bit work items; at least one
+        @test plan(10, 100; S = 1000, free = 10_000) == (5, 1)
+        @test plan(10, 100; S = 1000, free = 100) == (1, 1)
+        @test plan(16, 100; cap = 5) == (4, 1)
+        @test plan(200, 100; cells = 2^24) == (100, 1)
         @test CP._device_free_memory(cpu) === nothing
         @test !CP._arena_supported(cpu)
         # the sizing run: plain arrays, the record's offsets aligned per element type
@@ -234,11 +247,17 @@ end
         for q in (model(; lifecycle = lc), model(; phases = heavy))
             @test CP._auto_order_refusal(q.f) === nothing
             @test ddef(q, 15) isa EnsembleThreads && ddef(q, 16) isa EnsembleBatched
-            l = CP._auto_limits(q.f)
-            @test l.blocks(15) == 0 && l.blocks(16) == 1024
+            @test CP._auto_replicas(q.f, 1024) == 16
+            @test CP._auto_replicas(q.f, 1025) == typemax(Int)
         end
-        l = CP._auto_limits(model(; phases = batched).f)
-        @test l.replicas == 2 && l.blocks(2) == 3200 && l.blocks(16) == 5200
+        fewest(blocks) = CP._auto_replicas(model(; phases = batched).f, blocks)
+        @test fewest(1024) == 2 && fewest(1025) == fewest(32768) == 16
+        @test fewest(32769) == typemax(Int)
+        # two phases that both run: the kind that batches less, the higher cost
+        t = CP._order_trait(batched.mcs, lc)
+        @test t.kind === :batched && t.cost == 2 && t.polls
+        t = CP._order_trait((Repeat(2, ((site, host), SweepPhase())),), nothing)
+        @test t.kind === :refuse && t.name === :HostPhase
     end
 end
 
@@ -481,7 +500,9 @@ end
             for (G, K) in ((0, 1), (64, 8), (16, 8))
                 sols = CP._batch_solve!(host_batch(probs, alg; group = G, fuse = K))
                 for (q, sol, s) in zip(probs, sols, at)
-                    ref = solve1(q; save_start = false, save_end = false)
+                    ref = solve1(
+                        q; save_start = false, save_everystep = false, save_end = false
+                    )
                     @test sol.t == ref.t == s
                     @test [u.ownership for u in sol.u] == [u.ownership for u in ref.u]
                 end

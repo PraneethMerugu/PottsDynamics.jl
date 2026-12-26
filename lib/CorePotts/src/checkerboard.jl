@@ -359,56 +359,19 @@ function _fused_stay_args(a, q, off, r, key, mcs = a.mcs)
     )
 end
 
-# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup per replica (see
-# "Launches" in the file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the
-# k^N phase offsets), for a model without the serial pass. Work item i ≤ nblocks runs block
-# i's stay; the barrier after each phase makes its writes visible to the workgroup before
-# the next phase reads them. The loop around the barrier is uniform (its bounds are round
-# values), and the local index is read inside it, so no value lives across a barrier.
-# After the last phase the work items re-center the cells, `c`, `c + G`, … (G the
-# workgroup size).
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per run (see
+# "Launches" in the file header), for a model without the serial pass; `kN` is the k^N phase
+# offsets. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the
+# workgroup size; the blocks of a phase are independent). The barrier after each phase makes
+# its writes visible to the workgroup before the next phase reads them, and another follows
+# the re-centering. The bounds of the loops around the barriers are round values, and no
+# value lives across a barrier.
 #
-# Replicas (`EnsembleBatched`, ensembles.jl): workgroup r runs replica r, with the round
-# values `m` (the slice: `_NoSlice()` for one run, `_ArenaSlice` for a batch), `keys` (the
-# replicas' keys, or `nothing`: `a.key`) and `ps` (their parameters, or `nothing`: `a.p`).
-# The marker types choose the code at compile time: a solo run compiles to the kernel
-# without them.
+# A solo run has one workgroup of at least its blocks, and the round values `slots`, `keys`
+# and `ps` are `nothing` and `m` is `_NoSlice()`: these types choose the code at compile
+# time. In a batch (`EnsembleBatched`, ensembles.jl), workgroup g runs replica `slots[g]`, or
+# nothing when that is 0: a trajectory that ended leaves the batch (`_run_slot`).
 @kernel function fused_mcs_kernel!(a)
-    for q in (a.q0):(a.q1)
-        r = @index(Group, Linear)
-        i = @index(Local, Linear)
-        key = _rk(a.keys, a.key, r)
-        off = _drawn_offset(a.layout, key, a.mcs, q, a.kN)
-        if i <= nblocks(a.layout)
-            block_stay!(block_coords(a.layout, i), _fused_stay_args(a, q, off, r, key)...)
-        end
-        @synchronize
-    end
-    if _recenters(a.st.cell, a.ctx)
-        r = @index(Group, Linear)
-        cell = _rs(a.st.cell, r, a.m)
-        c = @index(Local, Linear)
-        G = prod(@groupsize())
-        # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
-        while c <= length(cell.volume)
-            _between_sweeps!(cell, a.ctx, c)
-            c += G
-        end
-    end
-end
-
-# The kernels of a batch (`EnsembleBatched`, ensembles.jl). The solo kernels above keep
-# their own code. In a batch, launch position g runs replica `slots[g]`, or nothing when
-# that is 0: a trajectory that ended leaves the batch (`_run_slot`).
-
-# `K` MCS after `mcs`, or one pass `q0:q1` of one, of a batch in one launch: workgroup g
-# runs replica `slots[g]`. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a
-# phase (G the workgroup size; the blocks of a phase are independent), so a lattice of more
-# blocks than a workgroup keeps one launch and its arrays stay with one compute unit. A
-# workgroup barrier follows each phase and each re-centering, and every MCS draws what a
-# solo run draws for it. The bounds of the loops around the barriers are round values, and
-# no value lives across a barrier.
-@kernel function batched_mcs_kernel!(a)
     for mcs in (a.mcs):(a.mcs + a.K - 1)
         for q in (a.q0):(a.q1)
             r = _run_slot(a.slots, @index(Group, Linear))
@@ -772,8 +735,8 @@ end
 # run, so no slice and the launch's own key and parameters
 function _fused_round(cache::CheckerboardCache{N}, p, mcs::Integer, q0, q1) where {N}
     return (;
-        p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N, m = _NoSlice(), keys = nothing,
-        ps = nothing,
+        p, mcs = Int(mcs), K = 1, q0, q1, kN = cache.layout.k^N, m = _NoSlice(),
+        slots = nothing, keys = nothing, ps = nothing,
     )
 end
 function _fused_mcs!(cache::CheckerboardCache, p, mcs::Integer, part::NTuple{2, Int})

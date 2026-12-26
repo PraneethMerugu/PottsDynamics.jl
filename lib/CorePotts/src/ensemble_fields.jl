@@ -6,9 +6,9 @@
 # read from the types, before a batch exists
 function _batch_trait(ph::FieldPhase)
     explicit = ph.alg isa Union{Problems.ExplicitEuler, Problems.ExplicitMap}
-    return explicit ? _batched(ph, 2) : _BatchTrait(:replica, 2, true, :FieldPhase)
+    return _BatchTrait(ph, explicit ? :batched : :replica)
 end
-_batch_trait(c::BatchedFieldCache) = _batched(c, 2)
+_batch_trait(c::BatchedFieldCache) = _BatchTrait(c, :batched)
 
 function _batch_phase(ph::FieldPhase, ros)
     igs = ros.integs

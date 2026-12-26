@@ -476,7 +476,7 @@ end
                 CP._bstep!(B)
                 CP._bstep!(B)
             end
-            batched = filter(k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir)
+            batched = filter(k -> occursin("gpu_fused_mcs_kernel!", first(k)), ir)
             @test !isempty(batched)
             for (sig, m) in batched
                 @test isempty(throw_exits(m))
@@ -511,7 +511,7 @@ end
         end
         for kernel in (
                 "gpu_batched_phase_kernel!", "gpu_batched_recenter_kernel!",
-                "gpu_batched_mcs_kernel!",
+                "gpu_fused_mcs_kernel!",
             )
             ks = filter(k -> occursin(kernel, first(k)), ir)
             @test !isempty(ks)
@@ -529,7 +529,7 @@ end
             CP._bstep!(B)
         end
         batched = filter(
-            k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir
+            k -> occursin("gpu_fused_mcs_kernel!", first(k)), ir
         )
         @test !isempty(batched)
         for (sig, m) in batched

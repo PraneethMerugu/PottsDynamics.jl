@@ -39,7 +39,7 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
         )
         p(r) = merge(prob.p, (; dies = 0.01f0 * r, divides = 0.04f0 * r))
         x = run(el_replicas(q, R, p), 12)
-        @test el_ok(x) && el_lifecycle(x.B).dev.ps !== nothing
+        @test el_ok(x) && el_lifecycle(x.B).ros.dev.ps !== nothing
         d = [ig.stats.lifecycle.divisions for ig in x.B.integs]
         @test d[end] > d[1]
     end

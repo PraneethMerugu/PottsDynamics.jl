@@ -33,7 +33,7 @@ end
 CorePotts._arena_supported(::ROCBackend) = true
 # tested: `solve` without an ensemble algorithm may batch on ROCm (`_default_ensemble`)
 CorePotts._auto_batched_supported(::ROCBackend) = true
-# the free device memory bounds the replicas of one batch (`_batch_replica_max`)
+# the free device memory bounds the replicas of one batch (`_batch_plan`)
 CorePotts._device_free_memory(::ROCBackend) = AMDGPU.info()[1]
 function CorePotts._arena_slice_array(
         arena::AMDGPU.ROCArray{UInt8, 1}, ::Type{T}, dims::Dims, off::Int

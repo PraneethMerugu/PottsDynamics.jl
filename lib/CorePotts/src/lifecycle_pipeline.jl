@@ -2323,7 +2323,7 @@ end
 struct BatchedLifecycle{B <: _PipelineBatch}
     pipes::B
 end
-_batch_trait(x::Union{Lifecycle, BatchedLifecycle}) = _batched(x, 2; polls = true)
+_batch_trait(x::Union{Lifecycle, BatchedLifecycle}) = _BatchTrait(x, :batched; polls = true)
 function _batch_lifecycle(::Lifecycle, ros)
     foreach(ig -> sync_launch!(ig.lcache.device, _lc_objects(ig)), ros.integs)
     P = _pipeline_batch(ig -> ig.lcache.device, ros)

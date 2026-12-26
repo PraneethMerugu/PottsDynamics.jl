@@ -247,8 +247,8 @@ end
     foreach(_ -> CP._bstep!(B), 1:3)
     @test isempty(filter(ours, check_allocs(CP._brun_lifecycle!, (typeof(P),))))
     warm(ig) = @allocated CP.sync_launch!(ig.lcache.device, CP._lc_objects(ig))
-    warm(P.integs[1])
-    @test warm(P.integs[1]) == 0
+    warm(P.ros.integs[1])
+    @test warm(P.ros.integs[1]) == 0
     cv = CP_convert_pipeline.cv_problem(Xoshiro(82), lat; n = 24, spare = 6)
     C = el_batch(el_replicas(cv, 4), CheckerboardCPM(), CP.CPU())
     b = only(ph for e in C.order if e isa Tuple for ph in e)
@@ -256,10 +256,10 @@ end
     foreach(_ -> CP._bstep!(C), 1:3)
     types = typeof.((b.pipes, b.pass))
     @test isempty(filter(ours, check_allocs(CP._brun_convert!, types)))
-    D = CP._cv_pipeline(b.pipes.integs[1].ctx, Val(:cvpass))
+    D = CP._cv_pipeline(b.pipes.ros.integs[1].ctx, Val(:cvpass))
     warm(D, pass, ig) = @allocated CP.sync_launch!(D, pass, CP._cv_objects(ig))
-    warm(D, b.pass, b.pipes.integs[1])
-    @test warm(D, b.pass, b.pipes.integs[1]) == 0
+    warm(D, b.pass, b.pipes.ros.integs[1])
+    @test warm(D, b.pass, b.pipes.ros.integs[1]) == 0
 end
 
 @testitem "batched lifecycle and conversion: a warm MCS allocates nothing on the \
@@ -274,7 +274,7 @@ end
             Xoshiro(81), lat; n = 24, spare = 6, r = (0.03, 0.2, 0.05, 0.05), T = Float32
         )
         n, B = el_step_bytes(lc, backend)
-        @test n == 0 && el_lifecycle(B).n == 4
+        @test n == 0 && length(el_lifecycle(B).ros.running) == 4
         cv = CP_convert_pipeline.cv_problem(
             Xoshiro(82), lat; n = 24, spare = 6, T = Float32
         )

@@ -994,7 +994,7 @@ struct BatchedConvert{P <: ConvertPass, B <: _PipelineBatch}
     pass::P
     pipes::B
 end
-_batch_trait(x::Union{ConvertPass, BatchedConvert}) = _batched(x, 2; polls = true)
+_batch_trait(x::Union{ConvertPass, BatchedConvert}) = _BatchTrait(x, :batched; polls = true)
 function _batch_phase(ph::ConvertPass{K}, ros) where {K}
     pipe(ig) = _cv_pipeline(ig.ctx, Val(K))
     foreach(ig -> sync_launch!(pipe(ig), ph, _cv_objects(ig)), ros.integs)

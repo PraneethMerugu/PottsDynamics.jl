@@ -471,9 +471,10 @@ end
 
 """The arguments `x` (a `NamedTuple` of replica 1) with every device array moved to
 replica `r`'s record; of the context only its per-replica arrays (`_rs_ctx`),
-and the parameters as they are (`_replica_args` takes a replica's from `ps`)."""
-@inline function _replica_slice(x::NamedTuple, r, m)
-    y = _rs(x, r, m)
+and the parameters as they are (`_replica_args` takes a replica's from `ps`). `ntuple`, not
+`map`, since a pipeline has more than 31 arguments (`_map_entries`)."""
+@inline function _replica_slice(x::NamedTuple{K}, r, m) where {K}
+    y = NamedTuple{K}(ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(K))))
     z = haskey(x, :ctx) ? merge(y, (; ctx = _rs_ctx(x.ctx, r, m))) : y
     return haskey(x, :p) ? merge(z, (; x.p)) : z
 end
