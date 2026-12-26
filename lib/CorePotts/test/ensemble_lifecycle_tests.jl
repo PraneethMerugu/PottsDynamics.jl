@@ -39,21 +39,21 @@ el_replicas(prob, R, p = r -> prob.p) =
     [remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R]
 
 """The batch of `probs`, with the walks of at most `chunks` workgroups per replica."""
-function el_batch(probs, alg, backend; chunks = typemax(Int))
+function el_batch(probs, alg, backend; chunks = typemax(Int), kw...)
     return Base.ScopedValues.with(CP._BATCH_CHUNKS => chunks) do
-        backend isa KernelAbstractions.CPU ? el_host_batch(probs, alg) :
-            CP._batch_build(probs, alg; backend, EL_NOSAVE...)
+        backend isa KernelAbstractions.CPU ? el_host_batch(probs, alg; kw...) :
+            CP._batch_build(probs, alg; backend, EL_NOSAVE..., kw...)
     end
 end
 # `_batch_build` on the CPU, whose arena is host memory
-function el_host_batch(probs, alg)
+function el_host_batch(probs, alg; kw...)
     plan = CP._ArenaAlloc(nothing, 0, 0)
     CP._arena_init(first(probs), alg, plan; EL_NOSAVE..., _rng_seeds = false)
     S = CP._arena_record(plan)
     arena = ElArena(zeros(UInt8, S * length(probs)))
     rec(r) = CP._ArenaAlloc(arena, (r - 1) * S, S)
     integs = [CP._arena_init(q, alg, rec(r); EL_NOSAVE...) for (r, q) in enumerate(probs)]
-    return CP._batch_check(integs, arena, S, CP.CPU())
+    return CP._batch_check(integs, arena, S, CP.CPU(); kw...)
 end
 # end the runs of the replicas outside `on`, as a stop rule does
 function el_end!(B, on)

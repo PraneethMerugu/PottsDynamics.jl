@@ -78,6 +78,33 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
         @test el_ok(x)
         @test [ig.t for ig in x.B.integs] == [3, 6, 8, 3, 6]
     end
+    @testset "a stop rule on the device's counts" begin
+        # a run ends at the first MCS with `most` live cells: no event may follow it
+        most = Int32(30)
+        prob = pl_problem(Xoshiro(50), flat; n = 24, spare = 40, r, T)
+        probs = [remake(q; tspan = (0, 16)) for q in el_replicas(prob, R)]
+        live(st, p, ctx, key, mcs, c) = Int32(st.cell.volume[c] > 0)
+        alive = CorePotts.BatchObservable{Int32}(live)
+        B = el_batch(
+            probs, CheckerboardCPM(), backend; observe = (; alive),
+            stop = (v, p, mcs) -> v.alive >= most
+        )
+        @test CorePotts._batch_whole(B) && B.polls
+        CorePotts._batch_solve!(B)
+        ends = map(enumerate(probs)) do (k, q)
+            s = el_solo(q, CheckerboardCPM(), backend)
+            for _ in 1:16
+                step!(s)
+                count(>(0), Array(s.state.cell.volume)) >= most && break
+            end
+            CorePotts._fold_all!(s)
+            b = B.integs[k]
+            @test b.t == s.t && isempty(el_diff(el_arrays(b.state), el_arrays(s.state)))
+            @test el_counts(b.stats.lifecycle) == el_counts(s.stats.lifecycle)
+            Int(s.t)
+        end
+        @test length(unique(ends)) > 1 && minimum(ends) < 16
+    end
     @testset "fewer workgroups per replica" begin
         prob = pl_problem(Xoshiro(47), flat; n = 24, spare = 6, r, T)
         x = run(el_replicas(prob, R), 8; chunks = 1)
