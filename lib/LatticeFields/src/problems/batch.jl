@@ -633,7 +633,7 @@ function _find_array(bb::_BatchBuild, as::Vector)
     all(b -> typeof(b) === typeof(a) && length(b) == n, as) ||
         throw(BatchRefusal("an array has another size or type than the first replica's"))
     all(b -> b === a, as) && return (a, 0)
-    dense = n * Base.aligned_sizeof(E)
+    dense = n * sizeof(E)                # a number: its stride in an array is its size
     conv(b) = KA.argconvert(bb.kernel, b)
     c1 = conv(a)
     at(r, s) = _same_array(Exec.replica_array(c1, (r - 1) * s), conv(as[r]))

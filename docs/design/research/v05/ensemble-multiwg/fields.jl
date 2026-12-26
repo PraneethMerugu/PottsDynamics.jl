@@ -3,7 +3,7 @@
 #   julia -t 16 --project=benchmark <this file> check <cases>
 #   julia -t 16 --project=benchmark <this file> time <cases> <R,R,...>
 # cases: merks_100, merks2006_100, merks2008_202 (benchmark/gate.jl).
-# `check`: R = 8 replicas with other Dc, secretion and decay, 20 MCS, then one field step
+# `check`: R = 32 replicas with other Dc, secretion and decay, 40 MCS, then one field step
 #   of the batch and of solo runtimes from the same evolved states, compared bit for bit.
 # `time`: ms per run, the minimum of 3 windows: `batch` (field phases in batched launches),
 #   `loop` (the same batch, field phases once per replica) and, for the field phase alone,
@@ -46,7 +46,7 @@ end
 find_field(B) = only(ph for e in B.order if e isa Tuple for ph in e if is_field(ph))
 bits(a) = reinterpret(UInt8, vec(Array(a)))
 
-function check(case; R = 8, N = 20)
+function check(case; R = 32, N = 40)
     probs = replicas(case, R)
     B = CP._batch_build(probs, CheckerboardCPM(); backend = BE, kw0...)
     foreach(_ -> CP._bstep!(B), 1:N)
@@ -70,19 +70,30 @@ function check(case; R = 8, N = 20)
         x = bits(b.state.site.c)
         x == bits(s.state.site.c) && x != m
     end
-    # the whole run against solo runs, by their accepted copies
-    refs = [init(q, CheckerboardCPM(); backend = BE, kw0...) for q in probs]
-    for s in refs, _ in 1:N
-        step!(s)
+    # The whole run against solo runs. A model with a volume term is not repeatable on a
+    # device (D-370), so the control is a second set of the same solo runs.
+    function solo_runs()
+        igs = [init(q, CheckerboardCPM(); backend = BE, kw0...) for q in probs]
+        foreach(s -> foreach(_ -> step!(s), 1:N), igs)
+        foreach(CP._finish!, igs)
+        return igs
     end
-    acc(igs) = (foreach(CP._finish!, igs); sum(ig.stats.committed for ig in igs) / (R * N))
-    whole = count(
-        r -> bits(refs[r].state.ownership) == bits(B.integs[r].state.ownership), 1:R
+    foreach(CP._finish!, B.integs)
+    sets = (B.integs, solo_runs(), solo_runs())
+    equal(xs, ys) = count(
+        r -> bits(xs[r].state.ownership) == bits(ys[r].state.ownership), 1:R
     )
+    # accepted copies per MCS, the difference of the pairs: mean and standard error
+    acc(igs) = [ig.stats.committed / N for ig in igs]
+    m(v) = sum(v) / length(v)
+    function paired(xs, ys)
+        d = acc(xs) .- acc(ys)
+        return @sprintf("%.2f ± %.2f", m(d), sqrt(sum(abs2, d .- m(d)) / (R * (R - 1))))
+    end
     @printf(
-        "%s\twhole=%s\tfield steps equal=%d/%d\truns equal=%d/%d\tcopies per MCS: batch %.1f solo %.1f\tretcodes=%s\n",
-        case, ok, count(same), R, whole, R, acc(B.integs), acc(refs),
-        unique(ig.retcode for ig in B.integs)
+        "%s\tR=%d N=%d whole=%s\tfield steps equal %d/%d\truns equal: batch-solo %d, solo-solo %d\tcopies per MCS: %.1f %.1f %.1f; batch-solo %s, solo-solo %s\n",
+        case, R, N, ok, count(same), R, equal(sets[1], sets[2]), equal(sets[2], sets[3]),
+        m.(acc.(sets))..., paired(sets[1], sets[2]), paired(sets[3], sets[2])
     )
     return nothing
 end
