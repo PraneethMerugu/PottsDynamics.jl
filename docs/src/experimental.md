@@ -87,6 +87,7 @@ it calls is experimental, as are the other CorePotts shape functions.
 | `CorePotts.AlongMajorAxis` | A division plane functor that divides along the cell's long axis. |
 | `CorePotts.AlongMinorAxis` | A division plane functor that divides across the cell's long axis. |
 | `CorePotts.ArithmeticMean` | The arithmetic mean, a fold of `neighborhood_mean`. |
+| `CorePotts.BatchObservable` | One number per trajectory, folded on the device while a batch runs. |
 | `CorePotts.CanonicalSide` | The division side that a plane's normal fixes. |
 | `CorePotts.cell_shape` | Return CompuCell3D's shape descriptors of a cell, from the eigenvalues of its covariance. |
 | `CorePotts.CellPhase` | A phase that runs a function for every cell slot, in parallel. |

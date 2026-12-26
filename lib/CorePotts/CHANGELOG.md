@@ -5,6 +5,26 @@ All notable changes to CorePotts are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): before 1.0, a minor release can
 contain breaking changes, and this file lists them.
 
+## [Unreleased]
+
+### Added
+
+- `EnsembleBatched` now runs lattices past 640 blocks. Each trajectory gets one workgroup, and
+  all the sweeps of an MCS, or of several MCS, share one launch. With few trajectories on a
+  large lattice, each checkerboard phase is one launch for all of them. The default on AMD GPUs
+  batches up to 3200 blocks, and up to 4200 with at least 16 trajectories (#350).
+- `EnsembleBatched` runs these phases in shared launches: `CellReduce`, `ContactPhase`,
+  `HistoryFill`, conversion passes and lifecycles. A model with a lifecycle or a conversion pass
+  batches only with an explicit `EnsembleBatched()`. Whole-cell connectivity also batches (#350).
+- `EnsembleBatched(; observe, every, stop)` folds `CorePotts.BatchObservable`s on the device and
+  ends each trajectory by its own stop rule. The samples are in `sol.observables` (#350).
+
+### Changed
+
+- A trajectory that ends early leaves its batch, and the others run on in it (#350).
+- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 6 %
+  to 13 % less time in three test models (#350).
+
 ## [0.3.0] - Unreleased
 
 This is the first version for Julia's General registry. The entries compare it with the
@@ -33,9 +53,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as
-  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched and
-  the lattice has at most 3200 blocks. Every other device ensemble uses `EnsembleThreads()`
-  (#330).
+  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched.
+  Every other device ensemble uses `EnsembleThreads()` (#330).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
