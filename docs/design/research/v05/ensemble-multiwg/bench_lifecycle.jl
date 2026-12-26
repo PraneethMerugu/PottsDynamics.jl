@@ -48,7 +48,7 @@ function main(prob)
     sync() = KA.synchronize(b)
     batch() = CP._batch_build(reps(prob), alg; backend = b, kw...)
     B, C = batch(), batch()
-    CP._batch_whole(B) || error("the batch does not run whole")
+    B.whole || error("the batch does not run whole")
     order = map(unbatch, C.order)
     loop, thr = ntuple(_ -> [init(q, alg; backend = b, kw...) for q in reps(prob)], 2)
     # `_bstep!` with the MCS order `order`

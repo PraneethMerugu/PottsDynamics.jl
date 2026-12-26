@@ -37,7 +37,7 @@ function replicas(case, R; vary = true)
 end
 is_field(ph) = ph isa CP.BatchedFieldCache
 # the batch's order with each field phase once per replica
-unbatch(ph) = is_field(ph) ? CP._ReplicaFieldPhase(ph.phase) : ph
+unbatch(ph) = is_field(ph) ? CP._ReplicaPhase(ph.phase) : ph
 unbatch(e::Tuple) = map(unbatch, e)
 unbatch(e::CP.Repeat) = CP.Repeat(e.n, map(unbatch, e.entries))
 function loop_batch(B)
@@ -55,7 +55,7 @@ function check(case; R = 32, N = 40)
     foreach(_ -> CP._bstep!(B), 1:N)
     c = find_field(B)
     ph = c.phase
-    ok = CP._batch_whole(B)
+    ok = B.whole
     # solo runs, the states of the batch copied into them, then one field step of each
     solos = [init(q, CheckerboardCPM(); backend = BE, kw0...) for q in probs]
     for (s, b) in zip(solos, B.integs)
