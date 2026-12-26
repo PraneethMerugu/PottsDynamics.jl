@@ -1,8 +1,8 @@
 # Cost of the batched lifecycle and conversion rounds on ROCm, from the repository root (a
 # probe, not a gate):
 #   julia -t 16 --project=benchmark <this file> <case> <R> rocm
-# Cases: openvt (OpenVT growing monolayer, 100²), akeeb (Akeeb invasion, 99 × 60), convert
-# (`cv_problem` of the CorePotts tests, 128²). Rows, in ms per trajectory and MCS, each the
+# Cases: openvt (OpenVT growing monolayer, 100², τ = 200), akeeb (Akeeb invasion, 99 × 60),
+# convert (`cv_problem` of the CorePotts tests, 128²). Rows, in ms per trajectory and MCS, each the
 # median (and the range) of 5 windows that alternate between the modes:
 #   batch     `_bstep!` of a batch of R trajectories
 #   replica   the same batch with the lifecycle (or the pass) of each trajectory run alone
@@ -17,15 +17,20 @@ const KA = CP.KernelAbstractions
 onlysetup(ex) = ex isa Expr && ex.head === :macrocall ?
     (occursin("testsetup", string(ex.args[1])) ? ex.args[end] : nothing) : ex
 function problem(case)
-    case == "convert" || return Dict(cases(Float32))[
-        case == "openvt" ? "openvt_monolayer_100" : "akeeb_99x60",
-    ]()
+    # τ = 200: the cells double their volume, and divide, while they are timed
+    case == "openvt" && return PottsProblem(
+        OpenVTGrowingMonolayer(; name = :o, lattice = (100, 100), τ = 200.0),
+        openvt_monolayer_state(; lattice = (100, 100)), (0, 10^6);
+        T = Float32, capacity = 512
+    )
+    case == "akeeb" && return Dict(cases(Float32))["akeeb_99x60"]()
     Base.include(
         onlysetup, Main, joinpath(pwd(), "lib/CorePotts/test/convert_pipeline_tests.jl")
     )
     return Base.invokelatest(
         () -> Main.CP_convert_pipeline.cv_problem(
-            Xoshiro(63), Lattice((128, 128)); n = 200, spare = 200, T = Float32, live = true
+            Xoshiro(63), CP.Lattice((128, 128)); n = 200, spare = 200, T = Float32,
+            live = true
         )
     )
 end
