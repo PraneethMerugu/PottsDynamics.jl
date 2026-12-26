@@ -65,21 +65,19 @@ end
 struct _LccTrigger end
 struct _LccApply end
 
-@kernel function _lcc_stage!(a, op)
-    _ = @index(Global, Linear)
+# one work item (per replica of a batched launch: `reps`)
+@kernel function _lcc_stage!(a0, op, reps)
+    a, _ = _replica_at(reps, a0, @index(Global, Linear))
     _lcc_item!(op, a)
 end
 
 # Host orchestration: the trigger after round 1's count, the apply after the last round
-_lcc_trigger!(::Nothing, a) = 0
-function _lcc_trigger!(k, a)
-    k(a, _LccTrigger(); ndrange = 1)
-    return 1
-end
-_lcc_apply!(::Nothing, D, a, backend) = 0
-function _lcc_apply!(k, D, a, backend)
-    _lcc_quiet(backend, D.rec.cr) && return 0
-    k(a, _LccApply(); ndrange = 1)
+# (on the CPU only when a rule fires, `_lcc_quiet`)
+_lcc_trigger!(k, a, reps) = _lcc_launch!(k, a, _LccTrigger(), reps)
+_lcc_apply!(k, a, reps) = _lcc_launch!(k, a, _LccApply(), reps)
+_lcc_launch!(::Nothing, a, op, reps) = 0
+function _lcc_launch!(k, a, op::O, reps) where {O}
+    k(a, op, _per_replica(reps, 1); ndrange = _launch_size(reps, 1))
     return 1
 end
 # on the CPU `fire` is host memory, and the trigger launch has returned: no rule fires
