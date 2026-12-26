@@ -34,6 +34,7 @@ reps(prob) = [remake(prob; replica = prob.replica + UInt32(r)) for r in 1:R]
 unbatch(e::CP.BatchedLifecycle) = CP.LifecyclePhase()
 unbatch(e::Tuple) = map(ph -> ph isa CP.BatchedConvert ? ph.pass : ph, e)
 unbatch(e) = e
+short(x) = round(x; digits = 5)
 load() = first(split(read("/proc/loadavg", String)))
 function main(prob)
     b = device_backend()
@@ -80,8 +81,8 @@ function main(prob)
         println(
             join(
                 (
-                    CASE, "R=$R", "n=$n", k, "ms=$(round(median(t); digits = 5))",
-                    "range=$(round(minimum(t); digits = 5))-$(round(maximum(t); digits = 5))",
+                    CASE, "R=$R", "n=$n", k, "ms=$(short(median(t)))",
+                    "range=$(short(minimum(t)))-$(short(maximum(t)))",
                     "speedup_of_batch=$(round(median(t) / median(ts.batch); digits = 2))",
                     "divisions=$div", "load=$(load())",
                 ), '\t'

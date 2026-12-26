@@ -156,7 +156,8 @@ function el_cluster_cases(backend, ::Type{T}) where {T}
         x = el_compare(el_replicas(prob, 5), 12; backend)
         @test el_ok(x)
         @test x.total.divisions > 0 && x.total.removals > 0
-        @test all(ig -> cl_recount_ok(el_arrays(ig.state), prob.lattice, ig.ctx), x.B.integs)
+        exact(ig) = cl_recount_ok(el_arrays(ig.state), prob.lattice, ig.ctx)
+        @test all(exact, x.B.integs)
     end
     # no event, but a dead root: the quiet replicas re-root
     prob = cl_problem(
