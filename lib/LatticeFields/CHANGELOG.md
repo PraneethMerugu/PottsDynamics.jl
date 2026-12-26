@@ -5,6 +5,15 @@ All notable changes to LatticeFields are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): before 1.0, a minor release can
 contain breaking changes, and this file lists them.
 
+## [Unreleased]
+
+### Added
+
+- `Problems.group_batch` and `Problems.advance_batch!`: several replicas of an explicit field
+  group step in shared launches. The batched ensembles of CorePotts use them. The replicas can
+  have different parameters and substep counts. AMD GPUs are tested. The CUDA and Metal methods
+  are not tested on a device (#350).
+
 ## [0.1.0] - Unreleased
 
 This is the first version for Julia's General registry. The entries compare it with the
