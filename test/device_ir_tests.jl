@@ -547,7 +547,12 @@ end
             CP._bstep!(B)
             CP._bstep!(B)
         end
-        bodies = filter(k -> occursin("_batch_body!", first(k)), ir)
+        # (the generated site and cell phases that read a lag divide by the ring's depth in
+        # `history_slot`, in a solo run too: not looked at here)
+        bodies = filter(
+            k -> occursin("_batch_body!", first(k)) &&
+                occursin(r"_history_\w*body!|_copy_body!", first(k)), ir
+        )
         # the site push, the cell push with births, and the stamps' copy
         @test length(bodies) >= 3
         for (sig, m) in bodies

@@ -86,21 +86,26 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
 !!! details "Advanced: batches, threads and AMD queues"
     **What batches by itself.** On ROCm, `solve` uses `EnsembleBatched()` when all of these hold:
 
-    - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings). Larger
-      runs nearly fill the GPU, and run faster side by side;
+    - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings), or 5200
+      with at least 16 replicates. Larger runs nearly fill the GPU, and run faster side by side;
     - there is no `callback`;
     - the model has no fields, lifecycle rules or host phases;
     - `prob_func` changes only the seed and the parameter values.
 
     A batch holds at most 512 replicates, fewer on a large lattice, and more run as consecutive
-    batches. Every other ensemble
-    runs with `EnsembleThreads()`: several runs at once, each on its own GPU queue.
+    batches. Every other ensemble runs with `EnsembleThreads()`: several runs at once, each on its own
+    GPU queue.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes models with fields or lifecycle rules, but then it
     can be slower than `EnsembleThreads()`. If it cannot batch, it throws an error that names the
     reason. On Metal it is written but not tested. The docstring of [`EnsembleBatched`](@ref) has
     the full rules.
+
+    **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
+    the count of living cells, and end each replicate by its own rule. See
+    [`CorePotts.BatchObservable`](@ref) and the keywords `observe`, `every` and `stop` of
+    `EnsembleBatched`.
 
     **AMD queues.** For `EnsembleThreads()`, set `GPU_MAX_HW_QUEUES=8` before Julia starts:
     `GPU_MAX_HW_QUEUES=8 julia -t 16`. By default, HIP puts all queues of a process on 4 hardware

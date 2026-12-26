@@ -2192,8 +2192,8 @@ function _in_record(al, backend, D::LifecyclePipeline, o)
     st = o.st
     scan = _in_record(al, backend, D.scan)
     walk = _in_record(
-        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
-        st.cell.kind, _lc_trackers(st, o.ctx, o.lc)
+        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice,
+        st.ownership, st.cell.kind, _lc_trackers(st, o.ctx, o.lc)
     )
     dv, events, rec, log = _in_record(al, backend, (D.dv, D.events, D.rec, D.log))
     # its arguments are converted at its first `sync_launch!` (`_never_current`)

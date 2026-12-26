@@ -135,9 +135,9 @@ const BATCH_REPLICA_MAX = 512
 # The launch of a batch past one workgroup's blocks, measured on gfx1151 (40 compute units,
 # Graner–Glazier 256² to 1024², docs/design/research/v05/ensemble-multiwg):
 # - `BATCH_STRIDE_GROUP`: the workgroup that strides over the blocks. 1024 work items ran
-#   1.1–1.6× as fast as 640 and up to 2.4× as fast as 256.
+#   1.1–1.6× as fast as 640 and up to 2.3× as fast as 256.
 # - `BATCH_STRIDE_REPLICAS`: with fewer replicas than this, one workgroup per replica
-#   leaves compute units idle, and one launch per phase is faster (4× at 128³ with 4).
+#   leaves compute units idle, and one launch per phase is faster (3.7× at 128³ with 4).
 # - `BATCH_ITEMS_MAX`, `BATCH_STRIDE_ITEMS_MAX`: the most blocks × replicas in one batch,
 #   per phase and strided. Past it a batch is slower per trajectory, not only larger.
 const BATCH_STRIDE_GROUP = 1024
@@ -154,11 +154,11 @@ end
 # The most blocks of a lattice that `solve` batches by itself when its MCS does not fuse,
 # with fewer than `BATCH_STRIDE_REPLICAS` replicas and with more. A phase of more blocks
 # nearly fills the device in one run, and runs that overlap on several queues do not wait
-# for each other's phases. On gfx1151 `EnsembleThreads()` took 0.92 and 0.96 of the time
-# of a batch of 4 and 8 at 4096 blocks, 1.16 and 1.44 of 16 and 64; at 9216 blocks 0.82
-# and 0.70 of 16 and 64.
+# for each other's phases. On gfx1151 (2026-12-25) `EnsembleThreads()` took 1.0 times the
+# time of a batch of 4 at 4096 blocks and 0.94 at 5184; 1.17 and 1.24 times that of 16 and
+# 64 at 5184 blocks, and 0.91 and 0.69 at 9216.
 const BATCH_AUTO_BLOCKS = 3200
-const BATCH_AUTO_STRIDE_BLOCKS = 4200
+const BATCH_AUTO_STRIDE_BLOCKS = 5200
 _batch_auto_blocks(R) =
     R >= BATCH_STRIDE_REPLICAS ? BATCH_AUTO_STRIDE_BLOCKS : BATCH_AUTO_BLOCKS
 # the most MCS of a pure sweep in one launch, and the most attempts per replica in it (a
@@ -323,7 +323,7 @@ run slower in a batch than with `EnsembleThreads()`.
 the whole MCS order batches: on ROCm (Metal is untested and needs an explicit
 `EnsembleBatched()`), with at least two trajectories, no callback, no lifecycle, no
 conversion pass, and at most `$(BATCH_AUTO_BLOCKS)` blocks (about 450² with the default
-`region` and `parts`), or `$(BATCH_AUTO_STRIDE_BLOCKS)` (about 510²) with at least
+`region` and `parts`), or `$(BATCH_AUTO_STRIDE_BLOCKS)` (about 576²) with at least
 `$(BATCH_STRIDE_REPLICAS)` trajectories. Every other ensemble runs with `EnsembleThreads()`.
 An explicit `EnsembleBatched()` also batches a larger lattice, where it measured slower than
 `EnsembleThreads()`.

@@ -972,8 +972,8 @@ function _in_record(al, backend, D::ConvertPipeline, ph::ConvertPass, o)
     st = o.st
     scan = _in_record(al, backend, D.scan)
     walk = _in_record(
-        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
-        st.cell.kind, _lc_trackers(st, o.ctx)
+        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice,
+        st.ownership, st.cell.kind, _lc_trackers(st, o.ctx)
     )
     # its arguments are converted at its first `sync_launch!` (`_never_current`)
     return ConvertPipeline(
