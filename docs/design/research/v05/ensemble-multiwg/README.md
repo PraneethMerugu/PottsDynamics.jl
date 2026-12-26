@@ -1,83 +1,139 @@
-# Batched ensembles past one workgroup (2026-12-25)
+# Batched ensembles past one workgroup (2026-12-25, 2026-12-26)
 
-Prototype and measurements on branch `feat/ensemble-batched-multiwg`, from `main` `f4d6823d3`. It extends D-408 (`EnsembleBatched`) to lattices of more than `FUSED_GROUP_MAX = 640` blocks. No ruling exists yet.
+Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It extends D-408 (`EnsembleBatched`, #350). No ruling exists yet. The hooks for other phases are in [TRACK1_HOOKS.md](TRACK1_HOOKS.md) and [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md).
 
 ## Design
 
-- A lattice that does not fuse launches once per phase. A batch of R replicas does the same with one launch of blocks × R work items (`batched_phase_kernel!`), and one launch re-centers all the cells after the last phase (`batched_recenter_kernel!`). The launch boundary is the barrier.
-- The work items are packed: item i is a block of a replica by one unsigned division (`_replica_item`).
-- Each replica draws its phase offset in the kernel from its own key (`_drawn_offset`), so it makes the attempts of its solo run.
-- The state slices, keys and parameters are those of the fused batch (`_fused_stay_args`). The solo kernels and `CheckerboardCache` do not change.
-- Models with the serial pass are still refused.
+- **One workgroup per trajectory (`batched_mcs_kernel!`).** Work item i runs the blocks i, i + G, i + 2G, … of a phase, with a workgroup barrier after each phase. So a lattice of any size runs an MCS in one launch.
+- **Several MCS per launch.** When the MCS order holds only the sweep, a launch runs up to `BATCH_FUSE_MAX = 64` MCS, and stops at the next save, sample or end. Each MCS draws what a solo run draws for it. The re-centering runs at the end of every MCS (or pass of a `Repeat`), as in a solo run. (The code has no `recenter_every` setting.)
+- **One launch per phase (`batched_phase_kernel!`).** With fewer than 16 trajectories on more than 1024 blocks, or with the serial pass, the grid is (blocks, R) and a workgroup holds blocks of one trajectory.
+- **Active list.** Launch position g runs trajectory `slots[g]`. A trajectory that ends leaves the list, and the others run on.
+- **Parameters** that differ are a device vector, read per trajectory.
+- **Observables** (`CorePotts.BatchObservable`) fold on the device, and a stop rule ends a trajectory at its own MCS. The host reads the result every 8 samples, before a save and at the end.
 
-Two limits come from the measurements below:
-
-- `BATCH_ITEMS_MAX = 2^17` blocks × replicas in one phase launch.
-- `BATCH_AUTO_BLOCKS = 3200`: past it, `solve` without an ensemble algorithm keeps `EnsembleThreads()`. An explicit `EnsembleBatched()` still batches.
+The solo kernels keep their code, except the order of their commit atomics (below).
 
 ## Equality with solo runs
 
-| Case | Backend | Equal bitwise |
+| Case | Backend | Result |
 |---|---|---|
-| No volume term, parameters per replica, frozen mask, Graner–Glazier, re-centered moments; 60², 5 replicas, 1 and 4 passes per MCS | CPU (PoCL), 1 thread | all |
-| No volume term, 256², 40 MCS | ROCm | 16 of 16 |
-| No volume term, 384², 40 MCS | ROCm | 8 of 8 |
-| Volume term, region 3, 768², 30 MCS | ROCm | 8 of 8 |
-| Volume term, default region, 256², 40 MCS | ROCm | 0 of 32 |
+| No volume term, parameters per trajectory, frozen mask; every launch form; 1 and 4 threads | CPU (PoCL) | bitwise equal |
+| Volume term, moments re-centered; every form that runs the blocks in order; 1 thread | CPU (PoCL) | bitwise equal |
+| No volume term, 216² and 256², per phase and strided, 1, 7 and 40 MCS per launch | ROCm | bitwise equal |
+| Volume term, moments, region 3, 672², the same forms | ROCm | bitwise equal |
+| Site, cell, model, copy, history, `CellReduce`, `ContactPhase`, `HistoryFill` phases; observables; stop rule | CPU, ROCm | bitwise equal |
+| Volume term, default region, 256² | ROCm | not repeatable, also between two solo runs (D-370) |
 
-The last case is not repeatable on a device (D-370): two solo runs of one problem also agreed in 0 of 32. Their statistics after 200 MCS (`control.jl`, mean ± standard error over 32 replicas, two sets each):
+For the last case, 96 trajectories of each form with their own seeds (`kin.jl`; mean ± standard error; `:monotonic` commits):
 
-| Run | Accepted copies per MCS | Energy |
+| Form | Accepted per MCS, MCS 20 to 200 | Energy at MCS 200 |
 |---|---|---|
-| Solo | 5738.0 ± 2.7, 5736.5 ± 2.6 | 554,767 ± 568, 555,209 ± 564 |
-| Batch | 5737.1 ± 2.4, 5739.1 ± 3.4 | 555,810 ± 616, 555,645 ± 610 |
+| solo | 5652.04 ± 1.66 | 555833.84 ± 313.78 |
+| 0:1 | 5651.48 ± 1.62 | 556584.47 ± 309.84 |
+| 1024:1 | 5652.53 ± 1.8 | 556210.12 ± 377.29 |
+| 1024:16 | 5652.9 ± 1.69 | 556181.6 ± 326.59 |
 
-This is a check for a gross error, not an equivalence test of the kinetics.
+(`0:1` is per phase, `1024:16` is a workgroup of 1024 and 16 MCS per launch.) The means agree within two standard errors of their difference. This excludes a difference in acceptance larger than about 0.1 %. It is not a full equivalence test of the kinetics.
 
 ## Timing
 
-Radeon 8060S (gfx1151, 40 compute units), `bench.jl`, `-t 16` (`-t 32` for the CPU column), `GPU_MAX_HW_QUEUES=8`. All values are ms per run and MCS. These are single probe processes, not paired `ab` runs. Other jobs used about 6 to 9 cores (load 5 to 18).
+Radeon 8060S (gfx1151, 40 compute units), `GPU_MAX_HW_QUEUES=8`, ms per run and MCS. `ab.lock` was held, and no other scoped Julia job ran. The four launch columns come from `forms.jl` (minimum of 5 interleaved windows, load about 2; the largest window was within 13 % of the smallest, mostly within 3 %). `EnsembleThreads()` stands for R solo runs in 16 tasks (`thr.jl`, load 5 to 7). The CPU column is 64 runs of `SequentialCPM` in Float64 on 32 threads (`cpu.jl`, short runs). Bold: the fastest GPU form of the row.
 
-| Lattice (blocks) | Solo | R = 1 | R = 8 | R = 16 | R = 32 | R = 64 | ROCm threads, R = 64 | CPU threads, R = 64 |
-|---|---|---|---|---|---|---|---|---|
-| GG 128² (256, fused) | 0.2199 | 0.2256 | 0.0289 | 0.0146 | 0.0082 | 0.0054 | 0.0274 | 0.0196 |
-| same, `main` | 0.2199 | 0.2254 | 0.0288 | 0.0146 | 0.0082 | 0.0054 | | |
-| GG 256² (1024) | 0.3574 | 0.3992 | 0.0597 | 0.0367 | 0.0275 | 0.0239 | 0.0746 | 0.0737 |
-| GG 384² (2304) | 0.3667 | 0.3992 | 0.0714 | 0.0553 | 0.0525 | 0.0490 | 0.0862 | 0.1737 |
-| Zajac 384² (2304) | 3.529 | 3.605 | 0.659 | 0.514 | 0.403 | 0.411 | 0.601 | 0.296 |
+| Lattice (blocks) | Solo | R | Per phase | Strided, 1 MCS | Strided, 8 to 64 MCS | ROCm threads | CPU threads |
+|---|---|---|---|---|---|---|---|
+| GG 128² (256) | 0.1964 | 4 | 0.0979 | 0.0516 | **0.0490** | 0.0548 |  |
+| GG 128² (256) |  | 16 | 0.0240 | 0.0132 | **0.0126** | 0.0254 |  |
+| GG 128² (256) |  | 64 | 0.0082 | 0.0048 | **0.0046** | 0.0196 | 0.0149 |
+| GG 256² (1024) | 0.3414 | 4 | 0.0972 | 0.0712 | **0.0688** | 0.0996 |  |
+| GG 256² (1024) |  | 16 | 0.0339 | 0.0203 | **0.0194** | 0.0725 |  |
+| GG 256² (1024) |  | 64 | 0.0226 | 0.0181 | **0.0173** | 0.0673 | 0.0609 |
+| GG 384² (2304) | 0.3490 | 4 | **0.1052** | 0.1405 | 0.1373 | 0.1094 |  |
+| GG 384² (2304) |  | 16 | 0.0513 | 0.0411 | **0.0399** | 0.0790 |  |
+| GG 384² (2304) |  | 64 | 0.0451 | 0.0348 | **0.0329** | 0.0794 | 0.1492 |
+| GG 512² (4096) | 0.3512 | 4 | 0.1295 | 0.2566 | 0.2500 | **0.1278** |  |
+| GG 512² (4096) |  | 16 | 0.0878 | 0.0705 | **0.0694** | 0.0940 |  |
+| GG 512² (4096) |  | 64 | 0.1237 | 0.0645 | **0.0613** | 0.0853 | 0.2806 |
+| GG 768² (9216) | 0.3845 | 4 | 0.2204 | 0.5356 | 0.5309 | **0.1809** |  |
+| GG 768² (9216) |  | 16 | 0.1780 | 0.1761 | 0.1736 | **0.1599** |  |
+| GG 768² (9216) |  | 64 | 0.3687 | 0.2434 | 0.2404 | **0.1688** | 1.106 |
+| GG 1024² (16384) | 0.4593 | 4 | 0.4044 | 0.9430 | 0.9352 | **0.2407** |  |
+| GG 1024² (16384) |  | 16 | 0.4919 | 0.4508 | 0.4442 | **0.3426** |  |
+| GG 1024² (16384) |  | 64 | 0.5968 | 0.5627 | 0.5653 | **0.3812** | 3.416 |
+| GG 128³ (32768) | 1.475 | 4 | 1.130 | 4.203 | 4.080 | **0.7706** |  |
+| GG 128³ (32768) |  | 16 | 2.155 | 1.720 | 1.712 | **1.430** |  |
+| GG 128³ (32768) |  | 64 | 2.069 | 1.421 | 1.420 | **1.227** | 13.241 |
+| Zajac 384² (2304) | 3.248 | 4 | 0.9949 | 1.652 | 1.664 | **0.9798** |  |
+| Zajac 384² (2304) |  | 16 | 0.4859 | 0.4316 | **0.4301** | 0.4428 |  |
+| Zajac 384² (2304) |  | 64 | **0.3511** | 0.4178 | 0.4154 | 0.5956 | 0.2638 |
 
-- CPU threads are `SequentialCPM` in Float64 under `EnsembleThreads()`.
-- At 384² a batch holds 56 replicas, so R = 64 is an `EnsembleBatched()` solve in batches of 56 and 8. The other batch columns step one batch.
-- Zajac is faster on the CPU than in any GPU batch.
+For 128², "strided" is the fused workgroup of 256.
 
-Batch against ROCm `EnsembleThreads()` by size (`solve`, load 4 to 14, before the cap of `BATCH_ITEMS_MAX`; the 3D row at load 32):
+- **The strided form wins from 16 trajectories up**, by 1.0 to 2.0 times for Graner–Glazier. The exception is Zajac at R = 64, where one launch per phase takes 16 % less time. With 4 trajectories on more than 1024 blocks it loses, up to 3.7 times.
+- **The workgroup must be large.** 256 work items, the first choice, were slower than one launch per phase in most cases. 1024 were 1.5 to 1.6 times as fast as 640 at 256² (R = 16) and 512² (R = 64).
+- **Several MCS per launch save 0 to 6 %.** Launch overhead was not the bottleneck.
+- **Past 576², runs side by side win.** The reason is not known. A test of cache locality (the strided form) did not remove the gap.
+- **More trajectories are not always faster:** at 768² and 1024², 16 beat 64. `BATCH_STRIDE_ITEMS_MAX = 2^18` caps a batch at 64 trajectories of 512² and 16 of 1024².
 
-| Lattice | Blocks | R | Batch | Threads | Threads / batch |
-|---|---|---|---|---|---|
-| 400² | 2500 | 32 | 0.0514 | 0.0892 | 1.74 |
-| 448² | 3136 | 32 | 0.0663 | 0.0853 | 1.29 |
-| 512² | 4096 | 32 | 0.0811 | 0.0992 | 1.22 |
-| 576² | 5184 | 32 | 0.1155 | 0.1134 | 0.98 |
-| 768² | 9216 | 8 | 0.2026 | 0.1402 | 0.69 |
-| 1024² | 16384 | 8 | 0.4693 | 0.3172 | 0.68 |
-| 128³ | 32768 | 8 | 2.263 | 1.461 | 0.65 |
+The defaults follow from this: `BATCH_STRIDE_GROUP = 1024`, `BATCH_STRIDE_REPLICAS = 16`, `BATCH_AUTO_BLOCKS = 3200`, and 5200 with at least 16 trajectories. They are measured on one integrated GPU. A discrete GPU can differ.
 
-At load 33, 512² with R = 16 was slower in the batch (0.133 against 0.119), so the ceiling is below 4096 blocks.
+### A parameter sweep
 
-- **Too many replicas are slower.** GG 256² at load 24: 0.0373 at R = 128, 0.0412 at 256, 0.0473 at 512. GG 384²: 0.0836 at 64, 0.1008 at 512.
-- **Load matters.** The GPU shares memory with the CPU. At load 34, GG 256² at R = 64 took 0.0431 instead of 0.0239. Compare rows of one table only.
-- **Why streams win on large lattices is not known.** The batched kernel ran within 5 to 8 % of the solo kernel at equal concurrency. Several blocks per work item did not help. Splitting a batch over 4 queues gained 5 to 20 %, not the whole gap.
+64 points of Graner–Glazier (8 temperatures × 8 volume strengths λ) through `solve(EnsembleProblem)`, minimum of 3 (`sweep.jl`):
 
-## Memory
+| Lattice | GPU batch | ROCm threads | CPU, 32 threads |
+|---|---|---|---|
+| 128², ms per run and MCS | **0.0056** | 0.0210 | 0.0162 |
+| 256², ms per run and MCS | **0.0224** | 0.0745 | 0.0652 |
+| 128², whole solve of 2000 MCS | **0.74 s** | 2.64 s | |
+| 256², whole solve of 800 MCS | **1.17 s** | 3.78 s | |
 
-An explicit batch of 500 trajectories of 128³ (8.2 MiB each) ran in batches of 4. The least free device memory was 0.4 GiB below the start, with no failure.
+### Setup
 
-## Generated code
+Building a batch of 64 took 4.5 ms (128²) and 6.2 ms (256²), and ending it 2.6 and 3.5 ms (`setup.jl`, load 13). The first 100 MCS took 29 and 129 ms. So a device-side setup was not built. Zajac 384² takes 3.3 ms per trajectory, as in a solo `init`.
 
-The generated-code hashes of all PottsModels models, gate cases and link models equal those of `main`. So does the ROCm ISA of the solo `block_kernel!`, `fused_mcs_kernel!` and `recenter_kernel!`, and of the batched `fused_mcs_kernel!` (Graner–Glazier 72² and 256², Zajac 384²).
+## Atomics
+
+ROCm ISA of the sweep kernels, with the default order of Atomix (sequentially consistent, system scope) and with `:monotonic` on the copy commits:
+
+| Kernel | Atomics | L0 invalidations | L1 invalidations | Wait instructions |
+|---|---|---|---|---|
+| Graner–Glazier, per phase | 3 | 3 → 1 | 3 → 1 | 28 → 24 |
+| Graner–Glazier, fused | 3 | 5 → 3 | 3 → 1 | 28 → 24 |
+| Zajac 384², per phase | 33 | 33 → 1 | 33 → 1 | 188 → 144 |
+
+**Why it is race-free.** Each add is still atomic, so no count is lost. The workgroup barrier or the launch boundary after a phase makes its writes visible to the next phase. Inside a phase the copies already read live values in no fixed order. The pair store inserts a slot by compare-and-swap on that slot alone, and its readers already loaded with `:monotonic`.
+
+**Effect** (ms per run and MCS, processes in the order A, B, B, A, load 10 to 17):
+
+| Case | Form | Default order (A) | `:monotonic` (B) | Change |
+|---|---|---|---|---|
+| GG 128² | solo | 0.2204, 0.2201 | 0.1921, 0.1924 | -12.7 % |
+| GG 128² | R = 16, per phase | 0.0273, 0.0275 | 0.0260, 0.0261 | -5.1 % |
+| GG 128² | R = 16, workgroup 1024 | 0.0167, 0.0166 | 0.0146, 0.0146 | -12.5 % |
+| GG 128² | R = 64, per phase | 0.0093, 0.0093 | 0.0086, 0.0086 | -7.7 % |
+| GG 128² | R = 64, workgroup 1024 | 0.0099, 0.0099 | 0.0088, 0.0087 | -11.5 % |
+| GG 256² | solo | 0.3654, 0.3615 | 0.3438, 0.3410 | -5.8 % |
+| GG 256² | R = 16, per phase | 0.0383, 0.0384 | 0.0355, 0.0336 | -9.9 % |
+| GG 256² | R = 16, workgroup 1024 | 0.0234, 0.0233 | 0.0199, 0.0206 | -13.1 % |
+| GG 256² | R = 64, per phase | 0.0248, 0.0244 | 0.0235, 0.0233 | -4.9 % |
+| GG 256² | R = 64, workgroup 1024 | 0.0201, 0.0196 | 0.0188, 0.0189 | -5.2 % |
+| Zajac 384² | solo | 3.4091, 3.4445 | 3.0787, 3.0949 | -9.9 % |
+| Zajac 384² | R = 16, per phase | 0.5305, 0.5430 | 0.4961, 0.4969 | -7.5 % |
+| Zajac 384² | R = 16, workgroup 1024 | 0.4840, 0.5181 | 0.4510, 0.4635 | -8.7 % |
+| Zajac 384² | R = 64, per phase | 0.4470, 0.4385 | 0.4332, 0.3856 | -7.5 % |
+| Zajac 384² | R = 64, workgroup 1024 | 0.5245, 0.5293 | 0.4923, 0.4512 | -10.5 % |
+
+Only `model.jl`, `geometry.jl` and `contact_pairs.jl` changed. Volumes, moments and contact pairs are timed. Surfaces and `@on_copy` columns use the same pattern but are not timed. `rng.jl`, `compartments.jl`, `contact_counts.jl`, `euler.jl` and `pieces.jl` keep the default order.
+
+**Contact pairs.** `_pair_add!` already groups the links of a copy to one partner into one add per column. Further merging (register-coalesced updates over a stay) was not tried: other work items read the store during a phase.
+
+**Register spills.** The batched Zajac kernel at a workgroup of 1024 spills 130 SGPRs and 99 VGPRs. A kernel with 1587 spilled SGPRs gave wrong values before (PR 316). `test/gpu_ensemble_tests.jl` therefore compares the pair store of this kernel with a rebuild at 288².
 
 ## Not done
 
-- A paired `ab` run, and a kinetics equivalence test of volume-coupled batches.
-- Any device but gfx1151. Both limits can differ there. Metal is written but not run.
-- Batches of models with the serial pass.
+- Any device but gfx1151. Metal is written but not run.
+- A paired `ab` run of the atomics on every gate case, and an equivalence test of the kinetics in the sense of the statistics group.
+- A model with several launch forms picks by lattice and trajectory count only. Zajac at R = 64 would gain from one launch per phase.
+- Lifecycles and conversion passes do not batch by default until they are timed.
+
+Scripts: `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).
