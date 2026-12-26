@@ -220,7 +220,7 @@ the phase (`batched_phase_kernel!`).
     if r != 0
         m = a.m
         ctx = _rs_ctx(a.ctx, r, m)
-        key = _rk(a.keys, a.key, r)
+        key = _rk(a.keys, r)
         off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
         serial_pass!(
             _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(ctx, a.mcs), a.law, key,

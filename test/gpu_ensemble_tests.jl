@@ -199,4 +199,37 @@
             $(round(mean(acc_s); digits = 1)) ± $(round(std(acc_s); digits = 1))"
         @test abs(mean(acc_b) - mean(acc_s)) <= 3 * (std(acc_s) + 1) / sqrt(R)
     end
+
+    # The rebuild above cannot see a wrong ΔH. `region = 3` puts the work items 21 sites
+    # apart, past a cell of 5 × 5 sites and its neighbors, so a run does not depend on their
+    # order, and each replica must equal its solo run bit for bit: the ownership, the
+    # volumes, the moments, and the pair store as sets of slots.
+    @testset "the Zajac term at region = 3, workgroup $G: bitwise" for G in (0, 1024)
+        n, m = 672, 112
+        # gaps of one site between the cells: every cell has pair contacts
+        tσ = zeros(Int32, n, n)
+        for i in 0:(m - 1), j in 0:(m - 1)
+            tσ[6i .+ (1:5), 6j .+ (1:5)] .= m * i + j + 1
+        end
+        prob = PottsProblem(
+            BatchZajac(; name = :z3, n), [
+                ownership => tσ, kind => fill(:cell, m^2), :V₀ => 25.0,
+            ], (0, 100); T = Float32
+        )
+        a3 = CheckerboardCPM(; region = 3)
+        probs = [remake(rep(prob, r); p = [:α => 1.0 + 0.2r]) for r in 1:3]
+        B = CP._batch_build(probs, a3; backend, nosave..., group = G)
+        @test B.G == G && CP.nblocks(B.integs[1].cache.layout) == 784
+        foreach(_ -> CP._bstep!(B), 1:10)
+        slots(c, j) = sort(tuple.(c.pair_cell[:, j], c.pair_count[:, j]))
+        for (b, q) in zip(B.integs, probs)
+            s = init(q, a3; backend, nosave...)
+            foreach(_ -> step!(s), 1:10)
+            x, y = host(b), host(s)
+            @test x.ownership == y.ownership != tσ
+            @test all(k -> x.cell[k] == y.cell[k], (:volume, :m1, :m2, :anchor))
+            @test all(c -> slots(x.cell, c) == slots(y.cell, c), 1:(m^2))
+            @test b.stats.committed == s.stats.committed
+        end
+    end
 end

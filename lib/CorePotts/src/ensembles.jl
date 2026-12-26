@@ -1,17 +1,15 @@
 # Batched device ensembles (D-408, D-416): R trajectories of a `CheckerboardCPM` stepped
 # together, their sweeps, phases and lifecycles in launches that they share.
 #
-# One kernel source. The kernels of a solo run and of a batch read the slots `slots`, a
-# slice marker `m`, the keys `keys` and the parameters `ps` from their round values
-# (checkerboard.jl). A solo run passes `nothing`, `_NoSlice()`, `nothing` and `nothing`, and
-# its kernel compiles to the code without them. In a batch, launch position g runs replica
-# r = `slots[g]`: each per-replica device array is replica 1's array moved by (r - 1)·S bytes
-# (`_rs`), rebuilt as a device array of the same type, so the generated copy functions and
-# the atomics see the solo types; everything else (the context, the layout, the device
-# functions, the law) is read in place from the one launch argument, as in a solo run.
+# The replica slice. In a batch, launch position g runs replica r = `slots[g]`: each
+# per-replica device array is replica 1's array moved by (r - 1)·S bytes (`_rs`), rebuilt as a
+# device array of the same type, so the generated copy functions and the atomics see the solo
+# types; everything else (the context, the layout, the device functions, the law) is read in
+# place from the one launch argument, as in a solo run. The key and, when they differ, the
+# parameters come from the replicas' vectors.
 #
 # The launches of a sweep. A lattice of at most `BATCH_GROUP_MAX` blocks runs one workgroup
-# per replica (`fused_mcs_kernel!`), whose work items stride over the blocks of each phase
+# per replica (`batched_mcs_kernel!`), whose work items stride over the blocks of each phase
 # with a barrier after it, for one or several MCS per launch. A larger lattice launches per
 # phase, as a solo run: `batched_phase_kernel!` over (blocks, R), and
 # `batched_recenter_kernel!` after the last phase. Its replicas run as several batches at
@@ -35,9 +33,6 @@
 # ---------------------------------------------------------------------------------------
 # The replica slice
 
-"""The slice of a solo run: every argument is its own (`_rs(x, r, _NoSlice()) === x`)."""
-struct _NoSlice end
-
 """The slice of a batch: replica r's per-replica arrays at (r - 1)·S bytes past replica
 1's, S the arena's record size."""
 struct _ArenaSlice
@@ -51,7 +46,6 @@ end
 # tuples and the state; every other value unchanged. A tuple of at most 31 entries goes
 # through Base's `map`, which inference follows into nested tuples; over more, `map` is not
 # device code, and `ntuple` with an inlined body is, but not nested (`_map_entries`).
-@inline _rs(x, r, ::_NoSlice) = x
 @inline _rs(x, r, m::_ArenaSlice) = _slice_device_array(x, _roff(r, m))
 @inline _rs(x::Tuple, r, m::_ArenaSlice) = _map_entries(y -> _rs(y, r, m), x)
 @inline _rs(x::NamedTuple, r, m::_ArenaSlice) = _map_entries(y -> _rs(y, r, m), x)
@@ -81,7 +75,6 @@ value is returned unchanged.
 # pieces.jl) are per replica. The context is not
 # rebuilt otherwise: it holds tuples that a work item indexes at run time (the proposal
 # offsets), read in place from the launch argument.
-@inline _rs_ctx(ctx, r, ::_NoSlice) = ctx
 @inline function _rs_ctx(ctx::NamedTuple, r, m::_ArenaSlice)
     c = haskey(ctx, :mobility) ? _rs_mobility(ctx, ctx.mobility, r, m) : ctx
     return _rs_flood(c, r, m)
@@ -91,11 +84,10 @@ end
     return merge(ctx, (; mobility = _rs(mob, r, m)))
 end
 
-# The key and the parameters of replica r: the launch's own (`nothing`), or entry r of the
-# replicas' vector. bounds: r ≤ R = length(keys) = length(ps), a batch launches R
+# The key and the parameters of replica r: entry r of the replicas' vectors, or the launch's
+# own parameters when they share them (`nothing`). bounds: r ≤ R = length(keys) = length(ps), a batch launches R
 # workgroups (and R columns of a batched phase).
-@inline _rk(::Nothing, key, r) = key
-@inline _rk(keys, key, r) = @inbounds keys[r]
+@inline _rk(keys, r) = @inbounds keys[r]
 @inline _rp(::Nothing, p, r) = p
 @inline _rp(ps, p, r) = @inbounds ps[r]
 
@@ -787,11 +779,11 @@ function _batch_check(
     pure = trait.cost == 0
     whole = trait.kind === :batched && (phases || pure)
     polls = trait.polls || !whole
-    mcs! = c1.fused
+    mcs! = batched_mcs_kernel!(backend)
     a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
     group > 0 && _serial_pass(c1.serial, c1.args.f) &&
         throw(ArgumentError("a model with the serial pass runs one launch per phase"))
-    G = group >= 0 ? group : _batch_group(backend, c1, a)
+    G = group >= 0 ? group : _batch_group(backend, mcs!, c1, a)
     K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
@@ -951,7 +943,6 @@ end
 # the replica at launch position g, or 0 (its trajectory ended)
 # bounds: g ≤ the launch's replicas = length(running) ≤ length(slots) = R
 @inline _run_slot(slots, g) = Int(@inbounds slots[g])
-@inline _run_slot(::Nothing, g) = 1            # a solo run
 
 """Add `n` launches to the statistics of each running replica."""
 function _count_launches!(B::_EnsembleBatch, n::Integer)
@@ -984,12 +975,12 @@ end
 # The workgroup of a batch's MCS in one launch, or 0 for one launch per phase. A lattice
 # that fuses in a solo run keeps the solo workgroup when the batched kernel holds it. One of
 # up to `BATCH_GROUP_MAX` blocks strides over them in the largest workgroup that it holds.
-function _batch_group(backend, c::CheckerboardCache, a)
+function _batch_group(backend, mcs!, c::CheckerboardCache, a)
     # the serial pass (whole-cell connectivity) is a launch after each phase
     _serial_pass(c.serial, c.args.f) && return 0
     nblocks(c.layout) <= BATCH_GROUP_MAX || return 0
     G = c.group > 0 ? c.group : BATCH_GROUP_MAX
-    return min(G, _max_group(backend, c.fused, G, a))
+    return min(G, _max_group(backend, mcs!, G, a))
 end
 
 # the most MCS of a pure sweep in one launch: about `BATCH_LAUNCH_SITES` attempts per
@@ -1312,7 +1303,7 @@ const OBSERVE_POLL = 8
         # bounds: l ≤ OBSERVE_GROUP, the rows of part; r ≤ R, its columns
         @inbounds part[l, r] = _observe_lane(
             o, l, prod(@groupsize()), n, _rs(a.st, r, a.m), _rp(a.ps, a.p, r),
-            _rs_ctx(a.ctx, r, a.m), _rk(a.keys, a.key, r), a.mcs
+            _rs_ctx(a.ctx, r, a.m), _rk(a.keys, r), a.mcs
         )
     end
     @synchronize

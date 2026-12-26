@@ -411,7 +411,7 @@ end
 # in a temperature sweep, its parameters read from device vectors) and the batched phase
 # bodies (WortelAct's Act `SitePhase` through `_batch_body!`; the history pushes and
 # copies of a model with lags, through the same body) have no throw exit, as the
-# solo kernels (`_NoSlice`) above. Nor have the kernels of a batch past one workgroup, one
+# solo kernels above. Nor have the kernels of a batch past one workgroup, one
 # launch per phase and one re-centering.
 @testitem "device IR: the batched sweep and phases have no throw exit" setup = [
     DeviceIR,
@@ -476,7 +476,7 @@ end
                 CP._bstep!(B)
                 CP._bstep!(B)
             end
-            batched = filter(k -> occursin("gpu_fused_mcs_kernel!", first(k)), ir)
+            batched = filter(k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir)
             @test !isempty(batched)
             for (sig, m) in batched
                 @test isempty(throw_exits(m))
@@ -511,7 +511,7 @@ end
         end
         for kernel in (
                 "gpu_batched_phase_kernel!", "gpu_batched_recenter_kernel!",
-                "gpu_fused_mcs_kernel!",
+                "gpu_batched_mcs_kernel!",
             )
             ks = filter(k -> occursin(kernel, first(k)), ir)
             @test !isempty(ks)
@@ -529,7 +529,7 @@ end
             CP._bstep!(B)
         end
         batched = filter(
-            k -> occursin("gpu_fused_mcs_kernel!", first(k)), ir
+            k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir
         )
         @test !isempty(batched)
         for (sig, m) in batched

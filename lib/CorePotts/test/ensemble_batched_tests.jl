@@ -146,12 +146,9 @@ end
         @test_throws CP._BatchIneligible CP._arena_zeros!(
             CP._ArenaAlloc(nothing, 0, 0), cpu, Union{Int32, Nothing}, (4,)
         )
-        # the slice markers: the solo marker is the identity, the arena's offset is (r-1)·S
-        st = (; a = [1, 2], b = (; c = 3))
-        @test CP._rs(st, 5, CP._NoSlice()) === st
+        # replica r's offset is (r - 1)·S
         @test CP._roff(3, CP._ArenaSlice(S)) == 2S
-        key = CP.RNGKey(1, 2, 3)
-        @test CP._rk(nothing, key, 5) === key && CP._rp(nothing, 1.5, 5) === 1.5
+        @test CP._rp(nothing, 1.5, 5) === 1.5 && CP._rp([1.0, 2.0], 1.5, 2) === 2.0
         # a non-device leaf passes through the arena slice unchanged
         @test CP._rs((; s = SVector(1, 2), n = 3), 2, CP._ArenaSlice(S)) ===
             (; s = SVector(1, 2), n = 3)

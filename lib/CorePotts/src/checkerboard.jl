@@ -269,12 +269,13 @@ end
 # The arguments of a work item's stay (`block_stay!` after the block coordinates) from the
 # sweep's launch arguments `a` (a `_LaunchArgs`: the cache's run-constant `args` with the
 # round's `p`, `mcs`, `off` and `q`). The copy functions see the number of completed MCS as
-# `ctx.mcs` (`sweep_ctx`). The kernel unpacks them in its body, so a work item's loop reads
+# `ctx.mcs` (`sweep_ctx`). A fused MCS passes the phase number and the offset, which change
+# in the kernel. The kernel unpacks them in its body, so a work item's loop reads
 # no field of `a`: a call per work item that unpacks them costs about 10% of a CPU sweep.
-function _stay_args(a)
+function _stay_args(a, q = a.q, off = a.off)
     return (
-        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, a.off, a.s,
-        a.q, a.tk, a.cnt, a.status, a.sl,
+        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, off, a.s,
+        q, a.tk, a.cnt, a.status, a.sl,
     )
 end
 
@@ -346,11 +347,43 @@ function _drawn_offset(l::BlockLayout{N}, key, mcs, q, kN) where {N}
     return _coords(bounded(r, kN) % UInt32, ntuple(_ -> l.k, Val(N)))
 end
 
-# The arguments of a work item's stay (as `_stay_args`) in phase number `q` with offset
-# `off` of a fused MCS, for replica `r` with key `key`: the per-replica arrays through the
-# slice `a.m` (`_rs`), the parameters through `_rp`. A solo MCS has `m = _NoSlice()`, so
-# every argument is the one in the launch arguments (ensembles.jl).
-function _fused_stay_args(a, q, off, r, key, mcs = a.mcs)
+# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup (see "Launches" in the
+# file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the k^N phase offsets),
+# for a model without the serial pass. Work item i ≤ nblocks runs block i's stay; the barrier
+# after each phase makes its writes visible to the workgroup before the next phase reads
+# them. The loop around the barrier is uniform (its bounds are round values), and the local
+# index is read inside it, so no value lives across a barrier. After the last phase the work
+# items re-center the cells, `c`, `c + G`, … (G the workgroup size).
+@kernel function fused_mcs_kernel!(a)
+    for q in (a.q0):(a.q1)
+        i = @index(Local, Linear)
+        off = _drawn_offset(a.layout, a.key, a.mcs, q, a.kN)
+        if i <= nblocks(a.layout)
+            block_stay!(block_coords(a.layout, i), _stay_args(a, q, off)...)
+        end
+        @synchronize
+    end
+    if _recenters(a.st.cell, a.ctx)
+        c = @index(Local, Linear)
+        G = prod(@groupsize())
+        # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
+        while c <= length(a.st.cell.volume)
+            _between_sweeps!(a.st.cell, a.ctx, c)
+            c += G
+        end
+    end
+end
+
+# The kernels of a batch (`EnsembleBatched`, ensembles.jl). They are not the solo kernels
+# with one replica: a kernel for both spilled more registers in solo runs (Zajac 150²: 120
+# SGPRs and 97 VGPRs against 89 and 89; D-416). In a batch, launch position g runs replica
+# `slots[g]`, or nothing when that is 0: a trajectory that ended leaves the batch
+# (`_run_slot`). The round values are the slots, the slice `m`, the replicas' keys `keys` and
+# their parameters `ps` (`nothing`: they share `a.p`).
+
+# The arguments of a work item's stay (as `_stay_args`) of replica `r` with key `key`: the
+# per-replica arrays through the slice (`_rs`), the parameters through `_rp`
+function _replica_stay_args(a, q, off, r, key, mcs)
     m = a.m
     return (
         _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), mcs),
@@ -359,26 +392,18 @@ function _fused_stay_args(a, q, off, r, key, mcs = a.mcs)
     )
 end
 
-# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per run (see
-# "Launches" in the file header), for a model without the serial pass; `kN` is the k^N phase
-# offsets. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the
-# workgroup size; the blocks of a phase are independent). The barrier after each phase makes
-# its writes visible to the workgroup before the next phase reads them, and another follows
-# the re-centering. The bounds of the loops around the barriers are round values, and no
-# value lives across a barrier.
-#
-# A solo run has one workgroup of at least its blocks, and the round values `slots`, `keys`
-# and `ps` are `nothing` and `m` is `_NoSlice()`: these types choose the code at compile
-# time. In a batch (`EnsembleBatched`, ensembles.jl), workgroup g runs replica `slots[g]`, or
-# nothing when that is 0: a trajectory that ended leaves the batch (`_run_slot`).
-@kernel function fused_mcs_kernel!(a)
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per replica.
+# Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the workgroup
+# size; the blocks of a phase are independent). A barrier follows each phase and each
+# re-centering, as in `fused_mcs_kernel!`, and every MCS draws what a solo run draws for it.
+@kernel function batched_mcs_kernel!(a)
     for mcs in (a.mcs):(a.mcs + a.K - 1)
         for q in (a.q0):(a.q1)
             r = _run_slot(a.slots, @index(Group, Linear))
             if r != 0
-                key = _rk(a.keys, a.key, r)
+                key = _rk(a.keys, r)
                 off = _drawn_offset(a.layout, key, mcs, q, a.kN)
-                args = _fused_stay_args(a, q, off, r, key, mcs)
+                args = _replica_stay_args(a, q, off, r, key, mcs)
                 blk = @index(Local, Linear)
                 while blk <= nblocks(a.layout)
                     block_stay!(block_coords(a.layout, blk), args...)
@@ -410,9 +435,11 @@ end
     blk, g = @index(Global, NTuple)
     r = _run_slot(a.slots, g)
     if blk <= nblocks(a.layout) && r != 0
-        key = _rk(a.keys, a.key, r)
+        key = _rk(a.keys, r)
         off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
-        block_stay!(block_coords(a.layout, blk), _fused_stay_args(a, a.q, off, r, key)...)
+        block_stay!(
+            block_coords(a.layout, blk), _replica_stay_args(a, a.q, off, r, key, a.mcs)...
+        )
     end
 end
 
@@ -731,13 +758,9 @@ function checkerboard_mcs!(
     return launches
 end
 
-# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`): one
-# run, so no slice and the launch's own key and parameters
+# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`)
 function _fused_round(cache::CheckerboardCache{N}, p, mcs::Integer, q0, q1) where {N}
-    return (;
-        p, mcs = Int(mcs), K = 1, q0, q1, kN = cache.layout.k^N, m = _NoSlice(),
-        slots = nothing, keys = nothing, ps = nothing,
-    )
+    return (; p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N)
 end
 function _fused_mcs!(cache::CheckerboardCache, p, mcs::Integer, part::NTuple{2, Int})
     j, np = part
