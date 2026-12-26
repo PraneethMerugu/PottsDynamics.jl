@@ -24,8 +24,8 @@ contain breaking changes, and this file lists them.
 ### Changed
 
 - A trajectory that ends early leaves its batch, and the others run on in it (#350).
-- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 6 %
-  to 13 % less time in three test models (#350).
+- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run takes 3 %
+  to 28 % less time in the 14 gate models (#350).
 
 ## [0.3.0] - Unreleased
 
