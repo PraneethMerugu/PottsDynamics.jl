@@ -29,12 +29,11 @@
 # arrays as in a solo run. A first `init` of trajectory 1 with plain arrays measures S.
 #
 # What a batch needs, checked on the host before the first MCS (`_batch_build`): a device
-# backend with an arena (`_arena_supported`), a model without the serial pass, no host
-# callbacks and no phase that runs on the host (`_batch_phase_kind`), and replicas of one
-# type, one time span and one record.
+# backend with an arena (`_arena_supported`), no host callbacks and no phase that runs on
+# the host (`_batch_phase_kind`), and replicas of one type, one time span and one record.
 # The last check is generic: the converted launch arguments of replica r must equal those
 # of replica 1 moved by `_rs`, bit for bit (apart from the key). A per-replica array that
-# is not in the arena (a field runtime, a flood scratch, a lattice mask) fails it, and the
+# is not in the arena (a field runtime, a lattice mask) fails it, and the
 # ensemble runs with `EnsembleThreads()` instead, or is refused.
 
 # ---------------------------------------------------------------------------------------
@@ -74,12 +73,14 @@ a method for their device arrays (ROCm, Metal). Any other value is returned unch
 """
 _slice_device_array(x, off) = x
 
-# The context of replica r: only the frozen mask is per replica. The context is not
+# The context of replica r: only the frozen mask and the flood scratch (`_rs_flood`,
+# pieces.jl) are per replica. The context is not
 # rebuilt otherwise: it holds tuples that a work item indexes at run time (the proposal
 # offsets), read in place from the launch argument.
 @inline _rs_ctx(ctx, r, ::_NoSlice) = ctx
 @inline function _rs_ctx(ctx::NamedTuple, r, m::_ArenaSlice)
-    return haskey(ctx, :mobility) ? _rs_mobility(ctx, ctx.mobility, r, m) : ctx
+    c = haskey(ctx, :mobility) ? _rs_mobility(ctx, ctx.mobility, r, m) : ctx
+    return _rs_flood(c, r, m)
 end
 @inline _rs_mobility(ctx, mob, r, m) = ctx
 @inline function _rs_mobility(ctx, mob::MaskMobility, r, m)
@@ -157,7 +158,7 @@ The most replicas of `S` bytes each in one batch: `cap` when it is positive, els
 `BATCH_REPLICA_MAX`, and at most `BATCH_ITEMS_MAX` work items in a phase launch of
 `blocks` per replica (0 for a fused MCS); and at most half of the `free` device memory
 (when it is known) in the arena. At least one. A launch over the `blocks` or the `cells`
-of every replica keeps its work items in 32 bits (`_replica_item`).
+of every replica keeps its work items in 32 bits.
 """
 function _batch_replica_max(
         free, S::Integer, cap::Integer, blocks::Integer = 0, cells::Integer = 0
@@ -291,7 +292,6 @@ history phases is one launch. Their states live in one device buffer.
 
 A batch needs:
 - a device backend with batch support (ROCm; Metal untested);
-- a model without the serial pass (whole-cell connectivity without a window);
 - no `callback` and no phase that runs on the host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
   parameter values, not the capacity or the parameter types.
@@ -469,8 +469,6 @@ function _batch_integ_refusal(ig::PottsIntegrator)
         return "a `callback` runs on the host after every MCS of each trajectory"
     c = ig.cache
     c isa CheckerboardCache || return "only `CheckerboardCPM` batches"
-    _serial_pass(c.serial, c.args.f) &&
-        return "the model's copies go through the serial pass (whole-cell connectivity)"
     return nothing
 end
 
@@ -702,6 +700,8 @@ function _batch_check(
     pure = ig1.f.lifecycle === nothing && all(_pure_entry, order)
     mcs! = batched_mcs_kernel!(backend)
     a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
+    group > 0 && _serial_pass(c1.serial, c1.args.f) &&
+        throw(ArgumentError("a model with the serial pass runs one launch per phase"))
     G = group >= 0 ? group : _batch_group(backend, mcs!, c1, a, R)
     K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
@@ -933,6 +933,8 @@ end
 # larger one runs its blocks `BATCH_STRIDE_GROUP` at a time in one workgroup per replica
 # when there are enough replicas for the device (`_batch_strides`).
 function _batch_group(backend, mcs!, c::CheckerboardCache, a, R)
+    # the serial pass (whole-cell connectivity) is a launch after each phase
+    _serial_pass(c.serial, c.args.f) && return 0
     G = c.group
     G > 0 && _max_group(backend, mcs!, G, a) >= G && return G
     _batch_strides(nblocks(c.layout), R) || return 0
@@ -977,9 +979,13 @@ function _batch_sweep!(B::_EnsembleBatch, t, part, K)
     W = BLOCK_GROUP
     kN = c.layout.k^length(c.layout.nblocks)
     nb = cld(nblocks(c.layout), W) * W
+    serial = _serial_pass(c.serial, c.args.f)
     for q in _pass_phases(c, part)
         a = _with_round(c.args, (; ig.p, mcs = Int(t), q, kN, B.m, B.kargs...))
         B.phase!(a; ndrange = (nb, n), workgroupsize = (W, 1))
+        launches += 1
+        serial || continue
+        _batch_serial!(B, a)
         launches += 1
     end
     if _recenters(c.args.st.cell, c.args.ctx)
@@ -1093,7 +1099,8 @@ end
 Run `phase` (the batched form that `_batch_phase` returned) for every running replica, and
 count its launches (`_count_launches!`). Without a method, once per replica.
 """
-_brun_phase!(B::_EnsembleBatch, ph::P, part) where {P} = _brun_replicas!(B, ph, part)
+# `B` is untyped: a file loaded before this one adds methods without its type
+_brun_phase!(B, ph::P, part) where {P} = _brun_replicas!(B, ph, part)
 
 # a phase once per replica, on its own arrays
 function _brun_replicas!(B::_EnsembleBatch, ph::P, part) where {P}
