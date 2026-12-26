@@ -2,11 +2,11 @@
 # together, their sweeps, phases and lifecycles in launches that they share.
 #
 # The replica slice. In a batch, launch position g runs replica r = `slots[g]`: each
-# per-replica device array is replica 1's array moved by (r - 1)·S bytes (`_rs`), rebuilt as a
-# device array of the same type, so the generated copy functions and the atomics see the solo
-# types; everything else (the context, the layout, the device functions, the law) is read in
-# place from the one launch argument, as in a solo run. The key and, when they differ, the
-# parameters come from the replicas' vectors.
+# per-replica device array is replica 1's array moved by (r - 1)·S bytes (`_rs`), rebuilt
+# as a device array of the same type, so the generated copy functions and the atomics see
+# the solo types; everything else (the context, the layout, the device functions, the
+# law) is read in place from the one launch argument, as in a solo run. The key and, when
+# they differ, the parameters come from the replicas' vectors.
 #
 # The launches of a sweep. A lattice of at most `BATCH_GROUP_MAX` blocks runs one workgroup
 # per replica (`batched_mcs_kernel!`), whose work items stride over the blocks of each phase
@@ -85,8 +85,8 @@ end
 end
 
 # The key and the parameters of replica r: entry r of the replicas' vectors, or the launch's
-# own parameters when they share them (`nothing`). bounds: r ≤ R = length(keys) = length(ps), a batch launches R
-# workgroups (and R columns of a batched phase).
+# own parameters when they share them (`nothing`). bounds: r ≤ R = length(keys) =
+# length(ps), a batch launches R workgroups (and R columns of a batched phase).
 @inline _rk(keys, r) = @inbounds keys[r]
 @inline _rp(::Nothing, p, r) = p
 @inline _rp(ps, p, r) = @inbounds ps[r]
@@ -174,7 +174,8 @@ function _batch_plan(
     )
     group = blocks <= BATCH_GROUP_MAX && !serial
     items = group ? BATCH_GROUP_ITEMS_MAX : BATCH_PHASE_ITEMS_MAX
-    most = min(BATCH_REPLICA_MAX, fld(items, blocks), fld(typemax(Int32), max(blocks, cells)))
+    launch = fld(typemax(Int32), max(blocks, cells))
+    most = min(BATCH_REPLICA_MAX, fld(items, blocks), launch)
     cap > 0 && (most = min(most, cap))
     free === nothing || (most = min(most, fld(Int(free) ÷ 2, max(S, 1))))
     n = cld(R, cld(R, max(most, 1)))
@@ -326,15 +327,15 @@ those of the default `region` and `parts`):
   `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
 - with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least
   `$(BATCH_AUTO_REPLICAS)` trajectories of at most `$(BATCH_AUTO_HEAVY_BLOCKS)` blocks.
-Every other ensemble runs with `EnsembleThreads()`. An explicit `EnsembleBatched()` batches any
-model that can batch, also where it measured slower than `EnsembleThreads()`.
+Every other ensemble runs with `EnsembleThreads()`. An explicit `EnsembleBatched()` batches
+any model that can batch, also where it measured slower than `EnsembleThreads()`.
 
 At most `$(BATCH_REPLICA_MAX)` trajectories run at once, at most as many as half of the
-free device memory holds (ROCm), and at most as many as make `$(BATCH_GROUP_ITEMS_MAX)` blocks
-together, or `$(BATCH_PHASE_ITEMS_MAX)` with one launch per phase (more run slower, not
-faster). A larger set of trajectories (SciMLBase's `batch_size`) runs in consecutive rounds
-of equal size, in order; `output_func`, `reduction` and `batch_size` see the trajectories as
-without the split.
+free device memory holds (ROCm), and at most as many as make `$(BATCH_GROUP_ITEMS_MAX)`
+blocks together, or `$(BATCH_PHASE_ITEMS_MAX)` with one launch per phase (more run slower,
+not faster). A larger set of trajectories (SciMLBase's `batch_size`) runs in consecutive
+rounds of equal size, in order; `output_func`, `reduction` and `batch_size` see the
+trajectories as without the split.
 
 A trajectory that ends early (the stop rule, a failed status, `maxiters`) leaves the batch,
 and the others run on in it.
@@ -672,24 +673,26 @@ function _batch_builds(
     n, q = _batch_plan(
         R, nb; serial, cells = ncells(sizing.state), S, free, cap, queues
     )
-    integs = nothing
-    Bs = map(1:q) do j
-        part = _even_part(n, q, j)
+    parts = [_even_part(n, q, j) for j in 1:q]
+    runs = map(parts) do part
         arena = KernelAbstractions.zeros(backend, UInt8, length(part) * S)
         igs = map(enumerate(part)) do (i, k)
             p, kwk = k == 1 ? (prob1, kw1) : next(k)
             _arena_init(p, alg, _ArenaAlloc(arena, (i - 1) * S, S); kw..., kwk..., backend)
         end
-        integs === nothing && (integs = Vector{typeof(first(igs))}())
+        return (; arena, igs)
+    end
+    I = typeof(first(first(runs).igs))
+    Bs = map(parts, runs) do part, (; arena, igs)
         for (i, ig) in enumerate(igs)
-            ig isa eltype(integs) || throw(
+            ig isa I || throw(
                 _BatchIneligible(
                     "trajectory $(part[i])'s run has other types than the first's"
                 )
             )
         end
         _batch_check(
-            convert(typeof(integs), igs), arena, S, backend;
+            convert(Vector{I}, igs), arena, S, backend;
             group, fuse, observe, every, stop
         )
     end
@@ -784,7 +787,10 @@ function _batch_check(
     group > 0 && _serial_pass(c1.serial, c1.args.f) &&
         throw(ArgumentError("a model with the serial pass runs one launch per phase"))
     G = group >= 0 ? group : _batch_group(backend, mcs!, c1, a)
-    K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
+    # a `Repeat` re-centers the cells after each pass, and several MCS in one launch only
+    # after each MCS
+    fuses = pure && G > 0 && !any(e -> e isa Repeat, order)
+    K = fuses ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
         integs, arena, m, order, phases, whole, polls, kargs, hargs, (hkeys, hps), slots,
@@ -1458,8 +1464,9 @@ end
 
 Run the batch to its end, then end each trajectory's run as `solve!` does. A trajectory
 that ends early (the stop rule, a failed status, `maxiters`) leaves the batch, and the
-others run on in it. When the flag `abort` is set (a batch beside this one failed), the run
-stops at the next launch and returns no solution.
+others run on in it. When the flag `abort` is set (a batch beside this one failed, or the
+caller was interrupted), the run stops at the next launch and returns no solution, when the
+launches before it are complete.
 """
 function _batch_solve!(B::_EnsembleBatch, abort = nothing)
     aborted() = abort !== nothing && abort[]
@@ -1477,7 +1484,10 @@ function _batch_solve!(B::_EnsembleBatch, abort = nothing)
         kerr === nothing && rethrow()
     end
     kerr === nothing || throw(kerr)
-    aborted() && return PottsSolution[]
+    if aborted()
+        KernelAbstractions.synchronize(first(integs).backend)
+        return PottsSolution[]
+    end
     observed = _batch_observed(B.observer, integs)
     # every trajectory at its end: only the end of each run is left
     return map(eachindex(integs)) do r
@@ -1490,24 +1500,56 @@ end
 
 Run the batches `Bs` at once, each in a task and so on a queue of its own, and return their
 solutions in order. A failure stops the others at their next launch. It is thrown when all
-of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too.
+of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too. An
+interrupt of the caller stops them all. No arena is released while a kernel uses it.
 """
 function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
     length(Bs) == 1 && return _batch_solve!(only(Bs))
     # the arrays that `init` filled on this task's queue are complete before another queue
     # reads them: the launch arguments hold plain pointers, which no queue waits for
-    KernelAbstractions.synchronize(first(first(Bs).integs).backend)
+    backend = first(first(Bs).integs).backend
+    KernelAbstractions.synchronize(backend)
     abort = Threads.Atomic{Bool}(false)
     tasks = map(Bs) do B
-        Threads.@spawn try
-            _batch_solve!(B, abort)
-        catch
-            abort[] = true
-            rethrow()
+        _spawn_on_device(backend) do
+            try
+                _batch_solve!(B, abort)
+            catch
+                abort[] = true
+                _settle(backend)
+                rethrow()
+            end
         end
     end
-    foreach(t -> wait(t; throw = false), tasks)
+    settled() = foreach(t -> wait(t; throw = false), tasks)
+    try
+        settled()
+    catch
+        # an interrupt of this task: the batches stop at their next launch
+        abort[] = true
+        settled()
+        rethrow()
+    end
     return reduce(vcat, map(fetch, tasks))
+end
+
+# `f()` in a task on the caller's device: a new task starts on the default one
+function _spawn_on_device(f::F, backend) where {F}
+    dev = KernelAbstractions.device(backend)
+    return Threads.@spawn begin
+        KernelAbstractions.device!(backend, dev)
+        f()
+    end
+end
+
+# wait for the task's queue after a failure, whose error is the one to report
+function _settle(backend)
+    try
+        KernelAbstractions.synchronize(backend)
+    catch err
+        @debug "EnsembleBatched: the queue of a failed batch failed too" err
+    end
+    return nothing
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1539,8 +1581,8 @@ function _output(prob, sol, ctx)
 end
 
 # The trajectories `II` in consecutive rounds of one batch, or of several at once
-# (`_batch_plan`), in order (or, past a refusal, as `EnsembleThreads()` with `fallback = true`); the outputs
-# of `output_func`, a requested rerun as a solo run.
+# (`_batch_plan`), in order (or, past a refusal, as `EnsembleThreads()` with
+# `fallback = true`); the outputs of `output_func`, a requested rerun as a solo run.
 function SciMLBase.solve_batch(
         prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
         ens::EnsembleBatched, II, pmap_batch_size, ensemble_rng_state;
@@ -1570,9 +1612,10 @@ function SciMLBase.solve_batch(
     outs = Vector{Any}(undef, R)
     lo = 1
     while lo <= R
+        done = lo - 1       # `lo` is reassigned, so no closure captures it
         Bs = try
             _batch_builds(
-                k -> next(lo + k - 1), R - lo + 1, alg; kw..., whole = ens.auto && lo == 1,
+                k -> next(done + k), R - done, alg; kw..., whole = ens.auto && lo == 1,
                 cap = ens.cap, queues = _batch_queues(), ens.observe, ens.every, ens.stop
             )
         catch err

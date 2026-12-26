@@ -1,4 +1,5 @@
-# setup.jl: where the time of a batched solve goes, warm (minimum of 5), and spill statistics
+# setup.jl: where the time of a batched solve goes, warm (minimum of 5), and spill
+# statistics
 include(joinpath(@__DIR__, "pre.jl"))
 b = device_backend()
 sync() = CP.KernelAbstractions.synchronize(b)

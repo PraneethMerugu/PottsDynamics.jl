@@ -1,11 +1,12 @@
-# Batched against solo runs of volume-coupled field models on ROCm, from the repository root:
+# Batched against solo runs of volume-coupled field models on ROCm, from the repository
+# root:
 #   julia -t 16 --project=benchmark <this file> <merks2006_100 | merks2008_202>
 # 1. region = 3 keeps the copies of a phase apart, so the runs do not depend on the order of
 #    the work items: the batch must equal its solo runs bit for bit, with other field
 #    parameters in each replica.
 # 2. The default region: three independent arms (solo, solo with other seeds, batch).
-#    Equivalence by two one-sided tests: the 90 % interval of the difference of the means lies
-#    inside the margin. The margins were set before the first run. A first run of 128
+#    Equivalence by two one-sided tests: the 90 % interval of the difference of the means
+#    lies inside the margin. The margins were set before the first run. A first run of 128
 #    trajectories per arm was too small for the field mean, so R was raised.
 const CASE = ARGS[1]
 push!(empty!(ARGS), "rocm")

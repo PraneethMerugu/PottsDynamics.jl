@@ -11,7 +11,7 @@ Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It exte
 - **Rounds.** `_batch_plan` splits the trajectories into rounds of equal size, up to one trajectory. A round holds at most 512 trajectories, half of the free device memory, and 2^18 blocks (one workgroup each) or 2^17 blocks (one launch per phase).
 - **Active list.** Launch position g runs trajectory `slots[g]`. A trajectory that ends leaves the list, and the others run on.
 - **Parameters** that differ are a device vector, read per trajectory.
-- **Observables** (`CorePotts.BatchObservable`) fold on the device, and a stop rule ends a trajectory at its own MCS. The host reads the result every 8 samples, before a save and at the end. A model with a lifecycle or a conversion pass reads it at each sample: their kernels do not skip a trajectory that ended on the device.
+- **Observables** (`CorePotts.BatchObservable`) fold on the device, and a stop rule ends a trajectory at its own MCS. The host reads the result every 8 samples, before a save, at `maxiters` and at the end. A model with a lifecycle or a conversion pass reads it at each sample: their kernels do not skip a trajectory that ended on the device.
 - **The solo kernels are separate** and hold no batch code. One kernel for both was written and rejected (below).
 
 ## Equality with solo runs

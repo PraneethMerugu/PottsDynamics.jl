@@ -2,8 +2,8 @@
 # probe, not a gate):
 #   julia -t 16 --project=benchmark <this file> <case> <R> rocm
 # Cases: openvt (OpenVT growing monolayer, 100², τ = 200), akeeb (Akeeb invasion, 99 × 60),
-# convert (`cv_problem` of the CorePotts tests, 128²). Rows, in ms per trajectory and MCS, each the
-# median of 5 windows (all printed) that alternate between the modes:
+# convert (`cv_problem` of the CorePotts tests, 128²). Rows, in ms per trajectory and MCS,
+# each the median of 5 windows (all printed) that alternate between the modes:
 #   batch     `_bstep!` of a batch of R trajectories
 #   replica   the same batch with the lifecycle (or the pass) of each trajectory run alone
 #   loop      R solo integrators stepped one after another from one task

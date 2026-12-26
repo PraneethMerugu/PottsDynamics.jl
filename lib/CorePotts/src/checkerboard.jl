@@ -348,12 +348,12 @@ function _drawn_offset(l::BlockLayout{N}, key, mcs, q, kN) where {N}
 end
 
 # The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup (see "Launches" in the
-# file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the k^N phase offsets),
-# for a model without the serial pass. Work item i ≤ nblocks runs block i's stay; the barrier
-# after each phase makes its writes visible to the workgroup before the next phase reads
-# them. The loop around the barrier is uniform (its bounds are round values), and the local
-# index is read inside it, so no value lives across a barrier. After the last phase the work
-# items re-center the cells, `c`, `c + G`, … (G the workgroup size).
+# file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the k^N phase
+# offsets), for a model without the serial pass. Work item i ≤ nblocks runs block i's stay;
+# the barrier after each phase makes its writes visible to the workgroup before the next
+# phase reads them. The loop around the barrier is uniform (its bounds are round values),
+# and the local index is read inside it, so no value lives across a barrier. After the last
+# phase the work items re-center the cells, `c`, `c + G`, … (G the workgroup size).
 @kernel function fused_mcs_kernel!(a)
     for q in (a.q0):(a.q1)
         i = @index(Local, Linear)
@@ -378,8 +378,8 @@ end
 # with one replica: a kernel for both spilled more registers in solo runs (Zajac 150²: 120
 # SGPRs and 97 VGPRs against 89 and 89; D-416). In a batch, launch position g runs replica
 # `slots[g]`, or nothing when that is 0: a trajectory that ended leaves the batch
-# (`_run_slot`). The round values are the slots, the slice `m`, the replicas' keys `keys` and
-# their parameters `ps` (`nothing`: they share `a.p`).
+# (`_run_slot`). The round values are the slots, the slice `m`, the replicas' keys `keys`
+# and their parameters `ps` (`nothing`: they share `a.p`).
 
 # The arguments of a work item's stay (as `_stay_args`) of replica `r` with key `key`: the
 # per-replica arrays through the slice (`_rs`), the parameters through `_rp`
@@ -392,10 +392,11 @@ function _replica_stay_args(a, q, off, r, key, mcs)
     )
 end
 
-# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per replica.
-# Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the workgroup
-# size; the blocks of a phase are independent). A barrier follows each phase and each
-# re-centering, as in `fused_mcs_kernel!`, and every MCS draws what a solo run draws for it.
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per
+# replica. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the
+# workgroup size; the blocks of a phase are independent). A barrier follows each phase and
+# each re-centering, as in `fused_mcs_kernel!`, and every MCS draws what a solo run draws
+# for it.
 @kernel function batched_mcs_kernel!(a)
     for mcs in (a.mcs):(a.mcs + a.K - 1)
         for q in (a.q0):(a.q1)

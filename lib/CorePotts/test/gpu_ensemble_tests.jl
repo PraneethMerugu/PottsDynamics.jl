@@ -437,8 +437,8 @@ end
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # 9216 blocks: rounds of 11 trajectories, one launch per phase, in several batches at
-        # once when Julia has the threads. The default batches from 16 trajectories.
+        # 9216 blocks: rounds of 11 trajectories, one launch per phase, in several batches
+        # at once when Julia has the threads. The default batches from 16 trajectories.
         lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
             gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
@@ -460,6 +460,17 @@ end
         Bs = CP._batch_builds(k -> (lp[k], (;)), 6, alg; queues = 3, nosave...)
         @test [length(B.integs) for B in Bs] == [2, 2, 2]
         @test allunique(pointer(B.arena) for B in Bs)
+        # three queues at any number of Julia threads: every trajectory is its solo run
+        sols = CP._batch_solve!(Bs)
+        @test length(sols) == 6 && all(s -> s.retcode == ReturnCode.Success, sols)
+        for (s, ig) in zip(lp, reduce(vcat, [B.integs for B in Bs]))
+            solo = init(s, alg; nosave...)
+            foreach(_ -> step!(solo), 1:2)
+            a, b = (CP.Adapt.adapt(Array, current_state(x)) for x in (ig, solo))
+            @test a.ownership == b.ownership != lσ
+            @test all(k -> a.cell[k] == b.cell[k], keys(a.cell))
+        end
+        Bs = CP._batch_builds(k -> (lp[k], (;)), 6, alg; queues = 3, nosave...)
         push!(Bs[2].attempts, 0)
         empty!(Bs[2].integs)
         @test_throws TaskFailedException CP._batch_solve!(Bs)

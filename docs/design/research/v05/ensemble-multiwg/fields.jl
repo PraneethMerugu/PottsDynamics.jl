@@ -174,8 +174,8 @@ function timing(case)
     end
     return nothing
 end
-# `solve` of R trajectories as a batch and with `EnsembleThreads()`, from two run lengths (the
-# difference drops `init` and the end of the runs)
+# `solve` of R trajectories as a batch and with `EnsembleThreads()`, from two run lengths
+# (the difference drops `init` and the end of the runs)
 function against_threads(case)
     for R in RS
         probs = replicas(case, R)

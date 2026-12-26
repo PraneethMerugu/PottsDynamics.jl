@@ -2247,8 +2247,8 @@ function _pipeline_batch(pipe::F, ros) where {F}
         (zeros(Int, R), zeros(Int, R)), k!
     )
 end
-# the most work items per replica in one launch of the pipeline `D`: the events or the slots,
-# and the tiles of the scan's count and of its compaction
+# the most work items per replica in one launch of the pipeline `D`: the events or the
+# slots, and the tiles of the scan's count and of its compaction
 function _batch_items(D)
     lanes = max(D.scan.count_lanes, D.scan.lanes)
     return max(D.items, D.scan.capacity, _alloc_tiles(D.scan) * lanes)
@@ -2414,7 +2414,8 @@ function _blc_probe!(B, a, phase, reps, listed)
     event = B.event[phase]
     n = quiet = 0
     for j in 1:reps.R
-        # bounds: reps.R ≤ length(listed); r ≤ R, the columns of outh and the length of event
+        # bounds: reps.R ≤ length(listed); r ≤ R, the columns of outh and the length of
+        # event
         r = @inbounds listed[j]
         E = @inbounds B.outh[1, r]
         Dr = integs[r].lcache.device

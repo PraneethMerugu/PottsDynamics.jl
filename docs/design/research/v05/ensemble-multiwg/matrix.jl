@@ -1,12 +1,13 @@
 # The rounds that `EnsembleBatched` plans against `EnsembleThreads()`-style runs, on ROCm,
 # from the repository root (a probe, not a gate):
 #   julia -t 16 --project=benchmark <this file> <case:R.R.R,...> [seconds per window]
-# Cases: gg<d> (Graner–Glazier d²), gg3d (128³), zajac384 (pre.jl); openvt<d> (OpenVT growing
-# monolayer, dividing), akeeb (99 × 60), merks6_<d>, merks8_<d> (Merks 2006 and 2008).
-# Both columns are ms per trajectory and MCS, the minimum of 4 windows that alternate, in one
-# process:
-#   batch     the first round of R trajectories (`_batch_builds`): n trajectories in q batches
-#             at once; every round has this size, up to one trajectory
+# Cases: gg<d> (Graner–Glazier d²), gg3d (128³), zajac384 (pre.jl); openvt<d> (OpenVT
+# growing monolayer, dividing), akeeb (99 × 60), merks6_<d>, merks8_<d> (Merks 2006 and
+# 2008).
+# Both columns are ms per trajectory and MCS, the minimum of 4 windows that alternate, in
+# one process:
+#   batch     the first round of R trajectories (`_batch_builds`): n trajectories in q
+#             batches at once; every round has this size, up to one trajectory
 #   threads   R solo integrators on the Julia threads, each queue its trajectories in turn
 const SPECS = split(ARGS[1], ',')
 const WIN = length(ARGS) > 1 ? parse(Float64, ARGS[2]) : 0.4

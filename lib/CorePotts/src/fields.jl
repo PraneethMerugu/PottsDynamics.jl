@@ -693,8 +693,8 @@ field runtime in its run context, so its substep count, its parameters and its t
 those of its solo run; they can differ between trajectories.
 
 On a device the state arrays of trajectory `r` must lie `(r - 1) * record` bytes after those
-of trajectory 1, or in dense `(sites..., R)` arrays. The cache holds the parameter values: make
-it again after a parameter change.
+of trajectory 1, or in dense `(sites..., R)` arrays. The cache holds the parameter values:
+make it again after a parameter change.
 
 # Arguments
 - `ph::FieldPhase`: the phase of an explicit algorithm.

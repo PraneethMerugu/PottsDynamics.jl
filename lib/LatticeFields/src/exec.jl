@@ -559,8 +559,8 @@ The device array `a` moved by `off` bytes, with the type and the size of `a`: re
 array of a batch, from replica 1's. The package extensions add a method for their device
 arrays. Any other value is returned unchanged. It is called in kernels.
 
-The moved array has the size limit `maxsize - off`: that of a view at this offset of the same
-buffer. It therefore equals replica `r`'s own converted array bit for bit.
+The moved array has the size limit `maxsize - off`: that of a view at this offset of the
+same buffer. It therefore equals replica `r`'s own converted array bit for bit.
 
 # Arguments
 - `a`: an array in device form (`KernelAbstractions.argconvert`), or any other value.

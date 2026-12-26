@@ -1,5 +1,5 @@
-# forms.jl <case,..> <MCS per window> <R,..> <G:K,..> [solo]: ms per run and MCS of each launch
-# form of the batched sweep, in one process, warm, minimum and maximum of 5 windows.
+# forms.jl <case,..> <MCS per window> <R,..> <G:K,..> [solo]: ms per run and MCS of each
+# launch form of the batched sweep, in one process, warm, minimum and maximum of 5 windows.
 # G=0: one launch per phase; G=-1: what the batch chooses. Windows of the forms interleave.
 const FORMS = [Tuple(parse.(Int, split(f, ':'))) for f in split(ARGS[4], ',')]
 const FCASES, FN, FRS = split(ARGS[1], ','), parse(Int, ARGS[2]), parse.(Int, split(ARGS[3], ','))
