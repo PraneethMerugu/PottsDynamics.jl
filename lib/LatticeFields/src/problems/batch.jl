@@ -445,7 +445,8 @@ function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, sto
         launches += length(d.odd.launches)
     end
     if b.nodd > 0
-        d.copies(_Substep(b.backend, d.order, ended, order, b.hs, length(b.rts), b.nodd, t, 0, k))
+        R = length(b.rts)
+        d.copies(_Substep(b.backend, d.order, ended, order, b.hs, R, b.nodd, t, 0, k))
         launches += length(d.copies.launches)
     end
     return launches
@@ -669,7 +670,8 @@ function _check_argument_bytes(bb, l::ReplicaLaunch, order)
     P = l.P isa _Upload ? l.P.dev : l.P
     rt = l.rt isa _Upload ? l.rt.dev : l.rt
     args = (
-        _replica_item!, (l.body, l.S, l.strides, P, l.G, rt, l.vals, order, order, 0, l.dims), l.n,
+        _replica_item!,
+        (l.body, l.S, l.strides, P, l.G, rt, l.vals, order, order, 0, l.dims), l.n,
     )
     bytes = Exec.batched_argument_bytes(l.kernel, l.n, bb.R, args)
     bytes <= budget || throw(
