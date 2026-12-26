@@ -88,8 +88,9 @@ least one minor release. Names marked experimental are exempt.
 - `per_length` normalization of contact and surface energies (#181).
 - `time` in drives, constraints, `@on_copy` and the copy temperature (#285).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
-- `EnsembleBatched`, from CorePotts: an ensemble on an AMD GPU as one batch (experimental)
-  (#330).
+- `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
+  an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
+  device and stop each trajectory by its own rule (experimental) (#330, #350).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed

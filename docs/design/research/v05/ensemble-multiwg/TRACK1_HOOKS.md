@@ -39,20 +39,25 @@ record; in a solo run they give a plain array. Three rules:
 ## A phase (Track 2: `FieldPhase`; Track 3: `ConvertPass`)
 
 ```julia
-_batch_phase_kind(ph) -> :batched | :replica | :refuse
-_batch_phase(ph, integs, m::_ArenaSlice, kernel) -> phase
+_batch_trait(ph) -> _BatchTrait
+_batch_phase(ph, ros::_Roster) -> phase
 _brun_phase!(B::_EnsembleBatch, ph, part::NTuple{2, Int}) -> nothing
 ```
 
-- `_batch_phase_kind` reads the type only, before a batch exists. The default ensemble
-  batches a model only when every phase is `:batched`. `:refuse` prevents a batch.
-- `_batch_heavy(ph)` is true for a new phase type: the default ensemble then batches the model
-  only with at least 16 trajectories and at most 1024 blocks (`_auto_limits`). Give
-  `_batch_heavy(::MyPhase) = false` only when timings support the limits of a pure sweep.
-- `_batch_phase` runs once, when the batch is built. Return an object of your own that holds
-  what the launches need, or `ph` itself to run once per replica. Give your own type
-  `_batch_phase_kind(::MyBatched) = :batched`. For a phase type that batches only in some
-  cases, the kind of the *returned* phase decides whether the batch is whole.
+- `_batch_trait` reads the type only, before a batch exists. It returns
+  `_BatchTrait(ph, kind; cost = 2, polls = kind !== :batched)`:
+  - `kind` is `:batched`, `:replica` (once per replica) or `:refuse` (no batch). The default
+    ensemble batches a model only when every phase is `:batched`.
+  - `cost` is 2 for a heavy phase: the default ensemble then batches the model only within
+    narrower limits (`_auto_replicas`). Give `cost = 1` only when timings support the limits of
+    a pure sweep.
+  - `polls` is for the stop rule (below).
+- A phase type without a method is `:replica` and heavy.
+- `_batch_phase` runs once, when the batch is built. `ros` is the `_Roster` of the batch: the
+  fields `integs`, `backend`, `m` (the slice), `kernel`, `running` (the active replicas, on the
+  host), `slots` (the same on the device) and `dev` (the keys and parameters). Return an object
+  of your own that holds what the launches need, with its own `_batch_trait`. When these replicas
+  cannot batch, return `_ReplicaPhase(ph)`: the batch then runs `ph` once per replica.
 - `_brun_phase!` runs the phase for every running replica and counts its launches. `part =
   (j, n)` is pass j of the n passes of a `Repeat`.
 
@@ -62,21 +67,17 @@ needs the original phase, so keep that phase in your object if you can fall back
 ## The lifecycle (Track 3)
 
 ```julia
-_batch_lifecycle_kind(lc) -> :batched | :replica
-_batch_lifecycle(lc, integs, m::_ArenaSlice, kernel) -> entry
+_batch_trait(lc) -> _BatchTrait
+_batch_lifecycle(lc, ros::_Roster) -> entry
 _brun_entry!(B::_EnsembleBatch, entry, part::NTuple{2, Int}) -> nothing
 ```
 
 - `_batch_lifecycle` runs once, when the batch is built. Return `LifecyclePhase()` to run each
-  replica's own pipeline, or an entry of your own type. `_batch_entry_kind(entry, lifecycle)`
-  is `:batched` for any type without a method.
-- `_batch_lifecycle_kind(lc)` reads the type only, for the default ensemble. A lifecycle is
-  always `_batch_heavy`.
+  replica's own pipeline, or an entry of your own type with its own `_batch_trait`.
 - The lifecycle cache of replica r is `B.integs[r].lcache`.
 - A model with a lifecycle never puts several MCS in one launch.
-- The launch count of a batch can be lower than a solo run's: its sweep is one launch per MCS
-  up to 1024 blocks, or with 16 trajectories. `_batch_build(…; group = 0)` gives one launch
-  per phase.
+- The launch count of a batch can be lower than a solo run's: up to 1024 blocks its sweep is one
+  launch per MCS. `_batch_build(…; group = 0)` gives one launch per phase.
 
 ## The serial pass (whole-cell connectivity)
 
@@ -92,10 +93,11 @@ it again. Such a model launches once per phase.
 
 The device ends a replica (its slot becomes 0) before the host drops it from `B.running`. A
 launch through `_batch_launch!` reads the slots and skips that replica. Code that takes its
-replicas from `B.running` does not see it. Give such an entry or phase type
+replicas from `B.running` does not see it. Set `polls = true` in the trait of such an entry or
+phase type:
 
 ```julia
-_reads_running(::MyBatched) = true
+_batch_trait(b::MyBatched) = _BatchTrait(b, :batched; polls = true)
 ```
 
 The host then reads the result of the stop rule at each sample, one wait. The fallback (once
@@ -140,7 +142,7 @@ Shared launch code can take the batch in place of the backend:
 ## Check at build time
 
 ```julia
-_batch_sliced(get, integs, m, kernel) -> Bool
+_batch_sliced(get, integs, m, kernel) -> Bool    # the fields of the roster
 ```
 
 True when the converted value `get(integ)` of every replica is replica 1's, moved, bit for
@@ -155,12 +157,11 @@ struct BatchedMyPhase{P, A}
     ph::P
     args::A                      # launch arguments of replica 1
 end
-_batch_phase_kind(::MyPhase) = :batched
-_batch_phase_kind(::BatchedMyPhase) = :batched
-function _batch_phase(ph::MyPhase, integs, m, kernel)
+_batch_trait(x::Union{MyPhase, BatchedMyPhase}) = _BatchTrait(x, :batched)
+function _batch_phase(ph::MyPhase, ros)
     get = ig -> _my_args(ph, ig.state, ig.ctx)
-    _batch_sliced(get, integs, m, kernel) || return ph
-    return BatchedMyPhase(ph, get(first(integs)))
+    _batch_sliced(get, ros.integs, ros.m, ros.kernel) || return _ReplicaPhase(ph)
+    return BatchedMyPhase(ph, get(first(ros.integs)))
 end
 function _brun_phase!(B::_EnsembleBatch, b::BatchedMyPhase, part)
     _batch_launch!(B, _my_body!, b.ph.n, (b.args, _batch_p(B), _batch_key(B), _batch_mcs(B)))
@@ -168,9 +169,6 @@ function _brun_phase!(B::_EnsembleBatch, b::BatchedMyPhase, part)
     return nothing
 end
 ```
-
-Here `_batch_phase_kind(::MyPhase) = :batched` with a returned `ph` runs once per replica and
-still counts as batched. If the fallback is common, use a wrapper type of kind `:replica`.
 
 ## What a track must show
 

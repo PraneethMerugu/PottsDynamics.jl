@@ -43,17 +43,15 @@ _run_record(backend, x, args...)
 
 # lifecycle_pipeline.jl
 struct BatchedLifecycle; pipes::_PipelineBatch; end
-_batch_lifecycle_kind(::Lifecycle) = :batched
-_batch_lifecycle(::Lifecycle, integs, m, kernel) -> BatchedLifecycle | LifecyclePhase
+_batch_trait(x::Union{Lifecycle, BatchedLifecycle}) = _BatchTrait(x, :batched; polls = true)
+_batch_lifecycle(::Lifecycle, ros) -> BatchedLifecycle | LifecyclePhase
 _brun_entry!(B, e::BatchedLifecycle, part::NTuple{2, Int}) -> nothing
-_reads_running(::BatchedLifecycle) = true
 
 # convert_pipeline.jl
 struct BatchedConvert; pass::ConvertPass; pipes::_PipelineBatch; end
-_batch_phase_kind(::ConvertPass) = :batched
-_batch_phase(ph::ConvertPass, integs, m, kernel) -> BatchedConvert | ConvertPass
+_batch_trait(x::Union{ConvertPass, BatchedConvert}) = _BatchTrait(x, :batched; polls = true)
+_batch_phase(ph::ConvertPass, ros) -> BatchedConvert | _ReplicaPhase
 _brun_phase!(B, b::BatchedConvert, part) -> nothing
-_reads_running(::BatchedConvert) = true
 
 # pieces.jl
 _rs_flood(ctx, r, m) -> ctx                 # replica r's flood scratch (for `_rs_ctx`)
@@ -61,7 +59,7 @@ _batch_serial!(B, a) -> nothing             # the serial pass of the phase just 
 ```
 
 The default ensemble batches these models with at least 16 trajectories and at most 1024
-blocks (`_batch_heavy`, `_auto_limits` in `ensembles.jl`), and keeps `EnsembleThreads()`
+blocks (`_BatchTrait`, `_auto_replicas` in `ensembles.jl`), and keeps `EnsembleThreads()`
 otherwise. An explicit `EnsembleBatched()` has no such limits.
 
 `_batch_lifecycle` and `_batch_phase` return the unbatched form when a replica's converted
@@ -71,15 +69,14 @@ arguments are not replica 1's moved to its record, or when a launch would have m
 The functions that do the work can also be called without an `_EnsembleBatch`:
 
 ```julia
-_pipeline_batch(pipe, integs, m, kernel) -> _PipelineBatch | nothing
-_set_active!(P::_PipelineBatch, on)         # step only the replicas r with on[r]
+_pipeline_batch(pipe, ros) -> _PipelineBatch | nothing
 _brun_lifecycle!(P::_PipelineBatch)
 _brun_convert!(P::_PipelineBatch, ph::ConvertPass)
 ```
 
 ## Rules for a change
 
-- `_reads_running` must stay `true` for both types. Their kernels take the replicas from the
+- `polls` must stay `true` in the trait for both types. Their kernels take the replicas from the
   host's list, so the host must know at once that a trajectory ended.
 - `_rs_ctx` moves the flood scratch. A caller that also calls `_rs_flood` moves it twice, and
   only a replica with `r >= 2` shows the error.

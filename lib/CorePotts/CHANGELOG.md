@@ -5,28 +5,6 @@ All notable changes to CorePotts are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): before 1.0, a minor release can
 contain breaking changes, and this file lists them.
 
-## [Unreleased]
-
-### Added
-
-- `EnsembleBatched` now runs lattices past 640 blocks. Each trajectory gets one workgroup, and
-  all the sweeps of an MCS, or of several MCS, share one launch. With few trajectories on a
-  large lattice, each checkerboard phase is one launch for all of them. The default on AMD GPUs
-  batches up to 3200 blocks, and up to 5200 with at least 16 trajectories (#350).
-- `EnsembleBatched` runs these phases in shared launches: `CellReduce`, `ContactPhase`,
-  `HistoryFill`, explicit fields, conversion passes and lifecycles. On AMD GPUs these models batch
-  by default with at least 16 trajectories and at most 1024 blocks (256 × 256 sites). Whole-cell
-  connectivity also batches (#350).
-- `EnsembleBatched` on CUDA, with an explicit choice only. It is not tested on a device (#350).
-- `EnsembleBatched(; observe, every, stop)` folds `CorePotts.BatchObservable`s on the device and
-  ends each trajectory by its own stop rule. The samples are in `sol.observables` (#350).
-
-### Changed
-
-- A trajectory that ends early leaves its batch, and the others run on in it (#350).
-- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run takes 3 %
-  to 28 % less time in the 14 gate models (#350).
-
 ## [0.3.0] - Unreleased
 
 This is the first version for Julia's General registry. The entries compare it with the
@@ -55,8 +33,14 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as
-  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched.
-  Every other device ensemble uses `EnsembleThreads()` (#330).
+  one or more batches (experimental). Each launch runs one MCS, or one checkerboard phase, of
+  all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
+  and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
+  batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
+  On CUDA and Metal it is an explicit choice, and it is not tested there (#330, #350).
+- `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
+  device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
+  (experimental) (#350).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
@@ -68,6 +52,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 - On a device, `CheckerboardCPM` runs one MCS in one launch when its blocks fit one workgroup
   of at most 640 work items (#327).
+- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 3 %
+  to 28 % less time in the 14 benchmark models (#350).
 - A warm `step!` allocates zero bytes at 1, 2, 4 and 8 threads (#317).
 - `init` and `solve` warn once per session when a model with an `interfaces` term runs under
   `CheckerboardCPM` on a GPU at the default `region`, because the energy change is not exact

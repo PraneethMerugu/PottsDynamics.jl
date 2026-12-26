@@ -44,8 +44,8 @@ batched_field_step!(c::BatchedFieldCache, mcs, part = (1, 1), ended = nothing) -
 The methods of the hooks:
 
 ```julia
-_batch_phase_kind(::FieldPhase)         # :batched for ExplicitEuler and ExplicitMap
-_batch_phase(::FieldPhase, integs, m, kernel) -> BatchedFieldCache or _ReplicaFieldPhase
+_batch_trait(::FieldPhase)              # :batched for ExplicitEuler and ExplicitMap
+_batch_phase(::FieldPhase, ros) -> BatchedFieldCache or _ReplicaPhase
 _brun_phase!(B, ::BatchedFieldCache, part)
 ```
 

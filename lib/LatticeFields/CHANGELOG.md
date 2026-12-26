@@ -5,15 +5,6 @@ All notable changes to LatticeFields are listed here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html): before 1.0, a minor release can
 contain breaking changes, and this file lists them.
 
-## [Unreleased]
-
-### Added
-
-- `Problems.group_batch` and `Problems.advance_batch!`: several replicas of an explicit field
-  group step in shared launches. The batched ensembles of CorePotts use them. The replicas can
-  have different parameters and substep counts. AMD GPUs are tested. The CUDA and Metal methods
-  are not tested on a device (#350).
-
 ## [0.1.0] - Unreleased
 
 This is the first version for Julia's General registry. The entries compare it with the
@@ -29,6 +20,10 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - The field compiler under LatticePDE: field programs lowered to KernelAbstractions kernels,
   fused into launches, and stepped by explicit, implicit and steady solvers.
 - Linear solvers for the implicit steps: `LatticePCG`, `LatticeGMRES` and `LatticeMultigrid`.
+- `Problems.group_batch` and `Problems.advance_batch!`, which step an explicit field group of
+  several replicas in shared launches. The replicas can have different parameters and substep
+  counts. The batched ensembles of CorePotts use them. The CUDA and Metal methods are not tested
+  on a device (#350).
 - `LatticeFieldsMakieExt`, a package extension with the plot `fieldplot`. It loads with a Makie
   backend and replaces the field plots of the package `MakiePotts` (#352).
 
