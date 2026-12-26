@@ -332,40 +332,55 @@ and `tail` writes the reset values of the root scratch again. Site indices of 64
 one launch after the decide stage (`_cv_low_launch!`).
 """
 function _run_convert!(D::ConvertPipeline, ph::ConvertPass, st, p, mcs, backend, stats)
-    D.stamp = D.stamp == typemax(Int32) ? Int32(1) : D.stamp + Int32(1)
-    a = _with_round(D.args, (; p, mcs = Int(mcs), stamp = D.stamp, wpart = Val(1)))
+    D.stamp = _cv_next_stamp(D.stamp)
+    r = (; p, mcs = Int(mcs), D.stamp)
+    a = _with_round(D.args, merge(r, (; wpart = Val(1))))
+    _cv_count_stage!(D, a, nothing)
+    _cv_candidates(stats, backend, D.scan, D.flagh) || return 2
+    return 2 + _cv_event_stage!(D, ph, st, r, a, nothing)
+end
+_cv_next_stamp(s::Int32) = s == typemax(Int32) ? Int32(1) : s + Int32(1)
+
+"""The two launches of a round before the CPU's probe: prepare and the candidates' count.
+`reps`: the replicas of a batch (`_Replicas`), or `nothing`."""
+function _cv_count_stage!(D::ConvertPipeline, a, reps)
+    _items_launch!(D.kernels.prepare!, a, D.scan.capacity, reps)
+    _alloc_count_launch!(D.scan, _cv_count, a, reps)
+    return nothing
+end
+
+"""The launches of a round after the candidates' count, with the round values `r` (`p`,
+`mcs`, `stamp`) and the arguments `a` that hold them (`reps` as in `_cv_count_stage!`).
+Returns the number of launches."""
+function _cv_event_stage!(D::ConvertPipeline, ph::ConvertPass, st, r, a, reps)
     kn, cap, items, scan = D.kernels, D.scan.capacity, D.items, D.scan
-    kn.prepare!(a; ndrange = cap)
-    allocation_count!(scan, _cv_count, a)
-    _cv_candidates(stats, backend, scan, D.flagh) || return 2
-    _alloc_compact_launch!(scan, _cv_listed, a)
     w, h = D.walk, D.hooks
-    _walk_regions_launch!(w, h.decide, a)
-    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.decide)
-    nl = _cv_low_launch!(D.bufs.low, w, a, h)
-    kn.middle!(a; ndrange = cap)
-    allocation_count!(scan, _cv_event_count, a)
-    _alloc_compact_launch!(scan, _cv_slot_count, a)
-    _walk_relist_launch!(w, h.walk, a)
-    kn.pre!(a, items; ndrange = items)
-    n = 11 + nl
+    _alloc_compact_launch!(scan, _cv_listed, a, reps)
+    _walk_regions_launch!(w, h.decide, a, reps)
+    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.decide, reps)
+    n = 9 + _cv_low_launch!(D.bufs.low, w, a, h, reps)
+    _items_launch!(kn.middle!, a, cap, reps)
+    _alloc_count_launch!(scan, _cv_event_count, a, reps)
+    _alloc_compact_launch!(scan, _cv_slot_count, a, reps)
+    _walk_relist_launch!(w, h.walk, a, reps)
+    _items_launch!(kn.pre!, a, items, reps)
     if ph.writes! !== nothing
         parts = ntuple(Val, h.wparts)
-        n += sum(map(_CvWritePart(D, p, mcs, h.wparts), parts))
+        n += sum(map(_CvWritePart(D, r, h.wparts, reps), parts))
     end
-    _walk_pass1_launch!(w, _cv_record, _cv_owner, a)
-    _walk_pass2_launch!(w, _cv_record, _cv_owner, a, h.walk)
-    _walk_label_launch!(w, h.walk, a)
-    _walk_fold_launch!(w, h.walk, a)
-    _walk_join_launch!(w, h.walk, a)
+    _walk_pass1_launch!(w, _cv_record, _cv_owner, a, reps)
+    _walk_pass2_launch!(w, _cv_record, _cv_owner, a, h.walk, reps)
+    _walk_label_launch!(w, h.walk, a, reps)
+    _walk_fold_launch!(w, h.walk, a, reps)
+    _walk_join_launch!(w, h.walk, a, reps)
     # the cells stage adds the sums of the last part of the writes
-    al = _with_round(D.args, (; p, mcs = Int(mcs), stamp = D.stamp, wpart = h.wparts))
-    kn.cells!(al, items; ndrange = items)
+    al = _with_round(D.args, merge(r, (; wpart = h.wparts)))
+    _items_launch!(kn.cells!, al, items, reps)
     n += 5 + _walk_label_launches(w)
     if _has_clusters(st)
-        kn.mark!(a; ndrange = cap)
-        kn.root!(a; ndrange = cap)
-        kn.tail!(a; ndrange = cap)
+        _items_launch!(kn.mark!, a, cap, reps)
+        _items_launch!(kn.root!, a, cap, reps)
+        _items_launch!(kn.tail!, a, cap, reps)
         n += 3
     end
     return n
@@ -388,20 +403,20 @@ _cv_nparts(dsts::Tuple) = maximum(d -> something(_nparts(eltype(d)), 1), dsts; i
 """The write launches of part `k` of `P` (`_run_convert!`): the exponent and the sums
 passes, then, for a part before the last, the fold of the part's sums
 (`_cv_wpart!`). Returns the number of launches."""
-struct _CvWritePart{D, Q, M, P}
+struct _CvWritePart{D, Q, P, R}
     D::D
-    p::Q
-    mcs::M
+    round::Q
     last::P
+    reps::R
 end
 function (r::_CvWritePart)(part::Val{k}) where {k}
     D = r.D
     w, h = D.walk, D.hooks
-    a = _with_round(D.args, (; r.p, mcs = Int(r.mcs), stamp = D.stamp, wpart = part))
-    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.wexp)
-    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.wsum)
+    a = _with_round(D.args, merge(r.round, (; wpart = part)))
+    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.wexp, r.reps)
+    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.wsum, r.reps)
     part === r.last && return 2
-    D.kernels.wpart!(a, D.items; ndrange = D.items)
+    _items_launch!(D.kernels.wpart!, a, D.items, r.reps)
     return 3
 end
 
@@ -531,8 +546,8 @@ group size probe has."""
     return _cv_slot_count(a, i)
 end
 
-@kernel function _cv_prepare!(a)
-    c = @index(Global, Linear)
+@kernel function _cv_prepare!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
     _cv_prepare_item!(a, c)
 end
 
@@ -646,9 +661,9 @@ decided to convert (its mark is `c`), the low word."""
 end
 # the launch of the second pass, only for 64-bit site indices (the number of launches),
 # and its workgroup limit for the probe
-_cv_low_launch!(::AbstractArray, w, a, h) = 0
-function _cv_low_launch!(::_PairedArray, w, a, h)
-    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.low)
+_cv_low_launch!(::AbstractArray, w, a, h, reps) = 0
+function _cv_low_launch!(::_PairedArray, w, a, h, reps)
+    _walk_pass2_launch!(w, _cv_record, _cv_keep, a, h.low, reps)
     return 1
 end
 _cv_low_groups(::AbstractArray, gs::F, h) where {F} = typemax(Int)
@@ -734,8 +749,8 @@ end
     f(a.st, c % Int32)
     return nothing
 end
-@kernel function _cv_middle!(a)
-    c = @index(Global, Linear)
+@kernel function _cv_middle!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
     _cv_middle_item!(a, c)
 end
 
@@ -787,8 +802,8 @@ end
     tr(a.st, a.p, a.ctx, a.key, a.mcs, r, f, t, n)
     return nothing
 end
-@kernel function _cv_pre!(a, n)
-    j = @index(Global, Linear)
+@kernel function _cv_pre!(a0, n, reps)
+    a, j = _replica_at(reps, a0, @index(Global, Linear))
     _cv_pre_item!(a, j, n)
 end
 
@@ -807,8 +822,8 @@ next part."""
     end
     return nothing
 end
-@kernel function _cv_wpart!(a, n)
-    j = @index(Global, Linear)
+@kernel function _cv_wpart!(a0, n, reps)
+    a, j = _replica_at(reps, a0, @index(Global, Linear))
     _cv_wpart_item!(a, j, n)
 end
 
@@ -862,24 +877,24 @@ end
     _lc_advance!(a.births, @inbounds a.stotals[_ALLOC_TAKEN])
     return nothing
 end
-@kernel function _cv_cells!(a, n)
-    j = @index(Global, Linear)
+@kernel function _cv_cells!(a0, n, reps)
+    a, j = _replica_at(reps, a0, @index(Global, Linear))
     _cv_cells_item!(a, j, n)
 end
 
 # The clusters after a round that converted (the lifecycle's re-rooting, gated on
 # `gate`; the walk keeps the cluster volume and surface by label): mark, then rewrite
 # (a new root takes the dead root's cluster columns), then the re-rooting scratch reset
-@kernel function _cv_mark!(a)
-    c = @index(Global, Linear)
+@kernel function _cv_mark!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
     _lc_slot!(_LcMark(), a, c % Int32)
 end
-@kernel function _cv_root!(a)
-    c = @index(Global, Linear)
+@kernel function _cv_root!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
     _lc_slot!(_LcRewrite(), a, c % Int32)
 end
-@kernel function _cv_tail!(a)
-    c = @index(Global, Linear)
+@kernel function _cv_tail!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
     _cv_tail_item!(a, c)
 end
 @inline function _cv_tail_item!(a, c)
@@ -946,3 +961,87 @@ function _fold_convert!(stats, D::ConvertPipeline, report, count_stats = stats)
     )
     return nothing
 end
+
+# ---------------------------------------------------------------------------------------
+# Batches (`_PipelineBatch`, lifecycle_pipeline.jl)
+
+# the pass of the MCS order of `phases` that pipeline `D` of context `ctx` belongs to
+function _cv_pass(phases::Phases, D::ConvertPipeline, ctx)
+    pipes = getfield(ctx, _CV_CTX).pipes
+    K = keys(pipes)[findfirst(x -> x === D, values(pipes))]
+    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
+        t isa Tuple || continue
+        for ph in t
+            ph isa ConvertPass && _cv_name(ph) === K && return ph
+        end
+    end
+    throw(ArgumentError("no conversion pass is named `$K`"))
+end
+
+function _in_record(al, backend, D::ConvertPipeline, ph::ConvertPass, o, groups::F) where {F}
+    st = o.st
+    scan = _in_record(al, backend, D.scan)
+    walk = _in_record(
+        al, backend, D.walk, groups(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
+        st.cell.kind, _lc_trackers(st, o.ctx)
+    )
+    # its arguments are converted at its first `sync_launch!` (`_never_current`)
+    return ConvertPipeline(
+        scan, walk, D.hooks, D.args, D.kernels, walk.chunks * walk.lanes,
+        _in_record(al, backend, D.bufs), o, _never_current(), D.stamp, D.acc, D.acc_seen,
+        D.flagh
+    )
+end
+
+"""
+    _brun_convert!(B::_PipelineBatch, ph::ConvertPass)
+
+Pass `ph` of the active replicas' current MCS, as `run_phase` runs it for one: the same
+launches, each for all of them. A device waits for nothing and reads nothing, as in a solo
+run (D-233); the CPU runs the launches after the candidates' count only for the replicas
+that have one.
+"""
+function _brun_convert!(B::_PipelineBatch, ph::ConvertPass{K}) where {K}
+    B.n > 0 || return nothing
+    ig = first(B.integs)
+    D = _cv_pipeline(ig.ctx, Val(K))
+    sync_launch!(D, ph, (; st = ig.state, ctx = _cv_strip(ig.ctx), ig.key))
+    # one stamp for the batch: a replica that later runs alone takes the next one
+    stamp = _cv_next_stamp(D.stamp)
+    for x in B.integs
+        _cv_pipeline(x.ctx, Val(K)).stamp = stamp
+    end
+    mcs = @inbounds(B.integs[B.lead]).t         # bounds: lead is a replica
+    r = (; ig.p, mcs = Int(mcs), stamp)
+    a = _with_round(D.args, merge(r, (; wpart = Val(1))))
+    reps = _active_replicas(B)
+    _cv_count_stage!(D, a, reps)
+    _add_launches!(B, B.on, 2)
+    n = _bcv_candidates!(B, ph, B.backend)
+    n == 0 && return nothing
+    on = _bcv_listed(B, B.backend)
+    k = _cv_event_stage!(D, ph, ig.state, r, a, _bcv_replicas(B, reps, n, B.backend))
+    _add_launches!(B, on, k)
+    return nothing
+end
+
+# The replicas whose rounds go on after the candidates' count: on a device every active
+# one (`_cv_candidates`), on the CPU those with a candidate (their totals are host memory),
+# listed as a lifecycle probe lists them
+_bcv_candidates!(B, ph, backend) = B.n
+_bcv_listed(B, backend) = B.on
+_bcv_replicas(B, reps, n, backend) = reps
+function _bcv_candidates!(B, ::ConvertPass{K}, backend::CPU) where {K}
+    n = 0
+    for r in eachindex(B.integs)
+        ig = B.integs[r]
+        D = _cv_pipeline(ig.ctx, Val(K))
+        on = B.on[r] && _scan_events(_stats(ig), backend, D.scan, D.flagh)
+        B.event[1][r] = on
+        # bounds: n ≤ R, the length of ids
+        on && (n += 1; @inbounds B.probes[1].ids[n] = r % Int32)
+    end
+    return n
+end
+_bcv_listed(B, backend::CPU) = B.event[1]
+_bcv_replicas(B, reps, n, backend::CPU) = _replicas(B, B.dev.probes[1].ids, n)
