@@ -217,11 +217,14 @@ end
     const CP = CorePotts
     lat = Lattice((36, 36))
     # As in the solo pipelines' check: an allocation is ours when the innermost frame of
-    # its backtrace outside Base is in CorePotts' source. The drain of a near-full event
-    # log appends to the host records, which grow (D-373): allowed.
+    # its backtrace outside Base is in CorePotts' source. Three paths are not warm: the
+    # drain of a near-full event log into the host records, which grow (D-373), the text of
+    # a warning, and a conversion of the launch arguments, which a changed object needs (a
+    # warm one is measured below).
     src = joinpath("CorePotts", "src")
+    cold = (:_drain_log!, :_warn_zero_normal, :_warn_capacity, :sync_launch!)
     function ours(alloc)
-        any(sf -> sf.func === :_drain_log!, alloc.backtrace) && return false
+        any(sf -> sf.func in cold, alloc.backtrace) && return false
         for sf in alloc.backtrace
             file = string(sf.file)
             (sf.file === :unknown || startswith(file, "./")) && continue
@@ -236,6 +239,9 @@ end
     P = el_lifecycle(B)
     foreach(_ -> CP._bstep!(B), 1:3)
     @test isempty(filter(ours, check_allocs(CP._brun_lifecycle!, (typeof(P),))))
+    warm(ig) = @allocated CP.sync_launch!(ig.lcache.device, CP._lc_objects(ig))
+    warm(P.integs[1])
+    @test warm(P.integs[1]) == 0
     cv = CP_convert_pipeline.cv_problem(Xoshiro(82), lat; n = 24, spare = 6)
     C = el_batch(el_replicas(cv, 4), CheckerboardCPM(), CP.CPU())
     b = only(ph for e in C.order if e isa Tuple for ph in e)
@@ -243,6 +249,10 @@ end
     foreach(_ -> CP._bstep!(C), 1:3)
     types = typeof.((b.pipes, b.pass))
     @test isempty(filter(ours, check_allocs(CP._brun_convert!, types)))
+    D = CP._cv_pipeline(b.pipes.integs[1].ctx, Val(:cvpass))
+    warm(D, pass, ig) = @allocated CP.sync_launch!(D, pass, CP._cv_objects(ig))
+    warm(D, b.pass, b.pipes.integs[1])
+    @test warm(D, b.pass, b.pipes.integs[1]) == 0
 end
 
 @testitem "batched lifecycle and conversion: a warm MCS allocates nothing on the \
