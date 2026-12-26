@@ -86,7 +86,7 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
 !!! details "Advanced: batches, threads and AMD queues"
     **What batches by itself.** On ROCm, `solve` uses `EnsembleBatched()` when all of these hold:
 
-    - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings), or 4200
+    - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings), or 5200
       with at least 16 replicates. Larger runs nearly fill the GPU, and run faster side by side;
     - there is no `callback`;
     - the model has no fields, lifecycle rules or host phases;

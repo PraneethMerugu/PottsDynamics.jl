@@ -12,7 +12,7 @@ contain breaking changes, and this file lists them.
 - `EnsembleBatched` now runs lattices past 640 blocks. Each trajectory gets one workgroup, and
   all the sweeps of an MCS, or of several MCS, share one launch. With few trajectories on a
   large lattice, each checkerboard phase is one launch for all of them. The default on AMD GPUs
-  batches up to 3200 blocks, and up to 4200 with at least 16 trajectories (#350).
+  batches up to 3200 blocks, and up to 5200 with at least 16 trajectories (#350).
 - `EnsembleBatched` runs these phases in shared launches: `CellReduce`, `ContactPhase`,
   `HistoryFill`, conversion passes and lifecycles. A model with a lifecycle or a conversion pass
   batches only with an explicit `EnsembleBatched()`. Whole-cell connectivity also batches (#350).
