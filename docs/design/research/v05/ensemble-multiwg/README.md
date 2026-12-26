@@ -91,6 +91,20 @@ The defaults follow from this: `BATCH_STRIDE_GROUP = 1024`, `BATCH_STRIDE_REPLIC
 
 Building a batch of 64 took 4.5 ms (128²) and 6.2 ms (256²), and ending it 2.6 and 3.5 ms (`setup.jl`, load 13). The first 100 MCS took 29 and 129 ms. So a device-side setup was not built. Zajac 384² takes 3.3 ms per trajectory, as in a solo `init`.
 
+### Lifecycles by default?
+
+These batch with an explicit `EnsembleBatched()` only (`_batch_by_default`). The decision is open. `bench_lifecycle.jl`, ms per run and MCS, median of 5 windows; the rows of 16 and 64 at 100² and the conversion pass are in [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md) (1.5 to 6.0 times). Load 2 to 4, other scoped jobs not excluded:
+
+| Model | R | Batch | ROCm threads | Threads / batch |
+|---|---|---|---|---|
+| OpenVT 100² | 4 | 0.0683 | 0.0679 | 0.99 |
+| OpenVT 100² | 8 | 0.0345 | 0.0345 | 1.00 |
+| OpenVT 256² | 4 | 0.0770 | 0.1037 | 1.35 |
+| OpenVT 256² | 16 | 0.0205 | 0.0761 | 3.71 |
+| Akeeb 99 × 60 | 4 | 0.1398 | 0.1313 | 0.94 |
+
+Two trajectories, lattices past 256² and a conversion pass with fewer than 16 trajectories are not timed.
+
 ## Atomics
 
 ROCm ISA of the sweep kernels, with the default order of Atomix (sequentially consistent, system scope) and with `:monotonic` on the copy commits:
@@ -131,9 +145,9 @@ Only `model.jl`, `geometry.jl` and `contact_pairs.jl` changed. Volumes, moments 
 
 ## Not done
 
+- The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
 - Any device but gfx1151. Metal is written but not run.
 - A paired `ab` run of the atomics on every gate case, and an equivalence test of the kinetics in the sense of the statistics group.
 - A model with several launch forms picks by lattice and trajectory count only. Zajac at R = 64 would gain from one launch per phase.
-- Lifecycles and conversion passes do not batch by default until they are timed.
 
 Scripts: `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).
