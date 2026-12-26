@@ -175,6 +175,89 @@
             end
         end
 
+        @testset "batched cell reductions, contact table and ring fills" begin
+            site(st, p, ctx, key, mcs, i) = p.T * Float32(i % 7) + 0.1f0
+            one32(st, p, ctx, key, mcs, i) = Int32(1)
+            ph = (
+                CellReduce((:cell, :x), site), CellReduce((:cell, :k), one32),
+                CellReduce((:cell, :hi), site; op = max), CP.ContactPhase(),
+                CP.HistoryFill(:x_hist => (:cell, :x); filled = :filled),
+            )
+            sc = CP.reduce_scratch(n)
+            gen = initial_state(σ, kinds).cell.generation
+            st0 = initial_state(
+                σ, kinds;
+                cell = (;
+                    x = zeros(Float32, n), k = zeros(Int32, n), hi = zeros(Float32, n),
+                    sc.cell..., CP.empty_contacts(12, n; T = Float32)...,
+                ),
+                model = (; sc.model...),
+                # every stamp starts stale, so the first fill writes every slot
+                history = (;
+                    x_hist = history_buffer(zeros(Float32, n), 2),
+                    filled = gen .+ one(eltype(gen)),
+                )
+            )
+            f = CPMFunction(
+                gg_delta_H; temperature = gg_temperature, phases = Phases(; after_mcs = ph)
+            )
+            prob = PottsProblem(f, st0, lat, (0, 100), pf(0.0f0); seed = 10)
+            probs = [remake(rep(prob, r); p = pf(0.0f0, 9.0f0 + r)) for r in 1:4]
+            B = compare(probs; nmcs = 10)
+            @test B.phases && CP._batch_whole(B)
+            for (r, q) in enumerate(probs)
+                s = solo(q)
+                foreach(_ -> step!(s), 1:10)
+                b, h = host(B.integs[r]), host(s)
+                for k in keys(h.cell)
+                    @test getfield(b.cell, k) == getfield(h.cell, k)
+                end
+                @test b.history == h.history
+                @test b.cell.k == b.cell.volume && any(!=(0), b.cell.contact_nbr)
+            end
+            stepped(B) = @allocated CP._bstep!(B)
+            foreach(_ -> stepped(B), 1:3)
+            @test stepped(B) == 0
+        end
+
+        @testset "observables and a stop rule on the device" begin
+            medium = CP.BatchObservable{Int32}(
+                (st, p, ctx, key, mcs, i) -> Int32(@inbounds(st.ownership[i]) == 0);
+                over = :sites
+            )
+            largest = CP.BatchObservable{Int32}(
+                (st, p, ctx, key, mcs, c) -> @inbounds(st.cell.volume[c]); op = max
+            )
+            free = PottsProblem(
+                gg, initial_state(σ, kinds), lat, (0, 24), pf(0.0f0); seed = 12
+            )
+            probs = [remake(rep(free, r); p = pf(0.0f0, 3.0f0 * r)) for r in 1:6]
+            refs = [solve(q, alg; backend, saveat = 1) for q in probs]
+            med(u) = count(==(0), Array(u.ownership))
+            m = [med.(s.u[2:end]) for s in refs]
+            limit = sort(minimum.(m))[3] + 5
+            ends = [something(findfirst(<(limit), x), 24) for x in m]
+            @test length(unique(ends)) > 2 && 24 in ends
+            rule(v, p, mcs) = v.medium < limit
+            for (group, fuse) in ((0, 1), (-1, 8), (64, 5)), stop in (nothing, rule)
+                B = batch(probs; group, fuse, observe = (; medium, largest), stop)
+                sols = CP._batch_solve!(B)
+                for r in 1:6
+                    e = stop === nothing ? 24 : ends[r]
+                    o = sols[r].observables
+                    @test B.integs[r].t == e && o.t == 1:e
+                    @test o.medium == m[r][1:e]
+                    @test o.largest ==
+                        [maximum(Array(u.cell.volume)) for u in refs[r].u[2:(e + 1)]]
+                    @test own(B.integs[r]) == Array(refs[r].u[e + 1].ownership)
+                    @test sols[r].retcode == (
+                        stop !== nothing && m[r][e] < limit ? ReturnCode.Terminated :
+                            ReturnCode.Success
+                    )
+                end
+            end
+        end
+
         @testset "a trajectory that ends early: the others finish to their end" begin
             free = PottsProblem(
                 gg, initial_state(σ, kinds), lat, (0, 20), pf(0.0f0); seed = 11
@@ -202,7 +285,7 @@
         @testset "past FUSED_GROUP_MAX: every launch form" begin
             stepped(B) = @allocated CP._bstep!(B)
             # (workgroup, most MCS in one launch)
-            forms = ((0, 1), (256, 1), (256, 7), (64, 40))
+            forms = ((0, 1), (1024, 1), (256, 7), (64, 40))
             function wide(d, λ; kw...)
                 wσ, wk = blocks((d, d), 6)
                 return PottsProblem(
@@ -328,24 +411,25 @@ end
         rs = solve(ea, alg, EnsembleSerial(); kw..., seed = 5)
         @test reruns[] == 2 && all(i -> r.u[i] == rs.u[i], 1:16)
         @test r.u[3][3] == rs.u[3][3] && r.u[3][3][2] != r.u[4][3][2]
-        # past FUSED_GROUP_MAX: the explicit batch and the default run one launch per phase
+        # 729 blocks, past FUSED_GROUP_MAX: the explicit batch and the default run every
+        # block of a replica in its workgroup
         mσ, mk = blocks((216, 216), 6)
         big = PottsProblem(
             gg, initial_state(mσ, mk), Lattice((216, 216)), (0, 3), pf(0.0f0); seed = 1
         )
         be = EnsembleProblem(big; output_func = out)
-        rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per checkerboard phase")
+        rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per \d+ MCS")
         a = @test_logs rec2 min_level = dbg match_mode = :any solve(
             be, alg; backend, trajectories = 2
         )
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # past BATCH_AUTO_BLOCKS (4096 blocks): the default runs EnsembleThreads, an
-        # explicit batch runs, in batches of at most BATCH_ITEMS_MAX work items
-        lσ, lk = blocks((512, 512), 6)
+        # 9216 blocks: the default runs EnsembleThreads, an explicit batch runs, in batches
+        # of at most BATCH_STRIDE_ITEMS_MAX blocks × replicas (28), the rest per phase
+        lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
-            gg, initial_state(lσ, lk), Lattice((512, 512)), (0, 2), pf(0.0f0); seed = 1
+            gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
         )
         nosave = (; backend, save_start = false, save_everystep = false)
         lprobs = [remake(large; replica = UInt32(r)) for r in 1:33]
@@ -354,8 +438,8 @@ end
         )
         le = EnsembleProblem(large; output_func = out)
         recs = (
-            (:debug, r"EnsembleBatched: 32 replicas"),
-            (:debug, r"EnsembleBatched: 1 replicas"),
+            (:debug, r"EnsembleBatched: 28 replicas, one launch per \d+ MCS"),
+            (:debug, r"EnsembleBatched: 5 replicas, one launch per checkerboard phase"),
         )
         lx = @test_logs recs... min_level = dbg match_mode = :any solve(
             le, alg, EnsembleBatched(); nosave..., trajectories = 33

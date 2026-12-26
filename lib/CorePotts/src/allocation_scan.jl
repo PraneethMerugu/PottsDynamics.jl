@@ -283,14 +283,41 @@ end
 
 """`a` with its kernels' arguments converted again from its own buffers (`_alloc_host`), in
 the current task (see `_launch_holds`)."""
-function _reconvert(a::AllocationScan)
+_reconvert(a::AllocationScan) = _alloc_rebind(a, _alloc_host(a))
+# the scan `a` on the buffers `h` (the form of `_alloc_host`)
+function _alloc_rebind(a::AllocationScan, h)
     return AllocationScan(
         a.backend, a.capacity, a.lanes, a.per_lane, a.spine_per_lane, a.steps,
         a.count_lanes, a.count_per_lane, a.bound,
-        a.tile_map, a.event_words, a.free_words, a.proceed_words, a.counts, a.free_counts,
-        a.sums, a.totals, a.list, a.first, a.free, a.groupsize, a.done,
-        _launch_args(a.spine!, _alloc_host(a)), a.count!, a.spine!, a.compact!
+        a.tile_map, h.event_words, h.free_words, h.proceed_words, h.counts, h.free_counts,
+        h.sums, h.totals, h.list, h.first, h.free, h.gsz, h.done,
+        _launch_args(a.spine!, h), a.count!, a.spine!, a.compact!
     )
+end
+
+"""
+    _in_record(al, backend, x)
+
+`x` (an array, a scan, or a `NamedTuple` or tuple of arrays) with every array copied into
+the record of the allocator `al` (`_ArenaAlloc`, ensembles.jl). In a sizing run (no arena)
+the arrays only add to the record's size, and `x` keeps its own.
+"""
+_in_record(al, backend, x) = x
+_in_record(al, backend, x::NamedTuple) = map(y -> _in_record(al, backend, y), x)
+_in_record(al, backend, x::Tuple) = map(y -> _in_record(al, backend, y), x)
+function _in_record(al, backend, x::AbstractArray{T}) where {T}
+    isbits(x) && return x
+    if al.arena === nothing
+        _arena_take!(al, T, size(x))
+        return x
+    end
+    return copyto!(_arena_zeros!(al, backend, T, size(x)), x)
+end
+function _in_record(al, backend, x::_PairedArray)
+    return _PairedArray(_in_record(al, backend, x.lo), _in_record(al, backend, x.hi))
+end
+function _in_record(al, backend, a::AllocationScan)
+    return _alloc_rebind(a, _in_record(al, backend, _alloc_host(a)))
 end
 
 # A deep copy of a scan has its own buffers, and its kernels' arguments are converted from
@@ -384,20 +411,125 @@ function _check_daughters(d)
     return nothing
 end
 
+# ---------------------------------------------------------------------------------------
+# Replicas: one launch of a scan, walk or pipeline kernel for several trajectories
+#
+# A batch (`EnsembleBatched`) holds the state and the pipeline buffers of its replicas in
+# one arena, replica r's record (r - 1)·S bytes past replica 1's (ensembles.jl). A batched
+# launch runs the solo launch's workgroups (or work items) once per listed replica: group
+# `g` is group `i` of the replica at place `k` of the list `ids`. The kernel moves replica
+# 1's arguments to that replica's record (`_replica_args`), which keeps their types, and
+# then runs the solo body. A solo launch passes `nothing`, and its kernel compiles to the
+# code it had without the marker. No workgroup holds two replicas, so the workgroup
+# memory, the barriers and the tile counts are those of a solo launch.
+
+"""
+    _Replicas(m, ids, keys, ps, R, n)
+
+The replicas of a batched launch, in kernel form: the slice `m` (`_ArenaSlice`), the
+replica numbers `ids[1:R]`, every replica's key (`keys[r]`) and parameters (`ps[r]`, or
+`nothing` when they share the launch's), and `n`, the workgroups (or the work items) of
+one replica in this launch (`_per_replica`).
+"""
+struct _Replicas{S, I, K, P}
+    m::S
+    ids::I
+    keys::K
+    ps::P
+    R::Int
+    n::Int
+end
+# its arrays are converted once, when the batch is built
+Adapt.adapt_structure(to, b::_Replicas) = b
+
+"""`b` for a launch of `n` workgroups (or work items) per replica (`nothing`: solo)."""
+_per_replica(::Nothing, n) = nothing
+_per_replica(b::_Replicas, n) = _Replicas(b.m, b.ids, b.keys, b.ps, b.R, Int(n))
+"""The work items of a launch that has `n` in a solo run."""
+_launch_size(::Nothing, n) = n
+_launch_size(b::_Replicas, n) = n * b.R
+
+# launch position `g` of `n` per replica: position 1:n of the list's entry 1:R. In 32 bits,
+# with no zero check: n ≥ 1 and 1 ≤ g ≤ n·R ≤ typemax(Int32) (checked by `_pipeline_batch`)
+@inline function _group_item(g, n::Int)
+    j, m = (g - 1) % UInt32, n % UInt32
+    q = _udiv(j, m)
+    return Int(j - q * m) + 1, Int(q) + 1
+end
+
+"""Workgroup (or work item) `g` of a batched launch: `(i, r)`, number `i` of replica `r`."""
+@inline function _replica_of(b::_Replicas, g)
+    i, k = _group_item(g, b.n)
+    # bounds: the launch has n·R groups (`_launch_size`), so k ≤ R ≤ length(ids)
+    return i, Int(@inbounds b.ids[k])
+end
+
+# the two word arrays of a paired array, each moved to the replica's record (`_rs`)
+@inline function _slice_device_array(a::_PairedArray, off)
+    return _PairedArray(_slice_device_array(a.lo, off), _slice_device_array(a.hi, off))
+end
+
+"""The arguments `x` (a `NamedTuple` of replica 1) with every device array moved to
+replica `r`'s record; of the context only its per-replica arrays (`_rs_ctx`),
+and the parameters as they are (`_replica_args` takes a replica's from `ps`). `ntuple`
+with an inlined body, not `map`: Base's `map` over more than 31 entries is not device
+code."""
+@inline function _replica_slice(x::NamedTuple{K}, r, m) where {K}
+    y = NamedTuple{K}(ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(K))))
+    z = haskey(x, :ctx) ? merge(y, (; ctx = _rs_ctx(x.ctx, r, m))) : y
+    return haskey(x, :p) ? merge(z, (; x.p)) : z
+end
+@inline _replica_slice(::Nothing, r, m) = nothing
+
+"""The arguments `a` of replica 1 for replica `r`: its arrays (`_replica_slice`), its key
+and, when they differ, its parameters."""
+@inline _replica_args(b, ::Nothing, r) = nothing
+@inline function _replica_args(b, x::NamedTuple, r)
+    y = _replica_slice(x, r, b.m)
+    # bounds: r is a replica number, ≤ the length of keys and ps
+    z = haskey(x, :key) ? merge(y, (; key = @inbounds(b.keys[r]))) : y
+    return haskey(x, :p) && b.ps !== nothing ? merge(z, (; p = @inbounds(b.ps[r]))) : z
+end
+@inline function _replica_args(b, a::_LaunchArgs, r)
+    return _LaunchArgs(
+        _replica_args(b, getfield(a, :once), r), _replica_args(b, getfield(a, :round), r)
+    )
+end
+
+"""The arguments and the number of work item (or workgroup) `g` within its replica: `(a,
+g)` in a solo launch."""
+@inline _replica_at(::Nothing, a, g) = (a, g)
+@inline function _replica_at(b::_Replicas, a, g)
+    i, r = _replica_of(b, g)
+    return _replica_args(b, a, r), i
+end
+
 """Single packed argument for `_alloc_count!` and `_alloc_compact!` so KernelAbstractions'
-varargs CPU launcher specializes `Kernel{CPU}(c)` without heap-allocating `arg_tuple`."""
-struct _ScanCall{M, P, F, A}
+varargs CPU launcher specializes `Kernel{CPU}(c)` without heap-allocating `arg_tuple`.
+`reps`: the replicas of a batched launch (`_Replicas`), or `nothing`."""
+struct _ScanCall{M, P, F, A, R}
     p::P
     f::F
     args::A
+    reps::R
 end
-function _ScanCall(p, f::F, args, ::Val{M}) where {F, M}
-    return _ScanCall{M, typeof(p), F, typeof(args)}(p, f, args)
+function _ScanCall(p, f::F, args, ::Val{M}, reps = nothing) where {F, M}
+    return _ScanCall{M, typeof(p), F, typeof(args), typeof(reps)}(p, f, args, reps)
 end
 function Adapt.adapt_structure(to, c::_ScanCall{M}) where {M}
     return _ScanCall(
-        Adapt.adapt(to, c.p), Adapt.adapt(to, c.f), Adapt.adapt(to, c.args), Val(M)
+        Adapt.adapt(to, c.p), Adapt.adapt(to, c.f), Adapt.adapt(to, c.args), Val(M),
+        Adapt.adapt(to, c.reps)
     )
+end
+
+"""The call of workgroup `g` and the group's number within its replica: `(c, g)` in a solo
+launch."""
+@inline _replica_call(c::_ScanCall, g) = _replica_call(c.reps, c, g)
+@inline _replica_call(::Nothing, c, g) = (c, g)
+@inline function _replica_call(b::_Replicas, c::_ScanCall{M}, g) where {M}
+    i, r = _replica_of(b, g)
+    return _ScanCall(_replica_args(b, c.p, r), c.f, _replica_args(b, c.args, r), Val(M)), i
 end
 
 """
@@ -423,10 +555,17 @@ The second form reads `events` and `free` (`Bool`) and `daughters` (`Int32`), on
 slot of the capacity.
 """
 function allocation_count!(a::AllocationScan, f::F, args) where {F}
-    n = _alloc_tiles(a) * a.count_lanes
+    _alloc_count_launch!(a, f, args)
+    return nothing
+end
+
+"""The producer's launch of `allocation_count!`, for the replicas `reps` of a batch
+(`_Replicas`; `nothing`: solo)."""
+function _alloc_count_launch!(a::AllocationScan, f::F, args, reps = nothing) where {F}
+    tiles = _alloc_tiles(a)
     a.count!(
-        _ScanCall(a.params, f, args, a.bound);
-        ndrange = n, workgroupsize = a.count_lanes
+        _ScanCall(a.params, f, args, a.bound, _per_replica(reps, tiles));
+        ndrange = _launch_size(reps, tiles * a.count_lanes), workgroupsize = a.count_lanes
     )
     return nothing
 end
@@ -512,9 +651,12 @@ function _alloc_spine_launch!(a::AllocationScan)
 end
 
 """The compaction launch of `allocation_allocate!` (also timed alone by the benchmark)."""
-function _alloc_compact_launch!(a::AllocationScan, f::F, args) where {F}
-    n = _alloc_tiles(a) * a.lanes
-    a.compact!(_ScanCall(a.params, f, args, a.bound); ndrange = n, workgroupsize = a.lanes)
+function _alloc_compact_launch!(a::AllocationScan, f::F, args, reps = nothing) where {F}
+    tiles = _alloc_tiles(a)
+    a.compact!(
+        _ScanCall(a.params, f, args, a.bound, _per_replica(reps, tiles));
+        ndrange = _launch_size(reps, tiles * a.lanes), workgroupsize = a.lanes
+    )
     return nothing
 end
 
@@ -786,41 +928,44 @@ end
 The producer, one workgroup of `Lc` lanes per tile: every tile's event and free words and
 counts, from `f(args, i)` at every slot.
 """
-@kernel function _alloc_count!(c::_ScanCall{M}) where {M}
+@kernel function _alloc_count!(c0::_ScanCall{M}) where {M}
     lds = @localmem Int32 (M, 4, 2)
-    g = @index(Group, Linear)
+    c, g = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, g, t, prod(@groupsize()))
     _lds_set!(lds, t, 1, _alloc_lane_events!(c.p, lds, c.f, c.args, g, t))
     @synchronize
-    _alloc_merge_words!(c.p, lds, @index(Group, Linear), @index(Local, Linear))
+    cm, gm = _replica_call(c0, @index(Group, Linear))
+    _alloc_merge_words!(cm.p, lds, gm, @index(Local, Linear))
     @synchronize
-    for k in 1:c.p.csteps
+    for k in 1:c0.p.csteps
         tk = @index(Local, Linear)
         _lane_scan_step!(lds, tk, k, Val(4))
         @synchronize
     end
-    gc = @index(Group, Linear)
+    cc, gc = _replica_call(c0, @index(Group, Linear))
     tc = @index(Local, Linear)
-    _alloc_tile_counts!(c.p, lds, gc, tc)
-    tc == 1 && _alloc_tile_done!(c.p, lds)
+    _alloc_tile_counts!(cc.p, lds, gc, tc)
+    tc == 1 && _alloc_tile_done!(cc.p, lds)
     @synchronize
-    # the last workgroup to finish runs the spine (`_alloc_spine!`'s body) over every
-    # tile's counts, in the same order as its own launch
+    # the last workgroup to finish (of its replica) runs the spine (`_alloc_spine!`'s body)
+    # over every tile's counts, in the same order as its own launch
     # bounds: lds has at least 1 row, 1 counter and 2 buffers
     spines = @uniform Int(@inbounds lds[1, 1, 2])
     for _ in 1:spines
+        cs, _ = _replica_call(c0, @index(Group, Linear))
         ts = @index(Local, Linear)
-        _spine_reduce!(lds, c.p, ts)
+        _spine_reduce!(lds, cs.p, ts)
         @synchronize
-        for k in 1:c.p.steps
+        for k in 1:c0.p.steps
             tk = @index(Local, Linear)
             _lane_scan_step!(lds, tk, k, Val(4))
             @synchronize
         end
+        cz, _ = _replica_call(c0, @index(Group, Linear))
         tz = @index(Local, Linear)
-        _spine_store!(c.p, lds, tz)
-        tz == 1 && _totals_set!(c.p, _lane_total(lds, c.p.steps, c.p.L, Val(4)))
+        _spine_store!(cz.p, lds, tz)
+        tz == 1 && _totals_set!(cz.p, _lane_total(lds, cz.p.steps, cz.p.L, Val(4)))
     end
 end
 
@@ -1253,27 +1398,27 @@ status and writes nothing). Any other workgroup reads no word and skips the lane
 steps: the trip count comes from lane 1's first counter in buffer 1 (`_visit_steps`), the
 same for every lane of the workgroup.
 """
-@kernel function _alloc_compact!(c::_ScanCall{M}) where {M}
+@kernel function _alloc_compact!(c0::_ScanCall{M}) where {M}
     lds = @localmem Int32 (M, 4, 2)
-    g = @index(Group, Linear)
+    c, g = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, g, t, prod(@groupsize()))
     _lane_reduce!(lds, c.p, c.f, c.args, g, t, _visit_words(c.p, g))
     @synchronize
-    for k in 1:_visit_steps(lds, c.p.steps)
+    for k in 1:_visit_steps(lds, c0.p.steps)
         tk = @index(Local, Linear)
         _lane_scan_step!(lds, tk, k, Val(4))
         @synchronize
     end
-    gz = @index(Group, Linear)
+    cz, gz = _replica_call(c0, @index(Group, Linear))
     tz = @index(Local, Linear)
-    Kz = _visit_words(c.p, gz)
+    Kz = _visit_words(cz.p, gz)
     if Kz > 0
-        if _tile_matches(c.p, _lane_total(lds, c.p.steps, c.p.L, Val(4)), gz)
-            _lane_compact!(c.p, c.f, c.args, lds, gz, tz, Kz)
+        if _tile_matches(cz.p, _lane_total(lds, cz.p.steps, cz.p.L, Val(4)), gz)
+            _lane_compact!(cz.p, cz.f, cz.args, lds, gz, tz, Kz)
         elseif tz == 1
             # bounds: totals has 7 entries
-            @inbounds c.p.totals[_ALLOC_STATUS] = Int32(1)
+            @inbounds cz.p.totals[_ALLOC_STATUS] = Int32(1)
         end
     end
 end

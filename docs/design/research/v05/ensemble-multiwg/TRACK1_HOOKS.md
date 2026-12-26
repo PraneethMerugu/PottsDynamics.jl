@@ -71,6 +71,19 @@ _brun_entry!(B::_EnsembleBatch, entry, part::NTuple{2, Int}) -> nothing
 - The lifecycle cache of replica r is `B.integs[r].lcache`.
 - A model with a lifecycle never puts several MCS in one launch.
 
+## The stop rule and `B.running`
+
+The device ends a replica (its slot becomes 0) before the host drops it from `B.running`. A
+launch through `_batch_launch!` reads the slots and skips that replica. Code that takes its
+replicas from `B.running` does not see it. Give such an entry or phase type
+
+```julia
+_reads_running(::MyBatched) = true
+```
+
+The host then reads the result of the stop rule at each sample, one wait. The fallback (once
+per replica) does this without a method.
+
 ## Launch
 
 ```julia

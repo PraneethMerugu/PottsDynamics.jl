@@ -1110,7 +1110,8 @@ end
 # `q`: `(; lc, p, ctx, key, refresh)` of the model
 function LifecycleCache(backend, st, q)
     D = LifecyclePipeline(backend, st, q.lc, q.p, q.ctx, q.key, q.refresh)
-    return LifecycleCache(D)
+    o = (; st, q.ctx, q.key, q.lc, q.refresh)
+    return LifecycleCache(_run_record(backend, D, o))
 end
 
 """

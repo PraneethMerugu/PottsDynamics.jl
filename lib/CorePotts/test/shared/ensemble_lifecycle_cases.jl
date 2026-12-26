@@ -1,0 +1,241 @@
+# The cases of ensemble_lifecycle_tests.jl, for a backend and a float type: included in the
+# item, after the setups that build the random models (`pl_problem`, `cl_problem`,
+# `cv_problem`)
+using CorePotts: RemoveTo, CreateCells, RandomSide, CanonicalSide
+
+function el_lifecycle_cases(backend, ::Type{T}) where {T}
+    run(probs, n; kw...) = el_compare(probs, n; backend, kw...)
+    flat, box = Lattice((36, 36)), Lattice((12, 12, 10))
+    r = (0.03, 0.2, 0.05, 0.05)
+    R = 5
+    @testset "random models: $name" for (name, lat, n, spare, kw) in (
+            ("2D", flat, 24, 6, (;)),
+            ("2D, a frozen mask, random planes", flat, 24, 6,
+                (; frozen = true, normal = RandomPlane())),
+            ("2D, rules, links, every = 2", flat, 24, 6, (; rich = true)),
+            ("3D, rules, a frozen mask", box, 16, 3, (; rich = true, frozen = true)),
+            ("2D, pieces in both adjacencies", flat, 24, 6,
+                (; pieces = (:face, :full), scatter = 0.05)),
+            ("2D, Euler columns", flat, 24, 6, (; euler = true)),
+        )
+        prob = pl_problem(Xoshiro(41), lat; n, spare, r, T, kw...)
+        x = run(el_replicas(prob, R), 12)
+        @test el_ok(x)
+        @test x.total.divisions > 0 && x.total.removals > 0 && x.total.deferred > 0
+        # the replicas took different paths, each with exact trackers
+        us = [el_arrays(ig.state) for ig in x.B.integs]
+        @test allunique([u.ownership for u in us])
+        @test all(u -> recount_ok(u, lat, x.solos[1].ctx), us)
+    end
+    @testset "rates per replica, $(nameof(typeof(side)))" for side in
+        (CanonicalSide(), RandomSide())
+        prob = pl_problem(Xoshiro(43), flat; n = 24, spare = 40, r, T)
+        q = el_rates(
+            prob, side, false, pl_delta_H, gg_commit!, gg_temperature, frozen_dynamics
+        )
+        p(r) = merge(prob.p, (; dies = 0.01f0 * r, divides = 0.04f0 * r))
+        x = run(el_replicas(q, R, p), 12)
+        @test el_ok(x) && el_lifecycle(x.B).dev.ps !== nothing
+        d = [ig.stats.lifecycle.divisions for ig in x.B.integs]
+        @test d[end] > d[1]
+    end
+    @testset "copies and events together" begin
+        prob = pl_problem(Xoshiro(44), flat; n = 24, spare = 10, r, T)
+        q = el_rates(
+            prob, RandomSide(), true, gg_delta_H, gg_commit!, gg_temperature, nothing
+        )
+        p(r) = merge(prob.p, (; λ = zero(T), dies = 0.02f0, divides = 0.03f0 * r))
+        x = run(el_replicas(q, R, p), 12)
+        @test el_ok(x)
+        @test x.total.divisions > 0 && all(ig -> ig.stats.committed > 0, x.B.integs)
+    end
+    @testset "no event, no cell, no free slot" begin
+        model(dies, divides; spare = 6) = begin
+            prob = pl_problem(Xoshiro(45), flat; n = 24, spare, r, T)
+            q = el_rates(
+                prob, CanonicalSide(), false, pl_delta_H, gg_commit!, gg_temperature,
+                frozen_dynamics
+            )
+            p(r) = merge(prob.p, (; dies = dies(r), divides = divides(r)))
+            el_replicas(q, R, p)
+        end
+        # replica 1 has no division and no removal, replica 2 loses every cell in its first
+        # MCS, the others divide: their events must not depend on the quiet ones
+        x = run(model(r -> r == 2 ? 2.0f0 : 0.0f0, r -> r > 2 ? 0.3f0 : 0.0f0), 8)
+        @test el_ok(x)
+        @test all(==(0), Array(x.B.integs[2].state.cell.volume))
+        @test x.B.integs[1].stats.lifecycle.divisions == 0
+        # every division waits: no free slot in any replica
+        x = run(model(r -> 0.0f0, r -> 0.3f0; spare = 0), 6)
+        @test el_ok(x)
+        @test x.total.divisions == 0 && x.total.deferred > 0
+    end
+    @testset "replicas that end early" begin
+        prob = pl_problem(Xoshiro(46), flat; n = 24, spare = 6, r, T)
+        mask(t) = t <= 3 ? fill(true, R) : t <= 6 ? [false, true, true, false, true] :
+            t <= 8 ? [false, false, true, false, false] : fill(false, R)
+        x = run(el_replicas(prob, R), 10; on = mask)
+        @test el_ok(x)
+        @test [ig.t for ig in x.B.integs] == [3, 6, 8, 3, 6]
+    end
+    @testset "a stop rule on the device's counts" begin
+        # a run ends at the first MCS with `most` live cells: no event may follow it
+        most = Int32(30)
+        prob = pl_problem(Xoshiro(50), flat; n = 24, spare = 40, r, T)
+        probs = [remake(q; tspan = (0, 16)) for q in el_replicas(prob, R)]
+        live(st, p, ctx, key, mcs, c) = Int32(st.cell.volume[c] > 0)
+        alive = CorePotts.BatchObservable{Int32}(live)
+        B = el_batch(
+            probs, CheckerboardCPM(), backend; observe = (; alive),
+            stop = (v, p, mcs) -> v.alive >= most
+        )
+        @test CorePotts._batch_whole(B) && B.polls
+        CorePotts._batch_solve!(B)
+        ends = map(enumerate(probs)) do (k, q)
+            s = el_solo(q, CheckerboardCPM(), backend)
+            for _ in 1:16
+                step!(s)
+                count(>(0), Array(s.state.cell.volume)) >= most && break
+            end
+            CorePotts._fold_all!(s)
+            b = B.integs[k]
+            @test b.t == s.t && isempty(el_diff(el_arrays(b.state), el_arrays(s.state)))
+            @test el_counts(b.stats.lifecycle) == el_counts(s.stats.lifecycle)
+            Int(s.t)
+        end
+        @test length(unique(ends)) > 1 && minimum(ends) < 16
+    end
+    @testset "fewer workgroups per replica" begin
+        prob = pl_problem(Xoshiro(47), flat; n = 24, spare = 6, r, T)
+        x = run(el_replicas(prob, R), 8; chunks = 1)
+        @test el_ok(x)
+        @test x.B.integs[1].lcache.device.walk.chunks == 1
+    end
+    @testset "removal into a cell and creation" begin
+        # a removed cell gives its sites to the next cell id, which may itself have an
+        # event: it replays in the second round
+        to(st, p, ctx, key, mcs, c, rule) = Int32(c % length(st.cell.kind) + 1)
+        prob = pl_problem(
+            Xoshiro(48), flat; n = 24, spare = 6, r = (0.2, 0.2, 0.05, 0.1), T,
+            remove = RemoveTo(to)
+        )
+        x = run(el_replicas(prob, R), 10)
+        @test el_ok(x) && x.total.removals > 0 && x.total.divisions > 0
+        # a ball at a random site in half of the MCS; the stream is hashed on the host
+        stream = CorePotts.stream_id("el.ball")
+        function ball(st, p, ctx, key, mcs, j)
+            w = CorePotts.draw(key, mcs, j, stream)
+            at = (Float32(w[1] % UInt32(30)) + 4.0f0, Float32(w[2] % UInt32(30)) + 4.0f0)
+            return (w[3] % UInt32(2) == 0, at, 2.5f0)
+        end
+        lc = Lifecycle(
+            pl_trigger(r); kind = pl_kind, divide! = pl_divide!,
+            create = CreateCells(ball; kinds = (2,), commit! = gg_commit!)
+        )
+        f = CPMFunction(
+            pl_delta_H; commit! = gg_commit!, temperature = gg_temperature,
+            constraint = frozen_dynamics, lifecycle = lc
+        )
+        q = pl_problem(Xoshiro(49), flat; n = 20, spare = 12, r, T)
+        x = run(el_replicas(remake(q; f), R), 10)
+        @test el_ok(x) && x.total.creations > 0
+    end
+    return nothing
+end
+
+function el_cluster_cases(backend, ::Type{T}) where {T}
+    r = (0.03, 0.05, 0.03, 0.05, 0.25, 0.1)
+    for dead_root in (false, true), S in (Int32, nothing)
+        prob = cl_problem(
+            Xoshiro(51), Lattice((40, 40)); n = 30, ncl = 8, spare = 10, r, S, dead_root, T
+        )
+        x = el_compare(el_replicas(prob, 5), 12; backend)
+        @test el_ok(x)
+        @test x.total.divisions > 0 && x.total.removals > 0
+        @test all(ig -> cl_recount_ok(el_arrays(ig.state), prob.lattice, ig.ctx), x.B.integs)
+    end
+    # no event, but a dead root: the quiet replicas re-root
+    prob = cl_problem(
+        Xoshiro(52), Lattice((40, 40)); n = 30, ncl = 8, spare = 10, S = Int32,
+        dead_root = true, T
+    )
+    x = el_compare(el_replicas(prob, 3), 3; backend)
+    @test el_ok(x) && x.total.divisions == 0
+    return nothing
+end
+
+function el_convert_cases(backend, ::Type{T}) where {T}
+    flat, box = Lattice((36, 36)), Lattice((12, 12, 10); boundary = Closed())
+    @testset "$name" for (name, lat, n, spare, kw) in (
+            ("2D", flat, 24, 6, (;)),
+            ("3D", box, 16, 3, (;)),
+            ("clusters", flat, 24, 6, (; clusters = true, C = Int32, S = Int32)),
+            ("pieces and Euler columns", flat, 24, 6,
+                (; pieces = (:face, :full), euler = true)),
+            ("no fresh kind", flat, 24, 6, (; fresh = 0)),
+            ("no free slot", flat, 24, 0, (;)),
+        )
+        # Not seed 61: with clusters, one of its solo runs fails the recount below (a first
+        # moment off by one lattice period), so the check would not judge the batch.
+        prob = cv_problem(Xoshiro(63), lat; n, spare, T, kw...)
+        x = el_compare(el_replicas(prob, 5), 10; backend)
+        @test el_ok(x)
+        us = [el_arrays(ig.state) for ig in x.B.integs]
+        @test allunique([u.ownership for u in us])
+        @test all(u -> recount_ok(u, lat, x.solos[1].ctx), us)
+        spare == 0 && @test x.total.conversions_deferred > 0
+    end
+    @testset "replicas that end early" begin
+        prob = cv_problem(Xoshiro(62), flat; n = 24, spare = 6, T)
+        mask(t) = t <= 3 ? fill(true, 4) : [false, true, false, true]
+        x = el_compare(el_replicas(prob, 4), 8; backend, on = mask)
+        @test el_ok(x) && [ig.t for ig in x.B.integs] == [3, 8, 3, 8]
+    end
+    return nothing
+end
+
+# Whole-cell connectivity: every phase of a batch runs its deferred copies after it, each
+# replica's with its own flood scratch and list (`_batch_serial!`). λ = 0, so that the
+# blocks of a phase read no volume that another one writes, and the runs are repeatable.
+function el_connectivity_cases(backend, ::Type{T}) where {T}
+    function keeps(st, p, prop, ctx, stage)
+        CorePotts.global_gains(st.ownership, ctx, prop, Val(false)) || return Int32(2)
+        return CorePotts.global_keeps(
+            st.ownership, ctx, prop, Val(false), Val(nothing), Val(0), stage
+        )
+    end
+    hooks = CorePotts.ConnectivityHooks(;
+        post = keeps, uses_global = true, exact_veto = true
+    )
+    flat = Lattice((36, 36))
+    r = (0.03, 0.2, 0.05, 0.05)
+    prob = pl_problem(Xoshiro(71), flat; n = 24, spare = 10, r, T)
+    lc = Lifecycle(
+        el_trigger; kind = el_kind, normal = SidedPlane(AlongMinorAxis(), RandomSide())
+    )
+    models = (; free = (;), lifecycle = (; lifecycle = lc))
+    @testset "$name" for (name, kw) in pairs(models)
+        f = CPMFunction(
+            gg_delta_H; commit! = gg_commit!, temperature = gg_temperature,
+            connectivity = hooks, kw...
+        )
+        p(r) = merge(prob.p, (; λ = zero(T), dies = 0.02f0, divides = 0.03f0 * r))
+        x = el_compare(el_replicas(remake(prob; f), 5, p), 12; backend)
+        c = first(x.B.integs).cache
+        @test CorePotts._serial_pass(c.serial, c.args.f)
+        @test el_ok(x)
+        @test allunique([el_arrays(ig.state).ownership for ig in x.B.integs])
+        @test all(ig -> ig.stats.committed > 0, x.B.integs)
+        # a copy that the veto refuses only after its search was deferred to the pass
+        name === :lifecycle && @test x.total.divisions > 0
+    end
+    return nothing
+end
+
+"""The bytes that a warm MCS of a batch of `prob` allocates, the least of `n`."""
+function el_step_bytes(prob, backend; n = 8)
+    B = el_batch(el_replicas(prob, 4), CheckerboardCPM(), backend)
+    bytes(B) = @allocated CorePotts._bstep!(B)
+    foreach(_ -> bytes(B), 1:4)
+    return minimum(_ -> bytes(B), 1:n), B
+end

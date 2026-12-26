@@ -857,10 +857,35 @@ end
 `lat`, the ownership `σ`, `kind` and `trackers`, and converted in the current task (see
 `_launch_holds`); `w`'s own buffers are kept."""
 function _reconvert(w::SiteWalk, scan::AllocationScan, lat::Lattice, σ, kind, trackers)
-    p = _walk_bind(scan, lat, σ, kind, trackers, _walk_own(w.buffers))
+    return _walk_rebind(w, scan, lat, σ, kind, trackers, _walk_own(w.buffers))
+end
+# the walk `w` on the own buffers and sizes `own` (`_walk_own`; `own.G` workgroups)
+function _walk_rebind(w::SiteWalk, scan, lat::Lattice, σ, kind, trackers, own)
+    p = _walk_bind(scan, lat, σ, kind, trackers, own)
     return SiteWalk(
-        w.backend, w.capacity, w.lanes, w.chunks, w.bound, p, _launch_args(w.regions!, p),
+        w.backend, w.capacity, w.lanes, own.G, w.bound, p, _launch_args(w.regions!, p),
         w.boxes!, w.regions!, w.pass1!, w.pass2!, w.fold!, w.join!, w.label!
+    )
+end
+
+# the walk's own arrays among `_walk_own`
+const _WALK_OWN = (
+    :boxes, :newowner, :event_of, :off, :wtot, :pint, :pmom, :psum, :gsz, :tg, :pw, :w3,
+    :cw, :peu, :pmin, :plab,
+)
+
+"""The walk `w` with its own buffers copied into the record of `al` (`_in_record`) and
+bound to the scan and the state of the record, with `groups` workgroups (at most `w`'s,
+which size the partial slots)."""
+function _in_record(
+        al, backend, w::SiteWalk, groups, scan, lat::Lattice, σ, kind, trackers
+    )
+    1 <= groups <= w.chunks ||
+        throw(ArgumentError("groups must be in 1:$(w.chunks), got $groups"))
+    own = _walk_own(w.buffers)
+    moved = _in_record(al, backend, NamedTuple{_WALK_OWN}(own))
+    return _walk_rebind(
+        w, scan, lat, σ, kind, trackers, merge(own, moved, (; G = Int(groups)))
     )
 end
 
@@ -885,17 +910,20 @@ launcher specializes `Kernel{CPU}(c)` without heap-allocating `arg_tuple`.
 
 The hooks' `args` are stored without the keys of `_WALK_SHARED` (`_walk_unshared`), and
 `c.args` reads them from the walk's own arguments `p` (`_WalkArgs`), so a launch passes
-each of them once."""
-struct _WalkCall{M, P, F, G, A, H}
+each of them once. `reps`: the replicas of a batched launch (`_Replicas`), or `nothing`."""
+struct _WalkCall{M, P, F, G, A, H, R}
     p::P
     f::F
     g::G
     args::A
     h::H
+    reps::R
 end
-function _WalkCall(::Val{M}, p, f::F, g::G, args, h::H) where {M, F, G, H}
+function _WalkCall(
+        ::Val{M}, p, f::F, g::G, args, h::H, reps::R = nothing
+    ) where {M, F, G, H, R}
     a = _walk_unshared(args)
-    return _WalkCall{M, typeof(p), F, G, typeof(a), H}(p, f, g, a, h)
+    return _WalkCall{M, typeof(p), F, G, typeof(a), H, R}(p, f, g, a, h, reps)
 end
 function _WalkCall(p, f::F, g::G, args, h::H) where {F, G, H}
     return _WalkCall(Val(0), p, f, g, args, h)
@@ -908,7 +936,18 @@ function Adapt.adapt_structure(to, c::_WalkCall{M}) where {M}
         Adapt.adapt(to, getfield(c, :g)),
         Adapt.adapt(to, getfield(c, :args)),
         Adapt.adapt(to, getfield(c, :h)),
+        Adapt.adapt(to, getfield(c, :reps)),
     )
+end
+# the call of workgroup `g` and the group's number within its replica (`_replica_call`)
+@inline _replica_call(c::_WalkCall, g) = _replica_call(getfield(c, :reps), c, g)
+@inline function _replica_call(b::_Replicas, c::_WalkCall{M}, g) where {M}
+    i, r = _replica_of(b, g)
+    d = _WalkCall(
+        Val(M), _replica_args(b, getfield(c, :p), r), getfield(c, :f), getfield(c, :g),
+        _replica_args(b, getfield(c, :args), r), getfield(c, :h)
+    )
+    return d, i
 end
 @inline function Base.getproperty(c::_WalkCall, k::Symbol)
     k === :args && return _walk_args(getfield(c, :args), getfield(c, :p))
@@ -1118,15 +1157,24 @@ end
 
 """The two launches before the passes: the exact boxes, then the regions (the event hook,
 the region sizes and their offsets, in one workgroup); also timed alone by the benchmark."""
-function _walk_regions_launch!(w::SiteWalk, h::H = WalkHooks(), args = nothing) where {H}
-    p = w.params
-    n, L = w.chunks * w.lanes, w.lanes
+function _walk_regions_launch!(
+        w::SiteWalk, h::H = WalkHooks(), args = nothing, reps = nothing
+    ) where {H}
     # `_walk_boxes!` takes `Val(N)` in the `f` slot of `_WalkCall`
-    w.boxes!(
-        _WalkCall(w.bound, p, Val(ndims(p.lat)), nothing, nothing, nothing);
-        ndrange = n, workgroupsize = L,
-    )
-    _walk_relist_launch!(w, h, args)
+    N = Val(ndims(w.params.lat))
+    _walk_launch!(w.boxes!, w, w.bound, N, nothing, nothing, nothing, reps)
+    _walk_relist_launch!(w, h, args, reps)
+    return nothing
+end
+
+"""One launch of the walk's kernel `k!` over its grid, `chunks` workgroups of `lanes` work
+items (per replica of a batch: `reps`, or `nothing`). `V`: the bound of the workgroup
+memory of the kernels that have some (else `Val(0)`)."""
+function _walk_launch!(
+        k!::K, w::SiteWalk, V::Val, f::F, g::G, args, h::H, reps
+    ) where {K, F, G, H}
+    c = _WalkCall(V, w.params, f, g, args, h, _per_replica(reps, w.chunks))
+    k!(c; ndrange = _launch_size(reps, w.chunks * w.lanes), workgroupsize = w.lanes)
     return nothing
 end
 
@@ -1136,38 +1184,38 @@ cells proceeded in the list the boxes were made for (a sub-list of its walked pr
 Its regions then fit as that prefix did. A cell of the first list that the second does not
 list keeps its box: its owner empties it (`_walk_box_clear!`) before the next round.
 """
-function _walk_relist_launch!(w::SiteWalk, h::H = WalkHooks(), args = nothing) where {H}
-    c = _WalkCall(w.bound, w.params, nothing, nothing, args, h)
-    w.regions!(c; ndrange = w.lanes, workgroupsize = w.lanes)
+function _walk_relist_launch!(
+        w::SiteWalk, h::H = WalkHooks(), args = nothing, reps = nothing
+    ) where {H}
+    c = _WalkCall(w.bound, w.params, nothing, nothing, args, h, _per_replica(reps, 1))
+    w.regions!(c; ndrange = _launch_size(reps, w.lanes), workgroupsize = w.lanes)
     return nothing
 end
 
 """Pass 1 of the walk alone (the benchmark times it)."""
-function _walk_pass1_launch!(w::SiteWalk, f::F, g::G, args) where {F, G}
-    n, L = w.chunks * w.lanes, w.lanes
-    w.pass1!(_WalkCall(w.params, f, g, args, nothing); ndrange = n, workgroupsize = L)
-    return nothing
+function _walk_pass1_launch!(
+        w::SiteWalk, f::F, g::G, args, reps = nothing
+    ) where {F, G}
+    return _walk_launch!(w.pass1!, w, Val(0), f, g, args, nothing, reps)
 end
 
 """Pass 2 of the walk alone (the benchmark times it)."""
 function _walk_pass2_launch!(
-        w::SiteWalk, f::F, g::G, args, h::H = WalkHooks()
+        w::SiteWalk, f::F, g::G, args, h::H = WalkHooks(), reps = nothing
     ) where {F, G, H}
-    n, L = w.chunks * w.lanes, w.lanes
-    w.pass2!(_WalkCall(w.params, f, g, args, h); ndrange = n, workgroupsize = L)
-    return nothing
+    return _walk_launch!(w.pass2!, w, Val(0), f, g, args, h, reps)
 end
 
 """The four launches of the labeling, only in a walk with `pieces`
 (`_walk_label_launches` counts them), with the hooks' `origin` and the round's `args`."""
-function _walk_label_launch!(w::SiteWalk, h::H = WalkHooks(), args = nothing) where {H}
-    p = w.params
-    isempty(p.pieces) && return nothing
-    n, L = w.chunks * w.lanes, w.lanes
-    w.label!(_WalkCall(p, _LabelInit(), nothing, args, h); ndrange = n, workgroupsize = L)
-    w.label!(_WalkCall(p, _LabelHook(), nothing, args, h); ndrange = n, workgroupsize = L)
-    w.label!(_WalkCall(p, _LabelCount(), nothing, args, h); ndrange = n, workgroupsize = L)
-    w.label!(_WalkCall(p, _LabelRoots(), nothing, args, h); ndrange = n, workgroupsize = L)
+function _walk_label_launch!(
+        w::SiteWalk, h::H = WalkHooks(), args = nothing, reps = nothing
+    ) where {H}
+    isempty(w.params.pieces) && return nothing
+    _walk_launch!(w.label!, w, Val(0), _LabelInit(), nothing, args, h, reps)
+    _walk_launch!(w.label!, w, Val(0), _LabelHook(), nothing, args, h, reps)
+    _walk_launch!(w.label!, w, Val(0), _LabelCount(), nothing, args, h, reps)
+    _walk_launch!(w.label!, w, Val(0), _LabelRoots(), nothing, args, h, reps)
     return nothing
 end
 
@@ -1175,19 +1223,18 @@ end
 _walk_label_launches(w::SiteWalk) = isempty(w.params.pieces) ? 0 : 4
 
 """The fold alone (the benchmark times it)."""
-function _walk_fold_launch!(w::SiteWalk, h::H = WalkHooks(), args = nothing) where {H}
-    n, L = w.chunks * w.lanes, w.lanes
-    c = _WalkCall(w.bound, w.params, nothing, nothing, args, h)
-    w.fold!(c; ndrange = n, workgroupsize = L)
-    return nothing
+function _walk_fold_launch!(
+        w::SiteWalk, h::H = WalkHooks(), args = nothing, reps = nothing
+    ) where {H}
+    return _walk_launch!(w.fold!, w, w.bound, nothing, nothing, args, h, reps)
 end
 
 """The join of the add targets, only in a walk with record targets."""
-function _walk_join_launch!(w::SiteWalk, h::H = WalkHooks(), args = nothing) where {H}
+function _walk_join_launch!(
+        w::SiteWalk, h::H = WalkHooks(), args = nothing, reps = nothing
+    ) where {H}
     w.buffers.tg === nothing && return nothing
-    n, L = w.chunks * w.lanes, w.lanes
-    w.join!(_WalkCall(w.params, nothing, nothing, args, h); ndrange = n, workgroupsize = L)
-    return nothing
+    return _walk_launch!(w.join!, w, Val(0), nothing, nothing, args, h, reps)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1502,22 +1549,26 @@ the event hook, the region sizes, their inclusive scan (the first item of every 
 events) and the status (the scan's status); then the walked events' record targets, and
 after a barrier their pushes onto their targets' lists.
 """
-@kernel function _walk_regions!(c::_WalkCall{M}) where {M}
-    lds = @localmem eltype(c.p.off) (M, 1, 2)
+@kernel function _walk_regions!(c0::_WalkCall{M}) where {M}
+    lds = @localmem eltype(c0.p.off) (M, 1, 2)
+    c, g = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
-    _groupsize_set!(c.p.gsz, @index(Group, Linear), t, prod(@groupsize()))
+    _groupsize_set!(c.p.gsz, g, t, prod(@groupsize()))
     _lds_set!(lds, t, 1, (_walk_lane_sizes!(c.p, c.h, c.args, t),))
     @synchronize
-    for k in 1:c.p.steps
+    for k in 1:c0.p.steps
         tk = @index(Local, Linear)
         _lane_scan_step!(lds, tk, k, Val(1))
         @synchronize
     end
-    _walk_lane_offsets!(c.p, lds, @index(Local, Linear))
+    co, _ = _replica_call(c0, @index(Group, Linear))
+    _walk_lane_offsets!(co.p, lds, @index(Local, Linear))
     @synchronize
-    _walk_lane_codes!(c.p.tg, c.p, c.h, c.args, @index(Local, Linear))
+    cc, _ = _replica_call(c0, @index(Group, Linear))
+    _walk_lane_codes!(cc.p.tg, cc.p, cc.h, cc.args, @index(Local, Linear))
     @synchronize
-    _walk_lane_push!(c.p.tg, c.p, _walk_origins(c.h), @index(Local, Linear))
+    cp, _ = _replica_call(c0, @index(Group, Linear))
+    _walk_lane_push!(cp.p.tg, cp.p, _walk_origins(cp.h), @index(Local, Linear))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1680,42 +1731,44 @@ second round. A level's decision reads only cells that no earlier level cleared 
 lanes are even multiples of every earlier level's step), so both rounds merge the same
 lanes. In a round without events every lane walks no site and nothing is written.
 """
-@kernel function _walk_boxes!(c::_WalkCall{M, P, Val{N}}) where {M, P, N}
+@kernel function _walk_boxes!(c0::_WalkCall{M, P, Val{N}}) where {M, P, N}
     ids = @localmem Int32 (M,)
-    lds = @localmem eltype(c.p.boxes.lo) (M, 2N, 1)
+    lds = @localmem eltype(c0.p.boxes.lo) (M, 2N, 1)
     cell = @private Int32 (1,)
-    high = @private eltype(c.p.boxes.hi) (2N,)
-    wg = @index(Group, Linear)
+    high = @private eltype(c0.p.boxes.hi) (2N,)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
-    c0, b0 = _walk_lane_boxes(c.p, wg, t, Val(N))
+    id, b0 = _walk_lane_boxes(c.p, wg, t, Val(N))
     # bounds: one entry of cell, 2N of high
-    @inbounds cell[1] = c0
+    @inbounds cell[1] = id
     _walk_tuple_set!(high, b0[2])
     # bounds: t ≤ the lanes ≤ M, the rows of ids and lds; their columns are 2N and 1
-    @inbounds ids[t] = c0
+    @inbounds ids[t] = id
     _lds_set!(lds, t, 1, b0[1])
     @synchronize
-    for k in 1:c.p.steps
+    for k in 1:c0.p.steps
         tk = @index(Local, Linear)
         _box_merge_step!(ids, lds, tk, k, Val(2N), min)
         @synchronize
     end
     tz = @index(Local, Linear)
-    _walk_box_tail!(c.p.boxes.lo, ids, lds, tz, Val(2N), min)
+    cz, _ = _replica_call(c0, @index(Group, Linear))
+    _walk_box_tail!(cz.p.boxes.lo, ids, lds, tz, Val(2N), min)
     @synchronize
     th = @index(Local, Linear)
     # bounds: as above
     @inbounds ids[th] = cell[1]
     _lds_set!(lds, th, 1, ntuple(j -> @inbounds(high[j]), Val(2N)))
     @synchronize
-    for k in 1:c.p.steps
+    for k in 1:c0.p.steps
         tk = @index(Local, Linear)
         _box_merge_step!(ids, lds, tk, k, Val(2N), max)
         @synchronize
     end
     te = @index(Local, Linear)
-    _walk_box_tail!(c.p.boxes.hi, ids, lds, te, Val(2N), max)
+    ce, _ = _replica_call(c0, @index(Group, Linear))
+    _walk_box_tail!(ce.p.boxes.hi, ids, lds, te, Val(2N), max)
 end
 
 """The entries of tuple `v` stored into `a` (a lane's private bounds)."""
@@ -2646,8 +2699,8 @@ end
 Pass 1, `G` workgroups of `W` lanes: each lane's items read the unmodified ownership and
 add the round's exact deltas (see the file header).
 """
-@kernel function _walk_pass1!(c::_WalkCall)
-    wg = @index(Group, Linear)
+@kernel function _walk_pass1!(c0::_WalkCall)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
     _walk_chunk!(_Pass1(), c.p, c.f, c.g, c.args, nothing, wg, t)
@@ -2655,8 +2708,8 @@ end
 
 """Pass 2, the same items as pass 1: the new owners, written when the round is valid,
 and the site hook at each of them."""
-@kernel function _walk_pass2!(c::_WalkCall)
-    wg = @index(Group, Linear)
+@kernel function _walk_pass2!(c0::_WalkCall)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
     _walk_chunk!(_Pass2(), c.p, c.f, c.g, c.args, c.h, wg, t)
@@ -3208,33 +3261,31 @@ workgroup memory, `deep`), then lane `t` folds event `kb + t` into its cell's an
 daughter's trackers. In a round that pass 1 made invalid (it walked items: `S > 0`), the
 lanes clear the events' partial slots instead, so the next round does not read them.
 """
-@kernel function _walk_fold!(c::_WalkCall{M}) where {M}
+@kernel function _walk_fold!(c0::_WalkCall{M}) where {M}
     slots = @localmem Int32 (M, 2)
     # the largest slot count of a batch, word `b % 2 + 1` for batch `b`: lane 1 clears the
     # next batch's word before the batch's first barrier, after its last read (the barrier
     # that ends the batch before)
     deep = @localmem Int32 (2,)
-    wg = @index(Group, Linear)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
     # bounds: 2 words
     t == 1 && (@inbounds deep[1] = Int32(0))
     @synchronize
-    # bounds: wtot has 3 entries
-    S = @uniform Int(@inbounds c.p.wtot[_WALK_ITEMS])
-    m = @uniform ifelse(S > 0, _walk_walked(c.p), 0)
-    # cld(S, G) as `_walk_chunk!` (the same Q), unsigned: G, W ≥ 1 (`SiteWalk`), so no
-    # zero check (no throw); for S ≤ 0 the value is not used
-    Q = @uniform ifelse(S > 0, _udiv((S - 1) % UInt, c.p.G % UInt) % Int + 1, 1)
-    # the same count of batches in every workgroup (uniform), so a workgroup may run a
-    # last batch without events: cld(m, G·W), m ≥ 0 and G·W ≥ 1
-    GW = @uniform c.p.G * c.p.W
+    # the round of this workgroup's replica: its walked events and the items per
+    # chunk (`_walk_fold_round`), the same for every lane
+    mQ = @uniform _walk_fold_round(first(_replica_call(c0, @index(Group, Linear))).p)
+    m, Q = @uniform mQ
+    # the same count of batches in every workgroup of a replica (uniform), so a workgroup
+    # may run a last batch without events: cld(m, G·W), m ≥ 0 and G·W ≥ 1
+    GW = @uniform c0.p.G * c0.p.W
     batches = @uniform _udiv((m + GW - 1) % UInt, GW % UInt) % Int
     for b in 0:(batches - 1)
-        wb = @index(Group, Linear)
+        cb, wb = _replica_call(c0, @index(Group, Linear))
         tb = @index(Local, Linear)
-        kb = (wb - 1 + b * c.p.G) * c.p.W
-        k, j0, n = _walk_fold_event_slots(c.p, kb, tb, m, Q, _walk_valid(c.p))
+        kb = (wb - 1 + b * cb.p.G) * cb.p.W
+        k, j0, n = _walk_fold_event_slots(cb.p, kb, tb, m, Q, _walk_valid(cb.p))
         # bounds: tb ≤ W ≤ M, the rows of slots; 2 columns
         @inbounds slots[tb, 1] = n % Int32
         @inbounds slots[tb, 2] = j0 % Int32
@@ -3245,29 +3296,41 @@ lanes clear the events' partial slots instead, so the next round does not read t
         # bounds: 2 words
         levels = @uniform _walk_fold_levels(@inbounds deep[b % 2 + 1])
         for lv in 1:levels
-            wl = @index(Group, Linear)
+            cl, wl = _replica_call(c0, @index(Group, Linear))
             tl = @index(Local, Linear)
-            nb = _walk_fold_batch(_walk_valid(c.p), m, wl, b, c.p.G, c.p.W)
-            _walk_fold_level!(c.p, slots, 1 << (lv - 1), tl, c.p.W, nb)
+            nb = _walk_fold_batch(_walk_valid(cl.p), m, wl, b, cl.p.G, cl.p.W)
+            _walk_fold_level!(cl.p, slots, 1 << (lv - 1), tl, cl.p.W, nb)
             @synchronize
         end
-        we = @index(Group, Linear)
+        ce, we = _replica_call(c0, @index(Group, Linear))
         te = @index(Local, Linear)
-        ke = (we - 1 + b * c.p.G) * c.p.W + te
+        ke = (we - 1 + b * ce.p.G) * ce.p.W + te
         if ke <= m
             # bounds: te ≤ W ≤ M, the rows of slots
             ne, je = Int(@inbounds slots[te, 1]), Int(@inbounds slots[te, 2])
-            if _walk_valid(c.p)
-                _walk_fold_event_finish!(c.p, c.h, c.args, ke, je, ne)
+            if _walk_valid(ce.p)
+                _walk_fold_event_finish!(ce.p, ce.h, ce.args, ke, je, ne)
             else
-                _walk_event_clear!(c.p, ke, Q)
+                _walk_event_clear!(ce.p, ke, Q)
             end
         end
         @synchronize
     end
-    wt = @index(Group, Linear)
+    ct, wt = _replica_call(c0, @index(Group, Linear))
     tt = @index(Local, Linear)
-    _walk_fold_tail!(c.p, wt, tt)
+    _walk_fold_tail!(ct.p, wt, tt)
+end
+
+"""The fold's view of its round: the walked events `m` (0 without items) and the items per
+chunk `Q`."""
+@inline function _walk_fold_round(p)
+    # bounds: wtot has 3 entries
+    S = Int(@inbounds p.wtot[_WALK_ITEMS])
+    m = ifelse(S > 0, _walk_walked(p), 0)
+    # cld(S, G) as `_walk_chunk!` (the same Q), unsigned: G, W ≥ 1 (`SiteWalk`), so no
+    # zero check (no throw); for S ≤ 0 the value is not used
+    Q = ifelse(S > 0, _udiv((S - 1) % UInt, p.G % UInt) % Int + 1, 1)
+    return m, Q
 end
 
 # ---------------------------------------------------------------------------------------
@@ -3397,8 +3460,8 @@ The join, `G` workgroups of `W` lanes over the walked events, launched only in a
 with record targets: each add target's events, in list order, into its trackers, then
 the join hook (see [`WalkHooks`](@ref)).
 """
-@kernel function _walk_join!(c::_WalkCall)
-    wg = @index(Group, Linear)
+@kernel function _walk_join!(c0::_WalkCall)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
     _walk_join_lane!(c.p, c.p.tg, c.h, c.args, wg, t)
@@ -3424,8 +3487,8 @@ Labeling launch `op` over the walk's items (`_walk_chunk!`, a valid round only):
 hook, count or roots (see the section's comment), with hooks `h` (their `origin`) and the
 round's `args`.
 """
-@kernel function _walk_label!(c::_WalkCall)
-    wg = @index(Group, Linear)
+@kernel function _walk_label!(c0::_WalkCall)
+    c, wg = _replica_call(c0, @index(Group, Linear))
     t = @index(Local, Linear)
     _groupsize_set!(c.p.gsz, wg, t, prod(@groupsize()))
     _walk_chunk!(c.f, c.p, nothing, nothing, c.args, c.h, wg, t)
