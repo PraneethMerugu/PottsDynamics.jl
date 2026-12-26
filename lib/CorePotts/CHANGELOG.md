@@ -14,8 +14,10 @@ contain breaking changes, and this file lists them.
   large lattice, each checkerboard phase is one launch for all of them. The default on AMD GPUs
   batches up to 3200 blocks, and up to 5200 with at least 16 trajectories (#350).
 - `EnsembleBatched` runs these phases in shared launches: `CellReduce`, `ContactPhase`,
-  `HistoryFill`, conversion passes and lifecycles. A model with a lifecycle or a conversion pass
-  batches only with an explicit `EnsembleBatched()`. Whole-cell connectivity also batches (#350).
+  `HistoryFill`, explicit fields, conversion passes and lifecycles. On AMD GPUs these models batch
+  by default with at least 16 trajectories and at most 1024 blocks (256 × 256 sites). Whole-cell
+  connectivity also batches (#350).
+- `EnsembleBatched` on CUDA, with an explicit choice only. It is not tested on a device (#350).
 - `EnsembleBatched(; observe, every, stop)` folds `CorePotts.BatchObservable`s on the device and
   ends each trajectory by its own stop rule. The samples are in `sol.observables` (#350).
 

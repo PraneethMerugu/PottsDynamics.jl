@@ -31,7 +31,8 @@ CorePotts._device_free_memory(::CUDABackend) = CUDA.free_memory()
 function CorePotts._arena_slice_array(
         arena::CUDA.CuArray{UInt8, 1}, ::Type{T}, dims::Dims, off::Int
     ) where {T}
-    return CUDA.GPUArrays.derive(T, arena, dims, div(off, CorePotts._esize(T)))
+    bytes = view(arena, (off + 1):(off + prod(dims) * CorePotts._esize(T)))
+    return reshape(reinterpret(T, bytes), dims)          # contiguous, so a `CuArray` again
 end
 @inline function CorePotts._slice_device_array(
         a::CUDA.CuDeviceArray{T, N, A}, off::Int

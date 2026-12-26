@@ -45,9 +45,10 @@ _brun_phase!(B::_EnsembleBatch, ph, part::NTuple{2, Int}) -> nothing
 ```
 
 - `_batch_phase_kind` reads the type only, before a batch exists. The default ensemble
-  batches a model only when every phase is `:batched` and `_batch_by_default(ph)` is true
-  (the default). Give a type `_batch_by_default(::MyPhase) = false` until a timing shows that
-  its batch is faster than `EnsembleThreads()`. `:refuse` prevents a batch.
+  batches a model only when every phase is `:batched`. `:refuse` prevents a batch.
+- `_batch_heavy(ph)` is true for a new phase type: the default ensemble then batches the model
+  only with at least 16 trajectories and at most 1024 blocks (`_auto_limits`). Give
+  `_batch_heavy(::MyPhase) = false` only when timings support the limits of a pure sweep.
 - `_batch_phase` runs once, when the batch is built. Return an object of your own that holds
   what the launches need, or `ph` itself to run once per replica. Give your own type
   `_batch_phase_kind(::MyBatched) = :batched`. For a phase type that batches only in some
@@ -69,8 +70,8 @@ _brun_entry!(B::_EnsembleBatch, entry, part::NTuple{2, Int}) -> nothing
 - `_batch_lifecycle` runs once, when the batch is built. Return `LifecyclePhase()` to run each
   replica's own pipeline, or an entry of your own type. `_batch_entry_kind(entry, lifecycle)`
   is `:batched` for any type without a method.
-- `_batch_lifecycle_kind(lc)` and `_batch_by_default(lc)` read the type only, for the default
-  ensemble.
+- `_batch_lifecycle_kind(lc)` reads the type only, for the default ensemble. A lifecycle is
+  always `_batch_heavy`.
 - The lifecycle cache of replica r is `B.integs[r].lcache`.
 - A model with a lifecycle never puts several MCS in one launch.
 - The launch count of a batch can be lower than a solo run's: its sweep is one launch per MCS

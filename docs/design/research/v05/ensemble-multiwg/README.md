@@ -1,6 +1,6 @@
 # Batched ensembles past one workgroup (2026-12-25, 2026-12-26)
 
-Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It extends D-408 (`EnsembleBatched`, #350). No ruling exists yet. The hooks for other phases are in [TRACK1_HOOKS.md](TRACK1_HOOKS.md) and [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md).
+Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It extends D-408 (`EnsembleBatched`, #350). No ruling exists yet. The hooks for other phases are in [TRACK1_HOOKS.md](TRACK1_HOOKS.md), [TRACK2_FIELDS_HOOKS.md](TRACK2_FIELDS_HOOKS.md) and [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md).
 
 ## Design
 
@@ -91,19 +91,55 @@ The defaults follow from this: `BATCH_STRIDE_GROUP = 1024`, `BATCH_STRIDE_REPLIC
 
 Building a batch of 64 took 4.5 ms (128²) and 6.2 ms (256²), and ending it 2.6 and 3.5 ms (`setup.jl`, load 13). The first 100 MCS took 29 and 129 ms. So a device-side setup was not built. Zajac 384² takes 3.3 ms per trajectory, as in a solo `init`.
 
-### Lifecycles by default?
+### The default ensemble of heavier models
 
-These batch with an explicit `EnsembleBatched()` only (`_batch_by_default`). The decision is open. `bench_lifecycle.jl`, ms per run and MCS, median of 5 windows; the rows of 16 and 64 at 100² and the conversion pass are in [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md) (1.5 to 6.0 times). Load 2 to 4, other scoped jobs not excluded:
+`solve` batches a model with a lifecycle, a conversion pass, explicit fields or a cell reduction by default only with at least 16 trajectories and at most 1024 blocks (256²). An explicit `EnsembleBatched()` has no such limits. ROCm threads / batch, from medians (`bench_lifecycle.jl`, `fields.jl`, and the same scripts at 256²; load 1 to 5):
 
-| Model | R | Batch | ROCm threads | Threads / batch |
-|---|---|---|---|---|
-| OpenVT 100² | 4 | 0.0683 | 0.0679 | 0.99 |
-| OpenVT 100² | 8 | 0.0345 | 0.0345 | 1.00 |
-| OpenVT 256² | 4 | 0.0770 | 0.1037 | 1.35 |
-| OpenVT 256² | 16 | 0.0205 | 0.0761 | 3.71 |
-| Akeeb 99 × 60 | 4 | 0.1398 | 0.1313 | 0.94 |
+| Model | Lattice | R = 4 | R = 8 | R = 16 | R = 64 |
+|---|---|---|---|---|---|
+| OpenVT (lifecycle) | 100² | 0.99 | 1.00 | 1.8 | 6.0 |
+| OpenVT | 256² | 1.35 | | 3.7 | |
+| Akeeb (lifecycle) | 99 × 60 | 0.94 | | 1.8 | 5.0 |
+| Conversion test model | 128² | | | 1.5 | 1.6 |
+| Conversion test model | 256² | 0.86 | | 2.1 | 1.4 |
+| Merks2006 (field) | 100² | 0.85 | | 2.1 | 4.6 |
+| Merks2008 (field) | 202² | | | 1.8 | 1.4 |
+| Merks2008 | 256² | 1.3 | | 1.8 | 1.3 |
 
-Two trajectories, lattices past 256² and a conversion pass with fewer than 16 trajectories are not timed.
+No heavier model was timed past 256². `CellReduce` and `ContactPhase` alone are not timed: they get the narrow limits because every phase type does until its timings support more (`_batch_heavy`).
+
+## Field models: batch against solo runs
+
+At the default region, 40 MCS of Merks2008 (202²) differ between a batch and its solo runs in most replicas. This is the order of the work items (D-370), not a defect:
+
+| Check | Equal bitwise |
+|---|---|
+| CPU, 1 thread, Merks2006 and Merks2008, other field parameters per replica, per phase and in one workgroup, 40 MCS: cells, cell columns, fields | 4 of 4 in each case |
+| ROCm, `region = 3`, both models, other field parameters per replica, 60 MCS: cells, fields | 16 of 16 in each case |
+| ROCm, `region = 3` and `4`, Merks2008, both launch forms, 40 MCS | 16 of 16 |
+| ROCm, default region, batches of one trajectory against solo | 8 of 8 |
+| ROCm, default region, 32 replicas: solo against solo | 28 of 32 |
+| the same: batch against batch | 4 of 32 |
+| the same: batch against solo | 4 of 32 |
+
+A batch does not repeat itself either. A single workgroup alone on the device runs with nearly the same timing each time. Workgroups that run side by side do not. At `region = 3` the copies of a phase are too far apart to read each other's writes, and the difference is gone.
+
+`equiv.jl` tests the default region for a bias: 1000 MCS, three independent arms of 640 (Merks2006) and 1664 (Merks2008) trajectories, two one-sided tests. The margins were set before the first run.
+
+| Model | Quantity | Margin | Batch - solo | 90 % interval | Solo - solo |
+|---|---|---|---|---|---|
+| Merks2006 100² | accepted | 1 % | +0.06 ± 0.15 % | -0.18 to +0.31 % | +0.01 ± 0.15 % |
+| Merks2006 100² | area | 1 % | -0.00 ± 0.01 % | -0.02 to +0.01 % | -0.00 ± 0.01 % |
+| Merks2006 100² | field | 1 % | -0.22 ± 0.23 % | -0.59 to +0.15 % | +0.02 ± 0.22 % |
+| Merks2006 100² | energy | 1 % | +0.07 ± 0.09 % | -0.07 to +0.22 % | -0.04 ± 0.09 % |
+| Merks2006 100² | lacunarity | 2 % | -0.12 ± 0.21 % | -0.47 to +0.23 % | +0.16 ± 0.21 % |
+| Merks2008 202² | accepted | 1 % | +0.05 ± 0.05 % | -0.02 to +0.13 % | +0.03 ± 0.05 % |
+| Merks2008 202² | area | 1 % | +0.05 ± 0.03 % | -0.00 to +0.10 % | +0.03 ± 0.03 % |
+| Merks2008 202² | field | 1 % | -0.28 ± 0.37 % | -0.89 to +0.33 % | -0.10 ± 0.37 % |
+| Merks2008 202² | energy | 1 % | -0.11 ± 0.07 % | -0.22 to +0.00 % | -0.09 ± 0.07 % |
+| Merks2008 202² | lacunarity | 2 % | -0.03 ± 0.07 % | -0.15 to +0.09 % | -0.03 ± 0.07 % |
+
+All ten differences are inside their margins. A first run of 128 trajectories per arm could not decide the field mean, and measured the area, energy and lacunarity of the wrong cell kind. It was replaced. The energy is that of the volume and contact terms.
 
 ## Atomics
 
@@ -146,7 +182,7 @@ Only `model.jl`, `geometry.jl` and `contact_pairs.jl` changed. Volumes, moments 
 ## Not done
 
 - The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
-- Any device but gfx1151. Metal is written but not run.
+- Any device but gfx1151. Metal and CUDA are written but not run on a device.
 - A paired `ab` run of the atomics on every gate case, and an equivalence test of the kinetics in the sense of the statistics group.
 - A model with several launch forms picks by lattice and trajectory count only. Zajac at R = 64 would gain from one launch per phase.
 

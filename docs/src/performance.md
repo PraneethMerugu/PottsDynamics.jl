@@ -79,7 +79,8 @@ together, for three ways to run them:
 
 The batch was the fastest for three of these models, and the CPU for the last one. So time both.
 
-Models with fields or lifecycle rules run side by side by default.
+Models with explicit fields or lifecycle rules also run as one batch, from 16 replicates and up to
+256 × 256 sites.
 
 **For runs side by side, set `GPU_MAX_HW_QUEUES=8`** ([how](@ref tutorial-gpu)). With 64 replicates, it
 raised the total over the default of 4 queues in all five cases that we timed:

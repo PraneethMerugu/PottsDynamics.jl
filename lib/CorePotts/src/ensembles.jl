@@ -69,7 +69,7 @@ end
     _slice_device_array(a, off) -> typeof(a)
 
 The device array `a` moved by `off` bytes, of the type of `a`: the backend extensions add
-a method for their device arrays (ROCm, Metal). Any other value is returned unchanged.
+a method for their device arrays (ROCm, Metal, CUDA). Any other value is returned unchanged.
 """
 _slice_device_array(x, off) = x
 
@@ -108,7 +108,7 @@ Base.showerror(io::IO, e::_BatchIneligible) = print(io, "EnsembleBatched: ", e.m
     _arena_supported(backend) -> Bool
 
 Whether `backend` can hold a batch's arena and slice its device arrays: the device
-extensions (ROCm, Metal) say so. The CPU does not batch: `SequentialCPM` under
+extensions (ROCm, Metal, CUDA) say so. The CPU does not batch: `SequentialCPM` under
 `EnsembleThreads()` is the faster CPU ensemble.
 """
 _arena_supported(backend) = false
@@ -118,7 +118,7 @@ _arena_supported(backend) = false
 
 Whether `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm may batch on
 `backend`: the device extensions whose batches are tested say so (ROCm). A backend with an
-arena but no tested batch (Metal) batches only with an explicit `EnsembleBatched()`.
+arena but no tested batch (Metal, CUDA) batches only with an explicit `EnsembleBatched()`.
 """
 _auto_batched_supported(backend) = false
 
@@ -161,6 +161,11 @@ const BATCH_AUTO_BLOCKS = 3200
 const BATCH_AUTO_STRIDE_BLOCKS = 5200
 _batch_auto_blocks(R) =
     R >= BATCH_STRIDE_REPLICAS ? BATCH_AUTO_STRIDE_BLOCKS : BATCH_AUTO_BLOCKS
+# The same limits of a model with a heavy phase or a lifecycle (`_batch_heavy`). On gfx1151
+# `EnsembleThreads()` took 1.3 to 6 times the time of a batch of 16 or 64 on lattices of 100²
+# to 256² (1024 blocks), and 0.85 to 1.35 times that of 4 or 8; no larger lattice was timed.
+const BATCH_AUTO_HEAVY_REPLICAS = 16
+const BATCH_AUTO_HEAVY_BLOCKS = 1024
 # the most MCS of a pure sweep in one launch, and the most attempts per replica in it (a
 # short launch). Several MCS in one launch save 1–4 % and most of the host's launches.
 const BATCH_FUSE_MAX = 64
@@ -307,7 +312,7 @@ them. With fewer than `$(BATCH_STRIDE_REPLICAS)` trajectories of a large lattice
 is each other phase that batches. Their states live in one device buffer.
 
 A batch needs:
-- a device backend with batch support (ROCm; Metal untested);
+- a device backend with batch support (ROCm; Metal and CUDA untested);
 - no `callback` and no phase that runs on the host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
   parameter values, not the capacity or the parameter types.
@@ -320,13 +325,17 @@ A phase without a batched form runs once per trajectory, one after another. Such
 run slower in a batch than with `EnsembleThreads()`.
 
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
-the whole MCS order batches: on ROCm (Metal is untested and needs an explicit
-`EnsembleBatched()`), with at least two trajectories, no callback, no lifecycle, no
-conversion pass, and at most `$(BATCH_AUTO_BLOCKS)` blocks (about 450² with the default
-`region` and `parts`), or `$(BATCH_AUTO_STRIDE_BLOCKS)` (about 576²) with at least
-`$(BATCH_STRIDE_REPLICAS)` trajectories. Every other ensemble runs with `EnsembleThreads()`.
-An explicit `EnsembleBatched()` also batches a larger lattice, where it measured slower than
-`EnsembleThreads()`.
+the whole MCS order batches, on ROCm (Metal and CUDA are untested and need an explicit
+`EnsembleBatched()`), without a callback, and within these limits (the lattice sizes are
+those of the default `region` and `parts`):
+- only sweeps and site, cell, model, copy and history phases: at least 2 trajectories and at
+  most `$(BATCH_AUTO_BLOCKS)` blocks (about 450²), or `$(BATCH_AUTO_STRIDE_BLOCKS)` (about
+  576²) with at least `$(BATCH_STRIDE_REPLICAS)` trajectories;
+- also a lifecycle, a conversion pass, explicit fields or a cell reduction: at least
+  `$(BATCH_AUTO_HEAVY_REPLICAS)` trajectories and at most `$(BATCH_AUTO_HEAVY_BLOCKS)` blocks
+  (256²).
+Every other ensemble runs with `EnsembleThreads()`. An explicit `EnsembleBatched()` batches any
+model that can batch, also where it measured slower than `EnsembleThreads()`.
 
 A batch holds at most `$(BATCH_REPLICA_MAX)` trajectories, at most as many as half of the
 free device memory holds (ROCm), and past one workgroup at most as many as make
@@ -460,16 +469,9 @@ end
 _auto_entry_refusal(e, lifecycle) = "the MCS entry $(nameof(typeof(e))) does not batch"
 _auto_entry_refusal(::SweepPhase, lifecycle) = nothing
 _auto_entry_refusal(::LifecyclePhase, ::Nothing) = nothing
-# Phases and lifecycles that batch, but not by default: no timing shows yet that their
-# batch is faster than runs side by side
-_batch_by_default(x) = true
-_batch_by_default(::Lifecycle) = false
-_batch_by_default(::ConvertPass) = false
 function _auto_entry_refusal(::LifecyclePhase, lifecycle)
     _batch_lifecycle_kind(lifecycle) === :batched ||
         return "the lifecycle runs once per trajectory"
-    _batch_by_default(lifecycle) ||
-        return "a model with a lifecycle batches on request only"
     return nothing
 end
 function _auto_entry_refusal(e::Repeat, lifecycle)
@@ -483,10 +485,35 @@ function _auto_entry_refusal(e::Tuple, lifecycle)
     for ph in e
         _batch_phase_kind(ph) === :batched ||
             return "the phase $(nameof(typeof(ph))) runs once per trajectory"
-        _batch_by_default(ph) ||
-            return "the phase $(nameof(typeof(ph))) batches on request only"
     end
     return nothing
+end
+
+"""
+Whether the default batches a model with the phase or lifecycle `x` only within the limits
+of a heavy model (`_auto_limits`). True for every type but those of the phases that cost
+little beside the sweep, so a new phase type starts with the narrow limits.
+"""
+_batch_heavy(x) = true
+_batch_heavy(::Nothing) = false
+_batch_heavy(::Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}) = false
+_batch_heavy(::Union{SweepPhase, LifecyclePhase}) = false        # the lifecycle itself counts
+_batch_heavy(e::Tuple) = any(_batch_heavy, e)
+_batch_heavy(e::Repeat) = any(_batch_heavy, e.entries)
+
+"""
+    _auto_limits(f) -> (; replicas, blocks)
+
+The limits of the default ensemble for the model `f`: the fewest trajectories, and the
+function `blocks(R)`, the most blocks of a lattice with R trajectories.
+"""
+function _auto_limits(f)
+    heavy = _batch_heavy(f.lifecycle) || any(_batch_heavy, f.phases.mcs)
+    heavy || return (; replicas = 2, blocks = _batch_auto_blocks)
+    return (;
+        replicas = BATCH_AUTO_HEAVY_REPLICAS,
+        blocks = R -> R >= BATCH_AUTO_HEAVY_REPLICAS ? BATCH_AUTO_HEAVY_BLOCKS : 0,
+    )
 end
 
 # the reason an integrator (the sizing run's) prevents a batch, or `nothing`
@@ -501,15 +528,14 @@ end
 """
 The ensemble that `solve(ens, alg; backend)` runs without an ensemble algorithm: a
 batch (`EnsembleBatched` with `fallback` and `auto`) for a `CheckerboardCPM` ensemble of
-at least two trajectories on a device whose batches are tested
+at least two trajectories (16 of a heavy model, `_auto_limits`) on a device whose batches are tested
 (`_auto_batched_supported`), without callbacks, and whose whole MCS order batches
 (`_auto_order_refusal`); `EnsembleThreads()` otherwise. In a batch, `auto` also needs the
 phases to run as batched launches (`_EnsembleBatch.phases`) and at most
-`_batch_auto_blocks(R)` blocks in an MCS that does not fuse, else it falls back.
+`_auto_limits(f).blocks(R)` blocks, else it falls back.
 """
 function _default_ensemble(prob, alg, backend, kw::NamedTuple)
     alg isa CheckerboardCPM || return EnsembleThreads()
-    get(kw, :trajectories, 1) >= 2 || return EnsembleThreads()
     _batch_backend_refusal(backend) === nothing || return EnsembleThreads()
     _auto_batched_supported(backend) || return EnsembleThreads()
     _batch_kwargs_refusal(kw) === nothing || return EnsembleThreads()
@@ -517,6 +543,7 @@ function _default_ensemble(prob, alg, backend, kw::NamedTuple)
     p isa PottsProblem || return EnsembleThreads()
     _batch_kwargs_refusal(p.kwargs) === nothing || return EnsembleThreads()
     _auto_order_refusal(p.f) === nothing || return EnsembleThreads()
+    get(kw, :trajectories, 1) >= _auto_limits(p.f).replicas || return EnsembleThreads()
     return EnsembleBatched(true, true, 0)
 end
 
@@ -596,7 +623,7 @@ first `_batch_replica_max(free, S, cap)` of them (S the record size, `free` the 
 device memory), all `R` when they fit. Throws a `_BatchIneligible` that names the reason
 when they cannot batch; with `whole`, also when a phase of the MCS order would run once
 per trajectory (`_auto_order_refusal`, `_EnsembleBatch.phases`) or the MCS does not fuse
-and the lattice has more than `_batch_auto_blocks(R)` blocks.
+and the lattice has more than `_auto_limits(f).blocks(R)` blocks.
 
 `group` and `fuse` are the tests' and probes' choice of the launch: the workgroup of a
 whole MCS (0: one launch per phase, -1: `_batch_group`) and the most MCS in one launch (0:
@@ -627,7 +654,7 @@ function _batch_build(
     (r = _batch_integ_refusal(sizing)) === nothing || throw(_BatchIneligible(r))
     S = _arena_record(plan)
     nb = nblocks(sizing.cache.layout)
-    whole && sizing.cache.group == 0 && nb > _batch_auto_blocks(R) && throw(
+    whole && nb > _auto_limits(prob1.f).blocks(R) && throw(
         _BatchIneligible("runs of $nb blocks are faster side by side than in a batch")
     )
     free = _device_free_memory(backend)

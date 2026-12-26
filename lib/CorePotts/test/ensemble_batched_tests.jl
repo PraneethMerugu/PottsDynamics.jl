@@ -190,7 +190,8 @@ end
         @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS
-        # order does not batch whole (a host phase, a field phase, a lifecycle); else
+        # order does not batch whole (a host phase, an implicit field phase), and for fewer
+        # than 16 trajectories of a model with a lifecycle or another heavy phase; else
         # batched, `auto`, with the fallback
         cb_alg = CheckerboardCPM()
         def(alg, backend, kw) = CP._default_ensemble(ens, alg, backend, kw)
@@ -207,8 +208,8 @@ end
         model(; kw...) = remake(
             prob; f = CPMFunction(gg_delta_H; temperature = gg_temperature, kw...)
         )
-        ddef(q) = CP._default_ensemble(
-            EnsembleProblem(q), cb_alg, BatchDevice(), (; trajectories = 4)
+        ddef(q, R = 4) = CP._default_ensemble(
+            EnsembleProblem(q), cb_alg, BatchDevice(), (; trajectories = R)
         )
         field = Phases(; after_mcs = (stub_field_phase(),))
         @test CP._batch_phase_refusal(field) === nothing      # explicit: permissive
@@ -217,18 +218,26 @@ end
         for (name, q) in (
                 "host phase" => model(; phases = Phases(; after_mcs = (host,))),
                 "field phase" => model(; phases = field),
-                "lifecycle" => model(; lifecycle = lc),
             )
             @testset "$name" begin
                 @test CP._auto_order_refusal(q.f) !== nothing
-                @test ddef(q) isa EnsembleThreads
+                @test ddef(q) isa EnsembleThreads && ddef(q, 64) isa EnsembleThreads
             end
         end
         @test occursin("FieldPhase", CP._auto_order_refusal(model(; phases = field).f))
-        @test occursin("lifecycle", CP._auto_order_refusal(model(; lifecycle = lc).f))
         @test ddef(model(; phases = batched)) isa EnsembleBatched
-        # a lifecycle batches when asked, not by default
-        @test CP._batch_lifecycle_kind(lc) === :batched && !CP._batch_by_default(lc)
+        # the limits of the default: a heavy phase or a lifecycle needs 16 trajectories and
+        # at most 1024 blocks
+        count_cells = CP.CellReduce((:cell, :k), (st, p, ctx, key, mcs, i) -> 1)
+        heavy = Phases(; mcs = (Repeat(2, ((count_cells,), SweepPhase())), LifecyclePhase()))
+        for q in (model(; lifecycle = lc), model(; phases = heavy))
+            @test CP._auto_order_refusal(q.f) === nothing
+            @test ddef(q, 15) isa EnsembleThreads && ddef(q, 16) isa EnsembleBatched
+            l = CP._auto_limits(q.f)
+            @test l.blocks(15) == 0 && l.blocks(16) == 1024
+        end
+        l = CP._auto_limits(model(; phases = batched).f)
+        @test l.replicas == 2 && l.blocks(2) == 3200 && l.blocks(16) == 5200
     end
 end
 

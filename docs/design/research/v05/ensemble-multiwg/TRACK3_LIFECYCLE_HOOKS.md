@@ -60,9 +60,9 @@ _rs_flood(ctx, r, m) -> ctx                 # replica r's flood scratch (for `_r
 _batch_serial!(B, a) -> nothing             # the serial pass of the phase just launched
 ```
 
-`_batch_by_default` in `ensembles.jl` is `false` for `Lifecycle` and `ConvertPass`: these
-models batch with an explicit `EnsembleBatched()`, and the default ensemble keeps
-`EnsembleThreads()`.
+The default ensemble batches these models with at least 16 trajectories and at most 1024
+blocks (`_batch_heavy`, `_auto_limits` in `ensembles.jl`), and keeps `EnsembleThreads()`
+otherwise. An explicit `EnsembleBatched()` has no such limits.
 
 `_batch_lifecycle` and `_batch_phase` return the unbatched form when a replica's converted
 arguments are not replica 1's moved to its record, or when a launch would have more than

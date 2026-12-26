@@ -89,7 +89,8 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     - the lattice has at most 3200 blocks (about 450 × 450 sites with the default settings), or 5200
       with at least 16 replicates. Larger runs nearly fill the GPU, and run faster side by side;
     - there is no `callback`;
-    - the model has no fields, lifecycle rules or host phases;
+    - a model with explicit fields or lifecycle rules has at least 16 replicates and at most 1024
+      blocks (256 × 256 sites). Implicit fields and host phases do not batch by default;
     - `prob_func` changes only the seed and the parameter values.
 
     A batch holds at most 512 replicates, fewer on a large lattice, and more run as consecutive
@@ -97,10 +98,10 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     GPU queue.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
-    `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes models with fields or lifecycle rules, but then it
-    can be slower than `EnsembleThreads()`. If it cannot batch, it throws an error that names the
-    reason. On Metal it is written but not tested. The docstring of [`EnsembleBatched`](@ref) has
-    the full rules.
+    `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
+    larger lattices and models with implicit fields, but then it can be slower than
+    `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On Metal and CUDA
+    it is written but not tested. The docstring of [`EnsembleBatched`](@ref) has the full rules.
 
     **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
     the count of living cells, and end each replicate by its own rule. See

@@ -100,7 +100,7 @@ One solo run takes 0.500 (Merks2006) and 0.479 (Merks2008). At 202² the field d
 | Merks2008 202² | 16 | 0.0616 | 0.1100 | 1.79 |
 | Merks2008 202² | 64 | 0.0561 | 0.0767 | 1.37 |
 
-The batch was faster in every case, so `_batch_by_default` can stay `true` for `FieldPhase`. Merks2006 at R = 16 is uncertain: its three batch values were 0.032, 0.047 and 0.048, so the ratio is nearer 2.1. No field model larger than 202² was timed.
+The batch was faster in every case, so the default ensemble batches explicit fields too, with at least 16 trajectories and at most 1024 blocks. Merks2006 at R = 16 is uncertain: its three batch values were 0.032, 0.047 and 0.048, so the ratio is nearer 2.1. No field model larger than 202² was timed.
 
 A warm batched MCS allocated 0 bytes in every case.
 
