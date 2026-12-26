@@ -115,6 +115,18 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
         @test el_ok(x)
         @test x.B.integs[1].lcache.device.walk.chunks == 1
     end
+    @testset "Int64 site indices" begin
+        # the site index type of a lattice of 2^31 sites or more, on a small one
+        prob = pl_problem(
+            Xoshiro(53), box; n = 16, spare = 3, r, T, pieces = (:face, :full),
+            scatter = 0.05
+        )
+        wide_sites() do
+            x = run(el_replicas(prob, R), 8)
+            @test wide_walk(x.B.integs[1].lcache.device.walk)
+            @test el_ok(x) && x.total.divisions > 0
+        end
+    end
     @testset "removal into a cell and creation" begin
         # a removed cell gives its sites to the next cell id, which may itself have an
         # event: it replays in the second round
