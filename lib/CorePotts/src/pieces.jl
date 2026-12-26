@@ -262,7 +262,8 @@ function connectivity_ctx(backend, f, lat, mode)
 end
 _connectivity_ctx(backend, ::Nothing, lat, mode) = (;)
 function _connectivity_ctx(backend, h::ConnectivityHooks, lat, mode)
-    return (; flood = FloodScratch(backend, lat, h.after_slots), global_mode = mode)
+    flood = _run_record(backend, FloodScratch(backend, lat, h.after_slots))
+    return (; flood, global_mode = mode)
 end
 
 # `k` fresh stamps; the marks are cleared when the counter would wrap (serial callers only)

@@ -94,7 +94,10 @@ function convert_contexts(phases::Phases, st, p, ctx, key, backend)
                     ArgumentError("two conversion passes are named `$K`; name each one")
                 )
                 names = (names..., K)
-                D = ConvertPipeline(backend, st, ph, p, ctx, key)
+                D = _run_record(
+                    backend, ConvertPipeline(backend, st, ph, p, ctx, key), ph,
+                    (; st, ctx, key)
+                )
                 pipes = merge(pipes, NamedTuple{(K,)}((D,)))
             end
         end
@@ -965,24 +968,11 @@ end
 # ---------------------------------------------------------------------------------------
 # Batches (`_PipelineBatch`, lifecycle_pipeline.jl)
 
-# the pass of the MCS order of `phases` that pipeline `D` of context `ctx` belongs to
-function _cv_pass(phases::Phases, D::ConvertPipeline, ctx)
-    pipes = getfield(ctx, _CV_CTX).pipes
-    K = keys(pipes)[findfirst(x -> x === D, values(pipes))]
-    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            ph isa ConvertPass && _cv_name(ph) === K && return ph
-        end
-    end
-    throw(ArgumentError("no conversion pass is named `$K`"))
-end
-
-function _in_record(al, backend, D::ConvertPipeline, ph::ConvertPass, o, groups::F) where {F}
+function _in_record(al, backend, D::ConvertPipeline, ph::ConvertPass, o)
     st = o.st
     scan = _in_record(al, backend, D.scan)
     walk = _in_record(
-        al, backend, D.walk, groups(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
+        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
         st.cell.kind, _lc_trackers(st, o.ctx)
     )
     # its arguments are converted at its first `sync_launch!` (`_never_current`)
@@ -991,6 +981,32 @@ function _in_record(al, backend, D::ConvertPipeline, ph::ConvertPass, o, groups:
         _in_record(al, backend, D.bufs), o, _never_current(), D.stamp, D.acc, D.acc_seen,
         D.flagh
     )
+end
+
+# the integrator's objects that a pass's stages convert (`sync_launch!`)
+_cv_objects(ig) = (; st = ig.state, ctx = _cv_strip(ig.ctx), ig.key)
+
+"""
+A conversion pass in the MCS order of a batch (`_batch_phase`): the pass, its name and the
+batched pipelines.
+"""
+struct BatchedConvert{P <: ConvertPass, B <: _PipelineBatch}
+    pass::P
+    pipes::B
+end
+_batch_phase_kind(::ConvertPass) = :batched
+_batch_phase_kind(::BatchedConvert) = :batched
+_reads_running(::BatchedConvert) = true
+function _batch_phase(ph::ConvertPass{K}, integs, m, kernel) where {K}
+    pipe(ig) = _cv_pipeline(ig.ctx, Val(K))
+    foreach(ig -> sync_launch!(pipe(ig), ph, _cv_objects(ig)), integs)
+    P = _pipeline_batch(pipe, integs, m, kernel)
+    return P === nothing ? ph : BatchedConvert(ph, P)
+end
+function _brun_phase!(B, b::BatchedConvert, part)
+    _sync_running!(b.pipes, B.running)
+    _brun_convert!(b.pipes, b.pass)
+    return nothing
 end
 
 """
@@ -1005,7 +1021,7 @@ function _brun_convert!(B::_PipelineBatch, ph::ConvertPass{K}) where {K}
     B.n > 0 || return nothing
     ig = first(B.integs)
     D = _cv_pipeline(ig.ctx, Val(K))
-    sync_launch!(D, ph, (; st = ig.state, ctx = _cv_strip(ig.ctx), ig.key))
+    sync_launch!(D, ph, _cv_objects(ig))
     # one stamp for the batch: a replica that later runs alone takes the next one
     stamp = _cv_next_stamp(D.stamp)
     for x in B.integs

@@ -11,13 +11,16 @@
 using CorePotts
 using CorePotts: KernelAbstractions, EVENT_DIVIDE, EVENT_NONE, EVENT_REMOVE,
     EVENT_TRANSITION, draw, uniform, stream_id, cell_entity
-using SciMLBase: init, step!, remake
+using SciMLBase: SciMLBase, init, step!, remake
 const CP = CorePotts
 
 # an arena in host memory whose records are plain `Array`s (the batch keeps it alive); their
 # kernel form is PoCL's device array, moved by a byte offset (as ensemble_batched_tests.jl)
 struct ElArena
     bytes::Vector{UInt8}
+end
+@inline function CP._slice_device_array(a::Array, off::Int)
+    return off == 0 ? a : unsafe_wrap(Array, pointer(a) + off, size(a))
 end
 function CP._arena_slice_array(a::ElArena, ::Type{T}, dims::Dims, off::Int) where {T}
     return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
@@ -35,46 +38,29 @@ el_solo(q, alg, backend) = init(q, alg; backend, EL_NOSAVE...)
 el_replicas(prob, R, p = r -> prob.p) =
     [remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R]
 
-"""The batch of `probs`: `(B, P)`, its `_EnsembleBatch` and its `_PipelineBatch`, as
-`_batch_build` makes them once `ensembles.jl` calls `_arena_pipelines`."""
-function el_batch(probs, alg, backend; groups = identity)
-    cpu = backend isa KernelAbstractions.CPU
+"""The batch of `probs`, with the walks of at most `chunks` workgroups per replica."""
+function el_batch(probs, alg, backend; chunks = typemax(Int))
+    return Base.ScopedValues.with(CP._BATCH_CHUNKS => chunks) do
+        backend isa KernelAbstractions.CPU ? el_host_batch(probs, alg) :
+            CP._batch_build(probs, alg; backend, EL_NOSAVE...)
+    end
+end
+# `_batch_build` on the CPU, whose arena is host memory
+function el_host_batch(probs, alg)
     plan = CP._ArenaAlloc(nothing, 0, 0)
-    sizing = init(first(probs), alg; backend, EL_NOSAVE..., _rng_seeds = false, _arena = plan)
-    CP._arena_pipelines(sizing, plan; groups)
+    CP._arena_init(first(probs), alg, plan; EL_NOSAVE..., _rng_seeds = false)
     S = CP._arena_record(plan)
-    n = S * length(probs)
-    arena = cpu ? ElArena(zeros(UInt8, n)) : KernelAbstractions.zeros(backend, UInt8, n)
-    integs = map(enumerate(probs)) do (r, q)
-        al = CP._ArenaAlloc(arena, (r - 1) * S, S)
-        CP._arena_pipelines(init(q, alg; backend, EL_NOSAVE..., _arena = al), al; groups)
-    end
-    B = CP._batch_check([integs...], arena, S, backend)
-    return B, CP._pipeline_batch(B.integs, B.m, B.keys, B.ps)
+    arena = ElArena(zeros(UInt8, S * length(probs)))
+    rec(r) = CP._ArenaAlloc(arena, (r - 1) * S, S)
+    integs = [CP._arena_init(q, alg, rec(r); EL_NOSAVE...) for (r, q) in enumerate(probs)]
+    return CP._batch_check(integs, arena, S, CP.CPU())
 end
-
-"""One MCS of the batch (`_bstep!` with the batched lifecycle and conversion passes); with
-`sweeps = false` without the sweeps and the other phases, which run for every replica."""
-function el_step!(B, P; sweeps = true)
-    order = first(B.integs).f.phases.mcs
-    attempts = [ig.nmobile * ig.f.attempts for ig in B.integs]
-    foreach(e -> el_entry!(B, P, e, sweeps), order)
-    for (r, ig) in enumerate(B.integs)
-        P.on[r] && CP._after_mcs!(ig, attempts[r])
+# end the runs of the replicas outside `on`, as a stop rule does
+function el_end!(B, on)
+    for r in B.running
+        on[r] || (B.integs[r].retcode = SciMLBase.ReturnCode.Terminated)
     end
-    return nothing
-end
-el_entry!(B, P, ::CP.LifecyclePhase, sweeps) = CP._brun_lifecycle!(P)
-el_entry!(B, P, e, sweeps) = (sweeps && CP._brun_entry!(B, e, (1, 1)); nothing)
-function el_entry!(B, P, e::Tuple, sweeps)
-    for ph in e
-        if ph isa CP.ConvertPass
-            CP._brun_convert!(P, ph)
-        elseif sweeps
-            CP._brun_phase!(B, ph, (1, 1))
-        end
-    end
-    return nothing
+    return CP._drop_ended!(B)
 end
 
 el_arrays(u) = (;
@@ -92,23 +78,25 @@ function el_diff(a, b)
 end
 el_counts(s) = NamedTuple(f => getfield(s, f) for f in fieldnames(typeof(s)))
 
-"""Step `probs` as a batch and alone for `rounds` MCS. `on(t)` gives the replicas that step
-in MCS `t` (all by default; then without sweeps). Returns `(; diff, stats, launches, logs,
-total, B, P, solos)`: the arrays that differed after any MCS, whether the lifecycle
-statistics, the launch counts and the event logs agree, and the statistics summed over
-the replicas."""
+"""Step `probs` as a batch and alone for `rounds` MCS. `on(t)` gives the replicas that still
+run in MCS `t` (all by default). Returns `(; diff, stats, launches, logs, whole, total, B,
+solos)`: the arrays that differed after any MCS, whether the lifecycle statistics, the
+launch counts and the event logs agree, whether every entry of the MCS order ran in batched
+launches, and the statistics summed over the replicas."""
 function el_compare(
-        probs, rounds; alg = CheckerboardCPM(), backend = CP.CPU(), groups = identity,
+        probs, rounds; alg = CheckerboardCPM(), backend = CP.CPU(), chunks = typemax(Int),
         on = nothing
     )
-    B, P = el_batch(probs, alg, backend; groups)
+    B = el_batch(probs, alg, backend; chunks)
+    whole = CP._batch_whole(B)
     solos = [el_solo(q, alg, backend) for q in probs]
     diff = Set{Symbol}()
     for t in 1:rounds
-        on === nothing || CP._set_active!(P, on(t))
-        el_step!(B, P; sweeps = on === nothing)
+        on === nothing || el_end!(B, on(t))
+        running = copy(B.running)
+        isempty(running) || CP._bstep!(B)
+        foreach(r -> step!(solos[r]), running)
         for (r, s) in enumerate(solos)
-            P.on[r] && step!(s)
             union!(diff, el_diff(el_arrays(B.integs[r].state), el_arrays(s.state)))
         end
     end
@@ -117,13 +105,14 @@ function el_compare(
     pairs = collect(zip(B.integs, solos))
     stats = all(((b, s),) -> isequal(
         el_counts(b.stats.lifecycle), el_counts(s.stats.lifecycle)), pairs)
-    # a sweepless step does not count the sweep's launches
-    launches = on !== nothing || all(((b, s),) -> b.stats.launches == s.stats.launches, pairs)
+    launches = all(((b, s),) -> b.stats.launches == s.stats.launches, pairs)
     logs = all(((b, s),) -> CP._division_records(b) == CP._division_records(s), pairs)
     total = mapreduce(b -> el_counts(b.stats.lifecycle), (a, b) -> map(+, a, b), B.integs)
-    return (; diff, stats, launches, logs, total, B, P, solos)
+    return (; diff, stats, launches, logs, whole, total, B, solos)
 end
-el_ok(x) = isempty(x.diff) && x.stats && x.launches && x.logs
+el_ok(x) = isempty(x.diff) && x.stats && x.launches && x.logs && x.whole
+# the batched lifecycle of a batch's MCS order
+el_lifecycle(B) = only(e for e in B.order if e isa CP.BatchedLifecycle).pipes
 
 # events whose rates are parameters, so that each replica has its own
 const EL_EVENT = stream_id("el.event")
@@ -198,6 +187,82 @@ end
     if PottsDevices.on_device()
         include("shared/ensemble_lifecycle_cases.jl")
         el_convert_cases(PottsDevices.device_backend(), Float32)
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
+@testitem "batched whole-cell connectivity equals its solo runs" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :pieces, :sciml] begin
+    include("shared/ensemble_lifecycle_cases.jl")
+    el_connectivity_cases(CorePotts.CPU(), Float64)
+end
+
+@testitem "batched whole-cell connectivity on the device" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :pieces, :gpu, :device, :gpu_only] begin
+    if PottsDevices.on_device()
+        include("shared/ensemble_lifecycle_cases.jl")
+        el_connectivity_cases(PottsDevices.device_backend(), Float32)
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
+@testitem "batched lifecycle and conversion: no allocation of ours" setup = [
+    CP_convert_pipeline, CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :convert] begin
+    using AllocCheck: check_allocs
+    const CP = CorePotts
+    lat = Lattice((36, 36))
+    # As in the solo pipelines' check: an allocation is ours when the innermost frame of
+    # its backtrace outside Base is in CorePotts' source. The drain of a near-full event
+    # log appends to the host records, which grow (D-373): allowed.
+    src = joinpath("CorePotts", "src")
+    function ours(alloc)
+        any(sf -> sf.func === :_drain_log!, alloc.backtrace) && return false
+        for sf in alloc.backtrace
+            file = string(sf.file)
+            (sf.file === :unknown || startswith(file, "./")) && continue
+            return occursin(src, file)
+        end
+        return false
+    end
+    lc = CP_lifecycle_pipeline.pl_problem(
+        Xoshiro(81), lat; n = 24, spare = 6, r = (0.03, 0.2, 0.05, 0.05)
+    )
+    B = el_batch(el_replicas(lc, 4), CheckerboardCPM(), CP.CPU())
+    P = el_lifecycle(B)
+    foreach(_ -> CP._bstep!(B), 1:3)
+    @test isempty(filter(ours, check_allocs(CP._brun_lifecycle!, (typeof(P),))))
+    cv = CP_convert_pipeline.cv_problem(Xoshiro(82), lat; n = 24, spare = 6)
+    C = el_batch(el_replicas(cv, 4), CheckerboardCPM(), CP.CPU())
+    b = only(ph for e in C.order if e isa Tuple for ph in e)
+    @test b isa CP.BatchedConvert
+    foreach(_ -> CP._bstep!(C), 1:3)
+    types = typeof.((b.pipes, b.pass))
+    @test isempty(filter(ours, check_allocs(CP._brun_convert!, types)))
+end
+
+@testitem "batched lifecycle and conversion: a warm MCS allocates nothing on the \
+    device" setup = [
+    CP_convert_pipeline, CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :convert, :gpu, :device, :gpu_only] begin
+    if CP_lifecycle_pipeline.PottsDevices.on_device()
+        include("shared/ensemble_lifecycle_cases.jl")
+        backend = CP_lifecycle_pipeline.PottsDevices.device_backend()
+        lat = Lattice((36, 36))
+        lc = CP_lifecycle_pipeline.pl_problem(
+            Xoshiro(81), lat; n = 24, spare = 6, r = (0.03, 0.2, 0.05, 0.05), T = Float32
+        )
+        n, B = el_step_bytes(lc, backend)
+        @test n == 0 && el_lifecycle(B).n == 4
+        cv = CP_convert_pipeline.cv_problem(
+            Xoshiro(82), lat; n = 24, spare = 6, T = Float32
+        )
+        n, _ = el_step_bytes(cv, backend)
+        @test n == 0
     else
         @test_skip "device (POTTS_GPU=metal|rocm)"
     end

@@ -2150,7 +2150,7 @@ end
 # Batches: the lifecycle and the conversion passes of the replicas of one arena
 #
 # `EnsembleBatched` steps R replicas whose states lie in one arena (ensembles.jl). Their
-# pipelines' buffers lie in the same records (`_arena_pipelines`), so replica r's stage
+# pipelines' buffers lie in the same records (`_run_record`), so replica r's stage
 # arguments are replica 1's moved by (r - 1)·S bytes, and each launch of a round runs once
 # for all the listed replicas (`_Replicas`, allocation_scan.jl), from replica 1's
 # pipeline. A round makes the launches of a solo round:
@@ -2166,49 +2166,33 @@ end
 # walk status is set fails alone, at its own read point.
 
 """
-    _arena_pipelines(integ, al; groups = identity) -> integ
+    _run_record(backend, x, args...)
 
-The integrator `integ` with the buffers of its lifecycle and conversion pipelines, and its
-flood scratch, copied into the record of `al` (the `_ArenaAlloc` that `init` allocated the
-state with; without an arena a sizing run). `groups(G)` gives the workgroups per replica
-of a site walk that has `G` in a solo run (default: `G`). The result shares every other
-object with `integ`, which must not be stepped any more.
+`x` (the flood scratch or a pipeline that `init` just built) with its buffers in the
+record of the trajectory that a batch initializes (`_RUN_ARENA`, ensembles.jl); `x` itself
+in a solo run.
 """
-function _arena_pipelines(integ, al; groups::F = identity) where {F}
-    b = integ.backend
-    ctx = integ.ctx
-    haskey(ctx, :flood) && (ctx = merge(ctx, (; flood = _in_record(al, b, ctx.flood))))
-    if haskey(ctx, _CV_CTX)
-        o = (; st = integ.state, ctx = _cv_strip(ctx), integ.key)
-        pipes = map(
-            D -> _in_record(al, b, D, _cv_pass(integ.f.phases, D, ctx), o, groups),
-            getfield(ctx, _CV_CTX).pipes
-        )
-        ctx = merge(ctx, NamedTuple{(_CV_CTX,)}((ConvertHandle(pipes),)))
-    end
-    lcache = _lc_in_record(al, integ.lcache, ctx, integ, groups)
-    vals = map(fieldnames(typeof(integ))) do k
-        k === :ctx ? ctx : k === :lcache ? lcache : getfield(integ, k)
-    end
-    return PottsIntegrator(vals...)
+function _run_record(backend, x::X, args...) where {X}
+    al = _RUN_ARENA[]
+    return al === nothing ? x : _in_record(al, backend, x, args...)
 end
 
-_lc_in_record(al, ::Nothing, ctx, integ, groups) = nothing
-function _lc_in_record(al, c::LifecycleCache, ctx, integ, groups::F) where {F}
-    o = merge(_lc_objects(integ), (; ctx))
-    return LifecycleCache(_in_record(al, integ.backend, c.device, o, groups))
-end
+# The workgroups per replica of a site walk that has `G` in a solo run: `G`, or at most
+# `_BATCH_CHUNKS` (tests and measurements)
+const _BATCH_CHUNKS = Base.ScopedValues.ScopedValue(typemax(Int))
+_batch_chunks(G) = min(G, _BATCH_CHUNKS[])
+
 # the integrator's objects that the lifecycle's stages convert (`sync_launch!`)
 function _lc_objects(integ)
     refresh = _warm_refresh(integ.ctx.mobility, integ.mscratch)
     return (; st = integ.state, integ.ctx, integ.key, lc = integ.f.lifecycle, refresh)
 end
 
-function _in_record(al, backend, D::LifecyclePipeline, o, groups::F) where {F}
+function _in_record(al, backend, D::LifecyclePipeline, o)
     st = o.st
     scan = _in_record(al, backend, D.scan)
     walk = _in_record(
-        al, backend, D.walk, groups(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
+        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice, st.ownership,
         st.cell.kind, _lc_trackers(st, o.ctx, o.lc)
     )
     dv, events, rec, log = _in_record(al, backend, (D.dv, D.events, D.rec, D.log))
@@ -2225,23 +2209,22 @@ end
     _PipelineBatch
 
 The batched rounds of the lifecycle and conversion pipelines of the integrators `integs`
-(`_pipeline_batch`): the slice `m`, the keys and the parameters of the batch in kernel
+(`_pipeline_batch`): the slice `m`, the keys and the parameters of the replicas in kernel
 form, the replicas that step (`on`; their numbers `act[1:n]` on the device), and the
 probes of round 1 and 2 of an MCS (`_replica_probe!`): on the device `out` (rows: the
 events, the re-root flag; by replica), the counters `cnt`, and the lists `ids` (replicas
 with an event) and `quiet` (without one, but with a dead cluster root); on the host the
 copy `outh` and `event`, the replicas with an event.
 """
-mutable struct _PipelineBatch{I, B, M, K, P, V, Q, C, K1}
+mutable struct _PipelineBatch{I, B, M, H, V, Q, C, K1}
     const integs::Vector{I}
     const backend::B
     const m::M
-    const keys::K
-    const ps::P
-    const on::Vector{Bool}
+    const hold::H               # the arrays of the keys and the parameters
     const act::V
     const probes::Q
-    const dev::C                # `act` and `probes` in kernel form
+    const dev::C                # `act`, `probes`, `keys` and `ps` in kernel form
+    const on::Vector{Bool}
     const outh::Matrix{Int32}
     const event::NTuple{2, Vector{Bool}}
     const probe!::K1
@@ -2250,65 +2233,43 @@ mutable struct _PipelineBatch{I, B, M, K, P, V, Q, C, K1}
 end
 
 """
-    _pipeline_batch(integs, m, keys, ps) -> _PipelineBatch
+    _pipeline_batch(pipe, integs, m, kernel) -> Union{_PipelineBatch, Nothing}
 
-The batched pipelines of `integs`, whose state and pipeline buffers lie in one arena
-(`_arena_pipelines`) of slice `m`, with their `keys` and parameters `ps` (or `nothing`) in
-kernel form. Throws a `_BatchIneligible` when a replica's converted stage arguments are not
-replica 1's moved to its record.
+The batched pipelines `pipe(integ)` of `integs`, whose states and pipeline buffers lie in
+one arena of slice `m` and whose stage arguments are converted (`sync_launch!`). `nothing`
+when a replica's arguments are not replica 1's moved to its record, or when a launch for
+all the replicas would not count its work items in 32 bits: the pipelines then run one
+after another.
 """
-function _pipeline_batch(integs::Vector{I}, m, keys, ps) where {I}
+function _pipeline_batch(pipe::F, integs::Vector{I}, m, kernel) where {F, I}
     R = length(integs)
-    ig1 = first(integs)
-    b = ig1.backend
-    foreach(_sync_pipelines!, integs)
-    for r in 2:R
-        _pipelines_sliced(ig1, integs[r], r, m) || throw(
-            _BatchIneligible(
-                "trajectory $r's lifecycle or conversion pass reads device arrays outside \
-                    the batch's arena, or differs from the first's"
-            )
-        )
-    end
+    b = first(integs).backend
+    D1 = pipe(first(integs))
+    n = max(D1.items, D1.scan.capacity, _alloc_tiles(D1.scan) * D1.scan.count_lanes)
+    n * R <= typemax(Int32) || return nothing
+    all(r -> _pipeline_sliced(D1, pipe(integs[r]), r, m), 2:R) || return nothing
     z(dims...) = KernelAbstractions.zeros(b, Int32, dims...)
     act = z(R)
     probes = ntuple(_ -> (; out = z(2, R), cnt = z(3), ids = z(R), quiet = z(R)), Val(2))
+    keys = _to_backend(b, [ig.key for ig in integs])
+    ps = _batch_parameters(integs, kernel, b)
     k! = _replica_probe!(b)
-    dev = _argconvert(k!, (; act, probes))
+    dev = _argconvert(k!, (; act, probes, keys, ps))
     B = _PipelineBatch(
-        integs, b, m, keys, ps, fill(true, R), act, probes, dev, zeros(Int32, 2, R),
+        integs, b, m, (keys, ps), act, probes, dev, fill(true, R), zeros(Int32, 2, R),
         (fill(false, R), fill(false, R)), k!, R, 1
     )
     _set_active!(B, B.on)
     return B
 end
 
-# every pipeline's arguments converted for the current task
-function _sync_pipelines!(ig)
-    ig.lcache === nothing || sync_launch!(ig.lcache.device, _lc_objects(ig))
-    haskey(ig.ctx, _CV_CTX) || return nothing
-    o = (; st = ig.state, ctx = _cv_strip(ig.ctx), ig.key)
-    for D in values(getfield(ig.ctx, _CV_CTX).pipes)
-        sync_launch!(D, _cv_pass(ig.f.phases, D, ig.ctx), o)
-    end
-    return nothing
-end
-
-# whether the converted arguments of `ig`'s pipelines are those of `ig1` moved to record r
-function _pipelines_sliced(ig1, ig, r, m)
-    a, b = _pipeline_list(ig1), _pipeline_list(ig)
-    return length(a) == length(b) && all(zip(a, b)) do (D1, D)
-        _args_sliced(D1.args, D.args, r, m) &&
-            _args_sliced(D1.scan.params, D.scan.params, r, m) &&
-            _args_sliced(D1.walk.params, D.walk.params, r, m) &&
-            (D.items, D.scan.lanes, D.scan.count_lanes) ==
-            (D1.items, D1.scan.lanes, D1.scan.count_lanes)
-    end
-end
-function _pipeline_list(ig)
-    lc = ig.lcache === nothing ? () : (ig.lcache.device,)
-    cv = haskey(ig.ctx, _CV_CTX) ? values(getfield(ig.ctx, _CV_CTX).pipes) : ()
-    return (lc..., cv...)
+# whether the converted arguments of pipeline `D` are those of `D1` moved to record r
+function _pipeline_sliced(D1, D, r, m)
+    return _args_sliced(D1.args, D.args, r, m) &&
+        _args_sliced(D1.scan.params, D.scan.params, r, m) &&
+        _args_sliced(D1.walk.params, D.walk.params, r, m) &&
+        (D.items, D.scan.lanes, D.scan.count_lanes) ==
+        (D1.items, D1.scan.lanes, D1.scan.count_lanes)
 end
 function _args_sliced(a1::_LaunchArgs, a::_LaunchArgs, r, m)
     x, y = _replica_slice(getfield(a1, :once), r, m), getfield(a, :once)
@@ -2334,7 +2295,14 @@ function _set_active!(B::_PipelineBatch, on::AbstractVector{Bool})
     return B
 end
 
-_replicas(B::_PipelineBatch, ids, n) = _Replicas(B.m, ids, B.keys, B.ps, Int(n), 1)
+_replicas(B::_PipelineBatch, ids, n) =
+    _Replicas(B.m, ids, B.dev.keys, B.dev.ps, Int(n), 1)
+# the replicas `running` of the batch step; they only leave it, so their number tells
+function _sync_running!(B::_PipelineBatch, running)
+    B.n == length(running) && return nothing
+    _set_active!(B, [r in running for r in eachindex(B.integs)])
+    return nothing
+end
 _active_replicas(B::_PipelineBatch) = _replicas(B, B.dev.act, B.n)
 
 # `n` launches counted for every replica of `on`, as its solo run counts them
@@ -2378,6 +2346,23 @@ counters for the next round.
         @inbounds q.cnt[2] = Int32(0)
         @inbounds q.cnt[3] = Int32(0)
     end
+end
+
+"""The lifecycle in the MCS order of a batch (`_batch_lifecycle`)."""
+struct BatchedLifecycle{B <: _PipelineBatch}
+    pipes::B
+end
+_batch_lifecycle_kind(::Lifecycle) = :batched
+_reads_running(::BatchedLifecycle) = true
+function _batch_lifecycle(::Lifecycle, integs, m, kernel)
+    foreach(ig -> sync_launch!(ig.lcache.device, _lc_objects(ig)), integs)
+    P = _pipeline_batch(ig -> ig.lcache.device, integs, m, kernel)
+    return P === nothing ? LifecyclePhase() : BatchedLifecycle(P)
+end
+function _brun_entry!(B, e::BatchedLifecycle, part::NTuple{2, Int})
+    _sync_running!(e.pipes, B.running)
+    _brun_lifecycle!(e.pipes)
+    return nothing
 end
 
 """
