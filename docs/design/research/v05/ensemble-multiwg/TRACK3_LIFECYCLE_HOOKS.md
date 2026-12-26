@@ -94,3 +94,44 @@ _brun_convert!(P::_PipelineBatch, ph::ConvertPass)
 The deferred copies of a phase run in one work item per replica after the phase's launch
 (`batched_serial_kernel!`), each replica with its own flood scratch and list. A launch
 position whose slot is 0 does nothing. Such a model has one launch per phase (`G = 0`).
+
+## Timings on ROCm (gfx1151, 2026-12-26)
+
+Milliseconds per trajectory and MCS, the median of 5 windows of 500 MCS (R = 16) or 200 MCS
+(R = 64) after 400 MCS of warm-up, `ab.lock` held exclusively, load average 1.7 to 3.6. All
+modes step the same trajectories. For the batch, the range of the windows is in parentheses.
+
+| Model | R | Divisions timed | batch | replica | loop | threads | replica / batch | threads / batch |
+|---|---|---|---|---|---|---|---|---|
+| OpenVT monolayer, 100², τ = 200 | 16 | 4033 | 0.0268 (0.0165 to 0.0275) | 0.0541 | 0.3683 | 0.0471 | 2.0 | 1.8 |
+| Akeeb invasion, 99 × 60 | 16 | 3637 | 0.0347 (0.0343 to 0.0405) | 0.0624 | 0.4756 | 0.0615 | 1.8 | 1.8 |
+| `@convert_sites` test model, 128² | 16 | none | 0.0396 (0.0394 to 0.0403) | 0.1498 | 0.2750 | 0.0594 | 3.8 | 1.5 |
+| OpenVT monolayer, 100², τ = 200 | 64 | 7925 | 0.0062 (0.0053 to 0.0081) | 0.0405 | 0.2584 | 0.0369 | 6.6 | 6.0 |
+| Akeeb invasion, 99 × 60 | 64 | 14428 | 0.0129 (0.0111 to 0.0181) | 0.0470 | 0.4809 | 0.0650 | 3.6 | 5.0 |
+| `@convert_sites` test model, 128² | 64 | none | 0.0295 (0.0295 to 0.0302) | 0.1459 | 0.2757 | 0.0468 | 4.9 | 1.6 |
+
+- batch: `_bstep!`. replica: the same batch, with the lifecycle or the pass of each trajectory
+  run alone. The ratio of the two is the gain of this work.
+- loop: solo integrators, one after another. threads: solo integrators, one task each on 16
+  Julia threads, as `EnsembleThreads()` steps them. The time of `init` is not included.
+- The OpenVT colony grows while it is timed, so its windows get slower in all modes.
+- The conversion model reports no count of conversions here, so the table does not say how
+  many events its rounds had.
+- Small lattices only. A larger lattice fills the device with one trajectory, so these ratios
+  do not apply to it.
+
+Reproduce with `bench_lifecycle.jl` (this directory):
+`julia -t 16 --project=benchmark docs/design/research/v05/ensemble-multiwg/bench_lifecycle.jl <openvt|akeeb|convert> <16|64> rocm`.
+
+## Equality with solo runs
+
+Each check compares every state array after every MCS bitwise, and at the end the lifecycle
+statistics and the event logs.
+
+- The tests are in `lib/CorePotts/test/ensemble_lifecycle_tests.jl`, on the CPU and on ROCm.
+- OpenVT monolayer (100², τ = 30, 150 MCS, 60 divisions) and Akeeb invasion (99 × 60, 400
+  MCS, 438 divisions), 4 replicas each on the CPU with one Julia thread: equal. On a device
+  these models are not repeatable (D-370), so they have no bitwise check there.
+- Known defect of the solo pass, also at `d0e1473d7`: `@convert_sites` with clusters, seed 61,
+  replica 3 of the test model gives a first moment that is off by one lattice period. The
+  cause is not known. The batch gives the same values as the solo run.

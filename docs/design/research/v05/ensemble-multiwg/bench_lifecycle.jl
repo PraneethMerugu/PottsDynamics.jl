@@ -3,12 +3,13 @@
 #   julia -t 16 --project=benchmark <this file> <case> <R> rocm
 # Cases: openvt (OpenVT growing monolayer, 100², τ = 200), akeeb (Akeeb invasion, 99 × 60),
 # convert (`cv_problem` of the CorePotts tests, 128²). Rows, in ms per trajectory and MCS, each the
-# median (and the range) of 5 windows that alternate between the modes:
+# median of 5 windows (all printed) that alternate between the modes:
 #   batch     `_bstep!` of a batch of R trajectories
 #   replica   the same batch with the lifecycle (or the pass) of each trajectory run alone
 #   loop      R solo integrators stepped one after another from one task
 #   threads   R solo integrators, one task each on the Julia threads
 const CASE, R = ARGS[1], parse(Int, ARGS[2])
+const WARM, N = 400, R >= 64 ? 200 : 500       # MCS of the warm-up and of a window
 include(joinpath(pwd(), "benchmark", "gate.jl"))
 load_device!("rocm")
 import CorePotts as CP
@@ -73,26 +74,27 @@ function main(prob)
         loop = n -> (foreach(ig -> foreach(_ -> step!(ig), 1:n), loop); sync()),
         threads = threads!,
     )
-    foreach(f -> f(10), modes)
-    # one length for all the modes: about 0.6 s of the slowest
-    n = clamp(ceil(Int, 0.6 / (maximum(f -> @elapsed(f(10)), modes) / 10)), 10, 2000)
+    # Every mode steps the same trajectories over the same MCS. The warm-up passes the first
+    # divisions, so that no window compiles the kernels of a round with events.
+    foreach(f -> f(WARM), modes)
+    divisions(igs) = sum(ig -> (CP._fold_all!(ig); ig.stats.lifecycle.divisions), igs)
+    before = divisions(B.integs)
     ts = map(_ -> Float64[], modes)
-    for _ in 1:5, k in keys(modes)
-        push!(ts[k], 1.0e3 * @elapsed(modes[k](n)) / (n * R))
+    ks = keys(modes)
+    for w in 1:5, i in eachindex(ks)
+        k = ks[mod1(i + w, length(ks))]
+        push!(ts[k], 1.0e3 * @elapsed(modes[k](N)) / (N * R))
     end
-    div = sum(ig -> (CP._fold_all!(ig); ig.stats.lifecycle.divisions), B.integs)
-    for k in keys(modes)
+    div = divisions(B.integs) - before
+    for k in ks
         t = ts[k]
-        println(
-            join(
-                (
-                    CASE, "R=$R", "n=$n", k, "ms=$(short(median(t)))",
-                    "range=$(short(minimum(t)))-$(short(maximum(t)))",
-                    "speedup_of_batch=$(round(median(t) / median(ts.batch); digits = 2))",
-                    "divisions=$div", "load=$(load())",
-                ), '\t'
-            )
+        row = (
+            CASE, "R=$R", "n=$N", k, "ms=$(short(median(t)))",
+            "windows=$(join(short.(t), ','))",
+            "speedup_of_batch=$(round(median(t) / median(ts.batch); digits = 2))",
+            "divisions=$before+$div", "load=$(load())",
         )
+        println(join(row, '\t'))
     end
     return nothing
 end
