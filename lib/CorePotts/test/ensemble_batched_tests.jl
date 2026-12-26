@@ -84,9 +84,13 @@ end
         @test CP._batch_replica_max(10_000, 1000, 0) == 5
         @test CP._batch_replica_max(10_000, 1000, 3) == 3
         @test CP._batch_replica_max(100, 1000, 0) == 1
-        # past one workgroup, at most BATCH_ITEMS_MAX work items in a phase launch, unless
-        # `cap` says otherwise; the packed work items of a launch stay in 32 bits
-        @test CP._batch_replica_max(nothing, 1000, 0, 1024) == CP.BATCH_ITEMS_MAX ÷ 1024
+        # past one workgroup, at most BATCH_STRIDE_ITEMS_MAX blocks × replicas in a batch
+        # that strides, and BATCH_ITEMS_MAX in one that launches per phase (too few
+        # replicas fit, or the serial pass), unless `cap` says otherwise
+        @test CP._batch_replica_max(nothing, 1000, 0, 1024) == 256
+        @test CP._batch_replica_max(nothing, 1000, 0, 4096) == 64
+        @test CP._batch_replica_max(nothing, 1000, 0, 4096, 0, true) == 32
+        @test CP._batch_replica_max(nothing, 1000, 0, 32768) == 4
         @test CP._batch_replica_max(nothing, 1000, 0, 2^20) == 1
         @test CP._batch_replica_max(nothing, 1000, 300, 1024) == 300
         @test CP._batch_replica_max(nothing, 1000, 500, 2^24) == 127
@@ -223,6 +227,8 @@ end
         @test occursin("FieldPhase", CP._auto_order_refusal(model(; phases = field).f))
         @test occursin("lifecycle", CP._auto_order_refusal(model(; lifecycle = lc).f))
         @test ddef(model(; phases = batched)) isa EnsembleBatched
+        # a lifecycle batches when asked, not by default
+        @test CP._batch_lifecycle_kind(lc) === :batched && !CP._batch_by_default(lc)
     end
 end
 

@@ -279,9 +279,9 @@ end
 @inline function _accumulate_atomic!(m1, m2, c, δ::NTuple{N, Int}, s::Int) where {N}
     for d in 1:N
         # bounds: c ≤ capacity; d, e ≤ N index the N rows of m1 and npairs(N) of m2
-        @inbounds Atomix.@atomic m1[d, c] += convert(eltype(m1), s * δ[d])
+        @inbounds Atomix.@atomic :monotonic m1[d, c] += convert(eltype(m1), s * δ[d])
         for e in d:N
-            @inbounds Atomix.@atomic m2[_pair(N, d, e), c] +=
+            @inbounds Atomix.@atomic :monotonic m2[_pair(N, d, e), c] +=
                 convert(eltype(m2), s * δ[d] * δ[e])
         end
     end
