@@ -541,7 +541,8 @@ end
     supports_replicas(backend) -> Bool
 
 Whether a kernel on `backend` can move a device array to another replica's memory
-([`replica_array`](@ref)): the package extensions say so (ROCm; Metal, untested).
+([`replica_array`](@ref)): the package extensions say so (ROCm; Metal and CUDA,
+untested).
 
 # Arguments
 - `backend`: a KernelAbstractions backend.

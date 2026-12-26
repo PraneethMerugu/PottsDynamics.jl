@@ -66,7 +66,7 @@ Each of these runs once per replica, with a `@debug` message that names the reas
 - parameters with derivative parts (`ParameterTangent`);
 - a launch whose arguments do not fit the backend's budget (4096 bytes).
 
-CUDA has no `replica_array` method, so it is refused. The Metal method is written but not run.
+The Metal and CUDA methods are written but not run on a device. CUDA was refused at first only because the method was missing. Both backends batch with an explicit `EnsembleBatched()` only.
 
 ## Timing
 
