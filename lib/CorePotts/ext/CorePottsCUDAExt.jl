@@ -20,7 +20,7 @@ function CorePotts._concurrent_groups(::CUDABackend, obj, L, args...)
 end
 
 # ---------------------------------------------------------------------------------------
-# Batched ensembles (`EnsembleBatched`): the arena and the replica slice
+# Batched ensembles (`EnsembleBatched`): the arena
 
 # Untested on a device, so a CUDA ensemble batches only with an explicit
 # `EnsembleBatched()` (no `_auto_batched_supported` method). The batch compares the moved
@@ -31,13 +31,8 @@ CorePotts._device_free_memory(::CUDABackend) = CUDA.free_memory()
 function CorePotts._arena_slice_array(
         arena::CUDA.CuArray{UInt8, 1}, ::Type{T}, dims::Dims, off::Int
     ) where {T}
-    bytes = view(arena, (off + 1):(off + prod(dims) * CorePotts._esize(T)))
-    return reshape(reinterpret(T, bytes), dims)          # contiguous, so a `CuArray` again
-end
-@inline function CorePotts._slice_device_array(
-        a::CUDA.CuDeviceArray{T, N, A}, off::Int
-    ) where {T, N, A}
-    return CUDA.CuDeviceArray{T, N, A}(a.ptr + off, a.dims, a.maxsize - off)
+    # CUDA 6 keeps its arrays in CUDACore, which loads GPUArrays
+    return CUDA.CUDACore.GPUArrays.derive(T, arena, dims, div(off, CorePotts._esize(T)))
 end
 
 end # module CorePottsCUDAExt

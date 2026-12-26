@@ -827,12 +827,12 @@ Otherwise the stored values are written.
     if _lockless(ctx)
         if prop.old != 0                       # a nonzero owner is a cell id in 1:capacity
             # bounds: rows r + 1, r + 2 ≤ size(a, 1); t ≤ nsites = size(a, 2)
-            Atomix.@atomic P[prop.old] += @inbounds(a[r + 1, t])
-            Atomix.@atomic L[prop.old] += @inbounds(a[r + 2, t])
+            Atomix.@atomic :monotonic P[prop.old] += @inbounds(a[r + 1, t])
+            Atomix.@atomic :monotonic L[prop.old] += @inbounds(a[r + 2, t])
         end
         if prop.new != 0
-            Atomix.@atomic P[prop.new] += @inbounds(a[r + 3, t])
-            Atomix.@atomic L[prop.new] += @inbounds(a[r + 4, t])
+            Atomix.@atomic :monotonic P[prop.new] += @inbounds(a[r + 3, t])
+            Atomix.@atomic :monotonic L[prop.new] += @inbounds(a[r + 4, t])
         end
         return nothing
     end

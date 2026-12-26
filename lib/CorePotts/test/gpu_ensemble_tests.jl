@@ -204,7 +204,7 @@
             prob = PottsProblem(f, st0, lat, (0, 100), pf(0.0f0); seed = 10)
             probs = [remake(rep(prob, r); p = pf(0.0f0, 9.0f0 + r)) for r in 1:4]
             B = compare(probs; nmcs = 10)
-            @test B.phases && CP._batch_whole(B)
+            @test B.phases && B.whole
             for (r, q) in enumerate(probs)
                 s = solo(q)
                 foreach(_ -> step!(s), 1:10)

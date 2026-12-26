@@ -33,18 +33,19 @@ function CorePotts._arena_slice_array(
     return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
 end
 const CLArray = KernelAbstractions.POCL.CLDeviceArray
-@inline function CorePotts._slice_device_array(
+@inline function CorePotts.Exec.replica_array(
         a::CLArray{T, N, A}, off::Int
     ) where {T, N, A}
     return CLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
 end
 # the host executor runs the batched phases on the `Array`s themselves
-@inline function CorePotts._slice_device_array(a::Array, off::Int)
+@inline function CorePotts.Exec.replica_array(a::Array, off::Int)
     return off == 0 ? a : unsafe_wrap(Array, pointer(a) + off, size(a))
 end
-function host_batch(probs, alg; kw...)
+# `kw`: the launch and the observables of `_batch_check`; `run`: more keywords of `init`
+function host_batch(probs, alg; run = (;), kw...)
     cpu = KernelAbstractions.CPU()
-    nosave = (; save_start = false, save_everystep = false, save_end = false)
+    nosave = (; save_start = false, save_everystep = false, save_end = false, run...)
     plan = CorePotts._ArenaAlloc(nothing, 0, 0)
     CorePotts._arena_init(first(probs), alg, plan; nosave..., _rng_seeds = false)
     S = CorePotts._arena_record(plan)
@@ -390,7 +391,7 @@ end
             probs = reps(prob, 4; p = r -> merge(free, (; T = 4.0 + r)))
             for G in (0, 64)
                 B = host_batch(probs, alg; group = G, fuse = 4)
-                @test B.phases && CP._batch_whole(B) && B.fuse == 1
+                @test B.phases && B.whole && B.fuse == 1
                 foreach(_ -> CP._bstep!(B), 1:5)
                 for (r, q) in enumerate(probs)
                     s = init(q, alg; save_start = false, save_everystep = false)
@@ -470,6 +471,71 @@ end
                     )
                     @test sols[r].observables.t == 1:e
                     @test sols[r].observables.medium == med.(refs[r].u[2:(e + 1)])
+                end
+            end
+        end
+
+        @testset "each trajectory's own save times, with several MCS per launch" begin
+            at = ([24], [3, 5, 11, 24], Int[], [4])
+            probs = [remake(q; saveat = s) for (q, s) in zip(reps(prob, 4), at)]
+            for (G, K) in ((0, 1), (64, 8), (16, 8))
+                sols = CP._batch_solve!(host_batch(probs, alg; group = G, fuse = K))
+                for (q, sol, s) in zip(probs, sols, at)
+                    ref = solve1(q; save_start = false, save_end = false)
+                    @test sol.t == ref.t == s
+                    @test [u.ownership for u in sol.u] == [u.ownership for u in ref.u]
+                end
+            end
+            # one replica that saves every MCS allows no fusion
+            every = [probs[1], remake(probs[3]; save_everystep = true)]
+            B = host_batch(every, alg; group = 64, fuse = 8)
+            @test CP._fuse_count(B) == (B.integs[2].opts.save_everystep ? 1 : 8)
+        end
+
+        @testset "observables end where the trajectory ends" begin
+            # a NaN energy, which the save at MCS 6 finds
+            bad = merge(free, (; λ = NaN))
+            probs = [remake(q; saveat = [6]) for q in reps(prob, 3; p = r -> r == 2 ? bad : free)]
+            B = host_batch(probs, alg; group = 64, fuse = 8, observe = (; medium))
+            sols = CP._batch_solve!(B)
+            @test [s.retcode for s in sols] ==
+                [ReturnCode.Success, ReturnCode.Unstable, ReturnCode.Success]
+            @test [s.observables.t for s in sols] == [1:24, 1:6, 1:24]
+            @test all(s -> length(s.observables.medium) == length(s.observables.t), sols)
+            @test all(>(0), sols[2].observables.medium)
+        end
+
+        @testset "`maxiters` does not hide an earlier stop" begin
+            rule(v, p, mcs) = p.T > 15 && mcs >= 3
+            probs = reps(prob, 2; p = r -> merge(free, (; T = 10.0 * r)))
+            for K in (1, 8)
+                B = host_batch(
+                    probs, alg; run = (; maxiters = 7, verbose = false), group = 64,
+                    fuse = K, observe = (; medium), stop = rule
+                )
+                sols = CP._batch_solve!(B)
+                @test [s.retcode for s in sols] ==
+                    [ReturnCode.MaxIters, ReturnCode.Terminated]
+                @test [ig.t for ig in B.integs] == [7, 3]
+                @test [s.observables.t for s in sols] == [1:7, 1:3]
+                s = init(probs[2], alg; save_start = false, save_everystep = false)
+                foreach(_ -> step!(s), 1:3)
+                @test B.integs[2].state.ownership == s.state.ownership
+            end
+        end
+
+        @testset "a state of more than 31 cell columns" begin
+            # Base's `map` over so many entries is no device code (`_rs`)
+            cols = NamedTuple{ntuple(i -> Symbol(:x, i), 40)}(ntuple(_ -> zeros(n), 40))
+            wide = remake(prob; u0 = initial_state(σ, kinds; cell = cols))
+            probs = reps(wide, 2)
+            for G in (0, 64)
+                B = host_batch(probs, alg; group = G, fuse = 4)
+                foreach(_ -> CP._bstep!(B), 1:3)
+                for (q, b) in zip(probs, B.integs)
+                    s = init(q, alg; save_start = false, save_everystep = false)
+                    foreach(_ -> step!(s), 1:3)
+                    @test b.state.ownership == s.state.ownership != σ
                 end
             end
         end

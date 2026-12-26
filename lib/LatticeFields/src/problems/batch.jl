@@ -637,7 +637,7 @@ function _find_array(bb::_BatchBuild, as::Vector)
     dense = n * sizeof(E)                # a number: its stride in an array is its size
     conv(b) = KA.argconvert(bb.kernel, b)
     c1 = conv(a)
-    at(r, s) = _same_array(Exec.replica_array(c1, (r - 1) * s), conv(as[r]))
+    at(r, s) = Exec.replica_array(c1, (r - 1) * s) === conv(as[r])
     for s in (bb.record, dense)
         s > 0 && all(r -> at(r, s), eachindex(as)) && return (a, s)
     end
@@ -661,8 +661,6 @@ end
 _first_part(d::AbstractVector, n) = view(d, 1:n)
 # (a device kernel on the CPU: an `Array`, as the solo runtime's; the batch holds `d`)
 _first_part(d::Vector, n) = unsafe_wrap(Array, pointer(d), n)
-# the same memory: the pointer and the size (another field may describe the parent)
-_same_array(a, b) = pointer(a) === pointer(b) && size(a) == size(b)
 
 function _check_argument_bytes(bb, l::ReplicaLaunch, order)
     budget = Exec.kernel_argument_bytes(bb.backend)

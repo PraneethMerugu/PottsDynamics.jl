@@ -19,14 +19,14 @@ const CP = CorePotts
 struct ElArena
     bytes::Vector{UInt8}
 end
-@inline function CP._slice_device_array(a::Array, off::Int)
+@inline function CP.Exec.replica_array(a::Array, off::Int)
     return off == 0 ? a : unsafe_wrap(Array, pointer(a) + off, size(a))
 end
 function CP._arena_slice_array(a::ElArena, ::Type{T}, dims::Dims, off::Int) where {T}
     return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
 end
 const ElCLArray = KernelAbstractions.POCL.CLDeviceArray
-@inline function CP._slice_device_array(
+@inline function CP.Exec.replica_array(
         a::ElCLArray{T, N, A}, off::Int
     ) where {T, N, A}
     return ElCLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
@@ -91,7 +91,7 @@ function el_compare(
         on = nothing, group = backend isa KernelAbstractions.CPU ? 0 : -1
     )
     B = el_batch(probs, alg, backend; chunks, group)
-    whole = CP._batch_whole(B)
+    whole = B.whole
     solos = [el_solo(q, alg, backend) for q in probs]
     diff = Set{Symbol}()
     for t in 1:rounds

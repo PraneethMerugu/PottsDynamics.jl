@@ -93,7 +93,7 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
             probs, CheckerboardCPM(), backend; observe = (; alive),
             stop = (v, p, mcs) -> v.alive >= most
         )
-        @test CorePotts._batch_whole(B) && B.polls
+        @test B.whole && B.polls
         CorePotts._batch_solve!(B)
         ends = map(enumerate(probs)) do (k, q)
             s = el_solo(q, CheckerboardCPM(), backend)

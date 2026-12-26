@@ -15,7 +15,7 @@ Exec.kernel_argument_bytes(::ROCBackend) = 4096
 # A batch of replicas (`Problems.group_batch`): a device array moves by a byte offset.
 Exec.supports_replicas(::ROCBackend) = true
 @inline function Exec.replica_array(a::ROCDeviceArray{T, N, A}, off::Int) where {T, N, A}
-    return ROCDeviceArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
+    return ROCDeviceArray{T, N, A}(a.dims, a.ptr + off, a.maxsize - off)
 end
 
 end

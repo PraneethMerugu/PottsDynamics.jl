@@ -994,17 +994,14 @@ struct BatchedConvert{P <: ConvertPass, B <: _PipelineBatch}
     pass::P
     pipes::B
 end
-_batch_phase_kind(::ConvertPass) = :batched
-_batch_phase_kind(::BatchedConvert) = :batched
-_reads_running(::BatchedConvert) = true
-function _batch_phase(ph::ConvertPass{K}, integs, m, kernel) where {K}
+_batch_trait(x::Union{ConvertPass, BatchedConvert}) = _batched(x, 2; polls = true)
+function _batch_phase(ph::ConvertPass{K}, ros) where {K}
     pipe(ig) = _cv_pipeline(ig.ctx, Val(K))
-    foreach(ig -> sync_launch!(pipe(ig), ph, _cv_objects(ig)), integs)
-    P = _pipeline_batch(pipe, integs, m, kernel)
-    return P === nothing ? ph : BatchedConvert(ph, P)
+    foreach(ig -> sync_launch!(pipe(ig), ph, _cv_objects(ig)), ros.integs)
+    P = _pipeline_batch(pipe, ros)
+    return P === nothing ? _ReplicaPhase(ph) : BatchedConvert(ph, P)
 end
 function _brun_phase!(B, b::BatchedConvert, part)
-    _sync_running!(b.pipes, B.running)
     _brun_convert!(b.pipes, b.pass)
     return nothing
 end
@@ -1018,46 +1015,42 @@ run (D-233); the CPU runs the launches after the candidates' count only for the 
 that have one.
 """
 function _brun_convert!(B::_PipelineBatch, ph::ConvertPass{K}) where {K}
-    B.n > 0 || return nothing
-    ig = first(B.integs)
+    integs, on = B.ros.integs, B.ros.running
+    isempty(on) && return nothing
+    ig = first(integs)
     D = _cv_pipeline(ig.ctx, Val(K))
     sync_launch!(D, ph, _cv_objects(ig))
     # one stamp for the batch: a replica that later runs alone takes the next one
     stamp = _cv_next_stamp(D.stamp)
-    for x in B.integs
+    for x in integs
         _cv_pipeline(x.ctx, Val(K)).stamp = stamp
     end
-    mcs = @inbounds(B.integs[B.lead]).t         # bounds: lead is a replica
+    mcs = integs[first(on)].t
     r = (; ig.p, mcs = Int(mcs), stamp)
     a = _with_round(D.args, merge(r, (; wpart = Val(1))))
     reps = _active_replicas(B)
     _cv_count_stage!(D, a, reps)
-    _add_launches!(B, B.on, 2)
-    n = _bcv_candidates!(B, ph, B.backend)
-    n == 0 && return nothing
-    on = _bcv_listed(B, B.backend)
-    k = _cv_event_stage!(D, ph, ig.state, r, a, _bcv_replicas(B, reps, n, B.backend))
-    _add_launches!(B, on, k)
+    _add_launches!(B, on, reps.R, 2)
+    listed, go = _bcv_candidates!(B, ph, reps, ig.backend)
+    go.R == 0 && return nothing
+    _add_launches!(B, listed, go.R, _cv_event_stage!(D, ph, ig.state, r, a, go))
     return nothing
 end
 
-# The replicas whose rounds go on after the candidates' count: on a device every active
-# one (`_cv_candidates`), on the CPU those with a candidate (their totals are host memory),
-# listed as a lifecycle probe lists them
-_bcv_candidates!(B, ph, backend) = B.n
-_bcv_listed(B, backend) = B.on
-_bcv_replicas(B, reps, n, backend) = reps
-function _bcv_candidates!(B, ::ConvertPass{K}, backend::CPU) where {K}
+# The replicas whose rounds go on after the candidates' count, as a host list and as the
+# launch's replicas: on a device every active one (`_cv_candidates`), on the CPU those with
+# a candidate (their totals are host memory), listed as a lifecycle probe lists them
+_bcv_candidates!(B, ph, reps, backend) = B.ros.running, reps
+function _bcv_candidates!(B, ::ConvertPass{K}, reps, backend::CPU) where {K}
     n = 0
-    for r in eachindex(B.integs)
-        ig = B.integs[r]
+    for r in B.ros.running
+        ig = B.ros.integs[r]
         D = _cv_pipeline(ig.ctx, Val(K))
-        on = B.on[r] && _scan_events(_stats(ig), backend, D.scan, D.flagh)
-        B.event[1][r] = on
-        # bounds: n ≤ R, the length of ids
-        on && (n += 1; @inbounds B.probes[1].ids[n] = r % Int32)
+        _scan_events(_stats(ig), backend, D.scan, D.flagh) || continue
+        n += 1
+        # bounds: n ≤ R, the length of event and ids
+        @inbounds B.event[1][n] = r
+        @inbounds B.probes[1].ids[n] = r % Int32
     end
-    return n
+    return B.event[1], _replicas(B, B.dev[1].ids, n)
 end
-_bcv_listed(B, backend::CPU) = B.event[1]
-_bcv_replicas(B, reps, n, backend::CPU) = _replicas(B, B.dev.probes[1].ids, n)

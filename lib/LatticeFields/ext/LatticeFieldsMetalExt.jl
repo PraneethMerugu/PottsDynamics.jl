@@ -15,7 +15,7 @@ Exec.kernel_argument_bytes(::MetalBackend) = 4096
 # verified on a device: written without a Mac.
 Exec.supports_replicas(::MetalBackend) = true
 @inline function Exec.replica_array(a::MtlDeviceArray{T, N, A}, off::Int) where {T, N, A}
-    return MtlDeviceArray{T, N, A}(a.shape, a.ptr + off, a.maxsize)
+    return MtlDeviceArray{T, N, A}(a.shape, a.ptr + off, a.maxsize - off)
 end
 
 end

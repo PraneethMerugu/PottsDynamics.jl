@@ -21,7 +21,7 @@
         )
         probs = [first(chemo_problem(dims, r; kw...)) for r in 1:R]
         B = host_batch(probs, alg)
-        @test B.phases && CP._batch_whole(B)
+        @test B.phases && B.whole
         foreach(_ -> CP._bstep!(B), 1:N)
         for (r, q) in enumerate(probs)
             s, b = solo(q, N), B.integs[r]
@@ -54,11 +54,6 @@ end
 ] tags = [:corepotts, :sciml] begin
     include(joinpath(pkgdir(CorePotts), "test", "shared", "ensemble_fields.jl"))
     CP, KA = CorePotts, KernelAbstractions
-    @inline function LatticeFields.Exec.replica_array(
-            a::CLArray{T, N, A}, off::Int
-        ) where {T, N, A}
-        return CLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
-    end
     alg = CheckerboardCPM(; proposal = Moore(1))
     nosave = (; save_start = false, save_everystep = false, save_end = false)
     dims, R = (24, 20), 5
@@ -110,13 +105,14 @@ end
         @test_throws LFP.BatchRefusal batched_field_cache(field, args...; device = true)
         @test_throws LFP.BatchRefusal batched_field_cache(CP.field_clamp(field), args...)
         # the kinds are read from the types; an implicit algorithm runs once per replica
-        @test CP._batch_phase_kind(field) === :batched
-        @test CP._batch_phase_kind(stub_field_phase()) === :replica
-        @test CP._batch_phase_kind(CP._ReplicaFieldPhase(field)) === :replica
+        kind(ph) = CP._batch_trait(ph).kind
+        @test kind(field) === :batched
+        @test kind(stub_field_phase()) === kind(CP._ReplicaPhase(field)) === :replica
         # the fallback of runtimes that do not batch
         m = CP._ArenaSlice(256)
         igs[2].ctx.__fields1.ref[].store.cur[1] = 2
-        @test CP._batch_phase(field, igs, m, nothing) isa CP._ReplicaFieldPhase
+        ros = CP._Roster(igs, KA.CPU(), m, nothing, [1, 2, 3], nothing, nothing)
+        @test CP._batch_phase(field, ros) isa CP._ReplicaPhase
     end
     @testset "a warm batched field step allocates nothing (host)" begin
         probs = [first(chemo_problem(dims, r)) for r in 1:R]
@@ -151,7 +147,7 @@ end
             )
         probs = [first(chemo_problem(dims, r; float64_ok, kw...)) for r in 1:R]
         B = CP._batch_build(probs, alg; backend, nosave...)
-        @test B.phases && CP._batch_whole(B)
+        @test B.phases && B.whole
         foreach(_ -> CP._bstep!(B), 1:N)
         same = map(enumerate(probs)) do (r, q)
             s, b = solo(q, N), B.integs[r]

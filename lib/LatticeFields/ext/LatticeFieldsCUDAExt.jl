@@ -14,7 +14,7 @@ Exec.kernel_argument_bytes(::CUDABackend) = 4096
 # A batch of replicas (`Problems.group_batch`): a device array moves by a byte offset.
 Exec.supports_replicas(::CUDABackend) = true
 @inline function Exec.replica_array(a::CuDeviceArray{T, N, A}, off::Int) where {T, N, A}
-    return CuDeviceArray{T, N, A}(a.ptr + off, a.dims, a.maxsize)
+    return CuDeviceArray{T, N, A}(a.ptr + off, a.dims, a.maxsize - off)
 end
 
 end

@@ -52,11 +52,16 @@ end
 @inline _roff(r, m::_ArenaSlice) = (r - 1) * m.S
 
 # `x` of replica r: device arrays moved to replica r's record, through `NamedTuple`s,
-# tuples and the state; every other value unchanged (Base `map`, no tuple recursion here)
+# tuples and the state; every other value unchanged. `ntuple` with an inlined body, not
+# `map`: Base's `map` over more than 31 entries is not device code.
 @inline _rs(x, r, ::_NoSlice) = x
 @inline _rs(x, r, m::_ArenaSlice) = _slice_device_array(x, _roff(r, m))
-@inline _rs(x::NamedTuple, r, m::_ArenaSlice) = map(y -> _rs(y, r, m), x)
-@inline _rs(x::Tuple, r, m::_ArenaSlice) = map(y -> _rs(y, r, m), x)
+@inline function _rs(x::NamedTuple{K}, r, m::_ArenaSlice) where {K}
+    return NamedTuple{K}(ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(K))))
+end
+@inline function _rs(x::Tuple, r, m::_ArenaSlice)
+    return ntuple(@inline(i -> _rs(getfield(x, i), r, m)), Val(length(x)))
+end
 @inline function _rs(x::CPMState, r, m::_ArenaSlice)
     return CPMState(
         _rs(x.ownership, r, m), _rs(x.cell, r, m), _rs(x.site, r, m), _rs(x.model, r, m),
@@ -68,10 +73,11 @@ end
 """
     _slice_device_array(a, off) -> typeof(a)
 
-The device array `a` moved by `off` bytes, of the type of `a`: the backend extensions add
-a method for their device arrays (ROCm, Metal, CUDA). Any other value is returned unchanged.
+The device array `a` moved by `off` bytes (`LatticeFields.Exec.replica_array`, a method of
+each backend's extension), and a struct of device arrays with each of them moved. Any other
+value is returned unchanged.
 """
-_slice_device_array(x, off) = x
+@inline _slice_device_array(x, off) = Exec.replica_array(x, off)
 
 # The context of replica r: only the frozen mask and the flood scratch (`_rs_flood`,
 # pieces.jl) are per replica. The context is not
@@ -161,7 +167,7 @@ const BATCH_AUTO_BLOCKS = 3200
 const BATCH_AUTO_STRIDE_BLOCKS = 5200
 _batch_auto_blocks(R) =
     R >= BATCH_STRIDE_REPLICAS ? BATCH_AUTO_STRIDE_BLOCKS : BATCH_AUTO_BLOCKS
-# The same limits of a model with a heavy phase or a lifecycle (`_batch_heavy`). On gfx1151
+# The same limits of a model with a heavy phase or a lifecycle (`_BatchTrait`). On gfx1151
 # `EnsembleThreads()` took 1.3 to 6 times the time of a batch of 16 or 64 on lattices of 100²
 # to 256² (1024 blocks), and 0.85 to 1.35 times that of 4 or 8; no larger lattice was timed.
 const BATCH_AUTO_HEAVY_REPLICAS = 16
@@ -318,8 +324,8 @@ A batch needs:
   parameter values, not the capacity or the parameter types.
 
 Each trajectory is the run that `EnsembleThreads()` makes, with its own random stream. A
-model whose copies read cells that other work items write is not repeatable on a device
-(D-370), so such a trajectory can differ from a solo run of it in individual copies.
+model whose copies read cells that other work items write is not repeatable on a device,
+so such a trajectory can differ from a solo run of it in individual copies.
 
 A phase without a batched form runs once per trajectory, one after another. Such a model can
 run slower in a batch than with `EnsembleThreads()`.
@@ -400,20 +406,68 @@ function EnsembleBatched(fallback::Bool, auto::Bool, cap::Integer)
     return EnsembleBatched(fallback, auto, Int(cap), (;), 1, nothing)
 end
 
-"""How a phase runs in a batch: `:batched` (one launch for every replica), `:replica` (once
-per replica, on its own arrays) or `:refuse` (no batch: the phase runs on the host). A
-package adds methods for its own phase types."""
+"""
+How a phase runs in a batch, for a package's own phase types: `:replica` (once per replica,
+on its own arrays) or `:refuse` (no batch: the phase runs on the host). `_batch_trait` reads
+it. PottsDynamics 0.5 adds methods, so the name stays while CorePotts supports that release.
+"""
 _batch_phase_kind(ph) = :replica
 _batch_phase_kind(::HostPhase) = :refuse
-"""How a lifecycle runs in a batch, by its type: `:replica`, or `:batched` for one that has
-a batched pipeline (`_batch_lifecycle`). The default ensemble reads it before a batch is
-built; the batch itself reads `_batch_entry_kind` of the entry it got."""
-_batch_lifecycle_kind(lc) = :replica
-const _BatchedPhase = Union{
-    SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush, HistoryFill, CellReduce,
-    ContactPhase,
-}
-_batch_phase_kind(::_BatchedPhase) = :batched
+
+"""
+    _BatchTrait(kind, cost, polls, name)
+
+How a batch runs a phase, a lifecycle or an entry of the MCS order (`_batch_trait`):
+- `kind`: `:batched` (one launch for every replica), `:replica` (once per replica, on its
+  own arrays) or `:refuse` (no batch: it runs on the host);
+- `cost`: 0 for nothing but the sweep (MCS of only these can share a launch), 1 for a phase
+  that costs little beside it, 2 for a heavy one, which the default ensemble batches only
+  within narrower limits (`_auto_limits`);
+- `polls`: whether it takes its replicas from the host's list (`running`) and not from the
+  device's `slots`. It then does not see that the stop rule ended a replica on the device,
+  so the host reads the rule's result at each sample (`_batch_reads`);
+- `name`: the type that decides `kind`, for the messages.
+"""
+struct _BatchTrait
+    kind::Symbol
+    cost::Int
+    polls::Bool
+    name::Symbol
+end
+_batched(x, cost; polls = false) = _BatchTrait(:batched, cost, polls, nameof(typeof(x)))
+const _SWEEP_ONLY = _BatchTrait(:batched, 0, false, :SweepPhase)
+
+"""
+    _batch_trait(x) -> _BatchTrait
+
+The trait of a phase or a lifecycle by its type, or of an entry of a batch's order. A new
+type is heavy and runs once per replica until it has a method.
+"""
+_batch_trait(x) = _BatchTrait(_batch_phase_kind(x), 2, true, nameof(typeof(x)))
+_batch_trait(::Union{Nothing, SweepPhase}) = _SWEEP_ONLY
+_batch_trait(x::Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}) =
+    _batched(x, 1)
+_batch_trait(x::Union{HistoryFill, CellReduce, ContactPhase}) = _batched(x, 2)
+
+"""A phase that a batch runs once per replica, since these replicas cannot batch it."""
+struct _ReplicaPhase{P}
+    phase::P
+end
+_batch_trait(x::_ReplicaPhase) = _BatchTrait(:replica, 2, true, nameof(typeof(x.phase)))
+
+# the trait of two phases that both run: the kind that batches less, the higher cost
+_kind_rank(k::Symbol) = k === :batched ? 1 : k === :replica ? 2 : 3
+function _join(a::_BatchTrait, b::_BatchTrait)
+    w = _kind_rank(b.kind) > _kind_rank(a.kind) ? b : a
+    return _BatchTrait(w.kind, max(a.cost, b.cost), a.polls | b.polls, w.name)
+end
+# the trait of an MCS order whose `LifecyclePhase` entry runs `lifecycle`
+_order_trait(order, lifecycle) =
+    mapfoldl(e -> _entry_trait(e, lifecycle), _join, order; init = _SWEEP_ONLY)
+_entry_trait(e, lifecycle) = _batch_trait(e)
+_entry_trait(::LifecyclePhase, lifecycle) = _batch_trait(lifecycle)
+_entry_trait(e::Repeat, lifecycle) = _order_trait(e.entries, lifecycle)
+_entry_trait(e::Tuple, lifecycle) = mapfoldl(_batch_trait, _join, e; init = _SWEEP_ONLY)
 
 # the reason a backend cannot batch, or `nothing`
 function _batch_backend_refusal(backend)
@@ -434,72 +488,15 @@ end
 
 # the reason the MCS order of `phases` prevents a batch, or `nothing`
 function _batch_phase_refusal(phases::Phases)
-    for e in phases.mcs
-        r = _entry_refusal(e)
-        r === nothing || return r
-    end
-    return nothing
+    t = _order_trait(phases.mcs, nothing)
+    return t.kind === :refuse ? "the phase $(t.name) runs on the host" : nothing
 end
-_entry_refusal(e) = nothing
-function _entry_refusal(e::Repeat)
-    for x in e.entries
-        r = _entry_refusal(x)
-        r === nothing || return r
-    end
-    return nothing
-end
-function _entry_refusal(e::Tuple)
-    for ph in e
-        _batch_phase_kind(ph) === :refuse && return "the phase \
-            $(nameof(typeof(ph))) runs on the host"
-    end
-    return nothing
-end
-
-# The reason the default does not batch the MCS order of `f` (its phases, its lifecycle),
-# or `nothing`: every entry must batch (a sweep, a phase of `:batched` kind, a `Repeat` of
-# them, a lifecycle entry only without a lifecycle)
+# the reason the default does not batch the MCS order of `f`, or `nothing`: every phase and
+# the lifecycle must run in batched launches
 function _auto_order_refusal(f)
-    for e in f.phases.mcs
-        r = _auto_entry_refusal(e, f.lifecycle)
-        r === nothing || return r
-    end
-    return nothing
+    t = _order_trait(f.phases.mcs, f.lifecycle)
+    return t.kind === :batched ? nothing : "$(t.name) runs once per trajectory"
 end
-_auto_entry_refusal(e, lifecycle) = "the MCS entry $(nameof(typeof(e))) does not batch"
-_auto_entry_refusal(::SweepPhase, lifecycle) = nothing
-_auto_entry_refusal(::LifecyclePhase, ::Nothing) = nothing
-function _auto_entry_refusal(::LifecyclePhase, lifecycle)
-    _batch_lifecycle_kind(lifecycle) === :batched ||
-        return "the lifecycle runs once per trajectory"
-    return nothing
-end
-function _auto_entry_refusal(e::Repeat, lifecycle)
-    for x in e.entries
-        r = _auto_entry_refusal(x, lifecycle)
-        r === nothing || return r
-    end
-    return nothing
-end
-function _auto_entry_refusal(e::Tuple, lifecycle)
-    for ph in e
-        _batch_phase_kind(ph) === :batched ||
-            return "the phase $(nameof(typeof(ph))) runs once per trajectory"
-    end
-    return nothing
-end
-
-"""
-Whether the default batches a model with the phase or lifecycle `x` only within the limits
-of a heavy model (`_auto_limits`). True for every type but those of the phases that cost
-little beside the sweep, so a new phase type starts with the narrow limits.
-"""
-_batch_heavy(x) = true
-_batch_heavy(::Nothing) = false
-_batch_heavy(::Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}) = false
-_batch_heavy(::Union{SweepPhase, LifecyclePhase}) = false        # the lifecycle itself counts
-_batch_heavy(e::Tuple) = any(_batch_heavy, e)
-_batch_heavy(e::Repeat) = any(_batch_heavy, e.entries)
 
 """
     _auto_limits(f) -> (; replicas, blocks)
@@ -508,7 +505,7 @@ The limits of the default ensemble for the model `f`: the fewest trajectories, a
 function `blocks(R)`, the most blocks of a lattice with R trajectories.
 """
 function _auto_limits(f)
-    heavy = _batch_heavy(f.lifecycle) || any(_batch_heavy, f.phases.mcs)
+    heavy = _order_trait(f.phases.mcs, f.lifecycle).cost > 1
     heavy || return (; replicas = 2, blocks = _batch_auto_blocks)
     return (;
         replicas = BATCH_AUTO_HEAVY_REPLICAS,
@@ -572,20 +569,39 @@ mutable struct _BatchObserver{F, S, O, P, E, KO, KP, KE, K1, K2}
 end
 
 """
+    _Roster
+
+The replicas of a batch, as the batch and its phases share them: their integrators
+`integs`, the slice `m` of their arena, the replicas that still run (`running`, in launch
+order: launch position g runs replica `running[g]`, which the device reads from `slots`),
+and `dev`, the slots, the keys and (when they differ) the parameters in kernel form
+(`slots`, `keys`, `ps`), converted once. `kernel` converts arguments
+(`_argconvert(kernel, x)`).
+"""
+struct _Roster{I, B, K, S, D}
+    integs::Vector{I}
+    backend::B
+    m::_ArenaSlice
+    kernel::K
+    running::Vector{Int}
+    slots::S
+    dev::D
+end
+
+"""
     _EnsembleBatch
 
 R trajectories stepped together. `integs` are their integrators, built in `arena`, with
 the slice `m`. `order` is the MCS order with each phase in its batched form
 (`_batch_phase`), and `phases` whether the phases may run as batched launches. `kargs`
 holds the slots, the keys and (when they differ) the parameters of the replicas in kernel
-form (`slots`, `keys`, `ps`; converted once, as the sweep's run-constant arguments), and
+form (`_Roster`), and
 `hargs` the same for `Exec` launches; `hold` keeps their arrays alive.
 
-`running` lists the replicas that still run, in launch order: launch position g runs
-replica `running[g]`, which the device reads from `slots`.
+`running` and `slots` are the roster's (`_Roster`).
 
-`polls` is whether the host reads the stop rule's result at each sample: an entry runs once
-per replica, or reads `running` (`_reads_running`).
+`whole` is whether every entry of the order runs in batched launches, and `polls` whether
+the host reads the stop rule's result at each sample (`_BatchTrait`).
 
 `G` is the workgroup of a whole MCS in one launch (`mcs!`), or 0: one launch per phase
 (`phase!`) and one that re-centers (`recenter!`). `fuse` is the most MCS in one launch.
@@ -596,6 +612,7 @@ mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O}
     const m::_ArenaSlice
     const order::M
     const phases::Bool
+    const whole::Bool
     const polls::Bool
     const kargs::KA
     const hargs::HA
@@ -674,7 +691,7 @@ function _batch_build(
         push!(integs, ig)
     end
     B = _batch_check(integs, arena, S, backend; group, fuse, observe, every, stop)
-    whole && !_batch_whole(B) && throw(
+    whole && !B.whole && throw(
         _BatchIneligible("the phases run once per trajectory (their context holds arrays \
             outside the arena)")
     )
@@ -749,9 +766,14 @@ function _batch_check(
     # the host executor (tests) reads host arrays
     hargs = Exec.ishost(backend) ? (; slots, keys = hkeys, ps = hps) : kargs
     phases = _batch_phases_ok(integs, m, kernel)
-    order = phases ? _batch_order(integs, m, kernel) : ig1.f.phases.mcs
-    polls = !_order_whole(order, phases, ig1.f.lifecycle) || any(_reads_running, order)
-    pure = ig1.f.lifecycle === nothing && all(_pure_entry, order)
+    ros = _Roster(integs, backend, m, kernel, collect(1:R), slots, kargs)
+    order = phases ? _batch_order(ros) : ig1.f.phases.mcs
+    # a `LifecyclePhase` that is left in the order runs each replica's own lifecycle
+    lc = ig1.f.lifecycle === nothing ? nothing : LifecyclePhase()
+    trait = _order_trait(order, lc)
+    pure = trait.cost == 0
+    whole = trait.kind === :batched && (phases || pure)
+    polls = trait.polls || !whole
     mcs! = batched_mcs_kernel!(backend)
     a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
     group > 0 && _serial_pass(c1.serial, c1.args.f) &&
@@ -760,8 +782,8 @@ function _batch_check(
     K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
-        integs, arena, m, order, phases, polls, kargs, hargs, (slots, hkeys, hps), slots,
-        collect(1:R), zeros(Int, R), G, K, mcs!, batched_phase_kernel!(backend),
+        integs, arena, m, order, phases, whole, polls, kargs, hargs, (hkeys, hps), slots,
+        ros.running, zeros(Int, R), G, K, mcs!, batched_phase_kernel!(backend),
         batched_recenter_kernel!(backend), observer
     )
 end
@@ -831,75 +853,38 @@ end
 # The hooks of a batched phase (docs/design/research/v05/ensemble-multiwg/TRACK1_HOOKS.md)
 
 """
-    _batch_phase(phase, integs, m, kernel) -> phase
+    _batch_phase(phase, ros::_Roster) -> phase
 
-The form in which `phase` runs in the batch of the integrators `integs` (slice `m`),
-called once when the batch is built: `phase` itself, or a phase object of the package's
-own that holds what its batched launches need (converted arguments, a batched solver). The
-batch runs the result through `_brun_phase!`. `kernel` converts arguments
-(`_argconvert(kernel, x)`, `_batch_sliced`). Return `phase` when these replicas cannot
-batch it: it then runs once per replica.
+The form in which `phase` runs in the batch of the replicas `ros`, called once when the
+batch is built: `phase` itself, or a phase object of the package's own that holds what its
+batched launches need (converted arguments, a batched solver, the roster), with its own
+`_batch_trait`. The batch runs the result through `_brun_phase!`. When these replicas cannot
+batch the phase, return an object whose trait is `:replica`: it then runs once per replica.
 """
-_batch_phase(ph, integs, m, kernel) = ph
+_batch_phase(ph, ros) = ph
 
 """
-    _batch_lifecycle(lifecycle, integs, m, kernel) -> entry
+    _batch_lifecycle(lifecycle, ros::_Roster) -> entry
 
 The entry of the batch's MCS order at which the lifecycle runs, called once when the batch
 is built: `LifecyclePhase()` (each replica's own pipeline, one after another), or an entry
-type of the package's own with a method `_brun_entry!(B, entry, part)` (its
-`_batch_entry_kind` is `:batched`). Such a lifecycle also has `_batch_lifecycle_kind(lc) =
-:batched`.
+type of the package's own with its `_batch_trait` and a method `_brun_entry!(B, entry,
+part)`.
 """
-_batch_lifecycle(lc, integs, m, kernel) = LifecyclePhase()
+_batch_lifecycle(lc, ros) = LifecyclePhase()
 
-function _batch_order(integs, m, kernel)
-    f = first(integs).f
-    tup(e) = map(ph -> _batch_phase(ph, integs, m, kernel), e)
+function _batch_order(ros::_Roster)
+    f = first(ros.integs).f
+    tup(e) = map(ph -> _batch_phase(ph, ros), e)
     form(e::Tuple) = tup(e)
     form(e::SweepPhase) = e
     form(e::Repeat) = Repeat(e.n, map(form, e.entries))
     function form(e::LifecyclePhase)
         f.lifecycle === nothing && return e
-        return _batch_lifecycle(f.lifecycle, integs, m, kernel)
+        return _batch_lifecycle(f.lifecycle, ros)
     end
     return map(form, f.phases.mcs)
 end
-
-"""How an entry of the batch's order runs: `:batched` or `:replica` (once per replica)."""
-_batch_entry_kind(e, lifecycle) = :batched
-function _batch_entry_kind(e::Tuple, lifecycle)
-    return all(ph -> _batch_phase_kind(ph) === :batched, e) ? :batched : :replica
-end
-function _batch_entry_kind(e::Repeat, lifecycle)
-    ok = all(x -> _batch_entry_kind(x, lifecycle) === :batched, e.entries)
-    return ok ? :batched : :replica
-end
-_batch_entry_kind(::LifecyclePhase, ::Nothing) = :batched
-_batch_entry_kind(::LifecyclePhase, lifecycle) = :replica
-# whether every entry of the batch's order runs in batched launches
-_batch_whole(B::_EnsembleBatch) =
-    _order_whole(B.order, B.phases, first(B.integs).f.lifecycle)
-function _order_whole(order, phases::Bool, lifecycle)
-    ok = all(e -> _batch_entry_kind(e, lifecycle) === :batched, order)
-    return ok && (phases || all(_pure_entry, order))
-end
-"""
-    _reads_running(x) -> Bool
-
-Whether the entry or phase `x` of a batch's order takes its replicas from the host's list
-(`B.running`) and not from the device's `slots`. It does not see that the stop rule ended a
-replica on the device, so the host then reads the rule's result at each sample
-(`_batch_reads`). A package adds methods for its own entry and phase types.
-"""
-_reads_running(x) = false
-_reads_running(e::Tuple) = any(_reads_running, e)
-_reads_running(e::Repeat) = any(_reads_running, e.entries)
-# an entry that is the sweep, or nothing: MCS of only these can share a launch
-_pure_entry(e) = false
-_pure_entry(::SweepPhase) = true
-_pure_entry(::LifecyclePhase) = true      # without a lifecycle (`_batch_check`)
-_pure_entry(e::Tuple) = isempty(e)
 
 """A launch argument with one value per replica, `xs[r]`, or `x` for all (`xs` is
 `nothing`): the parameters, the key."""
@@ -1085,17 +1070,20 @@ function _bstep!(B::_EnsembleBatch, K::Int = 1)
 end
 
 # The most MCS that the next launch may run: up to the next MCS at which the host acts (a
-# save, the end of the run, `maxiters`) or an observable is sampled. The replicas share
-# their time, options and stops (`_batch_check`).
+# save of any replica, the end of the run, `maxiters`) or an observable is sampled. The
+# replicas share their time, stops and `maxiters` (`_batch_check`), but a `prob_func` can
+# give each its own save times.
 function _fuse_count(B::_EnsembleBatch)
     B.fuse > 1 || return 1
     ig = B.integs[first(B.running)]
-    o = ig.opts
-    o.save_everystep && return 1
     t = ig.t
-    k = min(B.fuse, _final_stop(ig) - t, o.maxiters - ig.iter)
-    i = searchsortedfirst(o.saveat, t + 1)
-    i <= length(o.saveat) && (k = min(k, o.saveat[i] - t))
+    k = min(B.fuse, _final_stop(ig) - t, ig.opts.maxiters - ig.iter)
+    for r in B.running
+        o = B.integs[r].opts
+        o.save_everystep && return 1
+        i = searchsortedfirst(o.saveat, t + 1)
+        i <= length(o.saveat) && (k = min(k, o.saveat[i] - t))
+    end
     return max(min(k, _until_sample(B.observer, t)), 1)
 end
 
@@ -1155,6 +1143,8 @@ count its launches (`_count_launches!`). Without a method, once per replica.
 """
 # `B` is untyped: a file loaded before this one adds methods without its type
 _brun_phase!(B, ph::P, part) where {P} = _brun_replicas!(B, ph, part)
+
+_brun_phase!(B, ph::_ReplicaPhase, part) = _brun_replicas!(B, ph.phase, part)
 
 # a phase once per replica, on its own arrays
 function _brun_replicas!(B::_EnsembleBatch, ph::P, part) where {P}
@@ -1409,16 +1399,20 @@ function _batch_observe!(B::_EnsembleBatch, ob::_BatchObserver, t)
     return nothing
 end
 
-# Whether the host reads the stop rule's result after MCS `t`: before a save and at the end
-# of the run, every `OBSERVE_POLL` samples, and at each sample when an entry does not see
-# that a replica ended (`polls`)
+# Whether the host reads the stop rule's result after MCS `t`: before a save of any replica,
+# at the end of the run or at `maxiters` (which would hide an earlier stop), every
+# `OBSERVE_POLL` samples, and at each sample when an entry does not see that a replica ended
+# (`polls`). It runs before `_after_mcs!`, so a replica's time and count are still the old.
 _batch_reads(B::_EnsembleBatch, t) = _batch_reads(B, B.observer, t)
 _batch_reads(B, ::Nothing, t) = false
 function _batch_reads(B, ob::_BatchObserver, t)
     ob.unread > 0 || return false
     ig = B.integs[first(B.running)]
-    return ob.unread >= OBSERVE_POLL || t >= _final_stop(ig) || ig.opts.save_everystep ||
-        insorted(t, ig.opts.saveat) || B.polls
+    return B.polls || ob.unread >= OBSERVE_POLL || t >= _final_stop(ig) ||
+        ig.iter + (t - ig.t) >= ig.opts.maxiters || any(B.running) do r
+        o = B.integs[r].opts
+        o.save_everystep || insorted(t, o.saveat)
+    end
 end
 
 # Read the stop rule's result: a trajectory that ended has its end as its time and stops
@@ -1442,13 +1436,13 @@ function _batch_poll!(B::_EnsembleBatch, ob::_BatchObserver)
     return nothing
 end
 
-# trajectory r's sampled values: `(; t, name = values, …)` to its end, or `nothing`
-_batch_observed(::Nothing) = r -> nothing
-function _batch_observed(ob::_BatchObserver)
+# trajectory r's sampled values: `(; t, name = values, …)` to its end, or `nothing`. The end
+# is its integrator's time, whatever ended it: the stop rule, a failed status, `maxiters`.
+_batch_observed(::Nothing, integs) = r -> nothing
+function _batch_observed(ob::_BatchObserver, integs)
     outs = map(Array, ob.outs)
-    ended = Array(ob.ended)
     return function (r)
-        n = ended[r] < 0 ? length(ob.mcs) : searchsortedlast(ob.mcs, Int(ended[r]))
+        n = searchsortedlast(ob.mcs, integs[r].t)
         return merge((; t = ob.mcs[1:n]), map(o -> o[1:n, r], outs))
     end
 end
@@ -1477,7 +1471,7 @@ function _batch_solve!(B::_EnsembleBatch)
         kerr === nothing && rethrow()
     end
     kerr === nothing || throw(kerr)
-    observed = _batch_observed(B.observer)
+    observed = _batch_observed(B.observer, integs)
     # every trajectory at its end: only the end of each run is left
     return map(eachindex(integs)) do r
         _with_observables(solve!(integs[r]), observed(r))
@@ -1574,7 +1568,7 @@ function SciMLBase.solve_batch(
         sols = _batch_solve!(B)
         for k in lo:hi
             sol = sols[k - lo + 1]
-            outs[k] = _batch_output(prob, alg, sol, ctxs[k], snaps[k], mode, kw)
+            outs[k] = _batch_output(prob, alg, ens, sol, ctxs[k], snaps[k], mode, kw)
         end
         lo = hi + 1
     end
@@ -1582,8 +1576,8 @@ function SciMLBase.solve_batch(
 end
 
 # trajectory `ctx.sim_id`'s output, a requested rerun as a solo run from its random
-# stream after its `init` (`snap`)
-function _batch_output(prob, alg, sol, ctx, snap, mode, kw)
+# stream after its `init` (`snap`), or as a batch of one when it has observables
+function _batch_output(prob, alg, ens, sol, ctx, snap, mode, kw)
     out, rerun = _output(prob, sol, ctx)
     while rerun
         ctx = EnsembleContext(
@@ -1592,7 +1586,12 @@ function _batch_output(prob, alg, sol, ctx, snap, mode, kw)
         base = prob.safetycopy ? deepcopy(prob.prob) : prob.prob
         q = prob.prob_func(base, ctx)
         tk = _trajectory_kwargs(mode, ctx.rng, ctx.sim_seed, ctx, kw)
-        out, rerun = _output(prob, solve(q, alg; kw..., tk...), ctx)
+        out, rerun = _output(prob, _batch_rerun(q, alg, ens; kw..., tk...), ctx)
     end
     return out
+end
+function _batch_rerun(q, alg, ens; kw...)
+    isempty(ens.observe) && return solve(q, alg; kw...)
+    B = _batch_build([q], alg; kw..., ens.observe, ens.every, ens.stop)
+    return only(_batch_solve!(B))
 end

@@ -154,8 +154,8 @@ See also [`recompute_euler`](@ref).
     # bounds: a nonzero owner is a cell id in 1:capacity, the tracker's length (as
     # `commit_surface!`)
     # atomic: as `commit_volume!`
-    prop.old != 0 && @inbounds(Atomix.@atomic euler[prop.old] += δ[1])
-    prop.new != 0 && @inbounds(Atomix.@atomic euler[prop.new] += δ[2])
+    prop.old != 0 && @inbounds(Atomix.@atomic :monotonic euler[prop.old] += δ[1])
+    prop.new != 0 && @inbounds(Atomix.@atomic :monotonic euler[prop.new] += δ[2])
     return nothing
 end
 
