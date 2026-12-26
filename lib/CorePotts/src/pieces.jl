@@ -219,7 +219,7 @@ the phase (`batched_phase_kernel!`).
     r = Int(@inbounds a.slots[@index(Global, Linear)])
     if r != 0
         m = a.m
-        ctx = _rs_flood(_rs_ctx(a.ctx, r, m), r, m)
+        ctx = _rs_ctx(a.ctx, r, m)
         key = _rk(a.keys, a.key, r)
         off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
         serial_pass!(
