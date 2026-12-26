@@ -103,8 +103,11 @@ function el_compare(
     foreach(CP._fold_all!, B.integs)
     foreach(CP._fold_all!, solos)
     pairs = collect(zip(B.integs, solos))
-    stats = all(((b, s),) -> isequal(
-        el_counts(b.stats.lifecycle), el_counts(s.stats.lifecycle)), pairs)
+    stats = all(
+        ((b, s),) -> isequal(
+            el_counts(b.stats.lifecycle), el_counts(s.stats.lifecycle)
+        ), pairs
+    )
     launches = all(((b, s),) -> b.stats.launches == s.stats.launches, pairs)
     logs = all(((b, s),) -> CP._division_records(b) == CP._division_records(s), pairs)
     total = mapreduce(b -> el_counts(b.stats.lifecycle), (a, b) -> map(+, a, b), B.integs)

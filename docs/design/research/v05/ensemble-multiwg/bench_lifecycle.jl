@@ -18,7 +18,7 @@ onlysetup(ex) = ex isa Expr && ex.head === :macrocall ?
     (occursin("testsetup", string(ex.args[1])) ? ex.args[end] : nothing) : ex
 function problem(case)
     case == "convert" || return Dict(cases(Float32))[
-        case == "openvt" ? "openvt_monolayer_100" : "akeeb_99x60"
+        case == "openvt" ? "openvt_monolayer_100" : "akeeb_99x60",
     ]()
     Base.include(
         onlysetup, Main, joinpath(pwd(), "lib/CorePotts/test/convert_pipeline_tests.jl")
@@ -54,7 +54,7 @@ function main(prob)
         return nothing
     end
     function threads!(n)
-        @sync for ig in thr
+        return @sync for ig in thr
             Threads.@spawn begin
                 foreach(_ -> step!(ig), 1:n)
                 sync()

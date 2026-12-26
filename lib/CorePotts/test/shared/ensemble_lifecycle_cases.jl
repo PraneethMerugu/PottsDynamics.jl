@@ -10,12 +10,16 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
     R = 5
     @testset "random models: $name" for (name, lat, n, spare, kw) in (
             ("2D", flat, 24, 6, (;)),
-            ("2D, a frozen mask, random planes", flat, 24, 6,
-                (; frozen = true, normal = RandomPlane())),
+            (
+                "2D, a frozen mask, random planes", flat, 24, 6,
+                (; frozen = true, normal = RandomPlane()),
+            ),
             ("2D, rules, links, every = 2", flat, 24, 6, (; rich = true)),
             ("3D, rules, a frozen mask", box, 16, 3, (; rich = true, frozen = true)),
-            ("2D, pieces in both adjacencies", flat, 24, 6,
-                (; pieces = (:face, :full), scatter = 0.05)),
+            (
+                "2D, pieces in both adjacencies", flat, 24, 6,
+                (; pieces = (:face, :full), scatter = 0.05),
+            ),
             ("2D, Euler columns", flat, 24, 6, (; euler = true)),
         )
         prob = pl_problem(Xoshiro(41), lat; n, spare, r, T, kw...)
@@ -170,8 +174,10 @@ function el_convert_cases(backend, ::Type{T}) where {T}
             ("2D", flat, 24, 6, (;)),
             ("3D", box, 16, 3, (;)),
             ("clusters", flat, 24, 6, (; clusters = true, C = Int32, S = Int32)),
-            ("pieces and Euler columns", flat, 24, 6,
-                (; pieces = (:face, :full), euler = true)),
+            (
+                "pieces and Euler columns", flat, 24, 6,
+                (; pieces = (:face, :full), euler = true),
+            ),
             ("no fresh kind", flat, 24, 6, (; fresh = 0)),
             ("no free slot", flat, 24, 0, (;)),
         )
