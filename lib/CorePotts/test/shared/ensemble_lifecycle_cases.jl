@@ -43,14 +43,14 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
         d = [ig.stats.lifecycle.divisions for ig in x.B.integs]
         @test d[end] > d[1]
     end
-    @testset "copies and events together" begin
+    @testset "copies and events together, group = $group" for group in (0, -1)
         prob = pl_problem(Xoshiro(44), flat; n = 24, spare = 10, r, T)
         q = el_rates(
             prob, RandomSide(), true, gg_delta_H, gg_commit!, gg_temperature, nothing
         )
         p(r) = merge(prob.p, (; λ = zero(T), dies = 0.02f0, divides = 0.03f0 * r))
-        x = run(el_replicas(q, R, p), 12)
-        @test el_ok(x)
+        x = run(el_replicas(q, R, p), 12; group)
+        @test el_ok(x) && (group == 0) == (x.B.G == 0)
         @test x.total.divisions > 0 && all(ig -> ig.stats.committed > 0, x.B.integs)
     end
     @testset "no event, no cell, no free slot" begin

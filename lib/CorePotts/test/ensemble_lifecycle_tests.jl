@@ -79,15 +79,18 @@ end
 el_counts(s) = NamedTuple(f => getfield(s, f) for f in fieldnames(typeof(s)))
 
 """Step `probs` as a batch and alone for `rounds` MCS. `on(t)` gives the replicas that still
-run in MCS `t` (all by default). Returns `(; diff, stats, launches, logs, whole, total, B,
-solos)`: the arrays that differed after any MCS, whether the lifecycle statistics, the
-launch counts and the event logs agree, whether every entry of the MCS order ran in batched
-launches, and the statistics summed over the replicas."""
+run in MCS `t` (all by default). `group` is the batch's (0: a launch per phase, -1: its own
+choice); by default the launches of the solo runs, which the CPU makes per phase.
+
+Returns `(; diff, stats, launches, logs, whole, total, B, solos)`: the arrays that differed
+after any MCS; whether the lifecycle statistics, the launch counts (when both launch their
+sweeps alike) and the event logs agree; whether every entry of the MCS order ran in batched
+launches; and the statistics summed over the replicas."""
 function el_compare(
         probs, rounds; alg = CheckerboardCPM(), backend = CP.CPU(), chunks = typemax(Int),
-        on = nothing
+        on = nothing, group = backend isa KernelAbstractions.CPU ? 0 : -1
     )
-    B = el_batch(probs, alg, backend; chunks)
+    B = el_batch(probs, alg, backend; chunks, group)
     whole = CP._batch_whole(B)
     solos = [el_solo(q, alg, backend) for q in probs]
     diff = Set{Symbol}()
@@ -108,7 +111,8 @@ function el_compare(
             el_counts(b.stats.lifecycle), el_counts(s.stats.lifecycle)
         ), pairs
     )
-    launches = all(((b, s),) -> b.stats.launches == s.stats.launches, pairs)
+    alike = (B.G > 0) == (first(solos).cache.group > 0)
+    launches = !alike || all(((b, s),) -> b.stats.launches == s.stats.launches, pairs)
     logs = all(((b, s),) -> CP._division_records(b) == CP._division_records(s), pairs)
     total = mapreduce(b -> el_counts(b.stats.lifecycle), (a, b) -> map(+, a, b), B.integs)
     return (; diff, stats, launches, logs, whole, total, B, solos)
