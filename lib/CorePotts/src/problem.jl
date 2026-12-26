@@ -2593,16 +2593,19 @@ has threads. Use `SequentialCPM` and start Julia with all hardware threads, SMT 
 included (`--threads=auto`). A CPU `CheckerboardCPM` trajectory in an ensemble runs its
 phases on its own thread. It is slower per site than `SequentialCPM`.
 
-On ROCm, a `CheckerboardCPM` ensemble of at least two trajectories whose whole MCS
-batches runs as one batch ([`EnsembleBatched`](@ref)): each MCS, or on a larger lattice
-each checkerboard phase, of all of them is one kernel launch. Every other device ensemble
-(a callback, a field phase, a lifecycle, a host phase, a lattice of more than about 450²
-sites in 2D, trajectories of different sizes, a backend other than ROCm) runs `EnsembleThreads()`: as many trajectories at once as Julia
-has threads, each on its own queue, so their kernels overlap. A waiting
-trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware
-queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set
-from Julia after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues
-run at once. Other GPUs are not measured.
+On ROCm, a `CheckerboardCPM` ensemble runs in batches ([`EnsembleBatched`](@ref)) when every
+phase of the MCS and the lifecycle batch, there is no `callback`, and the lattice and the
+number of trajectories are within the limits that the docstring of `EnsembleBatched` lists.
+The trajectories of a batch share their kernel launches.
+
+Every other device ensemble runs `EnsembleThreads()`: a model with a phase that runs on the
+host or once per trajectory (an implicit field), too few trajectories for the lattice,
+trajectories of different sizes, or another backend. It runs as many trajectories at once as
+Julia has threads, each on its own queue, so their kernels overlap. A waiting trajectory
+yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware queues by
+default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set from Julia
+after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues run at once.
+Other GPUs are not measured.
 """
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem,

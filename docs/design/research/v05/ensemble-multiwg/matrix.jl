@@ -19,7 +19,7 @@ load_device!("rocm")
 import CorePotts as CP
 using Printf
 const kw0 = (; save_start = false, save_everystep = false, save_end = false)
-size_of(case) = parse(Int, match(r"\d+$", case)[1])
+size_of(case) = parse(Int, match(r"\d+$", case).match)
 function heavy(case)
     case == "akeeb" && return Dict(cases(Float32))["akeeb_99x60"]()
     d = size_of(case)
@@ -42,7 +42,7 @@ function heavy(case)
     )
 end
 make(case) = occursin(r"^(gg|zajac)", case) ? Light.problem(case) : heavy(case)
-sync() = CP.KernelAbstractions.synchronize(device_backend())
+sync() = CP.KernelAbstractions.synchronize(Light.device_backend())
 par(f, xs) = foreach(fetch, [Threads.@spawn((f(x); sync())) for x in xs])
 function steps(B::CP._EnsembleBatch, n)
     while n > 0
@@ -54,7 +54,7 @@ function steps(B::CP._EnsembleBatch, n)
 end
 steps(ig, n) = foreach(_ -> step!(ig), 1:n)
 function row(case, R)
-    alg, b = CheckerboardCPM(), device_backend()
+    alg, b = CheckerboardCPM(), Light.device_backend()
     P = Light.reps(make(case), R)
     next(k) = (P[k], (;))
     Bs = CP._batch_builds(next, R, alg; queues = CP._batch_queues(), backend = b, kw0...)

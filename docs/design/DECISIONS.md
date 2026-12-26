@@ -7760,6 +7760,8 @@ Amended by PR #362 (`5b0135c64`, 2026-12-25): `tools/pc/gate.sh` is removed. `to
 
 Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exception to the D-393 freeze.
 
+Amended by D-416 (2026-12-26): larger lattices, fields, conversions and lifecycles batch, the default limits change, and the solo and batched kernels are separate.
+
 - **Decision.** `EnsembleBatched <: SciMLBase.BasicEnsembleAlgorithm` (experimental, exported) runs the trajectories of a `CheckerboardCPM` ensemble on a device as one batch. Each MCS of all R trajectories is one launch of `fused_mcs_kernel!` with R workgroups of the fused size G (D-406). Each `SitePhase`, `CellPhase`, `ModelPhase`, `CopyPhase` and `HistoryPush` is one launch over `(n, R)` (`Exec.launch_batched!`). Other phases and the lifecycle run once per trajectory on the same queue.
 - **The default batches only a whole MCS.** `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when every MCS entry batches: sweeps, phases of `:batched` kind, `Repeat`s of them, and a lifecycle entry without a lifecycle (`_auto_order_refusal`), with the phases running as batched launches (`_EnsembleBatch.phases`). It also needs a backend whose batches are tested (`_auto_batched_supported`: ROCm), at least two trajectories and no callback. Every other ensemble runs `EnsembleThreads()` (D-407). A model with a field phase, a lifecycle, a conversion or a cell reduction runs each of them once per trajectory in a batch, which measured slower than the best `EnsembleThreads()` streams (probe `REPORT.md`, prototype at R = 160: Merks2008 0.90×, OpenVT monolayer 0.61×). An explicit `EnsembleBatched()` stays permissive: it batches such models, and Metal.
 - **One kernel source.** `fused_mcs_kernel!` reads a slice marker `m`, the keys `keys` and the parameters `ps` from its round values. A solo run passes `_NoSlice()`, `nothing` and `nothing`, so every argument is its own launch argument. A batch passes `_ArenaSlice(S)`: workgroup r moves each per-run device array (state, `tk.acc`, `cnt`, `status`, the serial lists, a `MaskMobility` mask) by (r − 1)·S bytes into a device array of the same type (`_slice_device_array`). The context, the layout, the device functions and the law are read in place; only the mask is merged into the context, since a context rebuilt per work item puts its run-time-indexed tuples on the stack (probe).
@@ -7875,6 +7877,8 @@ Amended by D-414: `lock_rename.sh` is removed, because CI keeps no lock. In an o
   - Unchanged: the experimental names (D-397). Their docstring note says that they can change or be removed in any 0.x release, without deprecation.
 - **`EnsembleBatched` is an exception to the feature freeze (maintainer, 2026-12-23, in PR #330; amends D-393).** D-408 adds an exported, experimental name during the freeze. It records the maintainer's approval but not the exception, and D-393 asks for one DECISIONS line for each exception. This is that line. It covers `EnsembleBatched` as D-408 describes it. Batched ensembles v2 (#350) is v0.7 work and is not covered.
 
+Amended by D-416 (2026-12-26): #350 is part of v0.5.0, and the freeze exception covers it.
+
 ## D-413 No Hub automation: CPU schedules run on GitHub-hosted runners, and the nightly A/B is a workflow on `rocm-pc` (2026-12-24; retires the Hub part of D-374 and the `stats:review` workflow of D-371; amends D-382 (Hub flow), D-390 (the nightly batch) and AUTONOMY §7)
 
 - **Status.** Active (maintainer-approved 2026-12-24 in PR #361).
@@ -7924,3 +7928,23 @@ Amended by D-414: `compat-1.12.yml` resolves the Project files directly and star
 - **Downloads.** `docs/models/render.jl` writes a script for all seven models and copies the cell-sorting notebook. For the four models the script is a short tour of the model, not the source of the reproduction page.
 - **Ignore rules.** Generated pages are listed in the root `.gitignore`, never in a `.gitignore` under `docs/src`: that file would reach the site and hide pages from the deploy. `docs/make.jl` stops on one.
 - **Models without a reproduction.** Fortuna, OpenVT and Wortel Act keep their pages in `docs/models/`. When a model gets a reproduction page, it gets a line in `REPRODUCTION_PAGES` (`docs/models/render.jl`).
+
+## D-416 Batched device ensembles for lattices of any size, fields, conversions and lifecycles, in v0.5.0 (2026-12-26; maintainer ruling of 2026-12-26; #350; amends D-408 and D-412)
+
+- **Status.** Active (maintainer-approved 2026-12-26). The measurements are in `research/v05/ensemble-multiwg/README.md`, all on one GPU (Radeon 8060S, gfx1151).
+- **Scope (amends D-412).** #350 is part of `v0.5.0` and comes before the registration in General. The freeze exception for `EnsembleBatched` now covers it. D-254 holds without exception: no shims, no deprecated wrappers, no old internal names. The changelog entries are in CorePotts `[0.3.0]`, LatticeFields `[0.1.0]` and PottsDynamics `[0.5.0]`.
+- **Launches (amends D-408, which batched only an MCS that fits one workgroup).**
+  - A lattice of at most 1024 blocks runs one workgroup per trajectory (`batched_mcs_kernel!`) with all phases of an MCS in one launch. A pure sweep runs up to 64 MCS in one launch.
+  - A larger lattice launches per checkerboard phase (`batched_phase_kernel!`), as up to 4 batches at once. Each has its own arena, device queue and Julia task.
+  - The trajectories run in rounds of equal size: at most 512 trajectories, half of the free device memory, and 2^18 blocks, or 2^17 with one launch per phase. More at once takes longer per trajectory.
+- **What batches.** Besides the phases of D-408: `CellReduce`, `ContactPhase`, `HistoryFill`, explicit fields (`Problems.group_batch`), `ConvertPass`, the lifecycle, and the serial pass of whole-cell connectivity. Implicit fields run once per trajectory. `HostPhase` and adaptive ODEs still refuse a batch.
+  - One trait, `_batch_trait`, says for each phase whether it batches, whether it is heavy, and whether the host must poll the stop rule for it. It replaces `_batch_phase_kind`.
+- **Observables and stop rules.** `EnsembleBatched(; observe, every, stop)` folds `CorePotts.BatchObservable`s on the device. A trajectory that ends leaves the batch, and the others run on in it.
+- **Default on ROCm (amends D-408).** Only when the whole MCS batches, and without a callback:
+  - a light model: from 2 trajectories up to 1024 blocks, from 16 up to 32768 blocks;
+  - a model with a field, a conversion, a lifecycle or a cell reduction: from 16 trajectories, up to 1024 blocks. Field models lose at 4096 blocks.
+  - Metal and CUDA need an explicit `EnsembleBatched()`. Neither was run on a device.
+- **Solo and batched kernels are separate (amends "one kernel source" of D-408).** `fused_mcs_kernel!` holds no batch code, and `_NoSlice` is removed. One kernel for both was built and rejected: it spills more registers in 6 of the 14 gate cases (Zajac 150²: 89 → 120 SGPRs, 89 → 97 VGPRs).
+- **Commit atomics are `:monotonic`.** The commutative adds of a copy commit no longer use the sequentially consistent default order. A barrier or a launch boundary orders the phases, and inside a phase the copies read live values in no fixed order (D-370). `_euler_add!`, the status word and the serial counters keep the default.
+- **Repeatability.** Each trajectory draws the random numbers of its solo run. Where the order of the work items cannot change the result, a trajectory equals its solo run bit for bit. Elsewhere device runs are not repeatable (D-370), and a batch agrees with solo runs in its statistics only.
+- **Pending.** Metal and CUDA on a device. The limits on a discrete GPU.

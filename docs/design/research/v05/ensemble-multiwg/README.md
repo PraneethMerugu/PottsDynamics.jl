@@ -1,17 +1,18 @@
 # Batched ensembles past one workgroup (2026-12-25, 2026-12-26)
 
-Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It extends D-408 (`EnsembleBatched`, #350). No ruling exists yet. The hooks for other phases are in [TRACK1_HOOKS.md](TRACK1_HOOKS.md), [TRACK2_FIELDS_HOOKS.md](TRACK2_FIELDS_HOOKS.md) and [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md).
+Work on branch `feat/ensemble-batched-multiwg`, from `main` `02c933e86`. It extends D-408 (`EnsembleBatched`, #350). The ruling is D-416. The hooks for other phases are in [TRACK1_HOOKS.md](TRACK1_HOOKS.md), [TRACK2_FIELDS_HOOKS.md](TRACK2_FIELDS_HOOKS.md) and [TRACK3_LIFECYCLE_HOOKS.md](TRACK3_LIFECYCLE_HOOKS.md).
 
 ## Design
 
-- **One workgroup per trajectory (`batched_mcs_kernel!`).** Work item i runs the blocks i, i + G, i + 2G, … of a phase, with a workgroup barrier after each phase. So a lattice of any size runs an MCS in one launch.
-- **Several MCS per launch.** When the MCS order holds only the sweep, a launch runs up to `BATCH_FUSE_MAX = 64` MCS, and stops at the next save, sample or end. Each MCS draws what a solo run draws for it. The re-centering runs at the end of every MCS (or pass of a `Repeat`), as in a solo run. (The code has no `recenter_every` setting.)
-- **One launch per phase (`batched_phase_kernel!`).** With fewer than 16 trajectories on more than 1024 blocks, or with the serial pass, the grid is (blocks, R) and a workgroup holds blocks of one trajectory.
+- **Up to 1024 blocks (256² at the default settings): one workgroup per trajectory** (`batched_mcs_kernel!`), on one queue. Work item i runs the blocks i, i + G, i + 2G, … of a phase, with a workgroup barrier after each phase. One launch runs a whole MCS.
+- **Several MCS per launch.** When the MCS order holds only the sweep, a launch runs up to `BATCH_FUSE_MAX = 64` MCS. It stops at the next save, sample or end of any of its trajectories. Each MCS draws what a solo run draws for it, and re-centers the moments at its end, as a solo run does.
+- **Larger lattices, and the serial pass: one launch per phase** (`batched_phase_kernel!`) over (blocks, R).
+- **Larger lattices run as up to 4 batches at once.** Each has its own arena, queue and Julia task. An AMDGPU buffer belongs to one queue at a time, so an arena cannot be shared. An error in one batch stops the others at their next launch and is thrown as `EnsembleThreads()` throws it.
+- **Rounds.** `_batch_plan` splits the trajectories into rounds of equal size, up to one trajectory. A round holds at most 512 trajectories, half of the free device memory, and 2^18 blocks (one workgroup each) or 2^17 blocks (one launch per phase).
 - **Active list.** Launch position g runs trajectory `slots[g]`. A trajectory that ends leaves the list, and the others run on.
 - **Parameters** that differ are a device vector, read per trajectory.
-- **Observables** (`CorePotts.BatchObservable`) fold on the device, and a stop rule ends a trajectory at its own MCS. The host reads the result every 8 samples, before a save and at the end.
-
-The solo kernels keep their code, except the order of their commit atomics (below).
+- **Observables** (`CorePotts.BatchObservable`) fold on the device, and a stop rule ends a trajectory at its own MCS. The host reads the result every 8 samples, before a save and at the end. A model with a lifecycle or a conversion pass reads it at each sample: their kernels do not skip a trajectory that ended on the device.
+- **The solo kernels are separate** and hold no batch code. One kernel for both was written and rejected (below).
 
 ## Equality with solo runs
 
@@ -37,44 +38,113 @@ For the last case, 96 trajectories of each form with their own seeds (`kin.jl`; 
 
 ## Timing
 
-Radeon 8060S (gfx1151, 40 compute units), `GPU_MAX_HW_QUEUES=8`, ms per run and MCS. `ab.lock` was held, and no other scoped Julia job ran. The four launch columns come from `forms.jl` (minimum of 5 interleaved windows, load about 2; the largest window was within 13 % of the smallest, mostly within 3 %). `EnsembleThreads()` stands for R solo runs in 16 tasks (`thr.jl`, load 5 to 7). The CPU column is 64 runs of `SequentialCPM` in Float64 on 32 threads (`cpu.jl`, short runs). Bold: the fastest GPU form of the row.
+Radeon 8060S (gfx1151, 40 compute units), 16 Julia threads, `GPU_MAX_HW_QUEUES=8`, ms per trajectory and MCS, 2026-12-26. `ab.lock` was held, and no other scoped Julia job ran. `matrix.jl` takes the minimum of 4 windows of 0.2 or 0.25 s that alternate between the two forms in one process.
 
-| Lattice (blocks) | Solo | R | Per phase | Strided, 1 MCS | Strided, 8 to 64 MCS | ROCm threads | CPU threads |
-|---|---|---|---|---|---|---|---|
-| GG 128² (256) | 0.1964 | 4 | 0.0979 | 0.0516 | **0.0490** | 0.0548 |  |
-| GG 128² (256) |  | 16 | 0.0240 | 0.0132 | **0.0126** | 0.0254 |  |
-| GG 128² (256) |  | 64 | 0.0082 | 0.0048 | **0.0046** | 0.0196 | 0.0149 |
-| GG 256² (1024) | 0.3414 | 4 | 0.0972 | 0.0712 | **0.0688** | 0.0996 |  |
-| GG 256² (1024) |  | 16 | 0.0339 | 0.0203 | **0.0194** | 0.0725 |  |
-| GG 256² (1024) |  | 64 | 0.0226 | 0.0181 | **0.0173** | 0.0673 | 0.0609 |
-| GG 384² (2304) | 0.3490 | 4 | **0.1052** | 0.1405 | 0.1373 | 0.1094 |  |
-| GG 384² (2304) |  | 16 | 0.0513 | 0.0411 | **0.0399** | 0.0790 |  |
-| GG 384² (2304) |  | 64 | 0.0451 | 0.0348 | **0.0329** | 0.0794 | 0.1492 |
-| GG 512² (4096) | 0.3512 | 4 | 0.1295 | 0.2566 | 0.2500 | **0.1278** |  |
-| GG 512² (4096) |  | 16 | 0.0878 | 0.0705 | **0.0694** | 0.0940 |  |
-| GG 512² (4096) |  | 64 | 0.1237 | 0.0645 | **0.0613** | 0.0853 | 0.2806 |
-| GG 768² (9216) | 0.3845 | 4 | 0.2204 | 0.5356 | 0.5309 | **0.1809** |  |
-| GG 768² (9216) |  | 16 | 0.1780 | 0.1761 | 0.1736 | **0.1599** |  |
-| GG 768² (9216) |  | 64 | 0.3687 | 0.2434 | 0.2404 | **0.1688** | 1.106 |
-| GG 1024² (16384) | 0.4593 | 4 | 0.4044 | 0.9430 | 0.9352 | **0.2407** |  |
-| GG 1024² (16384) |  | 16 | 0.4919 | 0.4508 | 0.4442 | **0.3426** |  |
-| GG 1024² (16384) |  | 64 | 0.5968 | 0.5627 | 0.5653 | **0.3812** | 3.416 |
-| GG 128³ (32768) | 1.475 | 4 | 1.130 | 4.203 | 4.080 | **0.7706** |  |
-| GG 128³ (32768) |  | 16 | 2.155 | 1.720 | 1.712 | **1.430** |  |
-| GG 128³ (32768) |  | 64 | 2.069 | 1.421 | 1.420 | **1.227** | 13.241 |
-| Zajac 384² (2304) | 3.248 | 4 | 0.9949 | 1.652 | 1.664 | **0.9798** |  |
-| Zajac 384² (2304) |  | 16 | 0.4859 | 0.4316 | **0.4301** | 0.4428 |  |
-| Zajac 384² (2304) |  | 64 | **0.3511** | 0.4178 | 0.4154 | 0.5956 | 0.2638 |
+- **Batch** is the first round that `EnsembleBatched` plans for R trajectories. "4+4+4+4" is four batches at once.
+- **ROCm threads** is R solo runs on 16 tasks, as `EnsembleThreads()` runs them.
+- **CPU threads** is 64 runs of `SequentialCPM` in Float64 on 32 threads (`cpu.jl`, short runs of 2026-12-25).
 
-For 128², "strided" is the fused workgroup of 256.
+### Light models
 
-- **The strided form wins from 16 trajectories up**, by 1.0 to 2.0 times for Graner–Glazier. The exception is Zajac at R = 64, where one launch per phase takes 16 % less time. With 4 trajectories on more than 1024 blocks it loses, up to 3.7 times.
-- **The workgroup must be large.** 256 work items, the first choice, were slower than one launch per phase in most cases. 1024 were 1.5 to 1.6 times as fast as 640 at 256² (R = 16) and 512² (R = 64).
-- **Several MCS per launch save 0 to 6 %.** Launch overhead was not the bottleneck.
-- **Past 576², runs side by side win.** The reason is not known. A test of cache locality (the strided form) did not remove the gap.
-- **More trajectories are not always faster:** at 768² and 1024², 16 beat 64. `BATCH_STRIDE_ITEMS_MAX = 2^18` caps a batch at 64 trajectories of 512² and 16 of 1024².
+| Case (blocks) | R | Round | Batch | ROCm threads | Threads / batch | CPU threads |
+|---|---|---|---|---|---|---|
+| GG 72² (81) | 2 | 2 | 0.0922 | 0.0962 | 1.04 |  |
+| GG 72² (81) | 4 | 4 | 0.0467 | 0.0484 | 1.04 |  |
+| GG 128² (256) | 2 | 2 | 0.0978 | 0.0989 | 1.01 |  |
+| GG 128² (256) | 4 | 4 | 0.0496 | 0.0505 | 1.02 |  |
+| GG 128² (256) | 16 | 16 | 0.0124 | 0.0247 | 1.99 |  |
+| GG 128² (256) | 64 | 64 | 0.0046 | 0.0188 | 4.08 | 0.0149 |
+| GG 256² (1024) | 2 | 2 | 0.1346 | 0.1810 | 1.34 |  |
+| GG 256² (1024) | 4 | 4 | 0.0683 | 0.0977 | 1.43 |  |
+| GG 256² (1024) | 16 | 16 | 0.0193 | 0.0833 | 4.33 |  |
+| GG 256² (1024) | 64 | 64 | 0.0176 | 0.0801 | 4.56 | 0.0609 |
+| GG 384² (2304) | 4 | 1+1+1+1 | 0.1164 | 0.1078 | 0.93 |  |
+| GG 384² (2304) | 8 | 2+2+2+2 | 0.0743 | 0.0839 | 1.13 |  |
+| GG 384² (2304) | 16 | 4+4+4+4 | 0.0484 | 0.0718 | 1.48 |  |
+| GG 384² (2304) | 64 | 8+8+8+8 | 0.0346 | 0.0755 | 2.18 | 0.1492 |
+| GG 512² (4096) | 4 | 1+1+1+1 | 0.1367 | 0.1260 | 0.92 |  |
+| GG 512² (4096) | 8 | 2+2+2+2 | 0.0909 | 0.0963 | 1.06 |  |
+| GG 512² (4096) | 16 | 4+4+4+4 | 0.0599 | 0.0889 | 1.48 |  |
+| GG 512² (4096) | 64 | 8+8+8+8 | 0.0621 | 0.0908 | 1.46 | 0.2806 |
+| GG 768² (9216) | 4 | 1+1+1+1 | 0.1896 | 0.1764 | 0.93 |  |
+| GG 768² (9216) | 16 | 2+2+2+2 | 0.1406 | 0.1714 | 1.22 |  |
+| GG 768² (9216) | 64 | 3+3+3+4 | 0.1486 | 0.1607 | 1.08 | 1.106 |
+| GG 1024² (16384) | 4 | 1+1+1+1 | 0.2356 | 0.2466 | 1.05 |  |
+| GG 1024² (16384) | 8 | 2+2+2+2 | 0.2496 | 0.2487 | 1.00 |  |
+| GG 1024² (16384) | 16 | 2+2+2+2 | 0.2564 | 0.3579 | 1.40 |  |
+| GG 1024² (16384) | 64 | 2+2+2+2 | 0.2640 | 0.3515 | 1.33 | 3.416 |
+| GG 128³ (32768) | 4 | 1+1+1+1 | 0.7420 | 0.7331 | 0.99 |  |
+| GG 128³ (32768) | 16 | 1+1+1+1 | 0.7478 | 1.3377 | 1.79 |  |
+| GG 128³ (32768) | 64 | 1+1+1+1 | 0.7744 | 1.3453 | 1.74 | 13.241 |
+| Zajac 384² (2304) | 4 | 1+1+1+1 | 0.9886 | 0.9877 | 1.00 |  |
+| Zajac 384² (2304) | 16 | 4+4+4+4 | 0.3228 | 0.4423 | 1.37 |  |
+| Zajac 384² (2304) | 64 | 8+8+8+8 | 0.3118 | 0.4481 | 1.44 | 0.2638 |
 
-The defaults follow from this: `BATCH_STRIDE_GROUP = 1024`, `BATCH_STRIDE_REPLICAS = 16`, `BATCH_AUTO_BLOCKS = 3200`, and 5200 with at least 16 trajectories. They are measured on one integrated GPU. A discrete GPU can differ.
+### Models with fields or lifecycles
+
+| Case (blocks) | R | Round | Batch | ROCm threads | Threads / batch |
+|---|---|---|---|---|---|
+| OpenVT 100² (lifecycle) (144) | 4 | 4 | 0.0526 | 0.0648 | 1.23 |
+| OpenVT 100² (lifecycle) (144) | 16 | 16 | 0.0170 | 0.0226 | 1.33 |
+| OpenVT 100² (lifecycle) (144) | 64 | 64 | 0.0049 | 0.0193 | 3.97 |
+| OpenVT 256² (1024) | 4 | 4 | 0.0959 | 0.0913 | 0.95 |
+| OpenVT 256² (1024) | 16 | 16 | 0.0189 | 0.0736 | 3.90 |
+| OpenVT 256² (1024) | 64 | 64 | 0.0099 | 0.0739 | 7.47 |
+| OpenVT 512² (4096) | 4 | 1+1+1+1 | 0.1036 | 0.1032 | 1.00 |
+| OpenVT 512² (4096) | 16 | 4+4+4+4 | 0.0507 | 0.0759 | 1.50 |
+| Akeeb 99 × 60 (lifecycle) (84) | 4 | 4 | 0.1341 | 0.1221 | 0.91 |
+| Akeeb 99 × 60 (lifecycle) (84) | 16 | 16 | 0.0348 | 0.0598 | 1.72 |
+| Akeeb 99 × 60 (lifecycle) (84) | 64 | 64 | 0.0127 | 0.0607 | 4.79 |
+| Merks2006 100² (field) (144) | 4 | 4 | 0.1455 | 0.1284 | 0.88 |
+| Merks2006 100² (field) (144) | 16 | 16 | 0.0408 | 0.0955 | 2.34 |
+| Merks2006 100² (field) (144) | 64 | 64 | 0.0172 | 0.1274 | 7.39 |
+| Merks2006 256² (1024) | 4 | 4 | 0.2290 | 0.1933 | 0.84 |
+| Merks2006 256² (1024) | 16 | 16 | 0.0874 | 0.1353 | 1.55 |
+| Merks2006 256² (1024) | 64 | 64 | 0.1099 | 0.1397 | 1.27 |
+| Merks2006 512² (4096) | 4 | 1+1+1+1 | 0.3608 | 0.3049 | 0.85 |
+| Merks2006 512² (4096) | 16 | 4+4+4+4 | 0.4047 | 0.3085 | 0.76 |
+| Merks2008 202² (field) (625) | 4 | 4 | 0.1424 | 0.1247 | 0.88 |
+| Merks2008 202² (field) (625) | 16 | 16 | 0.0538 | 0.1046 | 1.94 |
+| Merks2008 202² (field) (625) | 64 | 64 | 0.0516 | 0.0961 | 1.86 |
+| Merks2008 256² (1024) | 4 | 4 | 0.1605 | 0.1708 | 1.06 |
+| Merks2008 256² (1024) | 16 | 16 | 0.0708 | 0.1323 | 1.87 |
+| Merks2008 256² (1024) | 64 | 64 | 0.0907 | 0.1341 | 1.48 |
+| Merks2008 512² (4096) | 4 | 1+1+1+1 | 0.2931 | 0.2418 | 0.83 |
+| Merks2008 512² (4096) | 16 | 4+4+4+4 | 0.3289 | 0.2216 | 0.67 |
+
+### What the defaults use
+
+- **At most 1024 blocks, light model:** the batch is faster than or equal to threads from 2 trajectories. So the default batches from 2.
+- **More than 1024 blocks, light model:** with 4 trajectories the ratio is 0.92 to 1.05, with 8 it is 1.00 to 1.13, and with 16 or 64 it is 1.08 to 2.18. So the default needs 16.
+- **Fields and lifecycles, at most 1024 blocks:** with 4 trajectories the ratio is 0.84 to 1.23, and from 16 it is 1.27 to 7.47. So the default needs 16.
+- **Fields at 4096 blocks lose** (0.67 to 0.85). OpenVT gains there (1.50). One limit of 1024 blocks holds for all heavy models. An explicit `EnsembleBatched()` has no such limit.
+- **`CellReduce` and `ContactPhase` alone are not timed.** They count as heavy until timings support more.
+
+These limits come from one integrated GPU. A discrete GPU can differ.
+
+### Why rounds and several queues
+
+An earlier form ran all trajectories of a large lattice in one batch on one queue. At R = 64 it was slower than threads from 768² (0.24 against 0.17 ms). Two causes showed in the timings at `afece766f`:
+
+- **Too many blocks at once slow every form, also solo runs.** 16 trajectories of 1024² in threads take 0.37 ms each, but 0.23 to 0.27 ms in rounds of 4 to 8. For 128³ it is 1.40 against 0.73 ms. The mechanism is not known. Memory traffic is a hypothesis that was not tested.
+- **One queue waits for all trajectories at each phase.** On 4 queues, 16 trajectories of 512² take 0.062 ms, against 0.095 ms in threads.
+
+A workgroup that strides over more than 1024 blocks was also timed. At R = 16 it was faster on GG 384² (0.040 against 0.048 ms) and slower on GG 512² (0.071 against 0.062), GG 768² (0.176 against 0.145) and Zajac 384² (0.44 against 0.32). It is removed from the launch rule.
+
+### One kernel for solo runs and batches: rejected
+
+A single MCS kernel for both was built and compared by ROCm ISA on the 14 gate cases. It is worse for solo runs, so the kernels stay apart, and the solo kernel has no batch arguments. No timing was made of the rejected form.
+
+| Case | Spilled SGPRs, separate → one | Spilled VGPRs, separate → one |
+|---|---|---|
+| Zajac 150² | 89 → 120 | 89 → 97 |
+| WortelAct 100² | 2 → 16 | 0 → 0 |
+| Merks2006 100² | 0 → 11 | 0 → 0 |
+| compartments 100² | 46 → 58 | 0 → 0 |
+| Merks 100² | 0 → 4 | 0 → 0 |
+| Akeeb 99 × 60 | 0 → 3 | 0 → 0 |
+
+The instruction counts rose by 1 to 7 %.
 
 ### A parameter sweep
 
@@ -90,23 +160,6 @@ The defaults follow from this: `BATCH_STRIDE_GROUP = 1024`, `BATCH_STRIDE_REPLIC
 ### Setup
 
 Building a batch of 64 took 4.5 ms (128²) and 6.2 ms (256²), and ending it 2.6 and 3.5 ms (`setup.jl`, load 13). The first 100 MCS took 29 and 129 ms. So a device-side setup was not built. Zajac 384² takes 3.3 ms per trajectory, as in a solo `init`.
-
-### The default ensemble of heavier models
-
-`solve` batches a model with a lifecycle, a conversion pass, explicit fields or a cell reduction by default only with at least 16 trajectories and at most 1024 blocks (256²). An explicit `EnsembleBatched()` has no such limits. ROCm threads / batch, from medians (`bench_lifecycle.jl`, `fields.jl`, and the same scripts at 256²; load 1 to 5):
-
-| Model | Lattice | R = 4 | R = 8 | R = 16 | R = 64 |
-|---|---|---|---|---|---|
-| OpenVT (lifecycle) | 100² | 0.99 | 1.00 | 1.8 | 6.0 |
-| OpenVT | 256² | 1.35 | | 3.7 | |
-| Akeeb (lifecycle) | 99 × 60 | 0.94 | | 1.8 | 5.0 |
-| Conversion test model | 128² | | | 1.5 | 1.6 |
-| Conversion test model | 256² | 0.86 | | 2.1 | 1.4 |
-| Merks2006 (field) | 100² | 0.85 | | 2.1 | 4.6 |
-| Merks2008 (field) | 202² | | | 1.8 | 1.4 |
-| Merks2008 | 256² | 1.3 | | 1.8 | 1.3 |
-
-No heavier model was timed past 256². `CellReduce` and `ContactPhase` alone are not timed: they get the narrow limits because every phase type does until its timings support more (`_batch_heavy`).
 
 ## Field models: batch against solo runs
 
@@ -173,7 +226,7 @@ ROCm ISA of the sweep kernels, with the default order of Atomix (sequentially co
 | Zajac 384² | R = 64, per phase | 0.4470, 0.4385 | 0.4332, 0.3856 | -7.5 % |
 | Zajac 384² | R = 64, workgroup 1024 | 0.5245, 0.5293 | 0.4923, 0.4512 | -10.5 % |
 
-Only `model.jl`, `geometry.jl` and `contact_pairs.jl` changed. `rng.jl`, `compartments.jl`, `contact_counts.jl`, `euler.jl` and `pieces.jl` keep the default order.
+These timings are of `model.jl`, `geometry.jl` and `contact_pairs.jl`. The commit atomics of `compartments.jl`, `contact_counts.jl`, `euler.jl` and `pieces.jl` were relaxed later, each after the same check: a commutative add that no other work item uses to order its reads. `_euler_add!` (also used by the cold rebuild), the status word and the serial counters keep the default order.
 
 **Paired A/B of single runs** (`~/potts-queue/ab.sh`, all gate cases, `97ff0c382` against `main` `02c933e86`). The numbers are the median of candidate / base over the rounds, with a 95 % bootstrap interval. The ablation compares the branch with the same branch and `main`'s order of the commit atomics.
 
@@ -226,6 +279,6 @@ The models with divisions and event logs read 0.3 to 0.7 % slower on the CPU in 
 - The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
 - Any device but gfx1151. Metal and CUDA are written but not run on a device.
 - The cause of the 0.3 to 0.7 % on the CPU in the models with divisions and event logs.
-- A model with several launch forms picks by lattice and trajectory count only. Zajac at R = 64 would gain from one launch per phase.
+- `EnsembleThreads()` itself slows with 16 large lattices at once (above). Its number of tasks is not changed here.
 
-Scripts: `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).
+Scripts: `matrix.jl` (the tables above), `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).

@@ -145,7 +145,7 @@ const BATCH_PHASE_ITEMS_MAX = 2^17
 # workgroup, and with at least `BATCH_AUTO_REPLICAS` of a larger one, up to the largest
 # lattice of which a replica per queue fits the limit above. A model with a heavy phase or a
 # lifecycle (`_BatchTrait`) needs `BATCH_AUTO_REPLICAS` on every lattice, of at most
-# `BATCH_AUTO_HEAVY_BLOCKS`, the largest that was timed.
+# `BATCH_AUTO_HEAVY_BLOCKS`: at 4096 blocks, field models are slower than side by side.
 const BATCH_AUTO_REPLICAS = 16
 const BATCH_AUTO_BLOCKS = BATCH_PHASE_ITEMS_MAX ÷ BATCH_QUEUES
 const BATCH_AUTO_HEAVY_BLOCKS = 1024

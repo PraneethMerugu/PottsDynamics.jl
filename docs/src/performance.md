@@ -79,8 +79,20 @@ together, for three ways to run them:
 
 The batch was the fastest for three of these models, and the CPU for the last one. So time both.
 
-Models with explicit fields or lifecycle rules also run as one batch, from 16 replicates and up to
-256 × 256 sites.
+Larger lattices, explicit fields and lifecycle rules also run in batches. These are the gains over the
+same replicates side by side, on 26 December 2026:
+
+| Model | Lattice | 16 replicates | 64 replicates |
+|:---|:---|---:|---:|
+| Graner–Glazier cell sorting | 256 × 256 | 4.3 | 4.6 |
+| Graner–Glazier cell sorting | 512 × 512 | 1.5 | 1.5 |
+| Graner–Glazier cell sorting | 1024 × 1024 | 1.4 | 1.3 |
+| cell sorting in 3D | 128 × 128 × 128 | 1.8 | 1.7 |
+| growing monolayer (`OpenVTGrowingMonolayer`) | 256 × 256 | 3.9 | 7.5 |
+| `Merks2008`, one field | 256 × 256 | 1.9 | 1.5 |
+
+With 4 replicates, the batch and the side-by-side runs take about the same time on most models. The
+[GPU tutorial](@ref tutorial-gpu) lists when `solve` batches by itself.
 
 **For runs side by side, set `GPU_MAX_HW_QUEUES=8`** ([how](@ref tutorial-gpu)). With 64 replicates, it
 raised the total over the default of 4 queues in all five cases that we timed:
