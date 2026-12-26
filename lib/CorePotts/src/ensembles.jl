@@ -533,6 +533,9 @@ form (`slots`, `keys`, `ps`; converted once, as the sweep's run-constant argumen
 `running` lists the replicas that still run, in launch order: launch position g runs
 replica `running[g]`, which the device reads from `slots`.
 
+`polls` is whether the host reads the stop rule's result at each sample: an entry runs once
+per replica, or reads `running` (`_reads_running`).
+
 `G` is the workgroup of a whole MCS in one launch (`mcs!`), or 0: one launch per phase
 (`phase!`) and one that re-centers (`recenter!`). `fuse` is the most MCS in one launch.
 """
@@ -542,6 +545,7 @@ mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O}
     const m::_ArenaSlice
     const order::M
     const phases::Bool
+    const polls::Bool
     const kargs::KA
     const hargs::HA
     const hold::H
@@ -694,6 +698,7 @@ function _batch_check(
     hargs = Exec.ishost(backend) ? (; slots, keys = hkeys, ps = hps) : kargs
     phases = _batch_phases_ok(integs, m, kernel)
     order = phases ? _batch_order(integs, m, kernel) : ig1.f.phases.mcs
+    polls = !_order_whole(order, phases, ig1.f.lifecycle) || any(_reads_running, order)
     pure = ig1.f.lifecycle === nothing && all(_pure_entry, order)
     mcs! = batched_mcs_kernel!(backend)
     a = _batch_args(c1, ig1.p, ig1.t, (1, 1), 1, m, kargs)
@@ -701,7 +706,7 @@ function _batch_check(
     K = pure && G > 0 ? (fuse > 0 ? fuse : _batch_fuse(c1.layout)) : 1
     observer = _batch_observer(observe, every, stop, integs, backend, conv)
     return _EnsembleBatch(
-        integs, arena, m, order, phases, kargs, hargs, (slots, hkeys, hps), slots,
+        integs, arena, m, order, phases, polls, kargs, hargs, (slots, hkeys, hps), slots,
         collect(1:R), zeros(Int, R), G, K, mcs!, batched_phase_kernel!(backend),
         batched_recenter_kernel!(backend), observer
     )
@@ -819,11 +824,23 @@ end
 _batch_entry_kind(::LifecyclePhase, ::Nothing) = :batched
 _batch_entry_kind(::LifecyclePhase, lifecycle) = :replica
 # whether every entry of the batch's order runs in batched launches
-function _batch_whole(B::_EnsembleBatch)
-    lc = first(B.integs).f.lifecycle
-    ok = all(e -> _batch_entry_kind(e, lc) === :batched, B.order)
-    return ok && (B.phases || all(_pure_entry, B.order))
+_batch_whole(B::_EnsembleBatch) =
+    _order_whole(B.order, B.phases, first(B.integs).f.lifecycle)
+function _order_whole(order, phases::Bool, lifecycle)
+    ok = all(e -> _batch_entry_kind(e, lifecycle) === :batched, order)
+    return ok && (phases || all(_pure_entry, order))
 end
+"""
+    _reads_running(x) -> Bool
+
+Whether the entry or phase `x` of a batch's order takes its replicas from the host's list
+(`B.running`) and not from the device's `slots`. It does not see that the stop rule ended a
+replica on the device, so the host then reads the rule's result at each sample
+(`_batch_reads`). A package adds methods for its own entry and phase types.
+"""
+_reads_running(x) = false
+_reads_running(e::Tuple) = any(_reads_running, e)
+_reads_running(e::Repeat) = any(_reads_running, e.entries)
 # an entry that is the sweep, or nothing: MCS of only these can share a launch
 _pure_entry(e) = false
 _pure_entry(::SweepPhase) = true
@@ -1332,15 +1349,15 @@ function _batch_observe!(B::_EnsembleBatch, ob::_BatchObserver, t)
 end
 
 # Whether the host reads the stop rule's result after MCS `t`: before a save and at the end
-# of the run, every `OBSERVE_POLL` samples, and at each sample when a phase runs once per
-# replica (it does not see that a replica ended)
+# of the run, every `OBSERVE_POLL` samples, and at each sample when an entry does not see
+# that a replica ended (`polls`)
 _batch_reads(B::_EnsembleBatch, t) = _batch_reads(B, B.observer, t)
 _batch_reads(B, ::Nothing, t) = false
 function _batch_reads(B, ob::_BatchObserver, t)
     ob.unread > 0 || return false
     ig = B.integs[first(B.running)]
     return ob.unread >= OBSERVE_POLL || t >= _final_stop(ig) || ig.opts.save_everystep ||
-        insorted(t, ig.opts.saveat) || !_batch_whole(B)
+        insorted(t, ig.opts.saveat) || B.polls
 end
 
 # Read the stop rule's result: a trajectory that ended has its end as its time and stops
