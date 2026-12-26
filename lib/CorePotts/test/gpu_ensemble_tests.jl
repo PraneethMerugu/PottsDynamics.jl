@@ -1,14 +1,14 @@
 # Batched device ensembles (`EnsembleBatched`, D-408): R replicas of a fused MCS
-# (`fused_mcs_kernel!` with `_ArenaSlice`) in one launch of R workgroups, or past
-# `FUSED_GROUP_MAX` blocks in one launch per phase (`batched_phase_kernel!`), their state in
-# one arena, and the batched site, cell, model, copy and history phases. A model whose
-# copies read nothing another work item writes (no volume term) runs the same in any order
-# of the work items, so its replicas are compared bitwise with solo runs. A volume-coupled
-# model is not repeatable on a device (D-370): two solo runs of one problem agreed bitwise in 12 of
-# 16 replicas (96², λ = 1, 40 MCS, measured 2026-12-22), the batch and solo runs in 10 of
-# 16. It is compared by its invariants, its mean acceptance, and at least 2 replicas
-# bitwise (a replica that read another's slice would match none). Uses CP_gpu
-# (gpu_tests.jl).
+# (`batched_mcs_kernel!`) in one launch of R workgroups, each workgroup over all the blocks
+# of its replica, for one or several MCS, or in one launch per phase
+# (`batched_phase_kernel!`), their state in one arena, and the batched site, cell, model,
+# copy and history phases. A model whose copies read nothing another work item writes (no
+# volume term) runs the same in any order of the work items, so its replicas are compared
+# bitwise with solo runs. A volume-coupled model is not repeatable on a device (D-370): two
+# solo runs of one problem agreed bitwise in 12 of 16 replicas (96², λ = 1, 40 MCS, measured
+# 2026-12-22), the batch and solo runs in 10 of 16. It is compared by its invariants, its
+# mean acceptance, and at least 2 replicas bitwise (a replica that read another's slice
+# would match none). Uses CP_gpu (gpu_tests.jl).
 
 @testitem "EnsembleBatched on the device: the batched MCS equals solo runs" setup = [
     CP_gpu,
@@ -25,18 +25,19 @@
         nosave = (; save_start = false, save_everystep = false, save_end = false)
         rep(prob, r) = remake(prob; replica = prob.replica + UInt32(r))
         solo(prob) = init(prob, alg; backend, nosave...)
-        batch(probs) = CP._batch_build(probs, alg; backend, nosave...)
+        batch(probs; kw...) = CP._batch_build(probs, alg; backend, nosave..., kw...)
         own(ig) = Array(ig.state.ownership)
         recount(u) = [count(==(c), u.ownership) for c in 1:length(u.cell.volume)]
         host(ig) = CP.Adapt.adapt(Array, current_state(ig))
         R, N = 16, 40
         # replica r of the batch against a solo run of the same problem: bitwise equal
         # ownership, the same copies, status 0 and exact volumes
-        function compare(probs; exact = true, nmcs = N, atleast = 2)
-            B = batch(probs)
+        # (`kw`: the launch form, `group` and `fuse`)
+        function compare(probs; exact = true, nmcs = N, atleast = 2, kw...)
+            B = batch(probs; kw...)
             @test length(B.integs) == length(probs)
-            for _ in 1:nmcs
-                CP._bstep!(B)
+            while B.integs[1].t < nmcs
+                CP._bstep!(B, min(CP._fuse_count(B), nmcs - B.integs[1].t))
             end
             same = 0
             acc_b, acc_s = Float64[], Float64[]
@@ -71,7 +72,7 @@
                 gg, initial_state(σ, kinds), lat, (0, 100), pf(0.0f0); seed = 2
             )
             B = compare([rep(free, r) for r in 1:R])
-            @test B.ps === nothing && B.G == B.integs[1].cache.group
+            @test B.kargs.ps === nothing && B.G == B.integs[1].cache.group
             # every replica's state lies in the arena at (r - 1)·S
             base = UInt(pointer(B.arena))
             for (r, ig) in enumerate(B.integs)
@@ -99,7 +100,7 @@
             temp(r) = 10.0f0 * (0.5f0 + Float32(r) / Float32(R))
             probs = [remake(rep(free, r); p = pf(0.0f0, temp(r))) for r in 1:R]
             B = compare(probs)
-            @test B.ps !== nothing
+            @test B.kargs.ps !== nothing
             acc = [ig.stats.committed for ig in B.integs]
             @test acc[end] > acc[1]
         end
@@ -159,7 +160,7 @@
                 prob = PottsProblem(f, st0, lat, (0, 100), pf(0.0f0); seed = 9)
                 probs = [remake(rep(prob, r); p = pf(0.0f0, 9.0f0 + r)) for r in 1:4]
                 B = compare(probs; nmcs = 10)
-                @test B.phases && B.ps !== nothing
+                @test B.phases && B.kargs.ps !== nothing
                 @test host(B.integs[1]).cell.g != host(B.integs[2]).cell.g
                 for (r, q) in enumerate(probs)
                     s = solo(q)
@@ -181,8 +182,8 @@
             probs = [rep(free, r) for r in 1:4]
             B = batch(probs)
             foreach(_ -> CP._bstep!(B), 1:5)
-            # trajectory 2 ends at MCS 5 (as `maxiters` would end it): the batch stops, and
-            # every trajectory finishes on its own task (`_batch_solve!`)
+            # trajectory 2 ends at MCS 5 (as `maxiters` would end it) and leaves the batch,
+            # and the others run on in it (`_batch_solve!`)
             B.integs[2].retcode = ReturnCode.MaxIters
             sols = CP._batch_solve!(B)
             @test length(sols) == 4
@@ -198,8 +199,10 @@
             end
         end
 
-        @testset "past FUSED_GROUP_MAX: one launch per phase" begin
+        @testset "past FUSED_GROUP_MAX: every launch form" begin
             stepped(B) = @allocated CP._bstep!(B)
+            # (workgroup, most MCS in one launch)
+            forms = ((0, 1), (256, 1), (256, 7), (64, 40))
             function wide(d, λ; kw...)
                 wσ, wk = blocks((d, d), 6)
                 return PottsProblem(
@@ -209,14 +212,15 @@
             # no volume term, 729 and 1024 blocks; replicas that differ in temperature
             big = wide(216, 0.0f0; seed = 13)
             for probs in (
-                    [rep(big, r) for r in 1:8],
-                    [rep(wide(256, 0.0f0; seed = 14), r) for r in 1:4],
-                    [remake(rep(big, r); p = pf(0.0f0, 5.0f0 * r)) for r in 1:4],
-                )
-                B = compare(probs)
+                        [rep(big, r) for r in 1:8],
+                        [rep(wide(256, 0.0f0; seed = 14), r) for r in 1:4],
+                        [remake(rep(big, r); p = pf(0.0f0, 5.0f0 * r)) for r in 1:4],
+                    ), (group, fuse) in forms
+                B = compare(probs; group, fuse)
                 ig = B.integs[1]
-                @test B.G == 0 && ig.cache.group == 0
-                @test ig.stats.launches == N * length(ig.cache.order)
+                @test B.G == group && ig.cache.group == 0
+                @test ig.stats.launches ==
+                    (group == 0 ? N * length(ig.cache.order) : cld(N, fuse))
                 foreach(_ -> stepped(B), 1:3)
                 @test stepped(B) == 0
             end
@@ -224,7 +228,11 @@
             # of 32 replicas after 40 MCS, as the batch and solo runs (measured
             # 2026-12-25), so only the invariants and the mean acceptance are compared
             coupled = wide(256, 1.0f0; seed = 15)
-            compare([rep(coupled, r) for r in 1:16]; exact = false, atleast = 0)
+            for (group, fuse) in forms
+                compare(
+                    [rep(coupled, r) for r in 1:16]; exact = false, atleast = 0, group, fuse
+                )
+            end
             # an order-independent run with the volume term and re-centered moments:
             # region = 3 puts the work items 21 sites apart (D-370), 784 blocks
             d = (672, 672)
@@ -237,17 +245,25 @@
             )
             a3 = CheckerboardCPM(; proposal = Moore(1), region = 3)
             probs = [rep(prob, r) for r in 1:4]
-            B = CP._batch_build(probs, a3; backend, nosave...)
-            @test B.G == 0 && CP.nblocks(B.integs[1].cache.layout) == 784
-            foreach(_ -> CP._bstep!(B), 1:20)
-            for (b, q) in zip(B.integs, probs)
+            solos = map(probs) do q
                 s = init(q, a3; backend, nosave...)
                 foreach(_ -> step!(s), 1:20)
-                hb, hs = host(b), host(s)
-                @test hb.ownership == hs.ownership != wσ
-                @test all(k -> hb.cell[k] == hs.cell[k], keys(hb.cell))
-                @test b.stats.launches == s.stats.launches ==
-                    20 * (length(s.cache.order) + 1)
+                s
+            end
+            for (group, fuse) in forms
+                B = CP._batch_build(probs, a3; backend, nosave..., group, fuse)
+                @test B.G == group && CP.nblocks(B.integs[1].cache.layout) == 784
+                while B.integs[1].t < 20
+                    CP._bstep!(B, min(CP._fuse_count(B), 20 - B.integs[1].t))
+                end
+                for (b, s) in zip(B.integs, solos)
+                    hb, hs = host(b), host(s)
+                    @test hb.ownership == hs.ownership != wσ
+                    @test all(k -> hb.cell[k] == hs.cell[k], keys(hb.cell))
+                    @test s.stats.launches == 20 * (length(s.cache.order) + 1)
+                    @test b.stats.launches ==
+                        (group == 0 ? s.stats.launches : cld(20, fuse))
+                end
             end
         end
 

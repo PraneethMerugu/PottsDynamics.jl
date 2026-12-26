@@ -409,8 +409,8 @@ end
 # The batched specializations of the same kernels (`EnsembleBatched`, D-408): the fused MCS
 # with the arena slice (`_ArenaSlice`: replica r's arrays rebuilt at an offset, its key and,
 # in a temperature sweep, its parameters read from device vectors) and the batched phase
-# bodies (WortelAct's Act `SitePhase` through `_replica_body!`; the history pushes and
-# copies of a model with lags through `_replica_arrays_body!`) have no throw exit, as the
+# bodies (WortelAct's Act `SitePhase` through `_batch_body!`; the history pushes and
+# copies of a model with lags, through the same body) have no throw exit, as the
 # solo kernels (`_NoSlice`) above. Nor have the kernels of a batch past one workgroup, one
 # launch per phase and one re-centering.
 @testitem "device IR: the batched sweep and phases have no throw exit" setup = [
@@ -476,14 +476,13 @@ end
                 CP._bstep!(B)
                 CP._bstep!(B)
             end
-            fused = filter(k -> occursin("gpu_fused_mcs_kernel!", first(k)), ir)
-            batched = filter(k -> occursin("_ArenaSlice", first(k)), fused)
+            batched = filter(k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir)
             @test !isempty(batched)
             for (sig, m) in batched
                 @test isempty(throw_exits(m))
             end
             if name == "WortelAct"
-                bodies = filter(k -> occursin("_replica_body!", first(k)), ir)
+                bodies = filter(k -> occursin("_batch_body!", first(k)), ir)
                 @test !isempty(bodies)
                 for (sig, m) in bodies
                     @test isempty(throw_exits(m))
@@ -501,14 +500,19 @@ end
             T = Float32
         )
         ir = kernels_ir() do
-            B = CP._batch_build(
-                [rep(bprob, r) for r in 1:3], CheckerboardCPM(); backend,
-                save_everystep = false
-            )
-            @test B.G == 0
-            CP._bstep!(B)
+            for group in (0, 256)
+                B = CP._batch_build(
+                    [rep(bprob, r) for r in 1:3], CheckerboardCPM(); backend,
+                    save_everystep = false, group
+                )
+                @test B.G == group
+                CP._bstep!(B)
+            end
         end
-        for kernel in ("gpu_batched_phase_kernel!", "gpu_batched_recenter_kernel!")
+        for kernel in (
+                "gpu_batched_phase_kernel!", "gpu_batched_recenter_kernel!",
+                "gpu_batched_mcs_kernel!",
+            )
             ks = filter(k -> occursin(kernel, first(k)), ir)
             @test !isempty(ks)
             for (sig, m) in ks
@@ -521,13 +525,11 @@ end
         probs = [remake(rep(gprob, r); p = [:T => 5.0 * r]) for r in 1:3]
         ir = kernels_ir() do
             B = CP._batch_build(probs, CheckerboardCPM(); backend, save_everystep = false)
-            @test B.ps !== nothing
+            @test B.kargs.ps !== nothing
             CP._bstep!(B)
         end
         batched = filter(
-            k -> occursin("gpu_fused_mcs_kernel!", first(k)) &&
-                occursin("_ArenaSlice", first(k)),
-            ir
+            k -> occursin("gpu_batched_mcs_kernel!", first(k)), ir
         )
         @test !isempty(batched)
         for (sig, m) in batched
@@ -545,7 +547,7 @@ end
             CP._bstep!(B)
             CP._bstep!(B)
         end
-        bodies = filter(k -> occursin("_replica_arrays_body!", first(k)), ir)
+        bodies = filter(k -> occursin("_batch_body!", first(k)), ir)
         # the site push, the cell push with births, and the stamps' copy
         @test length(bodies) >= 3
         for (sig, m) in bodies
