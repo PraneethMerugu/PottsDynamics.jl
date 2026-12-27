@@ -858,7 +858,7 @@ end
 ] begin
     @testset "field derivative parts on the device agree with the CPU" begin
         if isdefined(@__MODULE__, :PottsDevices) && PottsDevices.on_device() &&
-                PottsDevices.device_name() == "rocm"
+                PottsDevices.device_name() in ("rocm", "cuda")
             backend = PottsDevices.device_backend()
             σ = zeros(Int32, 12, 10)
             σ[4:6, 3:5] .= 1

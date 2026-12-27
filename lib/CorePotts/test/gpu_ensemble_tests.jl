@@ -30,6 +30,15 @@
         recount(u) = [count(==(c), u.ownership) for c in 1:length(u.cell.volume)]
         host(ig) = CP.Adapt.adapt(Array, current_state(ig))
         R, N = 16, 40
+        # The most work items, at most `G`, of the compiled batched MCS kernel: a device
+        # whose compiler gives each kernel its own registers (CUDA) can hold fewer than `G`
+        function lanes(probs, a, G)
+            G == 0 && return 0
+            B = CP._batch_build(probs, a; backend, nosave..., group = 0)
+            ig = B.integs[1]
+            args = CP._batch_args(ig.cache, ig.p, ig.t, (1, 1), 1, B.m, B.kargs)
+            return min(G, CP._max_group(backend, B.mcs!, G, args))
+        end
         # replica r of the batch against a solo run of the same problem: bitwise equal
         # ownership, the same copies, status 0 and exact volumes
         # (`kw`: the launch form, `group` and `fuse`)
@@ -89,7 +98,11 @@
             prob = PottsProblem(
                 gg, initial_state(σ, kinds), lat, (0, 100), pf(1.0f0); seed = 4
             )
-            compare([rep(prob, r) for r in 1:R]; exact = false)
+            # On CUDA (L4) no replica of a batch repeats its solo run at 40 MCS, and 15 of
+            # 16 solo runs repeat (2026-12-26): workgroups side by side have other timings
+            # (D-370). The invariants and the mean acceptance hold on every device.
+            atleast = PottsDevices.device_name() == "cuda" ? 0 : 2
+            compare([rep(prob, r) for r in 1:R]; exact = false, atleast)
         end
 
         @testset "per-replica parameters (a temperature sweep)" begin
@@ -310,7 +323,8 @@
                         [rep(big, r) for r in 1:8],
                         [rep(wide(256, 0.0f0; seed = 14), r) for r in 1:4],
                         [remake(rep(big, r); p = pf(0.0f0, 5.0f0 * r)) for r in 1:4],
-                    ), (group, fuse) in forms
+                    ), (most, fuse) in forms
+                group = lanes(probs, alg, most)
                 B = compare(probs; group, fuse)
                 ig = B.integs[1]
                 @test B.G == group && ig.cache.group == 0
@@ -323,10 +337,10 @@
             # of 32 replicas after 40 MCS, as the batch and solo runs (measured
             # 2026-12-25), so only the invariants and the mean acceptance are compared
             coupled = wide(256, 1.0f0; seed = 15)
-            for (group, fuse) in forms
-                compare(
-                    [rep(coupled, r) for r in 1:16]; exact = false, atleast = 0, group, fuse
-                )
+            for (most, fuse) in forms
+                probs = [rep(coupled, r) for r in 1:16]
+                group = lanes(probs, alg, most)
+                compare(probs; exact = false, atleast = 0, group, fuse)
             end
             # an order-independent run with the volume term and re-centered moments:
             # region = 3 puts the work items 21 sites apart (D-370), 784 blocks
@@ -345,7 +359,8 @@
                 foreach(_ -> step!(s), 1:20)
                 s
             end
-            for (group, fuse) in forms
+            for (most, fuse) in forms
+                group = lanes(probs, a3, most)
                 B = CP._batch_build(probs, a3; backend, nosave..., group, fuse)
                 @test B.G == group && CP.nblocks(B.integs[1].cache.layout) == 784
                 while B.integs[1].t < 20
@@ -391,11 +406,18 @@ end
         ref = solve(EnsembleProblem(free; output_func = out), alg, EnsembleSerial(); kw...)
         @test all(x -> x[1] == [0, 10, 20], ref.u)
         same(a) = all(i -> a.u[i] == ref.u[i], 1:16)
-        # the default ensemble on a device batches (a debug record says so)
+        # The default ensemble on a device whose batches are fast
+        # (`_auto_batched_supported`) batches (a debug record says so). On another device it
+        # runs `EnsembleThreads()`, and the records below come from an explicit batch.
+        batches = CP._auto_batched_supported(backend)
+        default(e; k...) = batches ? solve(e, alg; k...) :
+            solve(e, alg, EnsembleBatched(); k...)
+        batches || @test CP._default_ensemble(EnsembleProblem(free), alg, backend, kw) isa
+            EnsembleThreads
         e = EnsembleProblem(free; output_func = out)
         rec = (:debug, r"EnsembleBatched: 16 replicas")
         dbg = Logging.Debug
-        auto = @test_logs rec min_level = dbg match_mode = :any solve(e, alg; kw...)
+        auto = @test_logs rec min_level = dbg match_mode = :any default(e; kw...)
         @test same(auto)
         @test same(solve(e, alg, EnsembleBatched(); kw...))
         @test same(solve(e, alg, EnsembleBatched(); kw..., batch_size = 8))
@@ -431,14 +453,15 @@ end
         )
         be = EnsembleProblem(big; output_func = out)
         rec2 = (:debug, r"EnsembleBatched: 2 replicas, one launch per \d+ MCS")
-        a = @test_logs rec2 min_level = dbg match_mode = :any solve(
-            be, alg; backend, trajectories = 2
+        a = @test_logs rec2 min_level = dbg match_mode = :any default(
+            be; backend, trajectories = 2
         )
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # 9216 blocks: rounds of 11 trajectories, one launch per phase, in several batches
-        # at once when Julia has the threads. The default batches from 16 trajectories.
+        # 9216 blocks: rounds of 11 trajectories (3 on CUDA), one launch per phase, in
+        # several batches at once when Julia has the threads. The default batches from 16
+        # trajectories.
         lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
             gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
@@ -448,17 +471,20 @@ end
             [remake(large; replica = UInt32(r)) for r in 1:15], alg; nosave..., whole = true
         )
         le = EnsembleProblem(large; output_func = out)
-        q = CP._batch_queues()
-        ns = join([length(CP._even_part(11, q, j)) for j in 1:q], " + ")
+        nr, q = CP._batch_plan(
+            33, 9216; queues = CP._batch_queues(), items = CP._batch_blocks_max(backend)
+        )
+        ns = join([length(CP._even_part(nr, q, j)) for j in 1:q], " + ")
         recl = (:debug, "EnsembleBatched: $ns replicas, one launch per checkerboard phase")
-        lx = @test_logs recl recl recl min_level = dbg match_mode = :any solve(
-            le, alg; nosave..., trajectories = 33
+        lx = @test_logs recl recl recl min_level = dbg match_mode = :any default(
+            le; nosave..., trajectories = 33
         )
         @test lx.u == solve(le, alg, EnsembleThreads(); nosave..., trajectories = 33).u
         # batches at once: a failure in one ends the others and reaches the caller
         lp = [remake(large; replica = UInt32(r)) for r in 1:6]
         Bs = CP._batch_builds(k -> (lp[k], (;)), 6, alg; queues = 3, nosave...)
-        @test [length(B.integs) for B in Bs] == [2, 2, 2]
+        n6 = first(CP._batch_plan(6, 9216; items = CP._batch_blocks_max(backend)))
+        @test [length(B.integs) for B in Bs] == fill(n6 ÷ 3, 3)       # 2 each on ROCm
         @test allunique(pointer(B.arena) for B in Bs)
         # three queues at any number of Julia threads: every trajectory is its solo run
         sols = CP._batch_solve!(Bs)

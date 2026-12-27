@@ -108,6 +108,15 @@
         ),
     ]
     R, N = 16, 40
+    # The most work items, at most `G`, of the compiled batched MCS kernel (fewer than `G`
+    # on CUDA, whose compiler gives each kernel its own registers); 0 and -1 stay
+    function lanes(probs, a, G)
+        G > 0 || return G
+        B = CP._batch_build(probs, a; backend, nosave..., group = 0)
+        ig = B.integs[1]
+        args = CP._batch_args(ig.cache, ig.p, ig.t, (1, 1), 1, B.m, B.kargs)
+        return min(G, CP._max_group(backend, B.mcs!, G, args))
+    end
     host(ig) = CP.Adapt.adapt(Array, current_state(ig))
     recount(u) = [count(==(c), Array(u.ownership)) for c in 1:length(u.cell.volume)]
     for (name, (prob, exact)) in cases
@@ -117,9 +126,10 @@
             name == "WortelAct (batched Act phase)" && @test B.phases
             foreach(_ -> CP._bstep!(B), 1:N)
             stepped(B) = @allocated CP._bstep!(B)
-            # a warm batched MCS allocates nothing (three more MCS on the batch only)
+            # a warm batched MCS allocates nothing of ours (three more MCS on the batch
+            # only)
             foreach(_ -> stepped(B), 1:2)
-            @test stepped(B) == 0
+            @test PottsDevices.launches_only(stepped(B))
             same = 0
             acc_b, acc_s = Float64[], Float64[]
             for (r, q) in enumerate(probs)
@@ -171,8 +181,9 @@
             ]
         end
         probs = [rep(prob, r) for r in 1:R]
-        B = CP._batch_build(probs, alg; backend, nosave..., group = G)
-        n == 48 || @test B.G == G
+        group = lanes(probs, alg, G)
+        B = CP._batch_build(probs, alg; backend, nosave..., group)
+        n == 48 || @test B.G == group && (G == 0) == (group == 0)
         foreach(_ -> CP._bstep!(B), 1:N)
         acc_b, acc_s = Float64[], Float64[]
         for (r, q) in enumerate(probs)
@@ -218,8 +229,10 @@
         )
         a3 = CheckerboardCPM(; region = 3)
         probs = [remake(rep(prob, r); p = [:α => 1.0 + 0.2r]) for r in 1:3]
-        B = CP._batch_build(probs, a3; backend, nosave..., group = G)
-        @test B.G == G && CP.nblocks(B.integs[1].cache.layout) == 784
+        group = lanes(probs, a3, G)
+        B = CP._batch_build(probs, a3; backend, nosave..., group)
+        @test B.G == group && (G == 0) == (group == 0)
+        @test CP.nblocks(B.integs[1].cache.layout) == 784
         foreach(_ -> CP._bstep!(B), 1:10)
         slots(c, j) = sort(tuple.(c.pair_cell[:, j], c.pair_count[:, j]))
         for (b, q) in zip(B.integs, probs)

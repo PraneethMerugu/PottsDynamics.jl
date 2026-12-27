@@ -266,20 +266,21 @@ end
     device" setup = [
     CP_convert_pipeline, CP_lifecycle_pipeline, CP_ensemble_lifecycle,
 ] tags = [:corepotts, :lifecycle, :convert, :gpu, :device, :gpu_only] begin
-    if CP_lifecycle_pipeline.PottsDevices.on_device()
+    PD = CP_lifecycle_pipeline.PottsDevices
+    if PD.on_device()
         include("shared/ensemble_lifecycle_cases.jl")
-        backend = CP_lifecycle_pipeline.PottsDevices.device_backend()
+        backend = PD.device_backend()
         lat = Lattice((36, 36))
         lc = CP_lifecycle_pipeline.pl_problem(
             Xoshiro(81), lat; n = 24, spare = 6, r = (0.03, 0.2, 0.05, 0.05), T = Float32
         )
         n, B = el_step_bytes(lc, backend)
-        @test n == 0 && length(el_lifecycle(B).ros.running) == 4
+        @test PD.launches_only(n) && length(el_lifecycle(B).ros.running) == 4
         cv = CP_convert_pipeline.cv_problem(
             Xoshiro(82), lat; n = 24, spare = 6, T = Float32
         )
         n, _ = el_step_bytes(cv, backend)
-        @test n == 0
+        @test PD.launches_only(n)
     else
         @test_skip "device (POTTS_GPU=metal|rocm)"
     end

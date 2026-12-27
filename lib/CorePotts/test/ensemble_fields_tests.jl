@@ -158,7 +158,7 @@ end
         @test all(same)
         stepped(B) = @allocated CP._bstep!(B)
         foreach(_ -> stepped(B), 1:3)
-        @test stepped(B) == 0
+        @test PottsDevices.launches_only(stepped(B))
     end
     @testset "trajectories that end early" begin
         probs = [first(chemo_problem((64, 60), r; float64_ok)) for r in 1:R]

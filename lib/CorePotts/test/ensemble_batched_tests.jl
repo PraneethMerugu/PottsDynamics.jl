@@ -99,6 +99,11 @@ end
         @test plan(33, 9216) == (11, 4) && plan(10, 16384) == (5, 4)
         @test plan(64, 32768) == (4, 4) && plan(5, 2^20) == (1, 1)
         @test CP._batch_plan(10, 16384) == (5, 1)
+        # the limits of a device with a smaller one (CUDA: 2^15 in both forms)
+        @test CP._batch_blocks_max(cpu) == (2^18, 2^17)
+        @test plan(64, 4096; items = (2^15, 2^15)) == (8, 4)
+        @test plan(64, 256; items = (2^15, 2^15)) == (64, 1)
+        @test plan(256, 256; items = (2^15, 2^15)) == (128, 1)
         # every round holds its limit, and the rounds differ by one trajectory at most
         for blocks in (300, 1024, 1100, 9216, 16384), R in 1:130
             left, sizes = R, Int[]

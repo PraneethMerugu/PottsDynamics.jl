@@ -44,6 +44,12 @@ const pgpu = lowercase(get(ENV, "POTTS_GPU", ""))
 if pgpu == "metal"
     using Metal: Metal
     const PDEV = Metal.MetalBackend()
+elseif pgpu == "cuda"
+    using CUDA: CUDA
+    isdefined(Main, :CUDANoFMA) || Base.include(
+        Main, joinpath(@__DIR__, "..", "..", "..", "test", "shared", "cuda_no_fma.jl")
+    )
+    const PDEV = CUDA.CUDABackend()
 else
     using AMDGPU: AMDGPU
     const PDEV = AMDGPU.ROCBackend()
@@ -920,7 +926,7 @@ end
     :latticepde, :device, :gpu_only,
 ] begin
     using .LP_device: fd, kron
-    pgpu == "rocm"&&@testset "Dual results on $pgpu equal the host's" begin
+    pgpu in ("rocm", "cuda")&&@testset "Dual results on $pgpu equal the host's" begin
         @parameters kd = 0.7 Dd = 0.3 gd = 0.4
         @variables da(..) db(..)
         dae, dbe = da(t, x, y), db(t, x, y)

@@ -1,14 +1,15 @@
 # Which device backend the environment requests (D-157), without loading any GPU package:
-# `POTTS_GPU` = "" | "metal" | "rocm". The one resolution rule, used by `devices.jl` (which
-# then loads the package) and by the test runner (test/runner/PottsTestRunner.jl, which
-# must not load one). Also the rule of the device IR scan (device_ir_scan.jl) for a filtered
-# run, here so that the runner's tests check it without a device.
+# `POTTS_GPU` = "" | "metal" | "rocm" | "cuda". The one resolution rule, used by
+# `devices.jl` (which then loads the package) and by the test runner
+# (test/runner/PottsTestRunner.jl, which must not load one). Also the rule of the device IR
+# scan (device_ir_scan.jl) for a filtered run, here so that the runner's tests check it
+# without a device.
 module PottsDeviceSelect
 
 function requested(env = ENV)
     gpu = lowercase(strip(get(env, "POTTS_GPU", "")))
-    gpu in ("", "metal", "rocm") ||
-        error("POTTS_GPU must be \"\", \"metal\" or \"rocm\"; got \"$gpu\"")
+    gpu in ("", "metal", "rocm", "cuda") ||
+        error("POTTS_GPU must be \"\", \"metal\", \"rocm\" or \"cuda\"; got \"$gpu\"")
     return gpu
 end
 

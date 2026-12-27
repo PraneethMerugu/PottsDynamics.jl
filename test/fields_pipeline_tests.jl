@@ -14,7 +14,7 @@
 ] tags = [
     :potts, :fields, :device,
 ] begin
-    if PottsDevices.on_device()&&PottsDevices.device_name() == "rocm"
+    if PottsDevices.on_device()&&PottsDevices.device_name() in ("rocm", "cuda")
         @testset "F2 guard (ROCm): the hard set on the device matches the CPU" begin
             backend = PottsDevices.device_backend()
             # a one-site frozen border (cell 1) and two endothelial cells

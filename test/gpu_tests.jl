@@ -1,6 +1,6 @@
-# Symbolic models on the device (POTTS_GPU = metal | rocm; test/shared/devices.jl, D-157):
-# generated code with T = Float32 runs on the device with exact trackers and CPU-equivalent
-# statistics (D-029).
+# Symbolic models on the device (POTTS_GPU = metal | rocm | cuda; test/shared/devices.jl,
+# D-157): generated code with T = Float32 runs on the device with exact trackers and
+# CPU-equivalent statistics (D-029).
 
 @testitem "symbolic models on the device" setup = [
     GpuSetup, PortsSetup, SymbolicSetup, AdaptiveSetup,

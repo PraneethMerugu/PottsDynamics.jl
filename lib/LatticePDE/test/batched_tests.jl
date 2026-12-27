@@ -159,6 +159,9 @@ end
     dev = if pgpu == "metal"
         using Metal: Metal
         Metal.MetalBackend()
+    elseif pgpu == "cuda"
+        using CUDA: CUDA
+        CUDA.CUDABackend()
     else
         using AMDGPU: AMDGPU
         AMDGPU.ROCBackend()

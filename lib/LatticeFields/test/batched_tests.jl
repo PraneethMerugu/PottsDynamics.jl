@@ -211,7 +211,8 @@ end
         b, _, hold = case_batch(c, :device, DEV, R)
         LFP.compile!(DEV, b)
         foreach(w -> stepped(b, (0.1w, w)), 1:5)
-        @test stepped(b, (0.6, 6)) == 0
+        # CUDA.jl allocates 80 bytes and more in each launch with a `CuArray` argument
+        @test stepped(b, (0.6, 6)) <= (gpu == "cuda" ? 4096 : 0)
         KA.synchronize(DEV)
     end
 end

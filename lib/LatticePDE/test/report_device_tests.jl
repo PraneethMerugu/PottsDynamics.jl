@@ -25,6 +25,9 @@ if !@isdefined(PDEV)
     if lowercase(get(ENV, "POTTS_GPU", "")) == "metal"
         using Metal: Metal
         const PDEV = Metal.MetalBackend()
+    elseif lowercase(get(ENV, "POTTS_GPU", "")) == "cuda"
+        using CUDA: CUDA
+        const PDEV = CUDA.CUDABackend()
     else
         using AMDGPU: AMDGPU
         const PDEV = AMDGPU.ROCBackend()
