@@ -113,8 +113,9 @@ _arena_supported(backend) = false
     _auto_batched_supported(backend) -> Bool
 
 Whether `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm may batch on
-`backend`: the device extensions whose batches are tested say so (ROCm). A backend with an
-arena but no tested batch (Metal, CUDA) batches only with an explicit `EnsembleBatched()`.
+`backend`: the device extensions whose batches are tested and fast at the replica counts of
+`_auto_replicas` say so (ROCm). Another backend with an arena batches only with an explicit
+`EnsembleBatched()`: Metal is untested, and on CUDA small batches are slow.
 """
 _auto_batched_supported(backend) = false
 
@@ -141,6 +142,16 @@ const BATCH_QUEUES = 4
 const BATCH_REPLICA_MAX = 512
 const BATCH_GROUP_ITEMS_MAX = 2^18
 const BATCH_PHASE_ITEMS_MAX = 2^17
+"""
+    _batch_blocks_max(backend) -> (group, phase)
+
+The most blocks × replicas that `backend` runs at once, with one workgroup per replica and
+with one launch per phase: `BATCH_GROUP_ITEMS_MAX` and `BATCH_PHASE_ITEMS_MAX`, measured on
+ROCm. A device extension with other measurements adds a method (CUDA). The limit does not
+follow the number of compute units: an L4 has 58 and a limit four times lower than a
+gfx1151, which has 40.
+"""
+_batch_blocks_max(backend) = (BATCH_GROUP_ITEMS_MAX, BATCH_PHASE_ITEMS_MAX)
 # When `solve` batches by itself: with at least 2 replicas of a lattice that runs in one
 # workgroup, and with at least `BATCH_AUTO_REPLICAS` of a larger one, up to the largest
 # lattice of which a replica per queue fits the limit above. A model with a heavy phase or a
@@ -156,26 +167,26 @@ const BATCH_LAUNCH_SITES = 2^22
 
 """
     _batch_plan(R, blocks; serial = false, cells = 0, S = 0, free = nothing, cap = 0,
-                queues = 1) -> (n, q)
+                queues = 1, items = _batch_blocks_max(CPU())) -> (n, q)
 
 How the next batches run `R` trajectories of `blocks` blocks: the next `n` of them at once,
 in `q` batches of a queue each. The rounds that `R` needs have equal sizes, up to one
 trajectory. A round holds:
-- at most `BATCH_GROUP_ITEMS_MAX` blocks with one workgroup per replica, on one queue, or
-  `BATCH_PHASE_ITEMS_MAX` with one launch per phase (a larger lattice, or a model with the
-  `serial` pass); a larger lattice uses at most `queues` queues;
+- at most `items[1]` blocks with one workgroup per replica, on one queue, or `items[2]` with
+  one launch per phase (a larger lattice, or a model with the `serial` pass), the limits of
+  the device (`_batch_blocks_max`); a larger lattice uses at most `queues` queues;
 - at most `BATCH_REPLICA_MAX` replicas, and `cap` when it is positive;
 - at most half of the `free` device memory (when it is known) in records of `S` bytes;
 - at most `typemax(Int32)` blocks and `cells`: a launch counts its work items in 32 bits.
 """
 function _batch_plan(
         R::Int, blocks::Int; serial::Bool = false, cells::Int = 0, S::Int = 0,
-        free = nothing, cap::Int = 0, queues::Int = 1
+        free = nothing, cap::Int = 0, queues::Int = 1,
+        items::NTuple{2, Int} = (BATCH_GROUP_ITEMS_MAX, BATCH_PHASE_ITEMS_MAX)
     )
     group = blocks <= BATCH_GROUP_MAX && !serial
-    items = group ? BATCH_GROUP_ITEMS_MAX : BATCH_PHASE_ITEMS_MAX
     launch = fld(typemax(Int32), max(blocks, cells))
-    most = min(BATCH_REPLICA_MAX, fld(items, blocks), launch)
+    most = min(BATCH_REPLICA_MAX, fld(items[group ? 1 : 2], blocks), launch)
     cap > 0 && (most = min(most, cap))
     free === nothing || (most = min(most, fld(Int(free) ÷ 2, max(S, 1))))
     n = cld(R, cld(R, max(most, 1)))
@@ -307,7 +318,7 @@ run at once, each on its own device queue in a Julia task. Start Julia with at l
 `$(BATCH_QUEUES)` threads for them.
 
 A batch needs:
-- a device backend with batch support (ROCm; Metal and CUDA untested);
+- a device backend with batch support (ROCm and CUDA; Metal untested);
 - no `callback` and no phase that runs on the host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
   parameter values, not the capacity or the parameter types.
@@ -320,9 +331,9 @@ A phase without a batched form runs once per trajectory, one after another. Such
 run slower in a batch than with `EnsembleThreads()`.
 
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
-the whole MCS order batches, on ROCm (Metal and CUDA are untested and need an explicit
-`EnsembleBatched()`), without a callback, and within these limits (the lattice sizes are
-those of the default `region` and `parts`):
+the whole MCS order batches, on ROCm (Metal is untested and small batches are slow on CUDA,
+so both need an explicit `EnsembleBatched()`), without a callback, and
+within these limits (the lattice sizes are those of the default `region` and `parts`):
 - at least 2 trajectories of at most `$(BATCH_GROUP_MAX)` blocks (256²), or
   `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
 - with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least
@@ -671,7 +682,8 @@ function _batch_builds(
     free = _device_free_memory(backend)
     serial = _serial_pass(sizing.cache.serial, sizing.cache.args.f)
     n, q = _batch_plan(
-        R, nb; serial, cells = ncells(sizing.state), S, free, cap, queues
+        R, nb; serial, cells = ncells(sizing.state), S, free, cap, queues,
+        items = _batch_blocks_max(backend)
     )
     parts = [_even_part(n, q, j) for j in 1:q]
     runs = map(parts) do part

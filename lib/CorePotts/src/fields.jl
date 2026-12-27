@@ -170,7 +170,7 @@ end
 The front end's record of a field runtime's binding (`Problems.GroupRuntime`'s `host`): the
 parameter object and the state arrays the launches were bound from, and the parameter and
 table values they depend on. The runtime is bound again when the parameters or the state
-arrays change.
+arrays change, and in a deep copy on a device (`copied`).
 """
 mutable struct FieldBinding{P, A}
     p::P
@@ -178,6 +178,18 @@ mutable struct FieldBinding{P, A}
     # the parameter and table values the launches were bound with
     pvals::Vector{Any}
     tvals::Vector{Any}
+    copied::Bool
+end
+FieldBinding(p, arrays, pvals, tvals) = FieldBinding(p, arrays, pvals, tvals, false)
+# A deep copy's launches hold device pointers to the original's arrays. The identity check
+# alone does not find that: CUDA copies a shared array once, so the copy's record and the
+# copy's state hold the same new array (AMDGPU copies it at each reference). The host's
+# launches hold the arrays themselves, so a host copy keeps its binding.
+function Base.deepcopy_internal(b::FieldBinding, d::IdDict)
+    haskey(d, b) && return d[b]
+    y = invoke(Base.deepcopy_internal, Tuple{Any, IdDict}, b, d)
+    y.copied = any(t -> any(a -> a isa AbstractArray && _ondevice(a), t), y.arrays)
+    return y
 end
 
 # The run-context entry of a field phase: the runtime behind an untyped reference, so the
@@ -190,6 +202,8 @@ FieldHandle(rt) = FieldHandle{typeof(rt)}(Ref{Any}(rt))
 _runtime(h::FieldHandle{R}) where {R} = h.ref[]::R
 Adapt.adapt_structure(to, ::FieldHandle) = nothing
 
+# whether the launches of the binding `b` hold the state arrays `now`
+@inline _same_arrays(b::FieldBinding, now) = !b.copied && b.arrays === now
 _arrays(arrays::Tuple, st) = map(_PhaseArrays(st), arrays)
 # a phase's (array, partner) parts of state `st` (every MCS): a functor, not a per-call
 # closure
@@ -573,7 +587,7 @@ end
 function _rebind!(rt::Problems.GroupRuntime, ph::FieldPhase, st, p, backend)
     _await!(rt)
     b = rt.host
-    same_arrays = b.arrays === _arrays(ph.arrays, st)
+    same_arrays = _same_arrays(b, _arrays(ph.arrays, st))
     same_tables = _same_tables(ph, b, p)
     if same_arrays && same_tables && _same_params(ph, b, p)
         b.p = p
@@ -647,7 +661,7 @@ function (ph::FieldPhase{K})(
     rt.pending === nothing || Base.invokelatest(_await!, rt)
     # the rebinding is cold host work (the substep bound, new launches): called past an
     # inference barrier, so the warm path compiles without it
-    (rt.host.p === p && rt.host.arrays === _arrays(ph.arrays, st)) ||
+    (rt.host.p === p && _same_arrays(rt.host, _arrays(ph.arrays, st))) ||
         Base.invokelatest(_rebind!, rt, ph, st, p, backend)
     # the at-init clamp: one substep of length zero from the step's launches
     n = ph.init ? 1 : rt.n

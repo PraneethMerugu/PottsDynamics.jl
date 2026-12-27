@@ -1043,10 +1043,11 @@ end
     _scan_lanes(backend, tile) -> Int
 
 The work items per workgroup of the allocation scan (and the bound of the site walk's) for
-a tile of `tile` words: one per word on a device; exactly `_min_lanes` (2) on
-KernelAbstractions' CPU backend, whatever the tile and the thread count. Two lanes avoid
-PoCL's one-item barrier bug (`_min_lanes`) and keep the site walk's float sums repeatable
-(site_walk.jl, "Accumulation"); wider CPU workgroups are left for later.
+a tile of `tile` words: one per word on a device (at most 256 on CUDA, its extension's
+method); exactly `_min_lanes` (2) on KernelAbstractions' CPU backend, whatever the tile and
+the thread count. Two lanes avoid PoCL's one-item barrier bug (`_min_lanes`) and keep the
+site walk's float sums repeatable (site_walk.jl, "Accumulation"); wider CPU workgroups are
+left for later.
 """
 _scan_lanes(backend, tile) = _lanes_at_least(backend, tile)
 _scan_lanes(b::CPU, tile) = _min_lanes(b)

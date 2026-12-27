@@ -1,5 +1,5 @@
 # The kernel-argument budget of CUDA (4 KiB), which bounds kernel fusion, and the replica
-# slice of a batch. Not verified on a device: written without an NVIDIA GPU.
+# slice of a batch. Tested on an NVIDIA L4 (2026-12-26), not in CI.
 module LatticeFieldsCUDAExt
 
 using CUDA: CUDABackend, CuDeviceArray
