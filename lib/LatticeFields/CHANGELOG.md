@@ -27,9 +27,14 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   on a device (#350).
 - `LatticeFieldsMakieExt`, a package extension with the plot `fieldplot`. It loads with a Makie
   backend and replaces the field plots of the package `MakiePotts` (#352).
+- `Exec.launch_limit`, the most work items of a launch along one axis on a backend
+  (experimental) (#378).
 
 ### Fixed
 
 - The CUDA extension sets a limit for the size of a launch's kernel arguments (#284).
+- An implicit solver on 2³¹ − 1 sites or more is an `ArgumentError`. Batched Cartesian fields use
+  64-bit site indices where the lattice needs them, and every field kernel does from 2³¹ − 255
+  values (sites × components) (#378).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/LatticeFields-v0.1.0

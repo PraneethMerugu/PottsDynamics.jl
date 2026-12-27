@@ -4850,6 +4850,8 @@ Amended by PR #362 (`5b0135c64`, 2026-12-25): pueue and its lanes, `item.sh`, `g
 
 Amended by D-342 (2026-11-27): Int64 values work on Metal; only 64-bit atomic adds are missing, which `_atomic64` names. Every lifecycle stage uses the paired 32-bit form there.
 
+Amended by D-417 (2026-12-27): folds over sites, batched Cartesian fields and host counts take the same width. The limits that stay have clear errors.
+
 - **Gap.** Three structures stored site indices or site counts as `Int32`:
   - the boundary-site sweep's list and positions (`BoundaryCache.list`/`pos`);
   - a frozen mask's mobile-site list (`MaskMobility.sites`), from which `SequentialCPM` draws its targets;
@@ -7953,3 +7955,22 @@ Amended by D-414: `compat-1.12.yml` resolves the Project files directly and star
 - **Pending.** Metal on a device. The merged branch on an NVIDIA T4, an A100 and the L4 again. A CUDA default rule of its own (replica counts and lattice sizes) before `_auto_batched_supported(::CUDABackend)`. CUDA in CI.
 
 Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its remainder as `a - q * b`. With a `urem` beside the `udiv`, LLVM freezes the whole launch argument, and each work item of a CUDA phase kernel keeps a copy of it on its stack. Compiled for `sm_89` on the host, the stack of the Graner–Glazier phase kernels falls from 536 bytes (solo) and 600 bytes (batched) to 0. No draw changes. The time on CUDA is not measured. On ROCm (gfx1151), 58 sweep kernels of the 14 gate cases and Zajac 384² have the same registers and spills as `main` and 0 to 4 instructions fewer, the selected device tests (batches, GG, Zajac) pass, and the paired A/B of all 14 cases passes with no measurable gain or loss. A CorePotts host test checks the IR. Details: `CUDA_L4_RESULTS.md`, "The cause of the phase kernels' stack".
+
+## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
+
+- **Gap.** D-253 widened the site lists and counters. These places still held a site index or a count of sites in 32 bits:
+  - folds that pick a site (`argmax`, `only`), folds that count sites, and cluster volumes: they wrapped silently from 2³¹ sites;
+  - the site division of batched Cartesian fields (`_replica_site`);
+  - reducing field kernels on 2³¹ − 255 to 2³¹ − 1 sites, whose last block numbers items past the last site;
+  - the free-site count of a Newton test (`UInt32`).
+- **Rule.** The width follows the lattice through `site_index_type(nsite)`. Generated code reads it from `CorePotts.site_int(ctx)`: `site_width_ctx(nsite)` adds one type-level marker to the context of a wide lattice, and nothing to that of a smaller one. The model slot of a hoisted fold takes the same type. Every field kernel takes `Int64` from 2³¹ − 255 sites × components, one 256-item block below 2³¹, because the last block of a reducing kernel numbers items past the last site.
+- **Refusals (`ArgumentError`).**
+  - An implicit field solver on 2³¹ − 1 sites or more, and a Newton test that counts more than 2³² − 1 values.
+  - A launch with one work item per site above 2³² − 1024 sites on ROCm, at `init`. `Exec.launch_limit(backend)` (experimental) holds the limit. AMDGPU passes the global size of an axis in 32 bits, and KernelAbstractions pads it to whole workgroups of at most 1024 items. A batch past the limit is refused with `BatchRefusal`.
+  - A cell or cluster of more than 2³¹ − 1 sites in a host count, also when its pieces are counted.
+- **Smaller lattices.** They keep `Int32`. The CPU LLVM IR of the `WideFolds` phases equals that of `114bf15a5` after normalization, in `Float32` and `Float64`, and the 10 models of `tools/fingerprint_compare.jl` keep their fingerprints. On ROCm, the kernels of three batched explicit fields (Cartesian bodies in 2D and 3D, and a linear 3D body) are the same instruction by instruction as at `114bf15a5`, with the same registers and no spills. The fingerprint of a model with a fold that picks or counts sites changes, so its old checkpoints do not load.
+- **Tested.** Index arithmetic to 2048³ sites, with sparse arrays and a mock 32-bit backend. On ROCm, the small-folds device items pass at both widths (`Int64` forced on a 16² lattice), the batched fields equal their solo runs bit for bit, and a launch of 65535 × 65537 items is refused. No run of 1024³ sites or more was made, on any backend, so no launch near the ROCm limit was made either. CUDA and Metal were not run.
+- **Not covered.**
+  - The growth of a cell past 2³¹ − 1 sites during a run is not checked.
+  - A site index stored in a variable takes the type of the variable: `Float32` is exact only to 2²⁴.
+  - Surface and contact counts of a cell stay `Int32`.

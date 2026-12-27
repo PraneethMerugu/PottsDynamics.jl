@@ -106,5 +106,8 @@ least one minor release. Names marked experimental are exempt.
 - The build-time refusals of `@on_copy` also check the index of a write (#281).
 - `@on_copy` writes a site variable that is read only beside a lag, as in `w * lag(s, 2)`.
   Before, the write was missing (#351).
+- A fold that picks or counts sites (`argmax`, `only`, `count`) no longer wraps on a lattice of
+  2³¹ sites or more. A checkpoint of a model with such a fold, saved before this change, does
+  not load (#378).
 
 [0.5.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/v0.5.0

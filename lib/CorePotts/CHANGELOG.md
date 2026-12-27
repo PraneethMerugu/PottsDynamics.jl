@@ -70,5 +70,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `init` refuses a state whose contact pair store does not match its cells (#209).
 - On CUDA, a `deepcopy` of an integrator with a field no longer writes into the original's
   field (#350).
+- `init` refuses a site update, or another phase with one work item per site, above 2³² − 1024
+  sites on an AMD GPU. A cell or cluster of more than 2³¹ − 1 sites in the initial state is an
+  `ArgumentError` (#378).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0
