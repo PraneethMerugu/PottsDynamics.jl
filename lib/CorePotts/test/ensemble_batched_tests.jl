@@ -1,6 +1,7 @@
 # Batched device ensembles (`EnsembleBatched`) on the host: the arena layout and the
-# replica slice, the refusals that name `EnsembleThreads()`, and the default ensemble's
-# choice. The device runs are in gpu_ensemble_tests.jl.
+# replica slice, the refusals that name `EnsembleThreads()`, the default ensemble's choice,
+# and the batched kernels on PoCL against solo runs. The device runs are in
+# gpu_ensemble_tests.jl.
 
 @testsetup module CP_batched
 using Test, CorePotts, StaticArrays
@@ -20,6 +21,53 @@ CorePotts._arena_supported(::BatchDevice) = true
 CorePotts._auto_batched_supported(::BatchDevice) = true
 struct UntestedDevice <: KernelAbstractions.Backend end
 CorePotts._arena_supported(::UntestedDevice) = true
+# a backend with two devices, the chosen one kept per task as the GPU packages keep it
+struct TwoDevices <: KernelAbstractions.Backend end
+KernelAbstractions.ndevices(::TwoDevices) = 2
+KernelAbstractions.device(::TwoDevices) = get(task_local_storage(), :two_devices, 1)
+function KernelAbstractions.device!(::TwoDevices, id::Int)
+    task_local_storage(:two_devices, id)
+    return nothing
+end
+# A batch on the CPU, which `solve` refuses: an arena in host memory whose records are
+# plain `Array`s (`unsafe_wrap`; the batch keeps the memory alive), so their kernel form is
+# PoCL's device array, moved by a byte offset as the device extensions move theirs.
+struct HostArena
+    bytes::Vector{UInt8}
+end
+function CorePotts._arena_slice_array(
+        a::HostArena, ::Type{T}, dims::Dims, off::Int
+    ) where {T}
+    return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
+end
+const CLArray = KernelAbstractions.POCL.CLDeviceArray
+@inline function CorePotts.Exec.replica_array(
+        a::CLArray{T, N, A}, off::Int
+    ) where {T, N, A}
+    return CLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
+end
+# the host executor runs the batched phases on the `Array`s themselves
+@inline function CorePotts.Exec.replica_array(a::Array, off::Int)
+    return off == 0 ? a : unsafe_wrap(Array, pointer(a) + off, size(a))
+end
+# `kw`: the launch and the observables of `_batch_check`; `run`: more keywords of `init`.
+# A `solve` keyword that a problem holds itself wins over the saves that are off here.
+function host_batch(probs, alg; run = (;), kw...)
+    cpu = KernelAbstractions.CPU()
+    nosave = (; save_start = false, save_everystep = false, save_end = false, run...)
+    plan = CorePotts._ArenaAlloc(nothing, 0, 0)
+    CorePotts._arena_init(first(probs), alg, plan; nosave..., _rng_seeds = false)
+    S = CorePotts._arena_record(plan)
+    arena = HostArena(zeros(UInt8, S * length(probs)))
+    integs = [
+        CorePotts._arena_init(
+            q, alg, CorePotts._ArenaAlloc(arena, (r - 1) * S, S);
+            Base.structdiff(nosave, NamedTuple(q.kwargs))...
+        )
+            for (r, q) in enumerate(probs)
+    ]
+    return CorePotts._batch_check(integs, arena, S, cpu; kw...)
+end
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
 function stub_field_phase()
     return CorePotts.FieldPhase{
@@ -41,12 +89,37 @@ end
         @test CP._arena_align(Float32) == 256 && CP._arena_align(Int64) == 256
         @test CP._arena_align(Twelve) == 768
         @test CP._esize(Twelve) == 12 && CP._esize(Float64) == 8
-        # the replicas of one batch: the cap, else BATCH_REPLICA_MAX, and half the free
-        # device memory when it is known; at least one
-        @test CP._batch_replica_max(nothing, 1000, 0) == CP.BATCH_REPLICA_MAX
-        @test CP._batch_replica_max(10_000, 1000, 0) == 5
-        @test CP._batch_replica_max(10_000, 1000, 3) == 3
-        @test CP._batch_replica_max(100, 1000, 0) == 1
+        # the rounds of an ensemble: `(n, q)`, n trajectories at once in q batches
+        plan(R, blocks; kw...) = CP._batch_plan(R, blocks; queues = 4, kw...)
+        # one workgroup per replica, on one queue: at most 512 replicas or 2^18 blocks
+        @test plan(64, 256) == (64, 1) && plan(600, 256) == (300, 1)
+        @test plan(256, 1024) == (256, 1) && plan(257, 1024) == (129, 1)
+        # one launch per phase: at most 2^17 blocks at once, on four queues, in equal rounds
+        @test plan(4, 1025) == (4, 4) && plan(3, 4096) == (3, 3)
+        @test plan(33, 9216) == (11, 4) && plan(10, 16384) == (5, 4)
+        @test plan(64, 32768) == (4, 4) && plan(5, 2^20) == (1, 1)
+        @test CP._batch_plan(10, 16384) == (5, 1)
+        # every round holds its limit, and the rounds differ by one trajectory at most
+        for blocks in (300, 1024, 1100, 9216, 16384), R in 1:130
+            left, sizes = R, Int[]
+            while left > 0
+                n, q = plan(left, blocks)
+                push!(sizes, n)
+                left -= n
+                @test 1 <= q <= n
+                @test n * blocks <= (blocks <= 1024 ? 2^18 : 2^17)
+                parts = [length(CP._even_part(n, q, j)) for j in 1:q]
+                @test sum(parts) == n && maximum(parts) - minimum(parts) <= 1
+            end
+            @test sum(sizes) == R && maximum(sizes) - minimum(sizes) <= 1
+        end
+        # the serial pass launches per phase on any lattice
+        @test plan(200, 1024; serial = true) == (100, 1)
+        # half the free device memory, the private cap, 32-bit work items; at least one
+        @test plan(10, 100; S = 1000, free = 10_000) == (5, 1)
+        @test plan(10, 100; S = 1000, free = 100) == (1, 1)
+        @test plan(16, 100; cap = 5) == (4, 1)
+        @test plan(200, 100; cells = 2^24) == (100, 1)
         @test CP._device_free_memory(cpu) === nothing
         @test !CP._arena_supported(cpu)
         # the sizing run: plain arrays, the record's offsets aligned per element type
@@ -83,12 +156,9 @@ end
         @test_throws CP._BatchIneligible CP._arena_zeros!(
             CP._ArenaAlloc(nothing, 0, 0), cpu, Union{Int32, Nothing}, (4,)
         )
-        # the slice markers: the solo marker is the identity, the arena's offset is (r-1)·S
-        st = (; a = [1, 2], b = (; c = 3))
-        @test CP._rs(st, 5, CP._NoSlice()) === st
+        # replica r's offset is (r - 1)·S
         @test CP._roff(3, CP._ArenaSlice(S)) == 2S
-        key = CP.RNGKey(1, 2, 3)
-        @test CP._rk(nothing, key, 5) === key && CP._rp(nothing, 1.5, 5) === 1.5
+        @test CP._rp(nothing, 1.5, 5) === 1.5 && CP._rp([1.0, 2.0], 1.5, 2) === 2.0
         # a non-device leaf passes through the arena slice unchanged
         @test CP._rs((; s = SVector(1, 2), n = 3), 2, CP._ArenaSlice(S)) ===
             (; s = SVector(1, 2), n = 3)
@@ -141,7 +211,8 @@ end
         @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS
-        # order does not batch whole (a host phase, a field phase, a lifecycle); else
+        # order does not batch whole (a host phase, an implicit field phase), and for fewer
+        # than 16 trajectories of a model with a lifecycle or another heavy phase; else
         # batched, `auto`, with the fallback
         cb_alg = CheckerboardCPM()
         def(alg, backend, kw) = CP._default_ensemble(ens, alg, backend, kw)
@@ -158,8 +229,8 @@ end
         model(; kw...) = remake(
             prob; f = CPMFunction(gg_delta_H; temperature = gg_temperature, kw...)
         )
-        ddef(q) = CP._default_ensemble(
-            EnsembleProblem(q), cb_alg, BatchDevice(), (; trajectories = 4)
+        ddef(q, R = 4) = CP._default_ensemble(
+            EnsembleProblem(q), cb_alg, BatchDevice(), (; trajectories = R)
         )
         field = Phases(; after_mcs = (stub_field_phase(),))
         @test CP._batch_phase_refusal(field) === nothing      # explicit: permissive
@@ -168,15 +239,441 @@ end
         for (name, q) in (
                 "host phase" => model(; phases = Phases(; after_mcs = (host,))),
                 "field phase" => model(; phases = field),
-                "lifecycle" => model(; lifecycle = lc),
             )
             @testset "$name" begin
                 @test CP._auto_order_refusal(q.f) !== nothing
-                @test ddef(q) isa EnsembleThreads
+                @test ddef(q) isa EnsembleThreads && ddef(q, 64) isa EnsembleThreads
             end
         end
         @test occursin("FieldPhase", CP._auto_order_refusal(model(; phases = field).f))
-        @test occursin("lifecycle", CP._auto_order_refusal(model(; lifecycle = lc).f))
         @test ddef(model(; phases = batched)) isa EnsembleBatched
+        # the limits of the default: a heavy phase or a lifecycle needs 16 trajectories and
+        # at most 1024 blocks
+        count_cells = CP.CellReduce((:cell, :k), (st, p, ctx, key, mcs, i) -> 1)
+        passes = Repeat(2, ((count_cells,), SweepPhase()))
+        heavy = Phases(; mcs = (passes, LifecyclePhase()))
+        for q in (model(; lifecycle = lc), model(; phases = heavy))
+            @test CP._auto_order_refusal(q.f) === nothing
+            @test ddef(q, 15) isa EnsembleThreads && ddef(q, 16) isa EnsembleBatched
+            @test CP._auto_replicas(q.f, 1024) == 16
+            @test CP._auto_replicas(q.f, 1025) == typemax(Int)
+        end
+        fewest(blocks) = CP._auto_replicas(model(; phases = batched).f, blocks)
+        @test fewest(1024) == 2 && fewest(1025) == fewest(32768) == 16
+        @test fewest(32769) == typemax(Int)
+        # two phases that both run: the kind that batches less, the higher cost
+        t = CP._order_trait(batched.mcs, lc)
+        @test t.kind === :batched && t.cost == 2 && t.polls
+        t = CP._order_trait((Repeat(2, ((site, host), SweepPhase())),), nothing)
+        @test t.kind === :refuse && t.name === :HostPhase
+    end
+end
+
+# The batch's launches on PoCL against solo runs: one launch per phase, one launch per MCS
+# with every block in the workgroup or strided over it, and several MCS in one launch. As
+# for the fused MCS (checkerboard_passes_tests.jl): on one Julia thread every model equals
+# its solo runs bitwise when a workgroup runs its blocks in order (all of them but the
+# strided one, whose order differs); otherwise only the models whose copies read nothing
+# that another work item writes (no volume term), and the others by their invariants.
+@testitem "EnsembleBatched: every launch form equals solo runs" setup = [
+    CP_batched,
+] tags = [:corepotts, :sciml] begin
+    @testset "EnsembleBatched: every launch form equals solo runs" begin
+        CP = CorePotts
+        ordered = Threads.nthreads() == 1
+        d = (60, 60)
+        lat = Lattice(d)
+        σ, kinds = blocks(d, 5)
+        n = length(kinds)
+        gg = CPMFunction(gg_delta_H; temperature = gg_temperature)
+        mm = CPMFunction(gg_delta_H; temperature = gg_temperature, commit! = gg_commit!)
+        u0 = initial_state(σ, kinds)
+        um = initial_state(σ, kinds; cell = CP.init_moments(σ, lat, n))
+        free = merge(gg_params(), (; λ = 0.0))
+        fz = falses(d)
+        fz[1:6, :] .= σ[1:6, :] .== 0
+        temps(r) = merge(free, (; T = 5.0 * r))
+        recount(u) = [count(==(c), u.ownership) for c in 1:n]
+        # (name, function, state, parameters of replica r, mask, bitwise in any order)
+        models = (
+            ("no volume term", gg, u0, r -> free, nothing, true),
+            ("parameters per replica", gg, u0, temps, nothing, true),
+            ("a frozen mask", gg, u0, r -> free, fz, true),
+            ("Graner–Glazier", gg, u0, r -> gg_params(), nothing, false),
+            ("moments re-centered", mm, um, r -> gg_params(), nothing, false),
+        )
+        alg = CheckerboardCPM()
+        # 49 blocks: per phase, in one workgroup, strided over one of 16
+        for (name, f, u, p, frozen, free_order) in models, G in (0, 64, 16)
+            R, N = 5, 8
+            prob = PottsProblem(f, u, lat, (0, N), p(1); seed = 3, frozen)
+            probs = [
+                remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R
+            ]
+            solos = map(probs) do q
+                s = init(q, alg; save_start = false, save_everystep = false)
+                foreach(_ -> step!(s), 1:N)
+                s
+            end
+            # taken before any read of `stats`, which folds the counters and zeroes them
+            counts = [copy(s.cache.cnt) for s in solos]
+            for K in (G == 0 ? (1,) : (1, 3, 8))
+                @testset "$name, workgroup $G, $K MCS per launch" begin
+                    B = host_batch(probs, alg; group = G, fuse = K)
+                    c = B.integs[1].cache
+                    @test CP.nblocks(c.layout) == 49 && B.G == G
+                    @test (B.kargs.ps === nothing) == (name != "parameters per replica")
+                    rec = CP._recenters(c.args.st.cell, c.args.ctx)
+                    @test rec == (name == "moments re-centered")
+                    launches = 0
+                    while B.integs[1].t < N
+                        k = CP._fuse_count(B)
+                        @test k == min(K, N - B.integs[1].t)
+                        CP._bstep!(B, k)
+                        launches += G == 0 ? length(c.order) + rec : 1
+                    end
+                    for (b, s, cnt) in zip(B.integs, solos, counts)
+                        own = copy(b.cache.cnt)
+                        @test sum(own) > 0
+                        @test b.cache.status == [0]
+                        @test b.t == N && b.stats.launches == launches
+                        @test b.stats.committed == sum(own)
+                        @test b.stats.mcs == s.stats.mcs
+                        @test b.stats.attempts == s.stats.attempts
+                        @test b.state.cell.volume == recount(b.state)
+                        (free_order || (ordered && G != 16)) || continue
+                        @test b.state.ownership == s.state.ownership
+                        @test own == cnt
+                        for k in keys(b.state.cell)
+                            @test getfield(b.state.cell, k) == getfield(s.state.cell, k)
+                        end
+                    end
+                    @test allunique([b.state.ownership for b in B.integs])
+                end
+            end
+        end
+    end
+end
+
+@testitem "EnsembleBatched: batched phases, saves and early ends" setup = [
+    CP_batched,
+] tags = [:corepotts, :sciml] begin
+    using CorePotts: CellReduce, reduce_scratch, history_buffer, draw, uniform, HistoryFill,
+        ContactPhase, empty_contacts
+    @testset "EnsembleBatched: batched phases, saves and early ends" begin
+        CP = CorePotts
+        d = (60, 60)
+        lat = Lattice(d)
+        σ, kinds = blocks(d, 5)
+        n = length(kinds)
+        alg = CheckerboardCPM()
+        free = merge(gg_params(), (; λ = 0.0))
+        reps(prob, R; p = r -> prob.p) = [
+            remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R
+        ]
+        solve1(q; kw...) = solve(q, alg; kw...)
+
+        @testset "site, cell, model, copy, history and reduction phases" begin
+            stream = UInt32(7)
+            function noise!(st, p, ctx, key, mcs, i)
+                r, _, _, _ = draw(key, mcs, i, stream, 0)
+                @inbounds st.site.w[i] = uniform(Float64, r) + 0.5 * st.site.v[i]
+                return nothing
+            end
+            grow!(st, p, ctx, key, mcs, c) = (@inbounds st.cell.g[c] += p.T + mcs; nothing)
+            total!(st, p, ctx, key, mcs) =
+                (@inbounds st.model.m[1] += st.cell.g[1]; nothing)
+            site(st, p, ctx, key, mcs, i) = @inbounds st.site.v[i] * p.T + mcs
+            phases = Phases(;
+                after_mcs = (
+                    SitePhase(noise!), CopyPhase((:site, :v) => (:site, :w)),
+                    CellPhase(grow!), ModelPhase(total!),
+                    # a float sum (four launches), an integer count and a maximum
+                    CellReduce((:cell, :x), site),
+                    CellReduce((:cell, :k), (st, p, ctx, key, mcs, i) -> 1),
+                    CellReduce((:cell, :hi), site; op = max), ContactPhase(),
+                    # every stamp starts stale, so the first fill writes every slot
+                    HistoryFill(:g_hist => (:cell, :g); filled = :filled),
+                ),
+                end_mcs = (HistoryPush(:v_hist => (:site, :v)),),
+            )
+            v = zeros(d)
+            sc = reduce_scratch(n)
+            gen = initial_state(σ, kinds).cell.generation
+            st0 = initial_state(
+                σ, kinds; site = (; v, w = copy(v)),
+                cell = (;
+                    g = zeros(n), x = zeros(n), k = zeros(Int32, n), hi = zeros(n),
+                    sc.cell...,
+                    empty_contacts(12, n)...,
+                ),
+                model = (; m = zeros(1), sc.model...),
+                history = (;
+                    v_hist = history_buffer(v, 3), g_hist = history_buffer(zeros(n), 2),
+                    filled = gen .+ one(eltype(gen)),
+                )
+            )
+            f = CPMFunction(gg_delta_H; temperature = gg_temperature, phases)
+            prob = PottsProblem(f, st0, lat, (0, 5), free; seed = 9)
+            probs = reps(prob, 4; p = r -> merge(free, (; T = 4.0 + r)))
+            for G in (0, 64)
+                B = host_batch(probs, alg; group = G, fuse = 4)
+                @test B.phases && B.whole && B.fuse == 1
+                foreach(_ -> CP._bstep!(B), 1:5)
+                for (r, q) in enumerate(probs)
+                    s = init(q, alg; save_start = false, save_everystep = false)
+                    foreach(_ -> step!(s), 1:5)
+                    b, h = B.integs[r].state, s.state
+                    @test b.ownership == h.ownership && b.site.v == h.site.v != v
+                    @test keys(b.cell) == keys(h.cell)
+                    for k in keys(b.cell)
+                        @test getfield(b.cell, k) == getfield(h.cell, k)
+                    end
+                    @test any(!=(0), b.cell.contact_nbr) && any(!=(0), b.history.g_hist)
+                    @test b.cell.k == b.cell.volume
+                    @test b.model.m == h.model.m && b.history == h.history
+                    G == 0 && @test B.integs[r].stats.launches == s.stats.launches
+                end
+            end
+        end
+
+        prob = PottsProblem(
+            CPMFunction(gg_delta_H; temperature = gg_temperature),
+            initial_state(σ, kinds), lat, (0, 24), free; seed = 7
+        )
+        medium = CP.BatchObservable{Int32}(
+            (st, p, ctx, key, mcs, i) -> Int32(@inbounds(st.ownership[i]) == 0);
+            over = :sites
+        )
+        largest = CP.BatchObservable{Int32}(
+            (st, p, ctx, key, mcs, c) -> @inbounds(st.cell.volume[c]); op = max
+        )
+
+        @testset "observables: the values of the solo runs" begin
+            probs = reps(prob, 3)
+            for (G, K, every) in ((0, 1, 5), (64, 8, 5), (16, 8, 1))
+                B = host_batch(
+                    probs, alg; group = G, fuse = K, every, observe = (; medium, largest)
+                )
+                sols = CP._batch_solve!(B)
+                for (q, sol) in zip(probs, sols)
+                    ref = solve1(q; saveat = every)
+                    o = sol.observables
+                    @test o.t == every:every:24
+                    us = ref.u[2:(1 + length(o.t))]
+                    @test o.medium == [count(==(0), u.ownership) for u in us]
+                    @test o.largest == [maximum(u.cell.volume) for u in us]
+                    @test sol.retcode == ReturnCode.Success
+                end
+            end
+        end
+
+        @testset "a stop rule ends each trajectory at its own MCS" begin
+            R = 6
+            # the temperature sets how fast the medium shrinks or grows
+            probs = reps(prob, R; p = r -> merge(free, (; T = 3.0 * r)))
+            refs = [solve1(q; saveat = 1) for q in probs]
+            med(u) = count(==(0), u.ownership)
+            limit = sort([minimum(med, s.u) for s in refs])[R ÷ 2] + 5
+            rule(v, p, mcs) = v.medium < limit
+            stops = map(refs) do s
+                i = findfirst(u -> med(u) < limit, s.u[2:end])
+                i === nothing ? 24 : i
+            end
+            @test length(unique(stops)) > 2 && 24 in stops
+            for (G, K) in ((0, 1), (64, 8), (16, 4))
+                B = host_batch(
+                    probs, alg; group = G, fuse = K, observe = (; medium), stop = rule
+                )
+                sols = CP._batch_solve!(B)
+                for r in 1:R
+                    b, e = B.integs[r], stops[r]
+                    @test b.t == b.stats.mcs == e
+                    @test b.stats.attempts == e * 3600
+                    @test b.state.ownership == refs[r].u[e + 1].ownership
+                    @test sols[r].retcode ==
+                        (
+                        med(refs[r].u[e + 1]) < limit ? ReturnCode.Terminated :
+                            ReturnCode.Success
+                    )
+                    @test sols[r].observables.t == 1:e
+                    @test sols[r].observables.medium == med.(refs[r].u[2:(e + 1)])
+                end
+            end
+        end
+
+        @testset "each trajectory's own save times, with several MCS per launch" begin
+            at = ([24], [3, 5, 11, 24], Int[], [4])
+            probs = [remake(q; saveat = s) for (q, s) in zip(reps(prob, 4), at)]
+            for (G, K) in ((0, 1), (64, 8), (16, 8))
+                sols = CP._batch_solve!(host_batch(probs, alg; group = G, fuse = K))
+                for (q, sol, s) in zip(probs, sols, at)
+                    ref = solve1(
+                        q; save_start = false, save_everystep = false, save_end = false
+                    )
+                    @test sol.t == ref.t == s
+                    @test [u.ownership for u in sol.u] == [u.ownership for u in ref.u]
+                end
+            end
+            # one replica that saves every MCS allows no fusion, on either side of the first
+            every = [probs[1], remake(probs[3]; save_everystep = true)]
+            for (qs, k) in ((every, 1), (reverse(every), 1), (probs[[1, 3]], 8))
+                B = host_batch(qs, alg; group = 64, fuse = 8)
+                @test [ig.opts.save_everystep for ig in B.integs] ==
+                    [haskey(q.kwargs, :save_everystep) for q in qs]
+                @test B.fuse == 8 && CP._fuse_count(B) == k
+                k == 1 || continue
+                for (q, sol) in zip(qs, CP._batch_solve!(B))
+                    all_t = haskey(q.kwargs, :save_everystep)
+                    @test sol.t == (all_t ? (1:24) : [24])
+                    ref = solve1(q; save_start = false, save_end = false)
+                    at = [findfirst(==(t), ref.t) for t in sol.t]
+                    @test [u.ownership for u in sol.u] == [ref.u[i].ownership for i in at]
+                end
+            end
+        end
+
+        @testset "observables end where the trajectory ends" begin
+            # a NaN energy, which the save at MCS 6 finds
+            bad = merge(free, (; λ = NaN))
+            par(r) = r == 2 ? bad : free
+            probs = [remake(q; saveat = [6]) for q in reps(prob, 3; p = par)]
+            B = host_batch(probs, alg; group = 64, fuse = 8, observe = (; medium))
+            sols = CP._batch_solve!(B)
+            @test [s.retcode for s in sols] ==
+                [ReturnCode.Success, ReturnCode.Unstable, ReturnCode.Success]
+            @test [s.observables.t for s in sols] == [1:24, 1:6, 1:24]
+            @test all(s -> length(s.observables.medium) == length(s.observables.t), sols)
+            @test all(>(0), sols[2].observables.medium)
+        end
+
+        @testset "`maxiters` does not hide an earlier stop" begin
+            rule(v, p, mcs) = p.T > 15 && mcs >= 3
+            probs = reps(prob, 2; p = r -> merge(free, (; T = 10.0 * r)))
+            for K in (1, 8)
+                B = host_batch(
+                    probs, alg; run = (; maxiters = 7, verbose = false), group = 64,
+                    fuse = K, observe = (; medium), stop = rule
+                )
+                sols = CP._batch_solve!(B)
+                @test [s.retcode for s in sols] ==
+                    [ReturnCode.MaxIters, ReturnCode.Terminated]
+                @test [ig.t for ig in B.integs] == [7, 3]
+                @test [s.observables.t for s in sols] == [1:7, 1:3]
+                s = init(probs[2], alg; save_start = false, save_everystep = false)
+                foreach(_ -> step!(s), 1:3)
+                @test B.integs[2].state.ownership == s.state.ownership
+            end
+        end
+
+        @testset "a Repeat of the sweep re-centers after each pass, as a solo run" begin
+            # no volume term, so the run does not depend on the order of the work items; the
+            # moments and their anchor depend on when they are re-centered
+            um = initial_state(σ, kinds; cell = CP.init_moments(σ, lat, n))
+            mm = CPMFunction(
+                gg_delta_H; temperature = gg_temperature, commit! = gg_commit!,
+                phases = Phases(; mcs = (Repeat(2, (SweepPhase(),)), LifecyclePhase()))
+            )
+            probs = reps(PottsProblem(mm, um, lat, (0, 24), free; seed = 7), 3)
+            for G in (0, 64, 16)
+                B = host_batch(probs, alg; group = G, fuse = 8)
+                @test B.whole && B.fuse == 1 && CP._fuse_count(B) == 1
+                CP._batch_solve!(B)
+                for (q, b) in zip(probs, B.integs)
+                    s = init(q, alg; save_start = false, save_everystep = false)
+                    foreach(_ -> step!(s), 1:24)
+                    @test b.state.ownership == s.state.ownership != σ
+                    for k in (:volume, :anchor, :m1, :m2)
+                        @test getfield(b.state.cell, k) == getfield(s.state.cell, k)
+                    end
+                    # one launch per pass in a workgroup, else those of the solo run
+                    @test b.stats.launches == (G == 0 ? s.stats.launches : 2 * 24)
+                end
+            end
+        end
+
+        @testset "batches at once: the solo runs, in order" begin
+            probs = reps(prob, 5)
+            for (G, K) in ((0, 1), (64, 8))
+                Bs = map([1:2, 3:4, 5:5]) do i
+                    host_batch(probs[i], alg; group = G, fuse = K)
+                end
+                sols = CP._batch_solve!(Bs)
+                @test length(sols) == 5
+                for (q, b) in zip(probs, reduce(vcat, [B.integs for B in Bs]))
+                    s = init(q, alg; save_start = false, save_everystep = false)
+                    foreach(_ -> step!(s), 1:24)
+                    @test b.t == 24 && b.state.ownership == s.state.ownership != σ
+                end
+            end
+        end
+
+        @testset "batches at once: an interrupt of the caller stops them" begin
+            long = reps(remake(prob; tspan = (0, 10^7)), 2)
+            Bs = [host_batch([q], alg; group = 0) for q in long]
+            t = Threads.@spawn CP._batch_solve!(Bs)
+            running() = all(B -> B.integs[1].t > 2, Bs)
+            @test timedwait(running, 120) === :ok
+            schedule(t, InterruptException(); error = true)
+            @test timedwait(() -> istaskdone(t), 120) === :ok
+            @test istaskfailed(t) && t.result isa InterruptException
+            # both ended with it, long before their last MCS
+            ends = [B.integs[1].t for B in Bs]
+            sleep(0.2)
+            @test ends == [B.integs[1].t for B in Bs] && all(<(10^7), ends)
+        end
+
+        @testset "the task of a batch runs on the caller's device" begin
+            dev = TwoDevices()
+            KernelAbstractions.device!(dev, 2)
+            @test fetch(Threads.@spawn KernelAbstractions.device(dev)) == 1
+            @test fetch(CP._spawn_on_device(() -> KernelAbstractions.device(dev), dev)) == 2
+        end
+
+        @testset "a state of more than 31 cell columns" begin
+            # Base's `map` over so many entries is no device code (`_rs`)
+            cols = NamedTuple{ntuple(i -> Symbol(:x, i), 40)}(ntuple(_ -> zeros(n), 40))
+            wide = remake(prob; u0 = initial_state(σ, kinds; cell = cols))
+            probs = reps(wide, 2)
+            for G in (0, 64)
+                B = host_batch(probs, alg; group = G, fuse = 4)
+                foreach(_ -> CP._bstep!(B), 1:3)
+                for (q, b) in zip(probs, B.integs)
+                    s = init(q, alg; save_start = false, save_everystep = false)
+                    foreach(_ -> step!(s), 1:3)
+                    @test b.state.ownership == s.state.ownership != σ
+                end
+            end
+        end
+
+        @testset "a trajectory that ends early leaves the batch" begin
+            probs = reps(prob, 4)
+            B = host_batch(probs, alg; group = 16, fuse = 4)
+            foreach(_ -> CP._bstep!(B), 1:5)
+            B.integs[2].retcode = ReturnCode.MaxIters
+            sols = CP._batch_solve!(B)
+            @test B.running == [1, 3, 4]
+            @test [s.retcode == ReturnCode.Success for s in sols] == [1, 0, 1, 1]
+            for r in 1:4
+                s = init(probs[r], alg; save_start = false, save_everystep = false)
+                e = r == 2 ? 5 : 24
+                foreach(_ -> step!(s), 1:e)
+                @test B.integs[r].t == e && B.integs[r].state.ownership == s.state.ownership
+            end
+        end
+
+        @testset "arguments" begin
+            @test_throws ArgumentError EnsembleBatched(;
+                fallback = true, observe = (; medium)
+            )
+            @test_throws ArgumentError CP.BatchObservable{Int32}(identity; over = :links)
+            @test_throws ArgumentError CP.BatchObservable{Int32}(identity; op = -)
+            @test_throws ArgumentError host_batch(
+                reps(prob, 2), alg; stop = (v, p, t) -> true
+            )
+            @test_throws ArgumentError host_batch(
+                reps(prob, 2), alg; observe = (; medium), every = 0
+            )
+        end
     end
 end

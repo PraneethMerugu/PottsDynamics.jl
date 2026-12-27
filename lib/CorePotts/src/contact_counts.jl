@@ -158,12 +158,12 @@ See also [`recompute_contact_count`](@ref), [`ContactCount`](@ref).
         if q != 0 && q != o && q != n && bn != bo
             # a third cell: partner old → new. bounds: q ≠ 0 is a cell ≤ capacity, the
             # length of count
-            @inbounds Atomix.@atomic count[q] += bn - bo
+            @inbounds Atomix.@atomic :monotonic count[q] += bn - bo
         end
     end
     # bounds: o, n ≠ 0 are the copy's cells ≤ capacity
-    o != 0 && δo != 0 && @inbounds Atomix.@atomic count[o] += δo
-    n != 0 && δn != 0 && @inbounds Atomix.@atomic count[n] += δn
+    o != 0 && δo != 0 && @inbounds Atomix.@atomic :monotonic count[o] += δo
+    n != 0 && δn != 0 && @inbounds Atomix.@atomic :monotonic count[n] += δn
     return nothing
 end
 

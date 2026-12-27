@@ -2229,6 +2229,8 @@ with [`pottsplot`](@ref).
   read it).
 - `divisions`: the division records of the run's event log, or `nothing` when the run
   kept no cell serials. Read them with [`division_log`](@ref).
+- `observables`: the values sampled by [`EnsembleBatched`](@ref)`(; observe)`, else
+  `nothing`.
 
 # Examples
 ```julia
@@ -2249,6 +2251,7 @@ struct PottsSolution{S, P, A} <: SciMLBase.AbstractTimeseriesSolution{S, 1, Vect
     dense::Bool
     tslocation::Int
     divisions::Union{Nothing, Vector{_DivisionRecord}}
+    observables::Union{Nothing, NamedTuple}
 end
 
 function PottsSolution(integ::PottsIntegrator)
@@ -2259,7 +2262,14 @@ function PottsSolution(integ::PottsIntegrator)
     return PottsSolution(
         convert(Vector{S}, integ.saved_u), copy(integ.saved_t),
         integ.prob, integ.alg, integ.retcode, _stats(integ), false, 0,
-        _division_records(integ)
+        _division_records(integ), nothing
+    )
+end
+# the solution with the values that a batch sampled (`EnsembleBatched(; observe)`)
+_with_observables(sol::PottsSolution, ::Nothing) = sol
+function _with_observables(s::PottsSolution, o::NamedTuple)
+    return PottsSolution(
+        s.u, s.t, s.prob, s.alg, s.retcode, s.stats, s.dense, s.tslocation, s.divisions, o
     )
 end
 
@@ -2583,16 +2593,19 @@ has threads. Use `SequentialCPM` and start Julia with all hardware threads, SMT 
 included (`--threads=auto`). A CPU `CheckerboardCPM` trajectory in an ensemble runs its
 phases on its own thread. It is slower per site than `SequentialCPM`.
 
-On ROCm, a `CheckerboardCPM` ensemble of at least two trajectories whose whole MCS
-batches runs as one batch ([`EnsembleBatched`](@ref)): each MCS of all of them is one
-kernel launch. Every other device ensemble (a callback, a field phase, a lifecycle, a host
-phase, a lattice whose blocks do not fit in one workgroup, trajectories of different sizes,
-a backend other than ROCm) runs `EnsembleThreads()`: as many trajectories at once as Julia
-has threads, each on its own queue, so their kernels overlap. A waiting
-trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware
-queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set
-from Julia after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues
-run at once. Other GPUs are not measured.
+On ROCm, a `CheckerboardCPM` ensemble runs in batches ([`EnsembleBatched`](@ref)) when every
+phase of the MCS and the lifecycle batch, there is no `callback`, and the lattice and the
+number of trajectories are within the limits that the docstring of `EnsembleBatched` lists.
+The trajectories of a batch share their kernel launches.
+
+Every other device ensemble runs `EnsembleThreads()`: a model with a phase that runs on the
+host or once per trajectory (an implicit field), too few trajectories for the lattice,
+trajectories of different sizes, or another backend. It runs as many trajectories at once as
+Julia has threads, each on its own queue, so their kernels overlap. A waiting trajectory
+yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware queues by
+default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set from Julia
+after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues run at once.
+Other GPUs are not measured.
 """
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem,

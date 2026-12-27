@@ -219,8 +219,11 @@ function pl_problem(
         )
     )
     kw = frozen ? (; frozen = fk_mask(st, 3)) : (;)
+    # contact energies for the medium and the three kinds (`gg_params` has two), for the
+    # tests that run copies on this problem
+    J = SMatrix{4, 4, T}(0, 16, 16, 16, 16, 2, 11, 12, 16, 11, 14, 13, 16, 12, 13, 10)
     return PottsProblem(
-        f, st, lat, (0, 1000), gg_params(T); relations = (;
+        f, st, lat, (0, 1000), merge(gg_params(T), (; J)); relations = (;
             surface = srel,
             contact_counts = cc,
         ), seed = rand(rng, 1:(10^6)), kw...

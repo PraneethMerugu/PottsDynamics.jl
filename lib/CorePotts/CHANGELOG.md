@@ -22,7 +22,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `CorePotts.RemoveTo`, and the count `sol.stats.lifecycle.retire_unresolved` is now
   `remove_unresolved` (#263).
 - KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
-  Metal 1.12.1. The CUDA and Metal versions are not tested (#316).
+  Metal 1.12.1. CUDA 6.6 was tested once on an NVIDIA L4, not in CI. Metal is not tested
+  (#316, #350).
 - `DeviceTimeoutError` is removed: a wait for a device has no timeout (#316).
 - The copy-time read layer and `CPMFunction.reads` are removed. `CheckerboardCPM` always
   reads the live state (#206).
@@ -33,8 +34,15 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as
-  one batch (experimental). It is the default on AMD GPUs when the whole MCS can be batched.
-  Every other device ensemble uses `EnsembleThreads()` (#330).
+  one or more batches (experimental). Each launch runs one MCS, or one checkerboard phase, of
+  all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
+  and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
+  batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
+  On CUDA it is an explicit choice, tested on an NVIDIA L4. On Metal it is an explicit
+  choice and not tested (#330, #350).
+- `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
+  device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
+  (experimental) (#350).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
@@ -46,6 +54,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 - On a device, `CheckerboardCPM` runs one MCS in one launch when its blocks fit one workgroup
   of at most 640 work items (#327).
+- The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 3 %
+  to 28 % less time in the 14 benchmark models (#350).
 - A warm `step!` allocates zero bytes at 1, 2, 4 and 8 threads (#317).
 - `init` and `solve` warn once per session when a model with an `interfaces` term runs under
   `CheckerboardCPM` on a GPU at the default `region`, because the energy change is not exact
@@ -55,5 +65,7 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 - A declared 64-bit site minimum (`SiteMin`) is no longer below its true value (#291).
 - `init` refuses a state whose contact pair store does not match its cells (#209).
+- On CUDA, a `deepcopy` of an integrator with a field no longer writes into the original's
+  field (#350).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

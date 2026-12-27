@@ -1,6 +1,6 @@
-# No `double` in any kernel a GPU suite compiled (D-157; extends D-047), ROCm only. Metal
-# refuses such kernels itself; ROCm would run them, so this stands in for Metal while Metal
-# verification is deferred.
+# No `double` in any kernel a GPU suite compiled (D-157; extends D-047), on ROCm and CUDA.
+# Metal refuses such kernels itself; ROCm would run them, so this stands in for Metal while
+# Metal verification is deferred.
 #
 # Each kernel is checked when AMDGPU builds it. This file adds a method of GPUCompiler's
 # `mcgen` (machine-code generation) for AMDGPU's jobs: it scans the kernel's LLVM module
@@ -30,9 +30,37 @@
 # that every CorePotts kernel and launch body appears in the union of both suites.
 module DeviceIRScan
 using Test
-include(joinpath(@__DIR__, "device_select.jl"))   # PottsDeviceSelect.skip_empty_scan
-import AMDGPU
-const GPUCompiler = AMDGPU.GPUCompiler
+isdefined(@__MODULE__, :PottsDeviceSelect) ||
+    include(joinpath(@__DIR__, "device_select.jl"))
+# the GPU package of the run, its device's compiler configuration, its jobs, and the
+# signature of the `mcgen` that they reach without this file
+if PottsDeviceSelect.requested() == "cuda"
+    import CUDA
+    const PKG = CUDA
+    const GPUCompiler = CUDA.CUDACore.GPUCompiler
+    device_config() = CUDA.CUDACore.compiler_config(CUDA.device())
+    device_backend() = CUDA.CUDABackend()
+    device_array(x) = CUDA.CuArray(x)
+    const Job = GPUCompiler.CompilerJob{
+        GPUCompiler.PTXCompilerTarget, CUDA.CUDACore.CUDACompilerParams,
+    }
+    # CUDACore has an `mcgen` for its jobs, over an abstract parameter type; the method
+    # below is more specific, and calls it
+    const BaseJob = CUDA.CUDACore.AnyCUDAJob
+    # the tests compile without multiply-add contraction (cuda_no_fma.jl)
+    isdefined(Main, :CUDANoFMA) || Base.include(Main, joinpath(@__DIR__, "cuda_no_fma.jl"))
+    build_job(job) = Base.invokelatest(Main.CUDANoFMA.without_fma, job)
+else
+    import AMDGPU
+    const PKG = AMDGPU
+    const GPUCompiler = AMDGPU.GPUCompiler
+    device_config() = AMDGPU.Compiler.compiler_config(AMDGPU.device())
+    device_backend() = AMDGPU.ROCBackend()
+    device_array(x) = AMDGPU.ROCArray(x)
+    const Job = AMDGPU.Compiler.HIPCompilerJob
+    const BaseJob = GPUCompiler.CompilerJob{GPUCompiler.GCNCompilerTarget}
+    build_job(job) = job
+end
 const LLVM = GPUCompiler.LLVM
 const KA = Base.loaded_modules[
     Base.PkgId(
@@ -42,21 +70,15 @@ const KA = Base.loaded_modules[
 
 include(joinpath(@__DIR__, "kernel_listing.jl"))
 
-# the LLVM type token `double`, not part of a name (`%double`, `@julia_double_1`, `.double`)
-const DOUBLE = r"(?<![%@.\w\"])double(?![\w.\"])"
+include(joinpath(@__DIR__, "device_ir_text.jl"))     # `doubles`, `ptx_float64`
 # runtime Julia allocation, dynamic dispatch, or throw calls inside device LLVM IR
 const RUNTIME_CALL = r"\bcall\b.*@(?:i?jl_(?:alloc\w*|gc_(?:pool|big)_alloc\w*|apply_generic|throw))\b"
-# a debug-info node (`!7 = !DIBasicType(...)`); `code_llvm` strips these, so the scan skips
-# them
-const DEBUG_NODE = r"^!\d+ = (?:distinct )?!DI"
 # what a verdict keeps of the offending IR lines
 const MAX_LINES = 8
 const MAX_LINE_LENGTH = 300
 
-"""The lines of `ir` that mention `double`, outside debug-info nodes."""
-function doubles(ir)
-    return filter(l -> occursin(DOUBLE, l) && !occursin(DEBUG_NODE, l), split(ir, '\n'))
-end
+# the CUDA kernels whose code had that reduction (device_ir_text.jl)
+const TRIG_KERNELS = Set{String}()
 
 """The lines of `ir` calling runtime Julia alloc, generic dispatch, or throw."""
 function runtime_calls(ir)
@@ -111,18 +133,18 @@ end
 
 # `mcgen` for AMDGPU's jobs, added only if no package defines it: a method of the same
 # signature would replace that package's
-const HIP_MCGEN = Tuple{
-    typeof(GPUCompiler.mcgen), AMDGPU.Compiler.HIPCompilerJob, LLVM.Module, Any,
+const JOB_MCGEN = Tuple{
+    typeof(GPUCompiler.mcgen), Job, LLVM.Module, Any,
 }
 for m in methods(GPUCompiler.mcgen)
-    m.sig == HIP_MCGEN && parentmodule(m) !== (@__MODULE__) && error(
-        "$(parentmodule(m)) defines `mcgen` for AMDGPU's jobs; the device IR check \
+    m.sig == JOB_MCGEN && parentmodule(m) !== (@__MODULE__) && error(
+        "$(parentmodule(m)) defines `mcgen` for $(nameof(PKG))'s jobs; the device IR check \
         would replace it (test/shared/device_ir_scan.jl)"
     )
 end
 
 function GPUCompiler.mcgen(
-        @nospecialize(job::AMDGPU.Compiler.HIPCompilerJob), mod::LLVM.Module, format
+        @nospecialize(job::Job), mod::LLVM.Module, format
     )
     # a failed check must not fail the build: `check` reports it
     try
@@ -130,11 +152,26 @@ function GPUCompiler.mcgen(
     catch e
         lock(() -> push!(CHECK_ERRORS, sprint(showerror, e)), VERDICTS_LOCK)
     end
-    return invoke(
-        GPUCompiler.mcgen,
-        Tuple{GPUCompiler.CompilerJob{GPUCompiler.GCNCompilerTarget}, LLVM.Module, Any},
-        job, mod, format
+    code = invoke(
+        GPUCompiler.mcgen, Tuple{BaseJob, LLVM.Module, Any}, build_job(job), mod, format
     )
+    PKG_IS_CUDA && lock(() -> scan_ptx!(job, code), VERDICTS_LOCK)
+    return code
+end
+
+# CUDA: the PTX of a kernel, which holds libdevice's functions after code generation, has
+# no Float64 instruction or register either. Its lines join the kernel's `double` lines.
+const PKG_IS_CUDA = nameof(PKG) === :CUDA
+function scan_ptx!(job, code)
+    code isa AbstractString || return push!(CHECK_ERRORS, "the code is not PTX text")
+    f64, ntrig = ptx_float64(code)
+    ntrig > 0 && push!(TRIG_KERNELS, string(job.source.specTypes))
+    v = get(VERDICTS, job.source.specTypes, nothing)
+    (isempty(f64) || v === nothing || v.ndouble > 0) && return nothing
+    lines = String[first(l, MAX_LINE_LENGTH) for l in first(f64, MAX_LINES)]
+    VERDICTS[job.source.specTypes] =
+        Verdict(v.sig, length(f64), v.nruntime, lines, v.runtime_lines)
+    return nothing
 end
 
 KA.@kernel function scan_f64_literal!(a)
@@ -145,18 +182,23 @@ KA.@kernel function scan_f64_convert!(a)
     i = KA.@index(Global, Linear)
     @inbounds a[i] = Float32(sqrt(Float64(a[i])))
 end
+# Float64 work of its own beside a `sin(::Float32)`, whose reduction the scan passes on CUDA
+KA.@kernel function scan_f64_sin!(a)
+    i = KA.@index(Global, Linear)
+    @inbounds a[i] = Float32(Float64(sin(a[i])) * 1.000000001)
+end
 KA.@kernel function scan_f32!(a)
     i = KA.@index(Global, Linear)
     @inbounds a[i] = a[i] * 1.000000001f0
 end
 
-"""Launch the three control kernels (so that they are built and listed)."""
+"""Launch the four control kernels (so that they are built and listed)."""
 function run_controls!()
-    backend = AMDGPU.ROCBackend()
-    for k in (scan_f64_literal!, scan_f64_convert!, scan_f32!)
-        k(backend)(AMDGPU.ROCArray(ones(Float32, 8)); ndrange = 8)
+    backend = device_backend()
+    for k in (scan_f64_literal!, scan_f64_convert!, scan_f64_sin!, scan_f32!)
+        k(backend)(device_array(ones(Float32, 8)); ndrange = 8)
     end
-    AMDGPU.synchronize()
+    PKG.synchronize()
     return nothing
 end
 
@@ -168,9 +210,9 @@ scanned.
 function verdicts()
     # rebuilt with the default compiler configuration; under KernelAbstractions 0.10 a
     # launch passes `maxthreads`, so the launched configuration (and its IR) may differ
-    config = AMDGPU.Compiler.compiler_config(AMDGPU.device())
+    config = device_config()
     out = Tuple{String, Vector{String}, Vector{String}, Bool}[]
-    for (F, TT) in compiled_kernels(AMDGPU)
+    for (F, TT) in compiled_kernels(PKG)
         mi = GPUCompiler.methodinstance(F, TT)
         v = lock(() -> get(VERDICTS, mi.specTypes, nothing), VERDICTS_LOCK)
         at_build = v !== nothing
@@ -222,9 +264,9 @@ function check(suite::AbstractString)
         isempty(CHECK_ERRORS) ||
             @error "device IR: the build-time check failed" errors = first(CHECK_ERRORS, 4)
         ctl = filter(r -> iscontrol(r[1]), res)
-        # control: all three listed, and checked when they were built
+        # control: all four listed, and checked when they were built
         scan_ctl = filter(r -> occursin("DeviceIRScan.gpu_scan_", r[1]), ctl)
-        @test length(scan_ctl) == 3
+        @test length(scan_ctl) == 4
         @test all(r -> r[4], scan_ctl)
         @test count(r -> !isempty(r[2]), ctl) == count(r -> occursin("f64", r[1]), ctl) >= 2
         # flagged ⇔ Float64; controls must also emit zero runtime Julia calls
@@ -272,11 +314,18 @@ function check(suite::AbstractString)
             r -> !isempty(r[2]), real
         ) with_runtime = count(r -> !isempty(r[3]), real) checked_at_build = count(
             r -> r[4], res
-        ) rebuilt = count(r -> !r[4], res) builds = BUILT[]
+        ) rebuilt = count(r -> !r[4], res) builds = BUILT[] with_libdevice_trig = length(
+            TRIG_KERNELS
+        )
         dir = get(ENV, "POTTS_DEVICE_IR_DIR", "")
         isempty(dir) || write(joinpath(dir, "$suite.txt"), join((r[1] for r in real), '\n'))
     end
     return nothing
 end
+
+# CUDACore compiles in the world of its `__init__`, which predates the `mcgen` method above:
+# compile in this file's world instead, or no kernel is checked when it is built
+PottsDeviceSelect.requested() == "cuda" &&
+    (CUDA.CUDACore._initialization_world[] = Base.get_world_counter())
 
 end # module DeviceIRScan

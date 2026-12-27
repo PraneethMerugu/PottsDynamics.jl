@@ -269,12 +269,13 @@ end
 # The arguments of a work item's stay (`block_stay!` after the block coordinates) from the
 # sweep's launch arguments `a` (a `_LaunchArgs`: the cache's run-constant `args` with the
 # round's `p`, `mcs`, `off` and `q`). The copy functions see the number of completed MCS as
-# `ctx.mcs` (`sweep_ctx`). The kernel unpacks them in its body, so a work item's loop reads
+# `ctx.mcs` (`sweep_ctx`). A fused MCS passes the phase number and the offset, which change
+# in the kernel. The kernel unpacks them in its body, so a work item's loop reads
 # no field of `a`: a call per work item that unpacks them costs about 10% of a CPU sweep.
-function _stay_args(a)
+function _stay_args(a, q = a.q, off = a.off)
     return (
-        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, a.off, a.s,
-        a.q, a.tk, a.cnt, a.status, a.sl,
+        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, off, a.s,
+        q, a.tk, a.cnt, a.status, a.sl,
     )
 end
 
@@ -346,54 +347,115 @@ function _drawn_offset(l::BlockLayout{N}, key, mcs, q, kN) where {N}
     return _coords(bounded(r, kN) % UInt32, ntuple(_ -> l.k, Val(N)))
 end
 
-# The arguments of a work item's stay (as `_stay_args`) in phase number `q` with offset
-# `off` of a fused MCS, for replica `r` with key `key`: the per-replica arrays through the
-# slice `a.m` (`_rs`), the parameters through `_rp`. A solo MCS has `m = _NoSlice()`, so
-# every argument is the one in the launch arguments (ensembles.jl).
-function _fused_stay_args(a, q, off, r, key)
-    m = a.m
-    return (
-        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), a.mcs),
-        a.law, key, a.mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
-        _rs(a.status, r, m), _rs(a.sl, r, m),
-    )
-end
-
-# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup per replica (see
-# "Launches" in the file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the
-# k^N phase offsets), for a model without the serial pass. Work item i ≤ nblocks runs block
-# i's stay; the barrier after each phase makes its writes visible to the workgroup before
-# the next phase reads them. The loop around the barrier is uniform (its bounds are round
-# values), and the local index is read inside it, so no value lives across a barrier.
-# After the last phase the work items re-center the cells, `c`, `c + G`, … (G the
-# workgroup size).
-#
-# Replicas (`EnsembleBatched`, ensembles.jl): workgroup r runs replica r, with the round
-# values `m` (the slice: `_NoSlice()` for one run, `_ArenaSlice` for a batch), `keys` (the
-# replicas' keys, or `nothing`: `a.key`) and `ps` (their parameters, or `nothing`: `a.p`).
-# The marker types choose the code at compile time: a solo run compiles to the kernel
-# without them.
+# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup (see "Launches" in the
+# file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the k^N phase
+# offsets), for a model without the serial pass. Work item i ≤ nblocks runs block i's stay;
+# the barrier after each phase makes its writes visible to the workgroup before the next
+# phase reads them. The loop around the barrier is uniform (its bounds are round values),
+# and the local index is read inside it, so no value lives across a barrier. After the last
+# phase the work items re-center the cells, `c`, `c + G`, … (G the workgroup size).
 @kernel function fused_mcs_kernel!(a)
     for q in (a.q0):(a.q1)
-        r = @index(Group, Linear)
         i = @index(Local, Linear)
-        key = _rk(a.keys, a.key, r)
-        off = _drawn_offset(a.layout, key, a.mcs, q, a.kN)
+        off = _drawn_offset(a.layout, a.key, a.mcs, q, a.kN)
         if i <= nblocks(a.layout)
-            block_stay!(block_coords(a.layout, i), _fused_stay_args(a, q, off, r, key)...)
+            block_stay!(block_coords(a.layout, i), _stay_args(a, q, off)...)
         end
         @synchronize
     end
     if _recenters(a.st.cell, a.ctx)
-        r = @index(Group, Linear)
-        cell = _rs(a.st.cell, r, a.m)
         c = @index(Local, Linear)
         G = prod(@groupsize())
         # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
-        while c <= length(cell.volume)
-            _between_sweeps!(cell, a.ctx, c)
+        while c <= length(a.st.cell.volume)
+            _between_sweeps!(a.st.cell, a.ctx, c)
             c += G
         end
+    end
+end
+
+# The kernels of a batch (`EnsembleBatched`, ensembles.jl). They are not the solo kernels
+# with one replica: a kernel for both spilled more registers in solo runs (Zajac 150²: 120
+# SGPRs and 97 VGPRs against 89 and 89; D-416). In a batch, launch position g runs replica
+# `slots[g]`, or nothing when that is 0: a trajectory that ended leaves the batch
+# (`_run_slot`). The round values are the slots, the slice `m`, the replicas' keys `keys`
+# and their parameters `ps` (`nothing`: they share `a.p`).
+
+# The arguments of a work item's stay (as `_stay_args`) of replica `r` with key `key`: the
+# per-replica arrays through the slice (`_rs`), the parameters through `_rp`.
+# Inlined, as an exception to the rule for leaf functions (D-416): without it, CUDA calls it
+# and returns the tuple through the stack of each work item, 544 to 904 bytes, which made
+# batches on an NVIDIA L4 up to 3.5 times slower with at most 2^15 blocks at once, and 4.4
+# times with 2^16. It has no loop, and after inlining no call. The ROCm kernels are the
+# same with and without it.
+@inline function _replica_stay_args(a, q, off, r, key, mcs)
+    m = a.m
+    return (
+        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), mcs),
+        a.law, key, mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
+        _rs(a.status, r, m), _rs(a.sl, r, m),
+    )
+end
+
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per
+# replica. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the
+# workgroup size; the blocks of a phase are independent). A barrier follows each phase and
+# each re-centering, as in `fused_mcs_kernel!`, and every MCS draws what a solo run draws
+# for it.
+@kernel function batched_mcs_kernel!(a)
+    for mcs in (a.mcs):(a.mcs + a.K - 1)
+        for q in (a.q0):(a.q1)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                key = _rk(a.keys, r)
+                off = _drawn_offset(a.layout, key, mcs, q, a.kN)
+                args = _replica_stay_args(a, q, off, r, key, mcs)
+                blk = @index(Local, Linear)
+                while blk <= nblocks(a.layout)
+                    block_stay!(block_coords(a.layout, blk), args...)
+                    blk += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+        if _recenters(a.st.cell, a.ctx)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                cell = _rs(a.st.cell, r, a.m)
+                c = @index(Local, Linear)
+                # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
+                while c <= length(cell.volume)
+                    _between_sweeps!(cell, a.ctx, c)
+                    c += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+    end
+end
+
+# One phase of a batch in one launch over an (n, R) grid, n the blocks rounded up to whole
+# workgroups of (BLOCK_GROUP, 1): the launch boundary is the barrier of every replica, as in
+# a solo run's per-phase launches, and a workgroup holds blocks of one replica.
+@kernel unsafe_indices = true function batched_phase_kernel!(a)
+    blk, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if blk <= nblocks(a.layout) && r != 0
+        key = _rk(a.keys, r)
+        off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+        block_stay!(
+            block_coords(a.layout, blk), _replica_stay_args(a, a.q, off, r, key, a.mcs)...
+        )
+    end
+end
+
+# `recenter_kernel!` of a batch in one launch over (capacity rounded up, R) work items
+@kernel unsafe_indices = true function batched_recenter_kernel!(a)
+    c, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if r != 0
+        cell = _rs(a.st.cell, r, a.m)
+        c <= length(cell.volume) && _between_sweeps!(cell, a.ctx, c)
     end
 end
 
@@ -702,13 +764,9 @@ function checkerboard_mcs!(
     return launches
 end
 
-# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`): one
-# run, so no slice and the launch's own key and parameters
+# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`)
 function _fused_round(cache::CheckerboardCache{N}, p, mcs::Integer, q0, q1) where {N}
-    return (;
-        p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N, m = _NoSlice(), keys = nothing,
-        ps = nothing,
-    )
+    return (; p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N)
 end
 function _fused_mcs!(cache::CheckerboardCache, p, mcs::Integer, part::NTuple{2, Int})
     j, np = part

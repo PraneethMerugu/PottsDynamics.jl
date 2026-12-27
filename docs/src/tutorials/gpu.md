@@ -38,6 +38,7 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
 |:---|:---|:---|:---|
 | AMD (ROCm) | [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl) | `ROCBackend()` | tested in CI |
 | Apple (Metal) | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MetalBackend()` | supported, not tested in CI |
+| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested once on an L4, not in CI |
 
 ## Try it without a GPU
 
@@ -79,28 +80,39 @@ ens = solve(EnsembleProblem(prob), CheckerboardCPM(); backend = ROCBackend(),
     trajectories = 64, saveat = 100)
 ```
 
-On ROCm, `solve` packs the replicates of a small model into one batch when it can. For 160 replicates
+On ROCm, `solve` packs the replicates into batches when it can. For 160 replicates
 on a 72 × 72 lattice, the batch was 12.6 times as fast as the same runs side by side, and 2.4 times as
 fast as all threads of the CPU ([timings of December 2026](@ref performance-ensembles)).
 
 !!! details "Advanced: batches, threads and AMD queues"
     **What batches by itself.** On ROCm, `solve` uses `EnsembleBatched()` when all of these hold:
 
-    - the lattice has at most 640 blocks, so that one MCS fits in one workgroup;
+    - there are at least 2 replicates of a lattice of at most 1024 blocks (256 × 256 sites with the
+      default settings), or at least 16 of a larger one, up to 1448 × 1448 or 128 × 128 × 128 sites;
+    - a model with explicit fields or lifecycle rules has at least 16 replicates and at most 1024
+      blocks. Implicit fields and host phases do not batch by default;
     - there is no `callback`;
-    - the model has no fields, lifecycle rules or host phases;
     - `prob_func` changes only the seed and the parameter values.
 
-    A batch holds at most 512 replicates, and more run as consecutive batches. Every other ensemble
-    runs with `EnsembleThreads()`: several runs at once, each on its own GPU queue.
+    At most 512 replicates run at once, fewer on a large lattice, and more run in consecutive
+    rounds. Past 1024 blocks, a round is up to four batches side by side, so start Julia with at
+    least 4 threads. Every other ensemble runs with `EnsembleThreads()`: several runs at once, each on its own
+    GPU queue.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
-    `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes models with fields or lifecycle rules, but then it
-    can be slower than `EnsembleThreads()`. If it cannot batch, it throws an error that names the
-    reason. On Metal it is written but not tested. The docstring of [`EnsembleBatched`](@ref) has
-    the full rules.
+    `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
+    fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
+    `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On CUDA the batch
+    is always your choice: it was tested on one NVIDIA L4, and models with fields can run faster there
+    with `EnsembleThreads()`. On Metal it is written but not tested. The docstring of
+    [`EnsembleBatched`](@ref) has the full rules.
 
-    **AMD queues.** For `EnsembleThreads()`, set `GPU_MAX_HW_QUEUES=8` before Julia starts:
+    **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
+    the count of living cells, and end each replicate by its own rule. See
+    [`CorePotts.BatchObservable`](@ref) and the keywords `observe`, `every` and `stop` of
+    `EnsembleBatched`.
+
+    **AMD queues.** Set `GPU_MAX_HW_QUEUES=8` before Julia starts:
     `GPU_MAX_HW_QUEUES=8 julia -t 16`. By default, HIP puts all queues of a process on 4 hardware
     queues. Set from Julia after `using AMDGPU`, the variable has no effect.
 

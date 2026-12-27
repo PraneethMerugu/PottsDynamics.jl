@@ -376,7 +376,7 @@ end
 # column (a slot, or a slot's sum entry) and c a cell number ≤ capacity, its columns.
 @inline function _slot_add!(a, i, c, v, ::Val{true})
     # bounds: i ≤ the rows of the column and c ≤ capacity, its columns (the callers')
-    @inbounds Atomix.@atomic a[i, c] += v
+    @inbounds Atomix.@atomic :monotonic a[i, c] += v
     return nothing
 end
 @inline _slot_add!(a, i, c, v, ::Val{false}) = (@inbounds a[i, c] += v; nothing)
@@ -413,7 +413,9 @@ end
             cur == q32 && return j
             if cur == Int32(0)
                 # bounds: as above
-                old, ok = @inbounds Atomix.@atomicreplace ids[j, c] Int32(0) => q32
+                old, ok = @inbounds Atomix.@atomicreplace(
+                    :monotonic, :monotonic, ids[j, c], Int32(0) => q32
+                )
                 (ok || old == q32) && return j
             end
         else
@@ -426,7 +428,8 @@ end
         end
     end
     if L
-        @inbounds Atomix.@atomic status[1] max (c % UInt32)     # status has one entry
+        # bounds: status has one entry
+        @inbounds Atomix.@atomic :monotonic status[1] max (c % UInt32)
     else
         status[1] = max(status[1], c % UInt32)
     end

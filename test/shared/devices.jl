@@ -1,21 +1,22 @@
 # Backend-neutral device selection for the test suites (D-157).
 #
-#   POTTS_GPU ∈ {"", "metal", "rocm"}   (the rule is `PottsDeviceSelect.requested`,
+#   POTTS_GPU ∈ {"", "metal", "rocm", "cuda"}   (the rule is `PottsDeviceSelect.requested`,
 #                                         device_select.jl)
 #
-# loads Metal.jl for "metal" and AMDGPU.jl for "rocm", and no GPU package at all when the
-# variable is empty: Metal.jl precompiles on Linux but cannot run there, and AMDGPU.jl
-# likewise on macOS, so each is only *loaded* on request.
+# loads Metal.jl for "metal", AMDGPU.jl for "rocm" and CUDA.jl for "cuda", and no GPU
+# package at all when the variable is empty: Metal.jl precompiles on Linux but cannot run
+# there, and AMDGPU.jl likewise on macOS, so each is only *loaded* on request.
 #
 # API (all functions; nothing is exported):
-#   device_name()      "" | "metal" | "rocm"
+#   device_name()      "" | "metal" | "rocm" | "cuda"
 #   on_device()        a device backend was requested (and its package loaded)
-#   device_backend()   Metal.MetalBackend() | AMDGPU.ROCBackend()
+#   device_backend()   Metal.MetalBackend() | AMDGPU.ROCBackend() | CUDA.CUDABackend()
 #   device_sync()      wait for all work queued on the device
-#   device_array(x)    copy a host array to the device (MtlArray / ROCArray)
-#   device_arraytype() MtlArray | ROCArray (for `isa` checks)
-#   device_package()   the loaded package module (Metal | AMDGPU), for backend-specific
-#                      instrumentation; `nothing` off the device
+#   device_array(x)    copy a host array to the device (MtlArray / ROCArray / CuArray)
+#   device_arraytype() MtlArray | ROCArray | CuArray (for `isa` checks)
+#   device_package()   the loaded package module (Metal | AMDGPU | CUDA), for
+#                      backend-specific instrumentation; `nothing` off the device
+#   launches_only(n)   whether the n host bytes of a warm step are the GPU package's own
 #   device_kernels()   the `(F, tt)` pairs of the kernels compiled and loaded on the device
 #                      in this process (kernel_listing.jl)
 #
@@ -40,12 +41,12 @@ if !isdefined(Main, :PottsDevices)
 end
 import Main.PottsDevices
 
-# ROCm, in a test process: every kernel's device IR is checked for `double` as it is built
-# (device_ir_scan.jl), and each GPU suite's last item reports the verdicts. Installed here,
-# where every GPU test setup starts, so the check is in place before the first device
-# kernel. Only where the test runner is loaded into `Main`: the benchmarks include this file
-# too, and their kernels are built without the check.
-if isdefined(Main, :PottsTestRunner) && PottsDevices.device_name() == "rocm" &&
+# ROCm and CUDA, in a test process: every kernel's device IR is checked for `double` as it
+# is built (device_ir_scan.jl), and each GPU suite's last item reports the verdicts.
+# Installed here, where every GPU test setup starts, so the check is in place before the
+# first device kernel. Only where the test runner is loaded into `Main`: the benchmarks
+# include this file too, and their kernels are built without the check.
+if isdefined(Main, :PottsTestRunner) && PottsDevices.device_name() in ("rocm", "cuda") &&
         !isdefined(Main, :DeviceIRScan)
     Base.include(Main, joinpath(@__DIR__, "device_ir_scan.jl"))
 end

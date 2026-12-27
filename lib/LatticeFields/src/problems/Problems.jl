@@ -80,6 +80,7 @@ include("derivation.jl")
 include("inputs.jl")
 include("algorithms.jl")
 include("group.jl")
+include("batch.jl")
 include("operator.jl")
 include("problem.jl")
 include("callbacks.jl")
@@ -130,6 +131,9 @@ public steady_alg, steady_fields
 public CLOCK_KEY, clock_slot
 # the two parts of `rebind!` (an atomic update of several groups)
 public rebind_launches, install_launches!
+# batched replicas of an explicit group (batch.jl)
+public GroupBatch, BatchRefusal, group_batch, bind_batch, batch_stores, advance_batch!,
+    set_active!
 # computed parameters
 public Derivation, derive_at, derive_fail, derive!, rgf, rhs_tables
 

@@ -611,11 +611,11 @@ end
 
 """A probed workgroup of `lanes` lanes (the device's largest): every tile sum is right,
 the last lane's included."""
-function alloc_full_workgroup(backend, todev, lanes)
+function alloc_full_workgroup(backend, todev, lanes; exact = true)
     rng = Xoshiro(7)
     for n in (lanes, lanes + 1, 3lanes + 5, 10^6 + 17)
         a = AllocationScan(backend, n)
-        n >= 10^6 && @test a.lanes == lanes
+        n >= 10^6 && @test exact ? a.lanes == lanes : 32 <= a.lanes <= lanes
         events, daughters, free = alloc_input(rng, n; pe = 0.3)
         r = check_alloc(a, todev, events, daughters, free)
         @test r.totals[1] == count(events) && r.totals[3] == count(free)
@@ -742,8 +742,12 @@ end
     if PottsDevices.on_device()
         backend = PottsDevices.device_backend()
         alloc_suite(backend, PottsDevices.device_array)
-        if PottsDevices.device_name() == "rocm"
-            alloc_full_workgroup(backend, PottsDevices.device_array, 1024)
+        if PottsDevices.device_name() in ("rocm", "cuda")
+            # CUDA: at most the 256 lanes that every kernel holds (`_scan_lanes`), and fewer
+            # when the driver's occupancy query suggests a smaller block
+            exact = PottsDevices.device_name() == "rocm"
+            lanes = exact ? 1024 : 256
+            alloc_full_workgroup(backend, PottsDevices.device_array, lanes; exact)
         end
     else
         @test_skip "device (POTTS_GPU=metal|rocm)"

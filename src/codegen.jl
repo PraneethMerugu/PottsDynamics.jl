@@ -2576,7 +2576,7 @@ end
 
 # an adaptive solve runs on the host: an ensemble with one does not batch
 # (`EnsembleBatched`)
-CorePotts._batch_phase_kind(::_AdaptiveODE) = :refuse
+CorePotts._batch_trait(ph::_AdaptiveODE) = CorePotts._BatchTrait(ph, :refuse)
 
 function (ph::_AdaptiveODE)(st, p, ctx, key, mcs, backend)
     return CorePotts.run_phase(ph, st, p, ctx, key, mcs, backend, nothing)
@@ -3178,8 +3178,9 @@ struct _Gated{P}
 end
 _Gated(every::Integer, phase) = _Gated(every, 0, phase)
 # a gated phase runs once per replica in a batch, unless the phase it gates refuses one
-function CorePotts._batch_phase_kind(g::_Gated)
-    return CorePotts._batch_phase_kind(g.phase) === :refuse ? :refuse : :replica
+function CorePotts._batch_trait(g::_Gated)
+    t = CorePotts._batch_trait(g.phase)
+    return t.kind === :refuse ? t : CorePotts._BatchTrait(g, :replica)
 end
 function (g::_Gated{P})(st, p, ctx, key, mcs, backend) where {P}
     return CorePotts.run_phase(g, st, p, ctx, key, mcs, backend, nothing)

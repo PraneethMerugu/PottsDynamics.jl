@@ -52,6 +52,8 @@ export EnsembleProblem, EnsembleSerial, EnsembleThreads, DiscreteCallback, Callb
     terminate!, derivative_discontinuity!
 # batched device ensembles (ensembles.jl)
 export EnsembleBatched
+# an observable of a batch (`EnsembleBatched(; observe)`)
+public BatchObservable
 export PottsCheckpoint, checkpoint, save_checkpoint, load_checkpoint, reinit!
 export read_piff, write_piff
 export FrameWritingCallback, FrameFile, PottsFrames, AbstractFrameWriter, FrameWriteError,
@@ -163,6 +165,7 @@ include("boundary_site.jl")
 include("checkerboard.jl")
 include("problem.jl")
 include("ensembles.jl")
+include("ensemble_fields.jl")
 include("checkpoint.jl")
 include("frames.jl")
 include("plotting.jl")

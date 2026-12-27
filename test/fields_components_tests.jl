@@ -384,7 +384,7 @@ end
 ] begin
     @testset "a PDESystem component on the device agrees with the CPU" begin
         if isdefined(@__MODULE__, :PottsDevices) && PottsDevices.on_device() &&
-                PottsDevices.device_name() == "rocm"
+                PottsDevices.device_name() in ("rocm", "cuda")
             backend = PottsDevices.device_backend()
             host = FcHost(; name = :m)
             m = compose(host, PottsDynamics.component(:drug, FcPDE.drug((12, 10)), host))

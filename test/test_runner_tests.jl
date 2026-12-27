@@ -831,6 +831,60 @@ end
     @test !scan_skips(0, Dict("POTTS_TEST_FILTERED" => "1"))
 end
 
+@testitem "device IR scan: only libdevice's reduction of a sine passes" tags = [
+    :potts, :test_runner,
+] begin
+    module IRText
+    include(joinpath(@__DIR__, "shared", "device_ir_text.jl"))
+    end
+    # the reduction of `sin(::Float32)` on CUDA, as LLVM IR and as PTX
+    ir = """
+      %11 = sitofp i64 %10 to double
+      %12 = fmul double %11, 0x3BF921FB54442D19
+      %13 = fptrunc double %12 to float
+      %14 = fmul float %13, 2.000000e+00
+    !7 = !DIBasicType(name: "double", size: 64)
+    """
+    ptx = """
+        cvt.rn.f64.s64  %fd1, %rd9;
+        mul.rn.f64      %fd2, %fd1, 0d3BF921FB54442D19;
+        cvt.rn.f32.f64  %f12, %fd2;
+        mul.rn.f32      %f13, %f12, 0f40000000;
+    """
+    @test isempty(IRText.doubles(ir))
+    @test IRText.ptx_float64(ptx) == (String[], 3)
+    # Float64 work beside it is flagged, and only that: on other registers, on the
+    # reduction's own, and a product of the same constant without its conversions
+    for (line, n) in (
+            "  %20 = fmul double %19, 0x3FF000000044B82F" => 1,
+            "  %20 = fadd double %12, 1.000000e+00" => 1,
+            "  %20 = fptrunc double %12 to half" => 1,
+            "  %20 = fmul double %19, 0x3BF921FB54442D19" => 1,
+            "  %20 = fpext float %14 to double\n  %21 = fmul double %20, %20" => 2,
+        )
+        for text in (ir * line, line * "\n" * ir)
+            @test IRText.doubles(text) == split(line, '\n')
+        end
+        @test length(split(line, '\n')) == n
+    end
+    for line in (
+            "    mul.rn.f64      %fd4, %fd3, 0d3FF000000044B82F;",
+            "    add.rn.f64      %fd4, %fd2, 0d3FF0000000000000;",
+            "    mul.rn.f64      %fd4, %fd3, 0d3BF921FB54442D19;",
+        )
+        for text in (ptx * line, line * "\n" * ptx)
+            @test IRText.ptx_float64(text) == ([line], 3)
+        end
+    end
+    # a part of the reduction alone does not pass
+    for k in 1:3
+        part = join(deleteat!(split(ir, '\n')[1:3], k), '\n')
+        @test length(IRText.doubles(part)) == 2
+        part = join(deleteat!(split(ptx, '\n')[1:3], k), '\n')
+        @test length(IRText.ptx_float64(part)[1]) == 2
+    end
+end
+
 @testitem "test runner: a group of groups checks the device IR only unfiltered" setup = [
     TestRunnerSetup,
 ] tags = [:potts, :test_runner, :subprocess] begin

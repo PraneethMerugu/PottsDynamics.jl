@@ -32,7 +32,8 @@ public HOST_GRAIN, COMPILE_ONLY, VERBOSE, compiling, ishost, backend_name, suppo
     default_float, kernel_argument_bytes, launch_argument_bytes,
     register_float64!, float64_registered, FLOAT64_KERNELS, FLOAT64_ARRAY, host_launch!,
     launch!, compile!, compile_all!, Launch, Plan, walker, launch_batched!,
-    compile_batched!
+    compile_batched!, supports_replicas, replica_array, host_replicas!,
+    batched_argument_bytes
 
 # ---------------------------------------------------------------------------------------
 # Capabilities
@@ -535,6 +536,83 @@ function compile_batched!(backend, body::B, args::A) where {B, A}
     _batched_kernel!(backend)(body, args, 0; ndrange = (1, 1), workgroupsize = (1, 1))
     return nothing
 end
+
+"""
+    supports_replicas(backend) -> Bool
+
+Whether a kernel on `backend` can move a device array to another replica's memory
+([`replica_array`](@ref)): the package extensions say so (ROCm, CUDA; Metal,
+untested).
+
+# Arguments
+- `backend`: a KernelAbstractions backend.
+
+# Returns
+- `false` unless an extension adds a method.
+"""
+supports_replicas(backend) = false
+
+"""
+    replica_array(a, off) -> typeof(a)
+
+The device array `a` moved by `off` bytes, with the type and the size of `a`: replica `r`'s
+array of a batch, from replica 1's. The package extensions add a method for their device
+arrays. Any other value is returned unchanged. It is called in kernels.
+
+The moved array has the size limit `maxsize - off`: that of a view at this offset of the
+same buffer. It therefore equals replica `r`'s own converted array bit for bit.
+
+# Arguments
+- `a`: an array in device form (`KernelAbstractions.argconvert`), or any other value.
+- `off::Int`: the distance in bytes, a multiple of the element size.
+
+# Returns
+- The moved array, or `a`.
+"""
+replica_array(a, off) = a
+
+"""
+    host_replicas!(f, R, n, args)
+
+Run `f(q, args...)` for `q in 1:R` on the host, where each call launches over `n` sites:
+the replicas spread over the thread team, or one after another when there are fewer
+replicas than threads and each has more than [`HOST_GRAIN`](@ref) sites (each launch then
+takes the team). A launch inside a team loop runs on its caller.
+
+# Arguments
+- `f`: a callable `f(q, args...)`.
+- `R`: the number of replicas.
+- `n`: the sites of one replica.
+- `args`: the tuple of extra arguments passed to every call.
+
+# Returns
+- `nothing`.
+"""
+function host_replicas!(f::F, R::Integer, n::Integer, args::A) where {F, A}
+    nt = Threads.nthreads()
+    if nt == 1 || R == 1 || (R < nt && n > HOST_GRAIN)
+        _host_loop!(f, R, args)
+    else
+        _host_threaded!(f, R, 1, args)
+    end
+    return nothing
+end
+
+"""
+    batched_argument_bytes(k, n, R, args) -> Int
+
+The bytes of the kernel arguments that a batched launch of `args` over `(n, R)` passes, as
+[`launch_argument_bytes`](@ref) counts those of a prebuilt launch.
+
+# Arguments
+- `k`: the batched kernel on a device backend.
+- `n`, `R`: the ndrange.
+- `args`: the kernel's arguments.
+
+# Returns
+- The size in bytes.
+"""
+batched_argument_bytes(k, n, R, args) = _argument_bytes(k, (Int(n), Int(R)), args)
 
 # ---------------------------------------------------------------------------------------
 # Prebuilt launches

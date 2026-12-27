@@ -9,7 +9,7 @@
     (ROCm)" setup = [
     GpuSetup, FieldsSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "field kernels compile in the pending task, the clamp fused into the \
             masks (ROCm)" begin
             function lfkernels()
@@ -61,7 +61,7 @@ end
 @testitem "a coupled model on ROCm runs the plan at the device's argument budget" setup = [
     GpuSetup, FieldsSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "a coupled model on ROCm runs the plan at the device's argument \
             budget" begin
             Exec = PottsDynamics.LatticeFields.Exec
@@ -103,7 +103,7 @@ end
     [
     GpuSetup, FieldsSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "a declared Float64 field group on ROCm (registered for the Float64 \
             scan)" begin
             backend = PottsDevices.device_backend()
@@ -152,7 +152,7 @@ end
 @testitem "the implicit kernels compile in the pending task (ROCm)" setup = [
     GpuSetup, PortsSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "the implicit kernels compile in the pending task (ROCm)" begin
             function lfkernels()
                 return Set(
@@ -210,7 +210,7 @@ end
 @testitem "a Coarse(4) field of a model on ROCm equals the host (Float32)" setup = [
     GpuSetup, FieldsCoarseSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "a Coarse(4) field of a model on ROCm equals the host (Float32)" begin
             backend = PottsDevices.device_backend()
             for fs in (ExplicitEuler(), BackwardEuler())
@@ -240,7 +240,7 @@ end
 @testitem "integ.stats.fields counts the device solves after step! (ROCm)" setup = [
     GpuSetup, FieldsCoarseSetup,
 ] tags = [:potts, :gpu, :device] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         @testset "integ.stats.fields counts the device solves after step! (ROCm)" begin
             dev = init(
                 PottsProblem(
@@ -269,7 +269,7 @@ end
 ] tags = [
     :potts, :gpu, :device,
 ] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         isdefined(@__MODULE__, :CsThreshold)||
             include(joinpath(@__DIR__, "cell_sums_models.jl"))
         @testset "cell averages on ROCm are bitwise reproducible and equal the host" begin
@@ -362,7 +362,7 @@ end
 ] tags = [
     :potts, :gpu, :device,
 ] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         isdefined(@__MODULE__, :CsWSurf)||include(joinpath(@__DIR__, "cell_sums_models.jl"))
         @testset "weighted surfaces and @convert_sites writes on ROCm agree with a \
             recount" begin
