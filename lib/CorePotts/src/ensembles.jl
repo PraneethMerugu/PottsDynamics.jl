@@ -154,6 +154,9 @@ const BATCH_AUTO_HEAVY_BLOCKS = 1024
 # short launch). Several MCS in one launch save 1–4 % and most of the host's launches.
 const BATCH_FUSE_MAX = 64
 const BATCH_LAUNCH_SITES = 2^22
+# The most solo runs at once of `EnsembleThreads()` on one device (`_device_tasks`): the
+# most that were measured
+const THREADS_TASKS_MAX = 16
 
 """
     _batch_plan(R, blocks; serial = false, cells = 0, S = 0, free = nothing, cap = 0,
@@ -182,8 +185,8 @@ function _batch_plan(
     n = cld(R, cld(R, max(most, 1)))
     return n, blocks <= BATCH_GROUP_MAX ? 1 : min(queues, n)
 end
-# the queues of a solve: a task of its own drives each
-_batch_queues() = min(BATCH_QUEUES, Threads.nthreads())
+# the queues of a solve with `threads` Julia threads: a task of its own drives each
+_batch_queues(threads::Int = Threads.nthreads()) = min(BATCH_QUEUES, threads)
 
 # The size of an element of `T` in an array (its stride)
 _esize(::Type{T}) where {T} = Base.aligned_sizeof(T)
@@ -340,6 +343,10 @@ trajectories as without the split.
 
 A trajectory that ends early (the stop rule, a failed status, `maxiters`) leaves the batch,
 and the others run on in it.
+
+The `solve` keyword `devices` (experimental) splits the trajectories over several GPUs, each
+with batches of its own. `prob_func`, `output_func` and `rng_func` must then be thread-safe,
+which one device does not need: one task calls them there.
 
 # Keywords
 - `fallback = false`: with `true`, an ensemble that cannot batch runs with
@@ -1497,25 +1504,44 @@ function _batch_solve!(B::_EnsembleBatch, abort = nothing)
 end
 
 """
-    _batch_solve!(Bs::Vector) -> Vector{PottsSolution}
+    _batch_solve!(Bs::Vector, abort = Threads.Atomic{Bool}(false)) -> Vector{PottsSolution}
 
-Run the batches `Bs` at once, each in a task and so on a queue of its own, and return their
-solutions in order. A failure stops the others at their next launch. It is thrown when all
-of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too. A single
-batch runs in the calling task, and its error is thrown as it is. An interrupt of the
-caller stops them all. No arena is released while a kernel uses it.
+Run the batches `Bs` at once, each in a task and so on a queue of its own (`_run_tasks`),
+and return their solutions in order. A failure stops the others at their next launch, and is
+thrown as a `TaskFailedException`, which `EnsembleThreads()` throws too. A single batch runs
+in the calling task, and its error is thrown as it is. No arena is released while a kernel
+uses it. When `abort` was set from outside (another device's shard failed), the solutions
+are incomplete.
 """
-function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
+function _batch_solve!(Bs::Vector{<:_EnsembleBatch}, abort = Threads.Atomic{Bool}(false))
     backend = first(first(Bs).integs).backend
-    length(Bs) == 1 && return _settled(() -> _batch_solve!(only(Bs)), backend)
+    length(Bs) == 1 && return _settled(() -> _batch_solve!(only(Bs), abort), backend)
     # the arrays that `init` filled on this task's queue are complete before another queue
     # reads them: the launch arguments hold plain pointers, which no queue waits for
     KernelAbstractions.synchronize(backend)
-    abort = Threads.Atomic{Bool}(false)
-    tasks = map(Bs) do B
-        _spawn_on_device(backend) do
+    runs = [() -> _batch_solve!(B, abort) for B in Bs]
+    return reduce(vcat, _run_tasks(runs, backend, abort))
+end
+
+"""
+    _run_tasks(fs, backend, abort, devices = nothing) -> Vector
+
+Run the functions `fs` at once, each in a task and so on a device queue of its own, and
+return their results in order. Task `j` runs on device `devices[j]`, or on the caller's
+device.
+
+The first failure sets the flag `abort`, which the functions read to stop early. It is
+thrown as a `TaskFailedException` when every task ended. An interrupt of the caller sets the
+flag too, and is rethrown when they ended. A second interrupt ends that wait: the tasks then
+settle on their own, and each keeps the memory that it uses until it ends.
+"""
+function _run_tasks(fs, backend, abort, devices = nothing)
+    ids = devices === nothing ?
+        fill(Int(KernelAbstractions.device(backend)), length(fs)) : devices
+    tasks = map(fs, ids) do f, id
+        Exec._spawn_on_device(backend, id) do
             try
-                _settled(() -> _batch_solve!(B, abort), backend)
+                _settled(f, backend)
             catch
                 abort[] = true
                 rethrow()
@@ -1526,23 +1552,11 @@ function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
     try
         settled()
     catch
-        # An interrupt of this task: the batches stop at their next launch. A second
-        # interrupt ends this wait; the tasks then settle on their own, and each holds its
-        # batch and so its arena until it ends.
         abort[] = true
         settled()
         rethrow()
     end
-    return reduce(vcat, map(fetch, tasks))
-end
-
-# `f()` in a task on the caller's device: a new task starts on the default one
-function _spawn_on_device(f::F, backend) where {F}
-    dev = KernelAbstractions.device(backend)
-    return Threads.@spawn begin
-        KernelAbstractions.device!(backend, dev)
-        f()
-    end
+    return map(fetch, tasks)
 end
 
 # `f()`; when it throws, wait for the task's queue first, and report the error of `f`
@@ -1553,7 +1567,7 @@ function _settled(f::F, backend) where {F}
         try
             KernelAbstractions.synchronize(backend)
         catch err
-            @debug "EnsembleBatched: the queue of a failed batch failed too" err
+            @debug "the device queue of a failed ensemble task failed too" err
         end
         rethrow()
     end
@@ -1592,8 +1606,16 @@ end
 # `fallback = true`); the outputs of `output_func`, a requested rerun as a solo run.
 function SciMLBase.solve_batch(
         prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
-        ens::EnsembleBatched, II, pmap_batch_size, ensemble_rng_state;
-        worker_id = 0, kwargs...
+        ens::EnsembleBatched, II, pmap_batch_size, ensemble_rng_state; kwargs...
+    )
+    return _solve_part(
+        prob, alg, ens, II, pmap_batch_size, ensemble_rng_state,
+        Threads.Atomic{Bool}(false), Threads.nthreads(); kwargs...
+    )
+end
+function _solve_part(
+        prob, alg, ens::EnsembleBatched, II, pmap_batch_size, ensemble_rng_state,
+        abort, threads::Int; worker_id = 0, kwargs...
     )
     kw = NamedTuple(kwargs)
     sim_seeds, mode = ensemble_rng_state.sim_seeds, ensemble_rng_state._solve_rng_mode
@@ -1619,11 +1641,13 @@ function SciMLBase.solve_batch(
     outs = Vector{Any}(undef, R)
     lo = 1
     while lo <= R
+        abort[] && return Any[]
         done = lo - 1       # `lo` is reassigned, so no closure captures it
         Bs = try
             _batch_builds(
                 k -> next(done + k), R - done, alg; kw..., whole = ens.auto && lo == 1,
-                cap = ens.cap, queues = _batch_queues(), ens.observe, ens.every, ens.stop
+                cap = ens.cap, queues = _batch_queues(threads), ens.observe, ens.every,
+                ens.stop
             )
         catch err
             err isa _BatchIneligible || rethrow()
@@ -1635,10 +1659,11 @@ function SciMLBase.solve_batch(
             )
             # the trajectories from `lo` on (a refusal comes at the first batch, before
             # any trajectory ran, unless a later one differs from the first)
-            rest = SciMLBase.solve_batch(
+            rest = _solve_part(
                 prob, alg, EnsembleThreads(), II[lo:R], pmap_batch_size,
-                ensemble_rng_state; worker_id, kwargs...
+                ensemble_rng_state, abort, threads; worker_id, kwargs...
             )
+            abort[] && return Any[]
             outs[lo:R] .= rest
             break
         end
@@ -1648,7 +1673,8 @@ function SciMLBase.solve_batch(
         B = first(Bs)
         @debug "EnsembleBatched: $(join(ns, " + ")) replicas, one launch per \
             $(B.G > 0 ? "$(B.fuse) MCS" : "checkerboard phase")"
-        sols = _batch_solve!(Bs)
+        sols = _batch_solve!(Bs, abort)
+        abort[] && return Any[]     # another shard failed: the solutions are incomplete
         for k in lo:hi
             sol = sols[k - lo + 1]
             outs[k] = _batch_output(prob, alg, ens, sol, ctxs[k], snaps[k], mode, kw)
@@ -1677,4 +1703,157 @@ function _batch_rerun(q, alg, ens; kw...)
     isempty(ens.observe) && return solve(q, alg; kw...)
     B = _batch_build([q], alg; kw..., ens.observe, ens.every, ens.stop)
     return only(_batch_solve!(B))
+end
+
+# ---------------------------------------------------------------------------------------
+# Solo runs at once on a device
+
+"""
+    _device_tasks(prob, alg::CheckerboardCPM) -> Int
+    _device_tasks(dims::Dims, alg::CheckerboardCPM) -> Int
+
+The most trajectories that `EnsembleThreads()` runs at once on one device: together at most
+`BATCH_PHASE_ITEMS_MAX` blocks, past which each takes longer, and at most
+`THREADS_TASKS_MAX`. The block count is that of the smallest `region` when `alg` gives none.
+A model with a longer range has fewer blocks, so the limit is then lower than it could be.
+"""
+function _device_tasks(prob, alg::CheckerboardCPM)
+    p = prob.prob
+    return p isa PottsProblem ? _device_tasks(p.lattice.dims, alg) : THREADS_TASKS_MAX
+end
+function _device_tasks(dims::Dims{N}, alg::CheckerboardCPM) where {N}
+    side = max(something(alg.parts, default_parts(N)) * something(alg.region, 1), 1)
+    blocks = prod(d -> max(1, d ÷ side), dims)
+    return clamp(BATCH_PHASE_ITEMS_MAX ÷ blocks, 1, THREADS_TASKS_MAX)
+end
+
+# `EnsembleThreads()` on a device: SciMLBase's method would run as many trajectories at once
+# as Julia has threads, all of them on the default device. On the host it is that method.
+function SciMLBase.solve_batch(
+        prob::SciMLBase.AbstractEnsembleProblem, alg::CheckerboardCPM,
+        ens::EnsembleThreads, II, pmap_batch_size, ensemble_rng_state; kwargs...
+    )
+    Exec.ishost(get(kwargs, :backend, CPU())) && return invoke(
+        SciMLBase.solve_batch, Tuple{Any, Any, EnsembleThreads, Any, Any, Any},
+        prob, alg, ens, II, pmap_batch_size, ensemble_rng_state; kwargs...
+    )
+    return _solve_threads(
+        prob, alg, II, pmap_batch_size, ensemble_rng_state,
+        Threads.Atomic{Bool}(false), Threads.nthreads(); kwargs...
+    )
+end
+function _solve_part(
+        prob, alg, ens::EnsembleThreads, II, pmap_batch_size, ensemble_rng_state,
+        abort, threads::Int; kwargs...
+    )
+    if alg isa CheckerboardCPM && !Exec.ishost(get(kwargs, :backend, CPU()))
+        return _solve_threads(
+            prob, alg, II, pmap_batch_size, ensemble_rng_state, abort, threads; kwargs...
+        )
+    end
+    # the host, or an algorithm without a device run (its `init` throws)
+    return SciMLBase.solve_batch(
+        prob, alg, ens, II, pmap_batch_size, ensemble_rng_state; kwargs...
+    )
+end
+
+# The trajectories `II` as solo runs on the current device, in at most `threads` tasks at
+# once (and `_device_tasks`). Each task takes the next index, so runs of unequal length keep
+# every task busy, and runs it as `EnsembleSerial()` does: its `rng_func`, `prob_func`,
+# `init` and `output_func` share one task, so the task-local random stream is the
+# trajectory's own. When `abort` is set, each task stops after its current run, and the
+# outputs are incomplete.
+function _solve_threads(
+        prob, alg, II, pmap_batch_size, ensemble_rng_state, abort, threads::Int;
+        backend, kwargs...
+    )
+    R = length(II)
+    outs = Vector{Any}(undef, R)
+    counter = Threads.Atomic{Int}(1)
+    function work()
+        while !abort[]
+            k = Threads.atomic_add!(counter, 1)
+            k <= R || break
+            outs[k] = only(
+                SciMLBase.solve_batch(
+                    prob, alg, EnsembleSerial(), II[k:k], pmap_batch_size,
+                    ensemble_rng_state; backend, kwargs...
+                )
+            )
+        end
+        return nothing
+    end
+    n = min(_device_tasks(prob, alg), threads, R)
+    n <= 1 ? _settled(work, backend) : _run_tasks(fill(work, n), backend, abort)
+    abort[] && return Any[]
+    return [x for x in outs]    # the outputs' own element type, as a `map` gives
+end
+
+# ---------------------------------------------------------------------------------------
+# Several devices (`solve(ens, alg; devices)`)
+
+"""
+    _Sharded(ens, devices)
+
+The ensemble algorithm `ens` on several devices at once: each device runs a contiguous part
+of the trajectories as `ens` runs them on one device. `solve` makes it from its keyword
+`devices`, whose ids `_device_ids` checked.
+"""
+struct _Sharded{E <: SciMLBase.BasicEnsembleAlgorithm} <: SciMLBase.BasicEnsembleAlgorithm
+    ens::E
+    devices::Vector{Int}
+end
+
+# the device ids of the `solve` keyword `devices`, checked; `nothing`: the current device
+_device_ids(::Nothing, backend) = nothing
+function _device_ids(devices, backend)
+    bad(msg) = throw(ArgumentError("`devices = $devices`: $msg"))
+    name = Exec.backend_name(backend)
+    Exec.ishost(backend) && bad("the $name backend has no devices to choose from; pass a \
+        GPU backend, or leave `devices` out")
+    devices isa Integer &&
+        bad("give a collection of device ids, such as `[$devices]` or `1:$devices`")
+    all(d -> d isa Integer && !(d isa Bool), devices) || bad("device ids are integers")
+    ids = Int[d for d in devices]
+    isempty(ids) && bad("give at least one device id")
+    n = Int(KernelAbstractions.ndevices(backend))
+    all(in(1:n), ids) || bad("the $name backend has the device ids 1:$n")
+    allunique(ids) || bad("a device id is repeated")
+    return ids
+end
+
+_sharded(ens, ::Nothing) = ens
+function _sharded(ens::Union{EnsembleThreads, EnsembleBatched}, ids::Vector{Int})
+    return _Sharded(ens, ids)
+end
+function _sharded(ens, ids::Vector{Int})
+    throw(
+        ArgumentError(
+            "`devices` goes with `EnsembleThreads()` and `EnsembleBatched()`, not with \
+                `$(nameof(typeof(ens)))`"
+        )
+    )
+end
+
+# Each device gets a part of `II`, a task, and an equal share of the Julia threads. The
+# first failure stops the other shards: batches at their next launch, solo runs after the
+# current trajectory.
+function SciMLBase.solve_batch(
+        prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
+        s::_Sharded, II, pmap_batch_size, ensemble_rng_state; backend, kwargs...
+    )
+    n = length(II)
+    D = min(length(s.devices), n)
+    abort = Threads.Atomic{Bool}(false)
+    threads = max(1, Threads.nthreads() ÷ D)
+    fs = map(1:D) do j
+        part = II[_even_part(n, D, j)]
+        () -> _solve_part(
+            prob, alg, s.ens, part, pmap_batch_size, ensemble_rng_state, abort, threads;
+            backend, kwargs...
+        )
+    end
+    parts = _run_tasks(fs, backend, abort, s.devices[1:D])
+    # not `vcat`, which would convert outputs of different number types to one
+    return [x for part in parts for x in part]
 end

@@ -2612,7 +2612,8 @@ function SciMLBase.EnsembleProblem(
 end
 
 """
-    solve(ens::EnsembleProblem, alg::AbstractCPMAlgorithm; backend = CPU(), trajectories, …)
+    solve(ens::EnsembleProblem, alg::AbstractCPMAlgorithm; backend = CPU(), trajectories,
+        devices = nothing, …)
 
 An ensemble solved without an ensemble algorithm, with `backend` forwarded to every
 trajectory's `solve`. `EnsembleSerial()` runs the trajectories one after another. Each
@@ -2630,19 +2631,54 @@ The trajectories of a batch share their kernel launches.
 
 Every other device ensemble runs `EnsembleThreads()`: a model with a phase that runs on the
 host or once per trajectory (an implicit field), too few trajectories for the lattice,
-trajectories of different sizes, or another backend. It runs as many trajectories at once as
-Julia has threads, each on its own queue, so their kernels overlap. A waiting trajectory
-yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware queues by
-default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set from Julia
-after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues run at once.
-Other GPUs are not measured.
+trajectories of different sizes, or another backend. It runs several trajectories at once,
+each on its own queue, so their kernels overlap: as many as Julia has threads, at most 16,
+and at most as many as make 2^17 blocks together (at the default `region` and `parts`, 8 of
+a 1024² lattice, 4 of 128³ and 1 of 256³). More at once take longer per trajectory. A
+waiting trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4
+hardware queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads
+AMDGPU. Set from Julia after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about
+8 queues run at once. Other GPUs are not measured.
+
+# Several GPUs
+`devices` gives the GPUs of `backend` that the ensemble runs on, as a collection of ids from
+1 (`devices = 1:4`, `devices = [1, 3]`). `nothing` is the current device of the calling
+task.
+```julia
+sol = solve(ens, CheckerboardCPM(); backend, trajectories = 256, devices = 1:4)
+```
+Each device runs a contiguous part of the trajectories, as `EnsembleThreads()` or
+[`EnsembleBatched`](@ref) runs them on one device. Without an ensemble algorithm, the choice
+between the two counts the trajectories per device. `sol.u[i]` is trajectory `i`, with the
+random stream that it has on one device. The calling task keeps its device.
+
+- With more than one device, `prob_func`, `output_func` and `rng_func` must be thread-safe,
+  also with `EnsembleBatched`: the devices call them at the same time.
+- The arrays of the problem, and those that `prob_func` captures, must be host arrays. A
+  device array belongs to one GPU.
+- The devices share the Julia threads. Start Julia with at least 4 threads per device.
+- `batch_size` splits the trajectories first, and each batch then runs on all the devices. A
+  `batch_size` below the number of devices leaves some of them idle.
+- An error on one device stops the others, and is thrown when they have stopped.
+- `EnsembleSerial()` and the distributed ensembles take no `devices`. On several nodes, use
+  one Julia process per GPU with a distributed ensemble.
+
+!!! warning "Experimental"
+    The keyword `devices` is experimental: it can change or be removed in any 0.x release,
+    without deprecation. It is tested with a mock backend of two devices and with one AMD
+    GPU. It is not yet tested on two or more physical GPUs.
 """
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem,
-        alg::AbstractCPMAlgorithm; backend = CPU(), kwargs...
+        alg::AbstractCPMAlgorithm; backend = CPU(), devices = nothing, kwargs...
     )
-    ens = _default_ensemble(prob, alg, backend, NamedTuple(kwargs))
-    return SciMLBase.__solve(prob, alg, ens; backend, kwargs...)
+    ids = _device_ids(devices, backend)
+    kw = NamedTuple(kwargs)
+    # the default's rule counts the trajectories of one device
+    (ids === nothing || !haskey(kw, :trajectories)) ||
+        (kw = merge(kw, (; trajectories = fld(kw.trajectories, length(ids)))))
+    ens = _default_ensemble(prob, alg, backend, kw)
+    return SciMLBase.__solve(prob, alg, ens; backend, devices = ids, kwargs...)
 end
 
 # SciMLBase hands every trajectory an `rng`; it seeds the trajectories only when the
@@ -2650,14 +2686,15 @@ end
 # problem's seed.
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
-        ensemble::SciMLBase.BasicEnsembleAlgorithm; kwargs...
+        ensemble::SciMLBase.BasicEnsembleAlgorithm; devices = nothing, kwargs...
     )
+    ens = _sharded(ensemble, _device_ids(devices, get(kwargs, :backend, CPU())))
     seeded = haskey(kwargs, :seed) || haskey(kwargs, :rng)
     return invoke(
         SciMLBase.__solve, Tuple{
             SciMLBase.AbstractEnsembleProblem, Any, SciMLBase.BasicEnsembleAlgorithm,
         },
-        prob, alg, ensemble; kwargs..., _rng_seeds = seeded
+        prob, alg, ens; kwargs..., _rng_seeds = seeded
     )
 end
 

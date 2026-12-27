@@ -80,6 +80,11 @@ it belongs to, as experimental.
 `major_length` in a model is public; the CorePotts function `CorePotts.major_length` that
 it calls is experimental, as are the other CorePotts shape functions.
 
+The keyword `devices` of `solve(::EnsembleProblem, …)`, which runs an ensemble on several GPUs, is
+experimental too. It is tested with a mock backend of two devices and with one AMD GPU. It is not
+yet tested on two or more physical GPUs
+([Run many replicates at once](@ref gpu-many-replicates)).
+
 | Name | What it is |
 |:-- | :-- |
 | `CorePotts.AbstractFrameWriter` | The supertype of the destinations that `FrameWritingCallback` writes frames to. |

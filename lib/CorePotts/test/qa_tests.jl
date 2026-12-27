@@ -79,6 +79,9 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # trajectories (`EnsembleBatched`, ensembles.jl), as SciMLBase's own algorithms do;
     # SciMLBase does not declare it public
     :solve_batch,
+    # LatticeFields.Exec._spawn_on_device: a task on the caller's device or on a given one,
+    # shared by the two packages; internal, not modeling API
+    :_spawn_on_device,
     # Base's documented hint for a `MethodError`, and the function a call with keywords
     # fails in: a plot function without a Makie backend says what to load (`_makie_hint`)
     :Experimental, :register_error_hint, :kwcall,

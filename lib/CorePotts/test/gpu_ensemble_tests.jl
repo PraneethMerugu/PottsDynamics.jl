@@ -520,3 +520,58 @@ end
         @test_throws ArgumentError solve(w, alg, EnsembleBatched(); kw...)
     end
 end
+
+# One GPU stands in for several: `devices = [1]`, and the internal wrapper with device 1
+# twice, which runs two real shards at once. Two memory spaces are not tested here.
+@testitem "Ensembles on the device: `solve(ens, alg; devices)`" setup = [
+    CP_gpu,
+] tags = [:corepotts, :gpu, :device, :gpu_only] begin
+    include(joinpath(pkgdir(CorePotts), "test", "shared", "ensemble_fields.jl"))
+    CP = CorePotts
+    KA = CP.KernelAbstractions
+    backend = PottsDevices.device_backend()
+    σ, kinds = blocks((96, 96), 6)
+    # no volume term, so a run does not depend on the order of the work items
+    p = (; J = SMatrix{3, 3, Float32}(gg_params().J), λ = 0.0f0, V0 = 36.0f0, T = 10.0f0)
+    free = PottsProblem(
+        CPMFunction(gg_delta_H; temperature = gg_temperature), initial_state(σ, kinds),
+        Lattice((96, 96)), (0, 20), p; seed = 2
+    )
+    out(sol, ctx) = ((ctx.sim_id, Array(sol.u[end].ownership), sol.retcode), false)
+    e = EnsembleProblem(free; output_func = out)
+    mine = KA.device(backend)
+    @testset "region = $region" for region in (nothing, 3)
+        alg = CheckerboardCPM(; proposal = Moore(1), region)
+        kw = (; backend, trajectories = 9, save_everystep = false)
+        ref = solve(e, alg, EnsembleSerial(); kw...).u
+        @test first.(ref) == 1:9 && allunique(x[2] for x in ref)
+        for ens in (EnsembleThreads(), EnsembleBatched())
+            @test solve(e, alg, ens; kw...).u == ref
+            @test solve(e, alg, ens; kw..., devices = [1]).u == ref
+            @test solve(e, alg, CP._Sharded(ens, [1, 1]); kw...).u == ref
+        end
+        @test solve(e, alg; kw..., devices = [1]).u == ref
+        @test KA.device(backend) == mine
+    end
+    @testset "a field model: its compile tasks run on the shard's device" begin
+        float64_ok = LatticeFields.Exec.supports(backend, Float64)
+        q = first(chemo_problem((30, 30), 1; float64_ok))
+        field(sol, ctx) =
+            ((Array(sol.u[end].ownership), Array(sol.u[end].site.c)), false)
+        f = EnsembleProblem(q; output_func = field)
+        alg = CheckerboardCPM(; proposal = Moore(1))
+        kw = (; backend, trajectories = 4, save_everystep = false)
+        ref = solve(f, alg, EnsembleSerial(); kw...).u
+        @test all(x -> any(!iszero, x[2]), ref)
+        for ens in (EnsembleThreads(), EnsembleBatched())
+            @test solve(f, alg, CP._Sharded(ens, [1, 1]); kw...).u == ref
+        end
+    end
+    @testset "invalid `devices`" begin
+        n = KA.ndevices(backend)
+        alg = CheckerboardCPM()
+        for devices in (Int[], [n + 1], [1, 1])
+            @test_throws ArgumentError solve(e, alg; backend, trajectories = 2, devices)
+        end
+    end
+end

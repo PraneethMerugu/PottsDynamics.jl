@@ -963,13 +963,32 @@ function _argument_bytes(k::K, ndrange, args::A) where {K, A}
 end
 
 """
+    _spawn_on_device(f, backend) -> Task
+    _spawn_on_device(f, backend, id::Int) -> Task
+
+Run `f()` in a new task on the caller's current device of `backend`, or on the device `id`
+(1-based). GPU packages keep the current device per task and start a new task on their
+default device, so a plain `Threads.@spawn` loses the caller's choice. The caller's own
+device does not change.
+"""
+function _spawn_on_device(f::F, backend) where {F}
+    return _spawn_on_device(f, backend, KernelAbstractions.device(backend))
+end
+function _spawn_on_device(f::F, backend, id::Int) where {F}
+    return Threads.@spawn begin
+        KernelAbstractions.device!(backend, id)
+        f()
+    end
+end
+
+"""
     compile_all!(backend, jobs)
 
-Compile a kernel set in parallel on the host: one task per job (`Threads.@spawn`), each a
-[`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
+Compile a kernel set in parallel on the host: one task per job, on the caller's device, each
+a [`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
 body, args)`), and each task synchronizes `backend` before it ends (device streams are
-task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so
-a set compiles faster than in series. Nothing on the host executor.
+task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so a
+set compiles faster than in series. Nothing on the host executor.
 
 # Arguments
 - `backend`: a KernelAbstractions backend.
@@ -982,7 +1001,7 @@ See also [`compile!`](@ref).
 """
 function compile_all!(backend, jobs)
     ishost(backend) && return nothing
-    tasks = [Threads.@spawn _compile_job!(backend, j) for j in jobs]
+    tasks = [_spawn_on_device(() -> _compile_job!(backend, j), backend) for j in jobs]
     err = nothing
     for t in tasks
         try

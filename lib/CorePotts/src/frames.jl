@@ -2,7 +2,7 @@
 # of written frames (`PottsFrames`).
 #
 # At a frame, the callback copies the state (or the leaves of `save_idxs`) into one of two
-# reused host buffers and hands the buffer to a writer task (`Threads.@spawn`), which
+# reused host buffers and hands the buffer to a writer task on the run's device, which
 # appends it to the file and gives the buffer back. On ROCm the buffers are pinned
 # (`KernelAbstractions.pagelock!`, in the AMDGPU extension, next to the unpin). The copy is
 # `KernelAbstractions.copyto!`, which a backend may run asynchronously or not (AMDGPU 2.13 uses
@@ -485,7 +485,11 @@ function _start_frames!(fw::_FrameWriting, integ)
     )
     put!(s.free, 1)
     put!(s.free, 2)
-    s.task = Threads.@spawn _frame_writer_loop($(fw.writer), $s)
+    # on the run's device, whose queue the writer task synchronizes (`let`: `s` is assigned
+    # twice in this function, and the task keeps this session)
+    s.task = let s = s, writer = fw.writer
+        Exec._spawn_on_device(() -> _frame_writer_loop(writer, s), integ.backend)
+    end
     fw.session = s
     fw.ended = false
     fw.warned = false
