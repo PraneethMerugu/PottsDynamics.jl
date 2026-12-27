@@ -115,7 +115,8 @@ _arena_supported(backend) = false
 Whether `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm may batch on
 `backend`: the device extensions whose batches are tested and fast at the replica counts of
 `_auto_replicas` say so (ROCm). Another backend with an arena batches only with an explicit
-`EnsembleBatched()`: Metal is untested, and CUDA has no measured rule of its own yet.
+`EnsembleBatched()`: Metal is untested, and on an NVIDIA T4 the rule of ROCm selects cases
+where a batch is slower than `EnsembleThreads()` (D-419).
 """
 _auto_batched_supported(backend) = false
 
@@ -156,7 +157,7 @@ const BATCH_FUSE_MAX = 64
 const BATCH_LAUNCH_SITES = 2^22
 # The most solo runs at once of `EnsembleThreads()` on one device (`_device_tasks`). On
 # gfx1151, about 8 queues ran at once with 16 and with 32 runs, so more than 16 runs gain
-# nothing there (D-407). Other devices are not measured.
+# nothing there (D-407). On an NVIDIA T4, 1 to 8 runs were compared, not 16 (D-419).
 const THREADS_TASKS_MAX = 16
 
 """
@@ -325,9 +326,10 @@ A phase without a batched form runs once per trajectory, one after another. Such
 run slower in a batch than with `EnsembleThreads()`.
 
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
-the whole MCS order batches, on ROCm (Metal is untested and the limits below are not
-measured for CUDA, so both need an explicit `EnsembleBatched()`), without a callback, and
-within these limits (the lattice sizes are those of the default `region` and `parts`):
+the whole MCS order batches, on ROCm (Metal is untested, and on an NVIDIA T4 the limits
+below select cases where a batch is slower, such as models with explicit fields, so both
+need an explicit `EnsembleBatched()`), without a callback, and within these limits (the
+lattice sizes are those of the default `region` and `parts`):
 - at least 2 trajectories of at most `$(BATCH_GROUP_MAX)` blocks (256²), or
   `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
 - with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least

@@ -9,8 +9,8 @@ Which algorithm and which hardware should you use? In short:
 | one run on a large lattice | `CheckerboardCPM()` on a [GPU](@ref tutorial-gpu) |
 | many replicates of a small model | an [ensemble](@ref performance-ensembles) on a GPU or on all CPU threads |
 
-The timings on this page are from one computer, an AMD Ryzen AI Max+ 395 with its integrated Radeon
-8060S GPU and Julia 1.13.4. Time your own model before you choose.
+Unless a table names another GPU, the timings on this page are from one computer, an AMD Ryzen AI
+Max+ 395 with its integrated Radeon 8060S GPU and Julia 1.13.4. Time your own model before you choose.
 
 ## One run
 
@@ -35,6 +35,24 @@ saving. Each run is the median of seven blocks of at least 20 MCS, and the GPU w
 the end of each block. The CPU used `Float64` and the GPU `Float32`. Other programs were running on the computer, so expect some spread. The slowest CPU run was
 36 % above its median. On the GPU, four runs agreed within 10 %, and the fifth was up to 70 % slower on
 the two smaller sorting lattices.
+
+### Large 3D lattices
+
+Cell sorting in 3D also runs at 1024 × 1024 × 1024 sites, with 11 million cells of 80 sites. On the
+Radeon 8060S, one MCS then takes 0.81 s:
+
+| Lattice | Cells | Time per MCS | Copy attempts per second |
+|:---|---:|---:|---:|
+| 128 × 128 × 128 | 21,600 | 2.5 ms | 0.83 × 10⁹ |
+| 256 × 256 × 256 | 172,800 | 29 ms | 0.58 × 10⁹ |
+| 512 × 512 × 512 | 1,382,400 | 121 ms | 1.11 × 10⁹ |
+| 1024 × 1024 × 1024 | 11,059,200 | 809 ms | 1.33 × 10⁹ |
+
+The largest run used 4.4 GiB of GPU memory and 14.2 GiB of host memory. These timings are from
+27 December 2026 (commit `fbc75b555`), with `CheckerboardCPM`, `Float32` and 26 contact neighbors. Each
+is the mean of 20 MCS, but of 80 at 256³ and only 6 at 128³. The largest lattice was run twice, the
+others once. The runs start from a regular tiling and are short, so the tissue is not in equilibrium.
+The time per MCS rose by 12 % during the largest run. No lattice of this size was timed on an NVIDIA GPU.
 
 ## [The first run of a session](@id performance-session)
 
@@ -94,7 +112,27 @@ same replicates side by side, on 26 December 2026:
 With 4 replicates, the batch and the side-by-side runs take about the same time on most models. The
 [GPU tutorial](@ref tutorial-gpu) lists when `solve` batches by itself.
 
-**For runs side by side, set `GPU_MAX_HW_QUEUES=8`** ([how](@ref tutorial-gpu)). With 64 replicates, it
+**On an NVIDIA GPU, `EnsembleBatched()` is your choice**, because `solve` does not batch there by
+itself. These are the gains over the same 64 replicates side by side on a Tesla T4, with 8 Julia threads.
+Below 1, the batch is slower:
+
+| Model | Lattice | Gain |
+|:---|:---|---:|
+| Graner–Glazier cell sorting | 128 × 128 | 5.6 |
+| Graner–Glazier cell sorting | 256 × 256 | 3.1 |
+| Graner–Glazier cell sorting | 512 × 512 | 1.1 |
+| Graner–Glazier cell sorting | 1024 × 1024 | 0.93 |
+| cell sorting in 3D | 128 × 128 × 128 | 0.66 |
+| growing monolayer (`OpenVTGrowingMonolayer`) | 256 × 256 | 1.6 |
+| elongated cells with `interfaces` | 384 × 384 | 0.43 |
+| `Merks2008`, one field | 202 × 202 | 0.15 |
+
+With 4 replicates, the batch did not gain on any cell sorting lattice. So use `EnsembleBatched()` on
+CUDA for many replicates of a small model without fields, and time both. These timings are from
+27 December 2026 (commit `fbc75b555`, CUDA.jl 6.6.0), on a shared cloud computer. The T4 often ran at its
+power limit. The current code was not timed on another NVIDIA GPU.
+
+**For runs side by side on an AMD GPU, set `GPU_MAX_HW_QUEUES=8`** ([how](@ref tutorial-gpu)). With 64 replicates, it
 raised the total over the default of 4 queues in all five cases that we timed:
 
 | Model | Lattice | Gain |

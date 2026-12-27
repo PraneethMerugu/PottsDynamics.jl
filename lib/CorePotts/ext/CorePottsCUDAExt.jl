@@ -32,7 +32,8 @@ end
 # The sweep's phase kernels run blocks of 256 threads (`BLOCK_GROUP`). Declared as at most
 # 512 threads, `ptxas` gives them at most 128 registers per thread instead of 255. Without
 # the bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the phase
-# kernel of a large model (an `interfaces` term on a periodic 288² lattice).
+# kernel of a large model (an `interfaces` term on a periodic 288² lattice) for an L4. For a
+# T4 (`sm_75`) it crashes on that model also with the bound (CUDA_T4_RESULTS.md).
 # (`DynamicSize` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
 const PhaseKernel = KernelAbstractions.Kernel{
     CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
@@ -48,11 +49,14 @@ KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
 
 # The batch compares the moved arrays with each replica's own, bit for bit, before the first
 # MCS: a wrong slice is a refusal, not a wrong run.
-# Tested on an L4 (docs/design/research/v05/ensemble-multiwg/CUDA_L4_RESULTS.md), but a CUDA
-# ensemble batches only with an explicit `EnsembleBatched()` (no `_auto_batched_supported`
-# method): the replica counts of `_auto_replicas` are those of ROCm, and other NVIDIA GPUs
-# are not measured. On an L4 a batch does not gain over `EnsembleThreads()` with 4
-# trajectories of 512², or on field models of 200² and more.
+# A CUDA ensemble batches only with an explicit `EnsembleBatched()` (no
+# `_auto_batched_supported` method, D-419): the rule of `_auto_replicas` is that of ROCm.
+# On a T4 it would select cases where a batch is slower than `EnsembleThreads()`: field
+# models (up to 6.5 times), Graner-Glazier 128³ (1.5 times) and the Zajac model at 384²
+# (2 times). On an L4, older code also lost on field models of 200² and more. The limits of
+# blocks at once are the shared ones: on the T4, 2^17 was within 14 % of the best. The
+# measurements are in docs/design/research/v05/ensemble-multiwg (CUDA_T4_RESULTS.md,
+# CUDA_L4_RESULTS.md).
 CorePotts._arena_supported(::CUDABackend) = true
 CorePotts._device_free_memory(::CUDABackend) = CUDA.free_memory()
 function CorePotts._arena_slice_array(

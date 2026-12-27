@@ -7962,6 +7962,8 @@ Amended by D-414: `compat-1.12.yml` resolves the Project files directly and star
 
 Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its remainder as `a - q * b`. With a `urem` beside the `udiv`, LLVM freezes the whole launch argument, and each work item of a CUDA phase kernel keeps a copy of it on its stack. Compiled for `sm_89` on the host, the stack of the Graner–Glazier phase kernels falls from 536 bytes (solo) and 600 bytes (batched) to 0. No draw changes. The time on CUDA is not measured. On ROCm (gfx1151), 58 sweep kernels of the 14 gate cases and Zajac 384² have the same registers and spills as `main` and 0 to 4 instructions fewer, the selected device tests (batches, GG, Zajac) pass, and the paired A/B of all 14 cases passes with no measurable gain or loss. A CorePotts host test checks the IR. Details: `CUDA_L4_RESULTS.md`, "The cause of the phase kernels' stack".
 
+Amended by D-419 (2026-12-27 in PR #380): the merged code ran on an NVIDIA T4. The root device suite has 3 failures and 4 errors there. The T4 has 0 bytes of stack in the Graner–Glazier kernels. CUDA keeps the limits of blocks at once and stays without a default batch.
+
 ## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
 
 - **Gap.** D-253 widened the site lists and counters. These places still held a site index or a count of sites in 32 bits:
@@ -7981,6 +7983,8 @@ Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its r
   - A site index stored in a variable takes the type of the variable: `Float32` is exact only to 2²⁴.
   - Surface and contact counts of a cell stay `Int32`.
 
+Amended by D-419 (2026-12-27 in PR #380): a run of 1024³ (2³⁰) sites was made on ROCm, and the `WideFolds` device items pass on an NVIDIA T4. No run of 2³¹ sites or more was made.
+
 ## D-418 A limit of solo runs at once per device, and the experimental `solve` keyword `devices` (2026-12-27; maintainer approval of 2026-12-27; #379; amends D-393, D-407 and D-412)
 
 - **Status.** Active (maintainer-approved 2026-12-27).
@@ -7998,3 +8002,43 @@ Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its r
 - **Tested.** On the CPU, with mock backends of two devices. On one AMD GPU (Radeon 8060S), `devices = [1]` and two shards on device 1 equal the solo runs bit for bit, for a model that is repeatable on a device.
 - **Rejected.** `EnsembleBatched(; devices)` leaves out the models that do not batch. An `EnsembleMultiGPU` type is a second way to choose an ensemble.
 - **Pending.** A run on two or more physical GPUs. The limit on CUDA, which has no measurement between 1 and 12 runs at once.
+
+Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 at 1, 2, 4 and 8 runs at once, and it stays.
+
+## D-419 CUDA keeps the shared limits and stays without a default batch, after an NVIDIA T4 run of the merged code (2026-12-27; #380; amends D-416, D-417 and D-418)
+
+- **Status.** Active (maintainer-approved 2026-12-27). The maintainer approved the merge of #380 from the Radeon 8060S, T4 and L4 data, without more tries for an L4 or an A100. That was before the full T4 suites ended with the failures below. The measurements are in `research/v05/ensemble-multiwg/`: `CUDA_T4_RESULTS.md`, `CUDA_L4_RESULTS.md` and `LARGE_3D_RESULTS.md`. No executable code changes.
+- **What ran where.**
+
+  | GPU | Code | Tests | Timings |
+  |---|---|---|---|
+  | NVIDIA T4 (`sm_75`) | `80135d38e` for the full suites. `fbc75b555` for the rest: the same source except for one test file | LatticeFields (219), LatticePDE (180) and CorePotts (11,024) pass; **PottsDynamics: 6,460 passes, 3 failures, 4 errors, 4 broken** | yes |
+  | NVIDIA L4 (`sm_89`) | `811c02b06`, before the merge of D-416; some timings are of a scratch build | full suites of the four packages, on that code | yes, on that code |
+  | NVIDIA A100 | none | none | none |
+  | Radeon 8060S (`gfx1151`) | `fbc75b555` | CI | 128³ to 1024³ |
+
+  Colab gave no L4 and no A100 for the merged code (HTTP 503). So the merged code has no timing on an L4, and nothing ran on `sm_80`. The tests on CUDA turn multiply-add contraction off.
+- **The CUDA suites do not pass on the T4.** All failures are in the root suite:
+  - *4 errors, a crash of `ptxas` 13.5.79.* The solo phase kernel of the periodic Zajac model of the tests does not compile for `sm_75`, although `maxthreads = 512` is active. The model cannot run on a T4 at 288² and 672², where each phase is a launch. The error is loud, and no result is wrong. At 48², where one launch runs a whole MCS, it runs, and so does the closed Zajac 384² lattice. The PTX of the T4, compiled on a host, also crashes with the target `sm_80` (A100) and compiles for `sm_86`, `sm_89`, `sm_90` and `sm_120`. Those are not device results.
+  - *1 failure.* The energy bookkeeping of `interfaces` on 36 × 30 at the default `region` is off by 1.26 to 2.67 %, over the 1 % limit. It depends on the order of the work items (D-370), and the test marks the limit as broken on the other backends. On 256² at `region = 3` the difference is at most 3.1e-7.
+  - *2 failures.* The negative control of a timing test (`launch_fusion_tests.jl:369`), with 4 test lanes on the GPU. The check itself passes. That the load caused them is a hypothesis: the rerun did not finish.
+  - So a condition of 0 failures on CUDA is not met. The user docs and the changelogs name the crash.
+- **`_auto_batched_supported(::CUDABackend)` stays off (confirms D-416).** `EnsembleBatched()` is an explicit choice on CUDA. Times of `EnsembleThreads()` over batch on the T4, so above 1 the batch is faster:
+  - Gain at 64 trajectories: 3.1 to 5.6 (Graner–Glazier 128² and 256²), 1.6 to 1.8 (OpenVT), 2.6 (Akeeb).
+  - About equal: Graner–Glazier 512² to 1024² (0.93 to 1.07).
+  - Loss: Graner–Glazier 128³ (0.66 to 0.69), Zajac 384² (0.43 to 0.58), Merks2006 100² (0.53 to 0.65), and Merks2006 256² and Merks2008 202² (0.15 to 0.18).
+  - The ROCm default rule would select all these losing cases from 16 trajectories. On the L4, the older code also lost on Zajac and on field models of 200² and more.
+- **The limits of blocks at once stay the same on every device (confirms D-416 and D-418).** They are not the best value on each lattice:
+  - *Batches, 2^17 blocks on 4 queues.* On the T4, 4 to 5 % slower than the best limit at 512² and 14 % at 1024². The best was 2^15 in both. On the L4, a scratch build was 14 to 21 % faster with 2^17 than with 2^15.
+  - *`EnsembleThreads()`, `clamp(2^17 ÷ blocks, 1, 16)`.* On the T4, the best of 1, 2, 4 and 8 runs at 128³ (4 runs), and 12 % slower than the best at 1024² (1 run). A limit of 2^15 blocks would take 39 % longer at 128³ and 7 % less at 1024².
+- **Stack of the phase kernels (D-416, amendment of PR 2).** On `sm_75`, all Graner–Glazier kernels have 0 bytes of stack, as compiled for `sm_89`. The gain in time is still not measured, because the code before the fix did not run on the T4.
+- **1024³ sites (amends "Tested" of D-417).** 2 runs on the Radeon 8060S, with 1,073,741,824 sites and 11,059,200 cells: 0.81 s per MCS, 1.33 × 10⁹ site attempts per second, and tracked volumes equal to a full recount after 27 MCS. 1024³ is 2³⁰ sites, so the run uses `Int32` site indices. It does not test the 64-bit folds or the refusals of D-417.
+- **Rejected.**
+  - A CUDA default rule of at least 32 trajectories, at most 1024 blocks and no explicit fields. It fits the T4 data, but it was fitted to them, and no other GPU has tested it on the merged code.
+  - A limit of 2^15 blocks on CUDA, for the 128³ loss above.
+- **Pending.**
+  - The `ptxas` crash on `sm_75`: a workaround, and whether #377 introduced it.
+  - The two failing checks on a T4: the launch-fusion control on a quiet GPU, and the 1 % limit of `interfaces` on CUDA.
+  - The merged code on an L4 and an A100. A default rule for CUDA. CUDA in CI. Two or more physical GPUs.
+  - The cause of the batch losses on the T4 for Merks2006, Merks2008 and 128³.
+  - `total_energy` of a `Float32` problem on large lattices: it read 7.5 % low at 128³ and 79 % low at 256³ against an independent recount, probably from rounding in the running sum. The sweep does not use it. Not changed here (`LARGE_3D_RESULTS.md`).

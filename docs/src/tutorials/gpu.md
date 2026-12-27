@@ -38,7 +38,29 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
 |:---|:---|:---|:---|
 | AMD (ROCm) | [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl) | `ROCBackend()` | tested in CI |
 | Apple (Metal) | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MetalBackend()` | supported, not tested in CI |
-| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested once on an L4, not in CI |
+| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested by hand on a T4 and an L4, not in CI; one model fails on large lattices on the T4 |
+
+!!! details "What was tested on NVIDIA GPUs"
+    - **Tesla T4**, 27 December 2026, with the current code: the GPU tests of CorePotts,
+      LatticeFields and LatticePDE passed. Those of PottsDynamics gave 6460 passes, 3 failures and
+      4 errors.
+        - The 4 errors are one compiler crash. NVIDIA's `ptxas` 13.5 stops on the test model of
+          elongated cells with an `interfaces` term on **periodic** lattices of 288 × 288 and
+          672 × 672 sites. The run ends with an error, not with a wrong result. The model did run at
+          48 × 48, and a model of the same kind ran on a closed lattice of 384 × 384.
+          The A100 can have the same problem: a trial compilation for it crashed too, but no A100 was
+          tested.
+        - One failure is an energy check of the `interfaces` term on a 36 × 30 lattice at the default
+          `region`: 1.3 to 2.7 % off, with a limit of 1 %. The check with
+          `CheckerboardCPM(; region = 3)`, on 256 × 256, passed.
+        - Two failures are in a timing test that shared the GPU with other tests. It was not repeated
+          on a quiet GPU.
+    - **L4**, 26 December 2026, with an earlier version of the batch code: the same groups of tests
+      passed. The current code did not run on an L4.
+    - No other NVIDIA GPU was tested, and no run used two or more GPUs.
+
+    The tests turn off CUDA.jl's contraction of `a * b + c` into one rounding. With the default
+    setting, a result can differ from the CPU in its last digits.
 
 ## Try it without a GPU
 
@@ -99,14 +121,16 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     least 4 threads. Every other ensemble runs with `EnsembleThreads()`: several runs at once, each on its own
     GPU queue. There are at most as many as Julia has threads, at most 16, and fewer on a large
     lattice (8 at 1024 × 1024, 1 at 256 × 256 × 256 with the default settings). On an AMD Radeon
-    8060S, more at once took longer per run. Other GPUs have the same limits, not measured yet.
+    8060S, more at once took longer per run. NVIDIA GPUs have the same limits. On a Tesla T4 they
+    were the best choice at 128 × 128 × 128, and 12 % slower than one run at a time at 1024 × 1024.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
     `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On CUDA the batch
-    is always your choice: it was tested on one NVIDIA L4, and models with fields can run faster there
-    with `EnsembleThreads()`. On Metal it is written but not tested. The docstring of
+    is always your choice. On a Tesla T4 it was faster for 64 replicates of small models without
+    fields, and slower for models with fields and for 3D lattices
+    ([timings](@ref performance-ensembles)). On Metal it is written but not tested. The docstring of
     [`EnsembleBatched`](@ref) has the full rules.
 
     **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
