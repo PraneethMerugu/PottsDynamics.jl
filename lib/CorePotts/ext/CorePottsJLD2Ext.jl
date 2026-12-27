@@ -33,6 +33,10 @@ function CorePotts.open_frames!(w::FrameFile, u)
             "FrameFile writes a directory of segments, and $(repr(w.path)) is a file"
         )
     )
+    # `PottsFrames(path)` would read the Zarr group, not the segments
+    isfile(joinpath(w.path, "zarr.json")) && throw(
+        ArgumentError("$(repr(w.path)) holds a Zarr group; give the FrameFile a new path")
+    )
     (@atomicreplace w.state 0 => 1).success || throw(
         ArgumentError(
             "$w holds a run already (or is writing one); give each run (each `solve`, \

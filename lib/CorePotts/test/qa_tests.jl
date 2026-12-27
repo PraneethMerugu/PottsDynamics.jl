@@ -10,6 +10,9 @@ using CorePotts: Proposal
 include("shared/gg_model.jl")
 include("shared/phases.jl")
 using JET, AllocCheck, Aqua
+# load the Zarr extension, for the checks of the loaded extensions
+using ZarrCore: ZarrCore
+using ZarrZstd: ZarrZstd
 
 # ExplicitImports guardrails (CLAUDE.md code rules). Every name CorePotts uses is
 # imported explicitly and by its owner. The allowlist names each non-public access the
@@ -246,6 +249,7 @@ end
         for (ext_sym, trigger) in (
                 (:CorePottsAMDGPUExt, "AMDGPU"), (:CorePottsCUDAExt, "CUDA"),
                 (:CorePottsMetalExt, "Metal"), (:CorePottsForwardDiffExt, "ForwardDiff"),
+                (:CorePottsZarrExt, "ZarrZstd"),
             )
             if any(k -> k.name == trigger, keys(Base.loaded_modules))
                 @test Base.get_extension(CorePotts, ext_sym) !== nothing

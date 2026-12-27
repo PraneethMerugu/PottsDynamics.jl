@@ -25,6 +25,8 @@ ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
+ZarrCore = "77f5b75c-4c08-499f-ba13-550b0a0af171"
+ZarrZstd = "1a1ab68b-db27-4b87-8dee-6752e2bcfa1e"
 
 [sources]
 LatticeFields = {path = "../LatticeFields"}
@@ -37,6 +39,7 @@ CorePottsForwardDiffExt = "ForwardDiff"
 CorePottsJLD2Ext = "JLD2"
 CorePottsMakieExt = "Makie"
 CorePottsMetalExt = "Metal"
+CorePottsZarrExt = ["ZarrCore", "ZarrZstd"]
 
 [compat]
 AMDGPU = "2.13"
@@ -58,4 +61,6 @@ SciMLBase = "3"
 Serialization = "1.11.0"
 StaticArrays = "1"
 SymbolicIndexingInterface = "0.3"
+ZarrCore = "0.11.2"
+ZarrZstd = "0.11"
 julia = "1.12 - 1.13"

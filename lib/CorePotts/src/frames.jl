@@ -16,6 +16,7 @@
 # the buffers are unpinned, the run's device queue is waited for, so that no copy is still
 # writing into them. `FrameFile` writes segment files that it closes every `checkpoint`
 # frames, so that a killed process keeps the frames of the closed segments (D-300).
+# `ZarrFrames` writes a Zarr group and commits each frame by itself.
 
 """
     AbstractFrameWriter
@@ -34,7 +35,7 @@ A writer implements:
 `write_frame!` and `close` run on the writer task, in order and never at the same time.
 To be read back by [`PottsFrames`](@ref), a writer or a reader object implements
 [`frame_times(source)`](@ref frame_times) and [`read_frame(source, i)`](@ref read_frame).
-[`FrameFile`](@ref) is the built-in writer and reader.
+[`FrameFile`](@ref) and [`ZarrFrames`](@ref) are the built-in writers and readers.
 
 !!! warning "Experimental"
     This name is experimental: it can change or be removed in any 0.x release, without
@@ -169,6 +170,9 @@ A `FrameFile` holds one run. A second start (another `solve` with the same callb
 writes is also refused; give each trajectory its own path. A new `FrameFile` at the path of
 an earlier, finished run replaces that run's segments.
 
+To share frames with other programs or to read parts of a frame, write
+[`ZarrFrames`](@ref).
+
 # Arguments
 - `path::AbstractString`: the directory of the segments.
 
@@ -183,7 +187,7 @@ julia> FrameFile("run1"; checkpoint = 50)
 FrameFile("run1"; checkpoint = 50)
 ```
 
-See also [`FrameWritingCallback`](@ref), [`PottsFrames`](@ref).
+See also [`FrameWritingCallback`](@ref), [`PottsFrames`](@ref), [`ZarrFrames`](@ref).
 """
 mutable struct FrameFile <: AbstractFrameWriter
     const path::String
@@ -205,9 +209,99 @@ function Base.show(io::IO, w::FrameFile)
     return print(io, "FrameFile(", repr(w.path), "; checkpoint = ", w.checkpoint, ")")
 end
 
+"""
+    ZarrFrames(path; chunks = nothing, compressor = nothing)
+
+Construct a frame writer and reader of a Zarr group: a directory at `path` of compressed
+arrays that other programs can read.
+
+Load ZarrCore and ZarrZstd (`using ZarrCore, ZarrZstd`), or Zarr (`using Zarr`), to write or
+read one. `PottsFrames(path)` reads the group as one run.
+
+The group is Zarr v3. The array `ownership` has the axes `(x, y[, z], t)` in Julia and
+`(t[, z], y, x)` on disk. The other arrays of the state are in the groups `cell`, `site`,
+`model` and `history`, also with the time as the last axis, and `mcs` holds the MCS of each
+frame. The group has the metadata of an OME-Zarr 0.5 label image, so image viewers can open
+it. That image has no units, its time axis counts frames, and a hexagonal lattice appears as
+its index grid.
+
+Any part of a frame can be read without the rest: `zopen(path)["ownership"][:, :, 64, 3]` is
+the slice `z = 64` of frame 3. Take the number of frames from `mcs` or `PottsFrames`, not
+from the size of another array, when the run was killed or still writes.
+
+Each frame is committed when its MCS is added to `mcs`, after all its arrays. If the process
+is killed, every committed frame stays readable, and the run loses at most the 2 frames in
+the host buffers (one of them can be partly written). A crash of the operating system can
+also lose data that it had not yet written to the disk.
+
+The chunks of a large frame are compressed on all threads of Julia (`julia -t 4`). A state
+array whose elements are not real numbers or `Bool`s is refused; leave it out with
+`save_idxs`, or use a [`FrameFile`](@ref).
+
+As for a `FrameFile`, a `ZarrFrames` holds one run, and two of them cannot write one path at
+the same time. A new `ZarrFrames` at the path of an earlier, finished run replaces that run;
+a directory that holds anything else is refused.
+
+# Arguments
+- `path::AbstractString`: the directory of the group, for example `"run.zarr"`.
+
+# Keywords
+- `chunks = nothing`: the sites per lattice axis of a chunk, a tuple such as `(256, 256)`.
+  Each chunk is a file of one frame. The default is the whole lattice, up to 1024 sites per
+  axis in 2D and 128 in 3D.
+- `compressor = nothing`: a ZarrCore compressor. The default is
+  `ZarrZstd.ZstdCompressor(; level = 1)`.
+
+# Examples
+```jldoctest
+julia> using CorePotts
+
+julia> ZarrFrames("run1.zarr")
+ZarrFrames("run1.zarr")
+```
+
+See also [`FrameWritingCallback`](@ref), [`PottsFrames`](@ref), [`FrameFile`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+mutable struct ZarrFrames <: AbstractFrameWriter
+    const path::String
+    const chunks::Any       # nothing or a Dims
+    const compressor::Any   # nothing or a ZarrCore compressor
+    @atomic state::Int      # 0 new, 1 writing, 2 written (set when the writing starts)
+    writer::Any             # the open arrays of a writer (Zarr extension), or nothing
+    reader::Any             # the open arrays of a reader (Zarr extension), or nothing
+end
+function ZarrFrames(path::AbstractString; chunks = nothing, compressor = nothing)
+    chunks === nothing ||
+        (chunks isa Tuple{Vararg{Integer}} && !isempty(chunks) && all(>=(1), chunks)) ||
+        throw(
+        ArgumentError(
+            "ZarrFrames: `chunks` = $chunks; give a tuple of positive integers, one for \
+                each lattice axis"
+        )
+    )
+    return ZarrFrames(
+        String(path), chunks === nothing ? nothing : Int.(chunks), compressor, 0, nothing,
+        nothing
+    )
+end
+
+function Base.show(io::IO, w::ZarrFrames)
+    print(io, "ZarrFrames(", repr(w.path))
+    w.chunks === nothing || print(io, "; chunks = ", w.chunks)
+    return print(io, ")")
+end
+
 @noinline function _no_frame_method(name::Symbol, w)
     hint = if w isa FrameFile
         "FrameFile writes and reads JLD2 files: load JLD2 (`using JLD2`)"
+    elseif w isa ZarrFrames
+        "ZarrFrames writes and reads Zarr arrays: load ZarrCore and ZarrZstd (`using \
+            ZarrCore, ZarrZstd`), or Zarr (`using Zarr`)"
     else
         "a frame writer implements `open_frames!`, `write_frame!` and `close`, and a frame \
             source `frame_times` and `read_frame`"
@@ -388,7 +482,8 @@ than 16 GiB in total. With `verbose` on, a warning is given for `saveat` times o
 run.
 
 # Arguments
-- `writer`: a [`FrameFile`](@ref) or another [`AbstractFrameWriter`](@ref).
+- `writer`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref) or another
+  [`AbstractFrameWriter`](@ref).
 
 # Keywords
 The saving keywords read as `solve`'s:
@@ -410,7 +505,7 @@ sol = solve(prob, alg; callback = cb, save_everystep = false)
 frames = PottsFrames("run1"; prob)
 ```
 
-See also [`PottsFrames`](@ref), [`FrameFile`](@ref).
+See also [`PottsFrames`](@ref), [`FrameFile`](@ref), [`ZarrFrames`](@ref).
 """
 function FrameWritingCallback(
         writer; saveat = Int[], save_everystep::Bool = isempty(saveat),
@@ -668,8 +763,9 @@ constructor throws an `ArgumentError` if the frames' MCS are not in order, and `
 throws one if no frame was written at `t`.
 
 # Arguments
-- `path::AbstractString`: the directory of a [`FrameFile`](@ref). Reading it needs JLD2
-  (`using JLD2`).
+- `path::AbstractString`: the directory of a [`FrameFile`](@ref) or a
+  [`ZarrFrames`](@ref) (a directory with a `zarr.json`). Reading it needs the packages that
+  write it: `using JLD2`, or `using ZarrCore, ZarrZstd`.
 - `source`: any object with [`frame_times`](@ref) and [`read_frame`](@ref) methods.
 
 # Keywords
@@ -699,7 +795,7 @@ julia> f.t, f(5), length(f)
 ([0, 5], "frame 2", 2)
 ```
 
-See also [`FrameWritingCallback`](@ref), [`FrameFile`](@ref).
+See also [`FrameWritingCallback`](@ref), [`FrameFile`](@ref), [`ZarrFrames`](@ref).
 """
 struct PottsFrames{S, P}
     source::S
@@ -708,7 +804,8 @@ struct PottsFrames{S, P}
     prob::P
 end
 function PottsFrames(path::AbstractString; prob = nothing)
-    return PottsFrames(FrameFile(path); prob)
+    zarr = isfile(joinpath(path, "zarr.json"))
+    return PottsFrames(zarr ? ZarrFrames(path) : FrameFile(path); prob)
 end
 function PottsFrames(source; prob = nothing)
     t = Vector{Int}(frame_times(source))
