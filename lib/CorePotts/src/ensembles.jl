@@ -1511,24 +1511,24 @@ end
     _batch_solve!(Bs::Vector) -> Vector{PottsSolution}
 
 Run the batches `Bs` at once, each in a task and so on a queue of its own, and return their
-solutions in order. A failure stops the others at their next launch. It is thrown when all
-of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too. An
+solutions in order. A single batch runs in the calling task. A failure stops the others at their next launch. It is thrown when all
+of them ended, as a `TaskFailedException`, which `EnsembleThreads()` throws too (the error
+of a single batch is thrown as it is). An
 interrupt of the caller stops them all. No arena is released while a kernel uses it.
 """
 function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
-    length(Bs) == 1 && return _batch_solve!(only(Bs))
+    backend = first(first(Bs).integs).backend
+    length(Bs) == 1 && return _settled(() -> _batch_solve!(only(Bs)), backend)
     # the arrays that `init` filled on this task's queue are complete before another queue
     # reads them: the launch arguments hold plain pointers, which no queue waits for
-    backend = first(first(Bs).integs).backend
     KernelAbstractions.synchronize(backend)
     abort = Threads.Atomic{Bool}(false)
     tasks = map(Bs) do B
         _spawn_on_device(backend) do
             try
-                _batch_solve!(B, abort)
+                _settled(() -> _batch_solve!(B, abort), backend)
             catch
                 abort[] = true
-                _settle(backend)
                 rethrow()
             end
         end
@@ -1537,7 +1537,9 @@ function _batch_solve!(Bs::Vector{<:_EnsembleBatch})
     try
         settled()
     catch
-        # an interrupt of this task: the batches stop at their next launch
+        # An interrupt of this task: the batches stop at their next launch. A second
+        # interrupt ends this wait; the tasks then settle on their own, and each holds its
+        # batch and so its arena until it ends.
         abort[] = true
         settled()
         rethrow()
@@ -1554,14 +1556,18 @@ function _spawn_on_device(f::F, backend) where {F}
     end
 end
 
-# wait for the task's queue after a failure, whose error is the one to report
-function _settle(backend)
+# `f()`; when it throws, wait for the task's queue first, and report the error of `f`
+function _settled(f::F, backend) where {F}
     try
-        KernelAbstractions.synchronize(backend)
-    catch err
-        @debug "EnsembleBatched: the queue of a failed batch failed too" err
+        return f()
+    catch
+        try
+            KernelAbstractions.synchronize(backend)
+        catch err
+            @debug "EnsembleBatched: the queue of a failed batch failed too" err
+        end
+        rethrow()
     end
-    return nothing
 end
 
 # ---------------------------------------------------------------------------------------
