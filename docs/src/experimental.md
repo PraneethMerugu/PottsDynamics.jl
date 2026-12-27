@@ -157,6 +157,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.StateIndex` | A SymbolicIndexingInterface index of a named state array. |
 | `CorePotts.Stencil` | A relation with explicit offsets. |
 | `CorePotts.SweepPhase` | The copy sweep, as an entry of an MCS order (`Phases(; mcs)`). |
+| `CorePotts.table_reduction` | Construct the `reduction` of an `EnsembleProblem` that writes the tables of its trajectories to disk. |
 | `CorePotts.Weighted` | A relation with a weight on each offset. |
 | `CorePotts.write_frame!` | Append the frame `u`, saved at MCS `t`, to `writer`. |
 

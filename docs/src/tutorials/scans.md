@@ -111,6 +111,36 @@ dashed line is the paper's value.
     CPU, use `SequentialCPM` for ensembles ([timings](@ref performance-ensembles)). To run the
     trajectories one after another, pass `EnsembleSerial()` after the algorithm.
 
+## [Write tables to disk during a large ensemble](@id scans-tables)
+
+The outputs of a large ensemble may not fit in memory. `table_reduction`
+([experimental](@ref experimental-api)) writes them to disk in parts while the ensemble runs. The
+`output_func` returns a `NamedTuple` of tables. Each table is a `NamedTuple` of vectors or a vector
+of rows, such as `division_log(sol)`:
+
+```julia
+using Arrow   # or CSV: any function write(path, table)
+
+ens = EnsembleProblem(prob;
+    output_func = (sol, ctx) -> begin
+        hf = [heterotypic_fraction(u) for u in sol.u]
+        ((; sorting = (; t = sol.t, hf)), false)
+    end,
+    reduction = table_reduction(Arrow.write, "campaign"; ext = "arrow"))
+solve(ens, SequentialCPM(); trajectories = 10_000, batch_size = 500, saveat = 100)
+```
+
+This writes `campaign/sorting/part-000000001.arrow`, `part-000000501.arrow` and so on: one file per
+table and batch, named by the first trajectory of the batch. Each file has the columns of the table and
+a column `trajectory`. If the process is killed, the finished files stay. A directory that
+already holds parts is refused, so give each run a new one.
+
+!!! warning "Set `batch_size`"
+    By default an ensemble is one batch of all its trajectories, and the files are then written only at
+    the end. With `batch_size = 500`, the host holds the outputs of 500 trajectories at a time, however
+    many you run. All trajectories of a batch end before the next batch starts, so a very small
+    `batch_size` leaves threads, or the GPU, idle.
+
 ## See also
 
 - [Running on a GPU](@ref tutorial-gpu) runs many replicates as one batch.

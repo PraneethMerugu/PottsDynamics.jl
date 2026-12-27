@@ -164,5 +164,6 @@ These timings are from 8 October 2026, on one CPU thread.
 - **Save less.** Each saved state costs memory and, on a GPU, a transfer to the host. Set `saveat`, or
   `save_everystep = false` to keep only the ends.
 - **Keep only what you need.** In an ensemble, `output_func` reduces each run as it ends.
+  When even these outputs do not fit in memory, [write them to disk](@ref scans-tables) in batches.
 - **Use `Float32` on a GPU.** Build the problem with `T = Float32`.
 - **Reuse the compiled model.** Scan parameters with `remake`, not with new models.
