@@ -49,6 +49,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - The keyword `devices` of `solve` for an `EnsembleProblem`, which splits the trajectories over
   several GPUs, for example `devices = 1:4` (experimental). It is tested with mock devices and
   one AMD GPU, not yet on two or more physical GPUs (#379).
+- `table_reduction(write, dir; ext)`, the `reduction` of an `EnsembleProblem` that writes the
+  tables of its trajectories to disk, one file per table and batch of `batch_size`
+  trajectories. `write` is any `write(path, table)`, such as `Arrow.write` or `CSV.write`
+  (experimental) (#381).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).

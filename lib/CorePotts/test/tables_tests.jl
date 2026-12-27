@@ -56,7 +56,8 @@ end
             @test parts(out) == ["cols", "rows"]
             files = ["part-000000001.jld2", "part-000000011.jld2", "part-000000021.jld2"]
             @test parts(joinpath(out, "cols")) == parts(joinpath(out, "rows")) == files
-            cols, rows = load_parts(joinpath(out, "cols")), load_parts(joinpath(out, "rows"))
+            cols = load_parts(joinpath(out, "cols"))
+            rows = load_parts(joinpath(out, "rows"))
             batches = (1:10, 11:20, 21:25)
             for (I, c, r) in zip(batches, cols, rows)
                 @test keys(c) == (:trajectory, :t, :total)

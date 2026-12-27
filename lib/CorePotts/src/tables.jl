@@ -26,19 +26,20 @@ type of the empty tables names them.
 
 The files are `dir/<table>/part-<n>.<ext>`, where `n` is the first trajectory of the batch,
 padded with zeros to 9 digits, so that the order of the names is the order of the
-trajectories. `write` gets the path of a hidden file, `.part-<n>.<ext>`, which gets its final
-name when `write` returns. A killed process therefore keeps every finished file. If `write`
-throws, the hidden file is removed and the ensemble stops with that error. The tables of the
-batch that were written before it stay on disk: a batch is complete only when every table
-has its part.
+trajectories. `write` gets the path of a hidden file, `.part-<n>.<ext>`, which gets its
+final name when `write` returns. A killed process therefore keeps every finished file. If
+`write` throws, the hidden file is removed and the ensemble stops with that error. The
+tables of the batch that were written before it stay on disk: a batch is complete only when
+every table has its part.
 
 !!! warning "Set `batch_size`"
     The files are written after each batch, and SciMLBase's default is one batch of all the
     trajectories. Pass `batch_size` to `solve`: host memory then does not grow with the
     number of trajectories. At its peak, the host holds the outputs of one batch and a
     joined copy of one table, or two copies of a table of rows: about two or three times the
-    batch when one table holds most of it. A round of [`EnsembleBatched`](@ref) also holds its solutions until it ends. A batch of
-    more than $(LARGE_TABLE_BATCH) trajectories gives one warning.
+    batch when one table holds most of it. A round of [`EnsembleBatched`](@ref) also holds
+    its solutions until it ends. A batch of more than $(LARGE_TABLE_BATCH) trajectories
+    gives one warning.
 
 The solution of the ensemble holds no outputs (`sol.u` is empty). A `dir` that already holds
 part files is refused, here and in each `solve`: give each run its own directory and its own

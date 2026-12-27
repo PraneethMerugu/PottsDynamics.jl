@@ -98,6 +98,9 @@ least one minor release. Names marked experimental are exempt.
   issues below (#380).
 - The keyword `devices` of `solve`, from CorePotts: an ensemble runs on several GPUs
   (experimental, not yet tested on two or more physical GPUs) (#379).
+- `table_reduction`, from CorePotts: a large ensemble writes its observables and division logs to
+  disk in batches, so host memory does not grow with the number of trajectories (experimental)
+  (#381).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed
