@@ -1,7 +1,7 @@
 # kin.jl <d> <R> <MCS,..> <solo|G:K,..>: volume-coupled Graner-Glazier from one start: mean
 # and standard error over R replicas of the accepted copies per MCS and of the energy. Each
 # form has its own seeds.
-ENV["POTTS_GPU"] = "rocm"
+get!(ENV, "POTTS_GPU", "rocm")
 include(joinpath(pwd(), "test/shared/devices.jl"))
 include(joinpath(pwd(), "lib/CorePotts/test/shared/gg_model.jl"))
 const CP = CorePotts

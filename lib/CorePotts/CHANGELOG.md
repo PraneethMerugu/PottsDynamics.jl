@@ -22,7 +22,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `CorePotts.RemoveTo`, and the count `sol.stats.lifecycle.retire_unresolved` is now
   `remove_unresolved` (#263).
 - KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
-  Metal 1.12.1. The CUDA and Metal versions are not tested (#316).
+  Metal 1.12.1. CUDA 6.6 was tested once on an NVIDIA L4, not in CI. Metal is not tested
+  (#316, #350).
 - `DeviceTimeoutError` is removed: a wait for a device has no timeout (#316).
 - The copy-time read layer and `CPMFunction.reads` are removed. `CheckerboardCPM` always
   reads the live state (#206).
@@ -37,7 +38,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
   and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
   batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
-  On CUDA and Metal it is an explicit choice, and it is not tested there (#330, #350).
+  On CUDA it is an explicit choice: it was tested on an NVIDIA L4, where small batches are
+  slower than `EnsembleThreads()`. On Metal it is an explicit choice and not tested
+  (#330, #350).
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).

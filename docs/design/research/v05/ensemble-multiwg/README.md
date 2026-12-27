@@ -120,7 +120,7 @@ Radeon 8060S (gfx1151, 40 compute units), 16 Julia threads, `GPU_MAX_HW_QUEUES=8
 - **Fields at 4096 blocks lose** (0.67 to 0.85). OpenVT gains there (1.50). One limit of 1024 blocks holds for all heavy models. An explicit `EnsembleBatched()` has no such limit.
 - **`CellReduce` and `ContactPhase` alone are not timed.** They count as heavy until timings support more.
 
-These limits come from one integrated GPU. A discrete GPU can differ.
+These limits come from one integrated GPU. An NVIDIA L4 differs ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)): it is fastest with 2^15 blocks at once, and small batches lose there. So CUDA has its own limit and no default batch.
 
 ### Why rounds and several queues
 
@@ -279,7 +279,7 @@ The ROCm A/B passes (exit 0). Every case is faster, by 3 to 28 %. The ablation g
 ## Not done
 
 - The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
-- Any device but gfx1151. Metal and CUDA are written but not run on a device.
+- Metal on a device. CUDA was run on an NVIDIA L4: see [CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md).
 - The cause of the 0.2 to 0.7 % on the CPU in the models with divisions and event logs.
 - `EnsembleThreads()` itself slows with 16 large lattices at once (above). Its number of tasks is not changed here.
 

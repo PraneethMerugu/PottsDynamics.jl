@@ -7931,7 +7931,7 @@ Amended by D-414: `compat-1.12.yml` resolves the Project files directly and star
 
 ## D-416 Batched device ensembles for lattices of any size, fields, conversions and lifecycles, in v0.5.0 (2026-12-26; maintainer ruling of 2026-12-26; #350; amends D-408 and D-412)
 
-- **Status.** Active (maintainer-approved 2026-12-26). The measurements are in `research/v05/ensemble-multiwg/README.md`, all on one GPU (Radeon 8060S, gfx1151).
+- **Status.** Active (maintainer-approved 2026-12-26). The measurements are in `research/v05/ensemble-multiwg/README.md` (Radeon 8060S, gfx1151) and, for CUDA, `CUDA_L4_RESULTS.md` in the same directory.
 - **Scope (amends D-412).** #350 is part of `v0.5.0` and comes before the registration in General. The freeze exception for `EnsembleBatched` now covers it. D-254 holds without exception: no shims, no deprecated wrappers, no old internal names. The changelog entries are in CorePotts `[0.3.0]`, LatticeFields `[0.1.0]` and PottsDynamics `[0.5.0]`.
 - **Launches (amends D-408, which batched only an MCS that fits one workgroup).**
   - A lattice of at most 1024 blocks runs one workgroup per trajectory (`batched_mcs_kernel!`) with all phases of an MCS in one launch. A pure sweep runs up to 64 MCS in one launch.
@@ -7943,8 +7943,9 @@ Amended by D-414: `compat-1.12.yml` resolves the Project files directly and star
 - **Default on ROCm (amends D-408).** Only when the whole MCS batches, and without a callback:
   - a light model: from 2 trajectories up to 1024 blocks, from 16 up to 32768 blocks;
   - a model with a field, a conversion, a lifecycle or a cell reduction: from 16 trajectories, up to 1024 blocks. Field models lose at 4096 blocks.
-  - Metal and CUDA need an explicit `EnsembleBatched()`. Neither was run on a device.
+  - Metal and CUDA need an explicit `EnsembleBatched()`. Metal was not run on a device. CUDA was tested on an NVIDIA L4 (`research/v05/ensemble-multiwg/CUDA_L4_RESULTS.md`): a batch is slower than `EnsembleThreads()` with few trajectories there, so the ROCm rules do not carry over.
+  - The limit of blocks at once is per device (`_batch_blocks_max`): 2^18 and 2^17 on ROCm, and 2^15 in both launch forms on CUDA.
 - **Solo and batched kernels are separate (amends "one kernel source" of D-408).** `fused_mcs_kernel!` holds no batch code, and `_NoSlice` is removed. One kernel for both was built and rejected: it spills more registers in 6 of the 14 gate cases (Zajac 150²: 89 → 120 SGPRs, 89 → 97 VGPRs).
 - **Commit atomics are `:monotonic`.** The commutative adds of a copy commit no longer use the sequentially consistent default order. A barrier or a launch boundary orders the phases, and inside a phase the copies read live values in no fixed order (D-370). `_euler_add!`, the status word and the serial counters keep the default.
 - **Repeatability.** Each trajectory draws the random numbers of its solo run. Where the order of the work items cannot change the result, a trajectory equals its solo run bit for bit. Elsewhere device runs are not repeatable (D-370), and a batch agrees with solo runs in its statistics only.
-- **Pending.** Metal and CUDA on a device. The limits on a discrete GPU.
+- **Pending.** Metal on a device. A CUDA default rule of its own (replica counts and lattice sizes) before `_auto_batched_supported(::CUDABackend)`. CUDA in CI.

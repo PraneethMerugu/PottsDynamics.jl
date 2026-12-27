@@ -2,7 +2,7 @@
 using PottsDynamics, Printf
 import CorePotts
 import CorePotts as CP
-ENV["POTTS_GPU"] = "rocm"
+get!(ENV, "POTTS_GPU", "rocm")
 push!(LOAD_PATH, joinpath(pwd(), "test"))
 include(joinpath(pwd(), "test", "shared", "devices.jl"))
 const device_backend = PottsDevices.device_backend
