@@ -216,3 +216,38 @@ end
         KA.synchronize(DEV)
     end
 end
+
+@testitem "batched groups: Cartesian sites above 2³¹ − 1" setup = [LF_batched] tags = [
+    :latticefields, :problems,
+] begin
+    # the site of a work item is computed in the type of the dims
+    site(i, dims, I) = LFP._replica_site(i, map(I, dims))
+    at(i, dims) = Tuple(CartesianIndices(dims)[i])
+    @testset "$dims" for dims in ((2^33,), (2^16, 2^17), (2048, 2048, 2048))
+        for i in (1, 2^31 - 1, 2^31, 2^31 + 1, 2^32, 2^32 + 10, 2^33)
+            @test @inferred(site(i, dims, Int64)) === at(i, dims)
+        end
+    end
+    # negative control: the division in Int32 wraps
+    @test site(2^32 + 10, (2048, 2048, 2048), Int32) != at(2^32 + 10, (2048, 2048, 2048))
+    # both types agree where the sites fit
+    @test all(i -> site(i, (7, 5, 3), Int32) === at(i, (7, 5, 3)), 1:105)
+    @test all(i -> site(i, (7, 5, 3), Int64) === at(i, (7, 5, 3)), 1:105)
+    # a batch divides in its kernel's site index type
+    cartesian = 0
+    for c in batch_cases()
+        b, _, hold = case_batch(c, :kernel, nothing, 2; layout = :arena)
+        for l in (b.dev.odd.launches..., b.dev.even.launches...)
+            l.dims === nothing && continue
+            cartesian += 1
+            @test eltype(l.dims) === typeof(l.G.n) === Int32
+        end
+    end
+    @test cartesian > 0
+    # a backend that counts the work items of an axis in 32 bits, as ROCm
+    struct Batch32 <: KA.Backend end
+    Exec.launch_limit(::Batch32) = Int(typemax(UInt32)) - 1023
+    @test_throws BatchRefusal LFP._check_batch_launch(Batch32(), 1626^3)
+    @test LFP._check_batch_launch(Batch32(), 1625^3) === nothing
+    @test LFP._check_batch_launch(KA.CPU(), 1626^3) === nothing
+end

@@ -881,13 +881,16 @@ See also [`pieces_after!`](@ref).
 """
 function recompute_pieces(σ, lat::Lattice, adj::Val, ncell::Integer)
     P = zeros(Int32, ncell)
-    L = zeros(Int32, ncell)
     # a function barrier: the scratch's stack type is chosen from the site count at run time
     # (`site_index_type`, D-253), so the floods run in a method specialized on it
-    _recompute_pieces!(P, L, σ, lat, adj, FloodScratch(CPU(), lat, 0))
-    return P, L
+    L = _recompute_pieces!(P, σ, lat, adj, FloodScratch(CPU(), lat, 0))
+    return P, _volumes32(L)
 end
-function _recompute_pieces!(P, L, σ, lat::Lattice, adj::Val, fl::FloodScratch)
+# The piece counts into `P`; returns the sites of each cell's largest piece, in the type of
+# the flood's sites. A cell has no more pieces than sites, which `_volumes` checks.
+function _recompute_pieces!(P, σ, lat::Lattice, adj::Val, fl::FloodScratch)
+    I = eltype(fl.stack)
+    L = zeros(I, length(P))
     S = _stamps!(fl, UInt32(2))
     for i in 1:nsites(lat)
         c = σ[i]
@@ -895,9 +898,9 @@ function _recompute_pieces!(P, L, σ, lat::Lattice, adj::Val, fl::FloodScratch)
         fl.mark[i] = S
         sz, _ = _flood!(σ, lat, fl, i, c, 0, S, adj, 0, 0)
         P[c] += Int32(1)
-        L[c] = max(L[c], Int32(sz))
+        L[c] = max(L[c], I(sz))
     end
-    return P, L
+    return L
 end
 
 # host rebuild of the pieces columns (`_rebuild_trackers!`); `haskey` on the cell NamedTuple

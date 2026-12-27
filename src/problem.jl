@@ -300,6 +300,7 @@ function CorePotts.PottsProblem(
         lattice = lat, contact = CorePotts.relation(getfield(c, :contact_spec), lat),
         map(r -> CorePotts.relation(r, lat), relations)...,
         (spacing === nothing ? (;) : (; spacing))...,
+        CorePotts.site_width_ctx(CorePotts.nsites(lat))...,
     )
     f = _problem_function(c, T, spec, values, hctx, Dict{Any, Any}(); track)
     _check_field_substeps(f, p; tspan)
@@ -1856,7 +1857,7 @@ function _initial_state(
                 getfield(c, :cell_ode_pops), getfield(c, :discrete_pops),
             )
         )
-        push!(model, n => zeros(_slot_type(T, x), 1))
+        push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))
     end
     # cell serials (R6, D-066 item 3): a model that divides numbers its cells 1, 2, … and
     # its daughters from the counter on; without divisions a cell's serial is its slot. A
@@ -2278,6 +2279,7 @@ function _host_ctx(prob)
     return (;
         lattice = prob.lattice, contact = prob.contact, prob.relations...,
         (prob.spacing === nothing ? (;) : (; spacing = prob.spacing))...,
+        CorePotts.site_width_ctx(CorePotts.nsites(prob.lattice))...,
         CorePotts.connectivity_ctx(
             CorePotts.CPU(), prob.f, prob.lattice,
             CorePotts.GlobalExact()

@@ -55,7 +55,9 @@ function compile_kernel(
     !isempty(k.reductions) && o.index == :cartesian &&
         irerror("kernel `", k.key, "`: reductions need the linear index strategy")
     big = maximum(nsites(p, l) * ncomp(f) for f in p.fields for l in f.levels)
-    big > typemax(Int32) && o.I == Int32 &&
+    # sites × components. The threshold is one 256-item block below 2³¹ for every kernel: a
+    # reducing kernel numbers the items of its last block past the last site.
+    big > typemax(Int32) - 255 && o.I == Int32 &&
         (
         o = CompileOptions(
             o.T, Int64, o.float64_ok, o.debug, o.index, o.lanes, o.clock, o.S,

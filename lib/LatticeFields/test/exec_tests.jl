@@ -212,3 +212,41 @@ end
         @test b == fill(2.0f0, 100, 3)
     end
 end
+
+# a backend that counts work items in 32 bits, as ROCm
+@testitem "Exec: launches and solvers past their site limits are refused" setup = [
+    LF_exec,
+] tags = [:latticefields, :exec] begin
+    struct Mock32 <: KA.Backend end
+    Exec.launch_limit(::Mock32) = Int(typemax(UInt32)) - 1023
+    n = 1626^3
+    @test n > typemax(UInt32) > 1625^3
+    noop(i) = nothing
+    refused = "Mock32 counts them in 32 bits"
+    @test_throws refused Exec.launch!(Mock32(), noop, n, ())
+    @test_throws ArgumentError Exec.launch!(Mock32(), noop, n, ())
+    @test_throws refused Exec.launch_batched!(Mock32(), noop, n, (), 2)
+    @test_throws refused Exec.Launch(Mock32(), noop, (), n; static = false)
+    @test Exec._check_launch(Mock32(), 1625^3) === nothing
+    # 2³² − 1 items: they fit 32 bits, but not with the last workgroup's padding
+    @test_throws refused Exec.launch!(Mock32(), noop, 65535 * 65537, ())
+    @test Exec._check_launch(Mock32(), 2^32 - 1024) === nothing
+    @test_throws refused Exec._check_launch(Mock32(), 2^32 - 1023)
+    # no limit on the host and on other devices
+    @test Exec._check_launch(KA.CPU(), n) === nothing
+    @test Exec._check_launch(MockDevice(), n) === nothing
+
+    using LatticeFields.Solvers: CellOperator, FieldSolver, BoundOperator
+    big = CellOperator((1291, 1291, 1291); shift = 0.1)
+    for f in (FieldSolver, BoundOperator)
+        @test_throws ArgumentError f(KA.CPU(), big)
+        @test_throws "2^31 - 2" f(KA.CPU(), big)
+    end
+    @test Exec._check_sites32(1290^3, "a lattice") === nothing
+    @test Exec._check_sites32(2^31 - 2, "a lattice") === nothing
+    @test_throws ArgumentError Exec._check_sites32(2^31 - 1, "a lattice")
+
+    using LatticeFields.Problems: Problems, BackwardEuler
+    @test Problems._check_newton_sites(2^31, 1, BackwardEuler()) === nothing
+    @test_throws "Newton" Problems._check_newton_sites(2^31, 2, BackwardEuler())
+end

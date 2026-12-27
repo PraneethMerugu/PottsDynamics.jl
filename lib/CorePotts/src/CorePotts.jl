@@ -126,6 +126,7 @@ const MODEL_COMPILER_INTERFACE = (
     :copy_step_relations, :set_parameter, :set_parameters, :readonly_message,
     :parameter_setter, :name_setter, :symbol_setter, :stream_id, :praw, :table_values,
     :proposal_relation, :per_length_scale, :HistoryFill, :_kind_names,
+    :site_index_type, :site_width_ctx, :site_int,
 )
 eval(Expr(:public, MODEL_COMPILER_INTERFACE...))
 

@@ -81,6 +81,26 @@ end
         ).I ==
             Int32
     end
+    # sites × components decide, and a reducing kernel's last block needs 255 more
+    function index_type(dims, ncomp = 1)
+        N = length(dims)
+        pb = ProgramBuilder(Grid(dims); periodic = ntuple(_ -> true, N))
+        u = field!(pb, "u"; shape = [ncomp], buffers = 2)
+        kb = kernel(pb)
+        foreach(c -> store(kb, u, load(kb, u; comp = c); comp = c), 1:ncomp)
+        add!(pb, kb, "copy")
+        s = semantic(program(pb))
+        return compile_kernel(s, s.kernels[1]).I
+    end
+    @testset "fields of 1024³ to 2048³ sites" begin
+        @test index_type((1024, 1024, 1024)) == Int32
+        @test index_type((1024, 1024, 1024), 2) == Int64
+        @test index_type((1290, 1290, 1290)) == Int32
+        @test index_type((1291, 1291, 1291)) == Int64
+        @test index_type((2048, 2048, 2048)) == Int64
+        @test index_type((2^31 - 256,)) == Int32
+        @test index_type((2^31 - 255,)) == Int64
+    end
 end
 
 @testitem "domain-restricted math returns NaN; COND is lazy" setup = [

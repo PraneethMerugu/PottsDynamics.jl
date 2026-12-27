@@ -196,3 +196,24 @@ sol.stats.attempts == 20 * 2 * 40^2     # 2 attempts per site in each of 20 MCS
 - `skip_interior = true` checks the whole state once per MCS for writes from outside the sweep. On a
   nearly empty lattice this is a visible part of the cost.
 - A `region` that is too small for the model is an error.
+
+## Lattices of 2³¹ sites and more
+
+Site indices are 64-bit where the lattice needs it, from about 1291³ sites. Smaller lattices keep
+their 32-bit indices and their speed. The index arithmetic is tested up to 2048³ sites. No complete
+run at 1024³ sites or more has been made yet.
+
+These limits stay, and each is an `ArgumentError` when the problem or the run is built:
+
+- An implicit field solver takes at most 2³¹ − 2 sites. Use `ExplicitEuler` on a larger lattice.
+- On ROCm, a site update or another phase with one work item per site takes at most 2³² − 1024
+  sites (1625³ fits). The copy sweep has no such limit.
+- A cell or a cluster has at most 2³¹ − 1 sites in the initial state. A cell that grows past this
+  number during a run is not detected.
+
+A site index stored in a variable has the variable's number type. `Float32`, the default on a
+device, holds site indices exactly only up to 2²⁴ (256³ sites). To read a value at a picked site,
+write `x[argmax(…)]` in one expression, or build the problem with `T = Float64`.
+
+Memory is the practical limit. The cell numbers of 2048³ sites take 34.4 GB, and each `Float32`
+field takes the same again.

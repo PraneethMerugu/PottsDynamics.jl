@@ -1105,6 +1105,8 @@ function bind_cache(
     # the residual store: the stepped program's arrays by id, the residuals and the
     # histories
     rst = _alias_store(st, s, rs; own = qown, byid = true, V)
+    # the Newton test counts the free sites of every row together, in `UInt32`
+    alg.nlsolve === nothing || _check_newton_sites(nsites(s, 0), length(keys), alg)
     rows = Any[]
     mkres = Any[]
     sps, rcurss = Any[], Any[]
@@ -1381,6 +1383,17 @@ function bind_cache(
     # a growing mode that the constant-coefficient check cannot see
     cs === nothing || Base.inferencebarrier(_check_growth)(cs, alg, s, op, keys, p)
     return cache
+end
+
+function _check_newton_sites(n, nfields, alg)
+    n * nfields <= typemax(UInt32) || throw(
+        ArgumentError(
+            "$(_algname(alg)): the Newton test of $nfields fields on $n sites " *
+                "counts more than 2^32 - 1 values; use a smaller lattice or fewer fields " *
+                "in one group"
+        )
+    )
+    return nothing
 end
 
 # whether program `s` lives on a hexagonal lattice (its operator has three face directions)

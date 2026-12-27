@@ -179,15 +179,16 @@ end
 # (a fused clamp's lane holds pairs: the field and its mask)
 @inline _replica_entry(as::Tuple, ss::Tuple, r) =
     map((a, s) -> Exec.replica_array(a, (r - 1) * s), as, ss)
-# the site of a work item: linear, or the Cartesian index of a Cartesian body
+# the site of a work item: linear, or the Cartesian index of a Cartesian body. The division
+# is in the type of `dims`, the kernel's site index type (`Int32` where the sites fit it)
 @inline _replica_site(i, ::Nothing) = i
-@inline _replica_site(i, ::NTuple{1, Int32}) = (Int(i),)
-@inline function _replica_site(i, d::NTuple{2, Int32})
-    b, a = divrem((i - 1) % Int32, d[1])
+@inline _replica_site(i, ::NTuple{1, I}) where {I <: Union{Int32, Int64}} = (Int(i),)
+@inline function _replica_site(i, d::NTuple{2, I}) where {I <: Union{Int32, Int64}}
+    b, a = divrem((i - 1) % I, d[1])
     return (Int(a) + 1, Int(b) + 1)
 end
-@inline function _replica_site(i, d::NTuple{3, Int32})
-    t, a = divrem((i - 1) % Int32, d[1])
+@inline function _replica_site(i, d::NTuple{3, I}) where {I <: Union{Int32, Int64}}
+    t, a = divrem((i - 1) % I, d[1])
     c, b = divrem(t, d[2])
     return (Int(a) + 1, Int(b) + 1, Int(c) + 1)
 end
@@ -560,10 +561,24 @@ function _batch_launch(bb, ls::Vector, hs, times::Bool)
     end
     vals = body isa _MaskClamp ?
         _batch_values(bb, [l.launch.params[1].vals for l in ls]) : nothing
-    dims = nd isa Tuple ? map(Int32, nd) : nothing
+    dims = nd isa Tuple ? map(typeof(G.n), nd) : nothing
+    _check_batch_launch(bb.backend, prod(nd))
     return ReplicaLaunch(
         bb.kernel, body, S, strides, P, G, rt, vals, derive, Int(prod(nd)), dims
     )
+end
+
+# a batch launches the sites of a Cartesian body along one axis, so it can pass a limit that
+# the solo launch does not reach
+function _check_batch_launch(backend, n)
+    limit = Exec.launch_limit(backend)
+    (limit === nothing || n <= limit) || throw(
+        BatchRefusal(
+            "the $(Exec.backend_name(backend)) backend launches at most $limit work items \
+                on one axis, and a replica has $n sites"
+        )
+    )
+    return nothing
 end
 
 # the clamp `i` of runtime `rt` as `(arrays, value)`

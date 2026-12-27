@@ -82,6 +82,9 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # Base's documented hint for a `MethodError`, and the function a call with keywords
     # fails in: a plot function without a Makie backend says what to load (`_makie_hint`)
     :Experimental, :register_error_hint, :kwcall,
+    # LatticeFields.Exec's refusal of a launch above `launch_limit`, for the launches over
+    # sites that `init` checks (`_check_site_launches`); internal, not a public API
+    :_check_launch,
 )
 include(joinpath(@__DIR__, "..", "..", "..", "test", "shared", "qa_common.jl"))
 include("shared/export_all.jl")

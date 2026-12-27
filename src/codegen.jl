@@ -2331,15 +2331,18 @@ function _reads_own_only(ex, writes)
 end
 
 """
-The element type of the model slot of the hoisted fold `x`: `Int32` for a fold that picks
-a cell or a site (`argmax`, `only(cells(k))`), else the scalar type `T`.
+The element type of the model slot of the hoisted fold `x`: `Int32` for a fold that picks a
+cell (`only(cells(k))`), the site index type `I` for one that picks a site
+(`argmax(y[s] for s in sites)`), else the scalar type `T`. `I` is the lattice's type where
+the slot is made, and the expression `_site_int()` in generated code.
 """
-function _slot_type(T, x)
+function _slot_type(T, I, x)
     x = _unwrap(x)
     (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return T
     operation(x) in (gather, population) || return T
     a = arguments(x)
-    return _element_kind(info(a[1]), a[1], a[end - 1]) === nothing ? T : Int32
+    k = _element_kind(info(a[1]), a[1], a[end - 1])
+    return k === nothing ? T : k === :site ? I : Int32
 end
 
 """
@@ -2349,7 +2352,7 @@ function _slots_phase(T, slots, rn)
     env = _model_env(T, rn; key = :key)
     # bounds: every model column has one entry
     body = [
-        :(@inbounds st.model.$(n)[1] = $(_slot_type(T, x))($(lower(x, env))))
+        :(@inbounds st.model.$(n)[1] = $(_slot_type(T, _site_int(), x))($(lower(x, env))))
             for (n, x) in slots
     ]
     return CorePotts.ModelPhase(
@@ -3182,6 +3185,7 @@ function CorePotts._batch_trait(g::_Gated)
     t = CorePotts._batch_trait(g.phase)
     return t.kind === :refuse ? t : CorePotts._BatchTrait(g, :replica)
 end
+CorePotts._site_items(g::_Gated, u0, backend) = CorePotts._site_items(g.phase, u0, backend)
 function (g::_Gated{P})(st, p, ctx, key, mcs, backend) where {P}
     return CorePotts.run_phase(g, st, p, ctx, key, mcs, backend, nothing)
 end

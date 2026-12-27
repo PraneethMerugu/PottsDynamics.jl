@@ -12,6 +12,11 @@ using LatticeFields: Exec
 # kernel arguments) are not counted.
 Exec.kernel_argument_bytes(::ROCBackend) = 4096
 
+# The dispatch packet holds the grid size in work items, as a `UInt32` per axis, and neither
+# AMDGPU.jl nor KernelAbstractions splits a 1-D launch. KernelAbstractions rounds the grid
+# up to whole workgroups, which have at most 1024 items.
+Exec.launch_limit(::ROCBackend) = Int(typemax(UInt32)) - 1023
+
 # A batch of replicas (`Problems.group_batch`): a device array moves by a byte offset.
 Exec.supports_replicas(::ROCBackend) = true
 @inline function Exec.replica_array(a::ROCDeviceArray{T, N, A}, off::Int) where {T, N, A}

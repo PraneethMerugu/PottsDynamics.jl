@@ -1200,6 +1200,7 @@ Base.@nospecializeinfer function _init(
     lat = prob.lattice
     _device_float_notice(prob, backend)
     _check_convert_atomics(backend, prob.u0)
+    _check_site_launches(backend, prob.f, prob.u0, prob.frozen)
     # the proposal relation as `ctx.proposal`; a law other than the uniform draw is a key of
     # the context's type (`_law_ctx`)
     proposal = _proposal(alg, prob)
@@ -1208,7 +1209,7 @@ Base.@nospecializeinfer function _init(
         proposal = relation(proposal_relation(proposal), lat),
         contact = prob.contact,
         mobility = _alloc_mobility(arena, backend, mobility(prob.frozen, lat)),
-        prob.relations..., _law_ctx(proposal)...,
+        prob.relations..., _law_ctx(proposal)..., site_width_ctx(nsites(lat))...,
     )
     prob.spacing === nothing || (ctx = merge(ctx, (; spacing = prob.spacing)))
     # whole-cell connectivity: the flood scratch and the evaluation mode; nothing otherwise
@@ -1890,6 +1891,35 @@ function _check_convert_atomics(backend, u0)
         )
     )
     return nothing
+end
+
+# A backend that cannot launch one work item per site (ROCm above 2³² − 1024 sites): a run
+# with such a launch is refused at `init`, before its arrays go to the device. The sweep
+# launches blocks and is not limited; a field's launches are checked where they are built
+# (`Exec.Launch`).
+function _check_site_launches(backend, f, u0, frozen)
+    Exec.launch_limit(backend) === nothing && return nothing
+    phases = f.phases
+    for e in (phases.mcs..., phases.at_init), t in (e isa Repeat ? e.entries : (e,))
+        t isa Tuple || continue
+        for ph in t
+            n = _site_items(ph, u0, backend)
+            Exec._check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
+        end
+    end
+    frozen === nothing || frozen_kinds(f.sys) === nothing ||
+        Exec._check_launch(backend, length(u0.ownership), "the refresh of the frozen mask")
+    return nothing
+end
+# the work items of the longest launch of a phase over sites, 0 for a phase without one
+_site_items(ph, u0, backend) = 0
+_site_items(::Union{SitePhase, ContactPhase}, u0, backend) = length(u0.ownership)
+_site_items(ph::Union{CopyPhase, HistoryPush}, u0, backend) = length(ph.src(u0))
+function _site_items(ph::CellReduce, u0, backend)
+    n = length(u0.ownership)
+    # a float sum takes a run of sites per work item (`_CrPart`)
+    exact = ph.op !== (+) || eltype(ph.dst(u0)) <: Integer
+    return exact ? n : _cr_runs(n, _cr_run_length(backend))
 end
 
 # Statistics of a new run: `accepted_energy_change` is 0.0 when `f` tracks, else `nothing`;

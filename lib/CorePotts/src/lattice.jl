@@ -1192,6 +1192,29 @@ end
 # chosen once from the site count, so a lattice that fits keeps the Int32 arrays; there is
 # no per-site branch.
 const _FORCE_WIDE_SITES = Ref(false)    # tests: the Int64 width on a small lattice
+"""
+    site_index_type(nsite) -> Type
+
+The integer type of a stored site index, or of a count of sites, on a lattice of `nsite`
+sites: `Int32` below 2^31 - 1 sites, `Int64` from there. Host only; an array takes the type
+when it is made.
+
+# Arguments
+- `nsite::Integer`: the number of lattice sites.
+
+# Returns
+- `Int32` or `Int64`.
+
+# Examples
+```jldoctest
+julia> using CorePotts
+
+julia> CorePotts.site_index_type(1024^3), CorePotts.site_index_type(2048^3)
+(Int32, Int64)
+```
+
+See also [`site_width_ctx`](@ref).
+"""
 function site_index_type(nsite::Integer)
     return (_FORCE_WIDE_SITES[] || nsite >= typemax(Int32)) ? Int64 : Int32
 end
@@ -1200,6 +1223,45 @@ end
 # lattice of 2³¹ − 1 sites or more whose mask follows the state, or with an `@convert_sites`
 # pass, is refused at `init` (`_mobility_scratch`, `_check_convert_atomics`).
 _atomic64(backend) = true
+
+# The width of a site index that generated code keeps in a variable (a fold that picks a
+# site, a count of sites): part of the run context's type, as the pick regime is
+# (`PICK_KEY`). A context without the key compiles to `Int32`. The key is not an identifier,
+# so no relation can take it.
+struct WideSites end
+const SITES_KEY = Symbol("#sites")
+"""
+    site_width_ctx(nsite) -> NamedTuple
+
+The entry of the run context that gives generated code the site index type of a lattice of
+`nsite` sites ([`site_int`](@ref)): empty where [`site_index_type`](@ref) is `Int32`.
+
+# Arguments
+- `nsite::Integer`: the number of lattice sites.
+
+# Returns
+- `(;)`, or a `NamedTuple` with one entry without data.
+"""
+function site_width_ctx(nsite::Integer)
+    site_index_type(nsite) <: Int64 || return (;)
+    return NamedTuple{(SITES_KEY,)}((WideSites(),))
+end
+"""
+    site_int(ctx) -> Type
+
+The integer type in which generated code holds a site index or a count of sites, read from
+the type of the run context `ctx`: `Int64` with the entry of [`site_width_ctx`](@ref), else
+`Int32`.
+
+# Arguments
+- `ctx::NamedTuple`: the run context.
+
+# Returns
+- `Int32` or `Int64`.
+"""
+@inline site_int(ctx::NamedTuple{names}) where {names} = _site_int(Val(SITES_KEY in names))
+@inline _site_int(::Val{false}) = Int32
+@inline _site_int(::Val{true}) = Int64
 
 # ---------------------------------------------------------------------------------------
 # Mobility: frozen sites (walls, obstacles, fixed owners) are neither copy targets nor
