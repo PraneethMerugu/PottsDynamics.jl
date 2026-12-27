@@ -29,6 +29,40 @@ function KernelAbstractions.device!(::TwoDevices, id::Int)
     task_local_storage(:two_devices, id)
     return nothing
 end
+KernelAbstractions.synchronize(::TwoDevices) = nothing
+# the same, on which the default ensemble may batch
+struct TwoBatchDevices <: KernelAbstractions.Backend end
+KernelAbstractions.ndevices(::TwoBatchDevices) = 2
+KernelAbstractions.device(::TwoBatchDevices) = KernelAbstractions.device(TwoDevices())
+function KernelAbstractions.device!(::TwoBatchDevices, id::Int)
+    return KernelAbstractions.device!(TwoDevices(), id)
+end
+KernelAbstractions.synchronize(::TwoBatchDevices) = nothing
+CorePotts._arena_supported(::TwoBatchDevices) = true
+CorePotts._auto_batched_supported(::TwoBatchDevices) = true
+# the same as `TwoDevices`, but device 2 cannot be chosen
+struct BrokenDevice <: KernelAbstractions.Backend end
+KernelAbstractions.ndevices(::BrokenDevice) = 2
+KernelAbstractions.device(::BrokenDevice) = 1
+function KernelAbstractions.device!(::BrokenDevice, id::Int)
+    id == 2 && error("device 2 is broken")
+    return nothing
+end
+KernelAbstractions.synchronize(::BrokenDevice) = nothing
+# A trajectory without a kernel, for the scheduling of ensembles: its `solve` calls
+# `f(ctx, kw)`. The seed is no problem's, so `EnsembleProblem` leaves the replica alone.
+struct MockRun{F, C}
+    f::F
+    ctx::C
+    seed::Int
+    replica::Int
+end
+SciMLBase.solve(r::MockRun, ::CheckerboardCPM; kw...) = r.f(r.ctx, NamedTuple(kw))
+function mock_ensemble(f::F, prob; kw...) where {F}
+    return EnsembleProblem(prob; prob_func = (q, ctx) -> MockRun(f, ctx, -1, -1), kw...)
+end
+# the exception at the root of nested `TaskFailedException`s
+root_cause(e) = e isa TaskFailedException ? root_cause(e.task.exception) : e
 # A batch on the CPU, which `solve` refuses: an arena in host memory whose records are
 # plain `Array`s (`unsafe_wrap`; the batch keeps the memory alive), so their kernel form is
 # PoCL's device array, moved by a byte offset as the device extensions move theirs.
@@ -627,7 +661,11 @@ end
             dev = TwoDevices()
             KernelAbstractions.device!(dev, 2)
             @test fetch(Threads.@spawn KernelAbstractions.device(dev)) == 1
-            @test fetch(CP._spawn_on_device(() -> KernelAbstractions.device(dev), dev)) == 2
+            mine() = KernelAbstractions.device(dev)
+            run(devices...) =
+                CP._run_tasks([mine, mine], dev, Threads.Atomic{Bool}(false), devices...)
+            @test run() == [2, 2]
+            @test run([1, 2]) == [1, 2] && mine() == 2
         end
 
         @testset "a state of more than 31 cell columns" begin
@@ -791,5 +829,402 @@ end
                 (; byval = true, freezes = 0, slots = 0, commits = true) skip =
                 Base.JLOptions().check_bounds == 1
         end
+    end
+end
+
+# The scheduling of device ensembles without a device: `MockRun` trajectories on a backend
+# with two mock devices.
+@testitem "EnsembleThreads on a device: at most `_device_tasks` runs at once" setup = [
+    CP_batched,
+] tags = [:corepotts, :sciml] begin
+    CP = CorePotts
+    KA = KernelAbstractions
+    dev = TwoDevices()
+    alg = CheckerboardCPM()
+    σ, kinds = blocks((64, 64), 5)
+    gg = CPMFunction(gg_delta_H; temperature = gg_temperature)
+    prob = PottsProblem(
+        gg, initial_state(σ, kinds), Lattice((64, 64)), (0, 3),
+        merge(gg_params(), (; λ = 0.0)); seed = 3
+    )
+    nt = Threads.nthreads()
+
+    @testset "the limit by lattice" begin
+        for (dims, n) in (
+                (256, 256) => 16, (384, 384) => 16, (512, 512) => 16, (768, 768) => 14,
+                (1024, 1024) => 8, (1448, 1448) => 4, (128, 128, 128) => 4,
+                (2048, 2048) => 2, (160, 160, 160) => 2, (256, 256, 256) => 1,
+                (2048, 2048, 2048) => 1, (4, 4) => 16,
+            )
+            layout = CP.BlockLayout(dims, 1, CP.default_parts(length(dims)))
+            @test CP._device_tasks(CP.nblocks(layout)) == n
+        end
+        @test CP._device_tasks(EnsembleProblem(prob), alg) == 16
+    end
+    @testset "the blocks are those of the run, $N-D, $kw" for N in (2, 3), kw in (
+                (;), (; region = 3), (; parts = 2), (; region = 3, parts = 2),
+                (; proposal = Moore(1)),
+            )
+        # a contact range and a declared footprint past the default `region`
+        d = N == 2 ? (96, 80) : (32, 24, 24)
+        s0, k0 = blocks(d, 6)
+        for (contact, read) in ((Moore(1), 1), (Moore(2), 1), (Moore(1), 5))
+            f = CPMFunction(
+                gg_delta_H; temperature = gg_temperature,
+                footprint = CP.Footprint(; read)
+            )
+            q = PottsProblem(
+                f, initial_state(s0, k0), Lattice(d), (0, 1), gg_params(); contact
+            )
+            a = CheckerboardCPM(; kw...)
+            run = try
+                init(q, a; save_start = false)
+            catch err
+                err
+            end
+            if run isa ArgumentError       # a region too small for the model
+                @test_throws run.msg CP._solo_blocks(q, a)
+            else
+                @test CP._solo_blocks(q, a) == CP.nblocks(run.cache.layout)
+            end
+        end
+    end
+
+    # `R` runs that each wait until `n` runs are going at once; returns the most that were
+    function most_at_once(ens_alg, backend, alg, prob, n, R; kw...)
+        now, most = Threads.Atomic{Int}(0), Threads.Atomic{Int}(0)
+        function run(ctx, kw)
+            Threads.atomic_max!(most, Threads.atomic_add!(now, 1) + 1)
+            timedwait(() -> most[] >= n, 30; pollint = 0.001)
+            sleep(0.005)        # one run too many would start here
+            Threads.atomic_sub!(now, 1)
+            return ctx.sim_id
+        end
+        e = mock_ensemble(run, prob)
+        sol = solve(e, alg, ens_alg; backend, trajectories = R, kw...)
+        @test sol.u == 1:R && now[] == 0
+        return most[]
+    end
+    @testset "never more runs at once" begin
+        lat = Lattice((512, 512))
+        lσ, lk = blocks((512, 512), 60)
+        large = PottsProblem(gg, initial_state(lσ, lk), lat, (0, 3), gg_params())
+        two = CheckerboardCPM(; region = 1, parts = 2)
+        @test CP._device_tasks(EnsembleProblem(large), two) == 2
+        n = min(2, nt)
+        @test most_at_once(EnsembleThreads(), dev, two, large, n, 12) == n
+        # an `EnsembleBatched` that falls back has the same limit
+        fb = EnsembleBatched(; fallback = true)
+        @test most_at_once(fb, dev, two, large, n, 12) == n
+        # a small lattice: the Julia threads are the limit; and the number of runs
+        n = min(16, nt)
+        @test most_at_once(EnsembleThreads(), dev, alg, prob, n, 40) == n
+        @test most_at_once(EnsembleThreads(), dev, alg, prob, 1, 1) == 1
+        # each of two devices has half of the threads
+        n = 2 * max(1, nt ÷ 2)
+        @test most_at_once(EnsembleThreads(), dev, alg, prob, n, 40; devices = 1:2) == n
+        # the host has no such limit: SciMLBase's own method
+        cpu = KA.CPU()
+        @test most_at_once(EnsembleThreads(), cpu, two, large, nt, 4nt) == nt
+    end
+
+    @testset "outputs, seeds and reruns as EnsembleSerial" begin
+        seen(ctx, kw) = (ctx.sim_id, ctx.repeat, ctx.sim_seed, rand(ctx.rng, UInt64))
+        again(sol, ctx) = (sol, ctx.sim_id == 3 && ctx.repeat == 1)
+        e = mock_ensemble(seen, prob; output_func = again)
+        kw = (; backend = dev, trajectories = 9, seed = 5)
+        ref = solve(e, alg, EnsembleSerial(); kw...)
+        @test ref.u[3][2] == 2 && allunique(ref.u)
+        @test solve(e, alg, EnsembleThreads(); kw...).u == ref.u
+        @test solve(e, alg, EnsembleThreads(); kw..., devices = 1:2).u == ref.u
+        # outputs of different types are not converted to one
+        mixed = mock_ensemble((c, kw) -> c.sim_id <= 4 ? c.sim_id : c.sim_id / 2, prob)
+        for devices in (nothing, 1:2)
+            u = solve(mixed, alg, EnsembleThreads(); kw..., devices).u
+            @test all(i -> u[i] === (i <= 4 ? i : i / 2), 1:9)
+        end
+    end
+
+    @testset "the runs use the caller's device" begin
+        e = mock_ensemble((ctx, kw) -> KA.device(kw.backend), prob)
+        for id in (2, 1)
+            KA.device!(dev, id)
+            sol = solve(e, alg, EnsembleThreads(); backend = dev, trajectories = 9)
+            @test sol.u == fill(id, 9)
+        end
+    end
+
+    @testset "a failure stops the others and is thrown when they ended" begin
+        now, runs = Threads.Atomic{Int}(0), Threads.Atomic{Int}(0)
+        function run(ctx, kw)
+            Threads.atomic_add!(now, 1)
+            Threads.atomic_add!(runs, 1)
+            ctx.sim_id == 1 || sleep(0.1)
+            Threads.atomic_sub!(now, 1)
+            ctx.sim_id == 1 && error("run 1 failed")
+            return ctx.sim_id
+        end
+        err = try
+            solve(
+                mock_ensemble(run, prob), alg, EnsembleThreads(); backend = dev,
+                trajectories = 100
+            )
+        catch e
+            e
+        end
+        @test root_cause(err) == ErrorException("run 1 failed")
+        @test now[] == 0 && runs[] <= 2nt
+    end
+
+    @testset "the host: EnsembleThreads equals EnsembleSerial" begin
+        e = EnsembleProblem(prob)
+        kw = (; trajectories = 5, seed = 2)
+        a = solve(e, SequentialCPM(), EnsembleThreads(); kw...)
+        b = solve(e, SequentialCPM(), EnsembleSerial(); kw...)
+        c = solve(e, alg, EnsembleThreads(); kw...)
+        d = solve(e, alg, EnsembleSerial(); kw...)
+        own(s) = [u.u[end].ownership for u in s.u]
+        @test own(a) == own(b) && own(c) == own(d)
+    end
+end
+
+@testitem "Ensembles on several devices: `solve(ens, alg; devices)`" setup = [
+    CP_batched,
+] tags = [:corepotts, :sciml] begin
+    CP = CorePotts
+    KA = KernelAbstractions
+    dev = TwoDevices()
+    alg = CheckerboardCPM()
+    σ, kinds = blocks((40, 40), 5)
+    prob = PottsProblem(
+        CPMFunction(gg_delta_H; temperature = gg_temperature), initial_state(σ, kinds),
+        Lattice((40, 40)), (0, 5), merge(gg_params(), (; λ = 0.0)); seed = 3
+    )
+    where_run(ctx, kw) = (ctx.sim_id, KA.device(kw.backend), haskey(kw, :devices))
+    fallback = EnsembleBatched(; fallback = true)
+
+    @testset "each part on its device; the caller keeps its own" begin
+        e = mock_ensemble(where_run, prob)
+        for ens in (EnsembleThreads(), fallback), mine in 1:2
+            KA.device!(dev, mine)
+            run(R, devices) = solve(e, alg, ens; backend = dev, trajectories = R, devices).u
+            @test run(7, 1:2) == [(i, i <= 3 ? 1 : 2, false) for i in 1:7]
+            @test run(7, (2, 1)) == [(i, i <= 3 ? 2 : 1, false) for i in 1:7]
+            @test run(4, [2]) == [(i, 2, false) for i in 1:4]
+            # fewer trajectories than devices
+            @test run(1, [2, 1]) == [(1, 2, false)]
+            @test run(3, nothing) == [(i, mine, false) for i in 1:3]
+            @test KA.device(dev) == mine
+        end
+        KA.device!(dev, 1)
+        # without an ensemble algorithm
+        sol = solve(e, alg; backend = dev, trajectories = 4, devices = 1:2)
+        @test sol.u == [(i, i <= 2 ? 1 : 2, false) for i in 1:4]
+        # the default's rule counts per device: 3 trajectories on two devices are 1 each at
+        # least, which is no batch (a batch would read `MockRun`'s model, and fail)
+        sol = solve(
+            e, alg; backend = TwoBatchDevices(), trajectories = 3, devices = 1:2
+        )
+        @test sol.u == [(i, i <= 1 ? 1 : 2, false) for i in 1:3]
+        three = (; trajectories = 3)
+        @test CP._default_ensemble(EnsembleProblem(prob), alg, TwoBatchDevices(), three) isa
+            EnsembleBatched
+    end
+
+    @testset "the parts cover the trajectories once, in order" begin
+        e = mock_ensemble(where_run, prob)
+        for n in 1:9, D in 1:4
+            parts = [CP._even_part(n, D, j) for j in 1:D]
+            @test reduce(vcat, parts) == 1:n
+            @test maximum(length, parts) - minimum(length, parts) <= 1
+            # the wrapper itself takes a device twice (`solve` refuses it)
+            ens = CP._Sharded(EnsembleThreads(), [1, 2, 1, 2][1:D])
+            u = solve(e, alg, ens; backend = dev, trajectories = n).u
+            @test first.(u) == 1:n
+            Dn = min(D, n)
+            ids = [fill(isodd(j) ? 1 : 2, length(CP._even_part(n, Dn, j))) for j in 1:Dn]
+            @test [x[2] for x in u] == reduce(vcat, ids)
+        end
+    end
+
+    @testset "global `sim_id` with `batch_size` and a reduction" begin
+        Is = UnitRange{Int}[]
+        keep(u, data, I) = (push!(Is, I); (append!(u, data), false))
+        e = mock_ensemble(where_run, prob; reduction = keep, u_init = Any[])
+        for ens in (EnsembleThreads(), fallback)
+            empty!(Is)
+            empty!(e.u_init)
+            sol = solve(
+                e, alg, ens; backend = dev, trajectories = 10, batch_size = 4,
+                devices = 1:2
+            )
+            @test Is == [1:4, 5:8, 9:10]
+            @test first.(sol.u) == 1:10
+            @test [x[2] for x in sol.u] == [1, 1, 2, 2, 1, 1, 2, 2, 1, 2]
+        end
+    end
+
+    @testset "a failure on one device stops the other" begin
+        for ens in (EnsembleThreads(), fallback)
+            now, runs = Threads.Atomic{Int}(0), Threads.Atomic{Int}(0)
+            started, failed = Base.Event(), Base.Event()
+            function run(ctx, kw)
+                if ctx.sim_id > 20
+                    wait(started)
+                    notify(failed)
+                    error("trajectory $(ctx.sim_id) failed")
+                end
+                Threads.atomic_add!(now, 1)
+                Threads.atomic_add!(runs, 1)
+                notify(started)
+                wait(failed)
+                sleep(0.2)      # the flag is set before this run ends
+                Threads.atomic_sub!(now, 1)
+                return ctx.sim_id
+            end
+            err = try
+                solve(
+                    mock_ensemble(run, prob), alg, ens; backend = dev,
+                    trajectories = 40, devices = 1:2
+                )
+            catch e
+                e
+            end
+            @test err isa TaskFailedException
+            @test root_cause(err) isa ErrorException
+            # every task ended before the throw, after its current run
+            @test now[] == 0
+            @test 1 <= runs[] <= max(1, Threads.nthreads() ÷ 2)
+        end
+    end
+
+    @testset "a device that cannot be chosen stops the other" begin
+        runs = Threads.Atomic{Int}(0)
+        run(ctx, kw) = (Threads.atomic_add!(runs, 1); sleep(0.05); ctx.sim_id)
+        err = try
+            solve(
+                mock_ensemble(run, prob), alg, EnsembleThreads();
+                backend = BrokenDevice(), trajectories = 400, devices = 1:2
+            )
+        catch e
+            e
+        end
+        @test err isa TaskFailedException
+        @test root_cause(err) == ErrorException("device 2 is broken")
+        @test runs[] < 100          # of the 200 of device 1
+    end
+
+    @testset "an `ArgumentError` reaches the caller as it is" begin
+        thrown(e, a, ens; kw...) = try
+            solve(e, a, ens; backend = dev, trajectories = 4, kw...)
+        catch err
+            err
+        end
+        real = EnsembleProblem(prob)
+        bad = mock_ensemble((ctx, kw) -> throw(ArgumentError("bad run")), prob)
+        for kw in ((;), (; devices = [1]), (; devices = 1:2))
+            # a refusal of `EnsembleBatched` names the alternative
+            err = thrown(real, alg, EnsembleBatched(); kw...)
+            @test err isa ArgumentError && occursin("EnsembleThreads()", err.msg)
+            # a `region` that the model's range refuses
+            wide = remake(
+                prob; f = CPMFunction(
+                    gg_delta_H; temperature = gg_temperature,
+                    footprint = CP.Footprint(; read = 40)
+                )
+            )
+            err = thrown(
+                EnsembleProblem(wide), CheckerboardCPM(; region = 1), EnsembleThreads();
+                kw...
+            )
+            @test err isa ArgumentError && occursin("region = 1", err.msg)
+            # from a trajectory, through the tasks of a device and of the solo runs
+            @test thrown(bad, alg, EnsembleThreads(); kw...) == ArgumentError("bad run")
+        end
+    end
+
+    @testset "no more reruns when another device failed" begin
+        abort = Threads.Atomic{Bool}(false)
+        e = EnsembleProblem(prob; output_func = (sol, ctx) -> (abort[] = true; (sol, true)))
+        ctx = SciMLBase.EnsembleContext(1, 1, 0, nothing, nothing, nothing)
+        # a rerun would solve a problem on `dev`, which has no arrays
+        out = CP._batch_output(
+            e, alg, EnsembleBatched(), :sol, ctx, nothing, Val(:rng), abort,
+            (; backend = dev)
+        )
+        @test out === :sol
+    end
+
+    @testset "a failure on one device stops the batches of the other" begin
+        long = [
+            remake(prob; tspan = (0, 10^7), replica = prob.replica + UInt32(r)) for r in 1:2
+        ]
+        for single in (true, false)
+            Bs = single ? [host_batch(long, alg; group = 0)] :
+                [host_batch([q], alg; group = 0) for q in long]
+            ts() = [ig.t for B in Bs for ig in B.integs]
+            abort = Threads.Atomic{Bool}(false)
+            done = Ref(false)
+            function batches()
+                sols = CP._batch_solve!(Bs, abort)
+                done[] = isempty(sols)
+                return sols
+            end
+            function fails()
+                timedwait(() -> all(>(2), ts()), 120)
+                error("the other device failed")
+            end
+            err = try
+                CP._run_tasks([batches, fails], dev, abort, [1, 2])
+            catch e
+                e
+            end
+            @test root_cause(err) == ErrorException("the other device failed")
+            @test done[] && all(t -> 2 < t < 10^7, ts())
+        end
+    end
+
+    @testset "an interrupt of the caller stops every device" begin
+        now = Threads.Atomic{Int}(0)
+        run(ctx, kw) = (
+            Threads.atomic_add!(now, 1); sleep(0.05); Threads.atomic_sub!(now, 1);
+            ctx.sim_id
+        )
+        t = Threads.@spawn solve(
+            mock_ensemble(run, prob), alg, EnsembleThreads(); backend = dev,
+            trajectories = 10^5, devices = 1:2
+        )
+        @test timedwait(() -> now[] >= 2, 120) === :ok
+        schedule(t, InterruptException(); error = true)
+        @test timedwait(() -> istaskdone(t), 120) === :ok
+        @test istaskfailed(t) && root_cause(t.result) isa InterruptException && now[] == 0
+    end
+
+    @testset "invalid `devices`" begin
+        e = mock_ensemble(where_run, prob)
+        function message(devices; backend = dev, ens = (EnsembleThreads(),))
+            err = try
+                solve(e, alg, ens...; backend, trajectories = 4, devices)
+                nothing
+            catch x
+                x
+            end
+            @test err isa ArgumentError
+            return err isa ArgumentError ? err.msg : ""
+        end
+        for ens in ((), (EnsembleThreads(),), (EnsembleBatched(),))
+            @test occursin("at least one", message(Int[]; ens))
+            @test occursin("1:2", message(1:3; ens))
+            @test occursin("1:2", message([0, 1]; ens))
+            @test occursin("repeated", message([1, 1]; ens))
+            @test occursin("collection", message(2; ens))
+            @test occursin("integers", message([1.0]; ens))
+            @test occursin("CPU", message([1]; ens, backend = KA.CPU()))
+        end
+        @test occursin("EnsembleSerial", message(1:2; ens = (EnsembleSerial(),)))
+        dist = (SciMLBase.EnsembleDistributed(),)
+        @test occursin("EnsembleDistributed", message([1]; ens = dist))
+        # one run has no `devices`
+        @test_throws ArgumentError solve(prob, alg; devices = [1])
     end
 end

@@ -2,7 +2,7 @@
 # of written frames (`PottsFrames`).
 #
 # At a frame, the callback copies the state (or the leaves of `save_idxs`) into one of two
-# reused host buffers and hands the buffer to a writer task (`Threads.@spawn`), which
+# reused host buffers and hands the buffer to a writer task on the run's device, which
 # appends it to the file and gives the buffer back. On ROCm the buffers are pinned
 # (`KernelAbstractions.pagelock!`, in the AMDGPU extension, next to the unpin). The copy is
 # `KernelAbstractions.copyto!`, which a backend may run asynchronously or not (AMDGPU 2.13 uses
@@ -369,7 +369,7 @@ The callback saves nothing in the solution (`save_positions = (false, false)`): 
 `save_everystep = false` or `saveat` to `solve` so that the solution holds few states.
 
 A frame is copied into one of two reused host buffers (pinned on ROCm, where the copy does
-not wait for the device), and a writer task (`Threads.@spawn`) appends it to the file. The
+not wait for the device), and a writer task on the run's device appends it to the file. The
 run waits only when both buffers are still being written. Start Julia with 2 or more
 threads (`julia -t 2`) to write while the run continues.
 
@@ -485,7 +485,8 @@ function _start_frames!(fw::_FrameWriting, integ)
     )
     put!(s.free, 1)
     put!(s.free, 2)
-    s.task = Threads.@spawn _frame_writer_loop($(fw.writer), $s)
+    # on the run's device, whose queue the writer task synchronizes
+    s.task = KernelAbstractions.@spawn integ.backend _frame_writer_loop($(fw.writer), $s)
     fw.session = s
     fw.ended = false
     fw.warned = false

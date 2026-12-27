@@ -965,11 +965,11 @@ end
 """
     compile_all!(backend, jobs)
 
-Compile a kernel set in parallel on the host: one task per job (`Threads.@spawn`), each a
-[`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
+Compile a kernel set in parallel on the host: one task per job, on the caller's device, each
+a [`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
 body, args)`), and each task synchronizes `backend` before it ends (device streams are
-task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so
-a set compiles faster than in series. Nothing on the host executor.
+task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so a
+set compiles faster than in series. Nothing on the host executor.
 
 # Arguments
 - `backend`: a KernelAbstractions backend.
@@ -982,7 +982,8 @@ See also [`compile!`](@ref).
 """
 function compile_all!(backend, jobs)
     ishost(backend) && return nothing
-    tasks = [Threads.@spawn _compile_job!(backend, j) for j in jobs]
+    # on the caller's device, whose queue the task synchronizes before it ends
+    tasks = [KernelAbstractions.@spawn backend _compile_job!(j) for j in jobs]
     err = nothing
     for t in tasks
         try
@@ -996,12 +997,8 @@ function compile_all!(backend, jobs)
     return nothing
 end
 
-function _compile_job!(backend, l::Launch)
-    (compile!(l); KernelAbstractions.synchronize(backend); nothing)
-end
-function _compile_job!(backend, f::F) where {F}
-    (f(); KernelAbstractions.synchronize(backend); nothing)
-end
+_compile_job!(l::Launch) = (compile!(l); nothing)
+_compile_job!(f::F) where {F} = (f(); nothing)
 
 # ---------------------------------------------------------------------------------------
 # Plans

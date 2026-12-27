@@ -71,7 +71,7 @@ apart not to interact. It samples the same model, with kinetics close to those o
     On a GPU, or on more than one CPU thread, the outcome depends on the timing of the parallel
     work. Report statistics over replicates, not one run.
 
-## Run many replicates at once
+## [Run many replicates at once](@id gpu-many-replicates)
 
 One run of a small lattice leaves most of a GPU idle. An ensemble fills it:
 
@@ -97,7 +97,9 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     At most 512 replicates run at once, fewer on a large lattice, and more run in consecutive
     rounds. Past 1024 blocks, a round is up to four batches side by side, so start Julia with at
     least 4 threads. Every other ensemble runs with `EnsembleThreads()`: several runs at once, each on its own
-    GPU queue.
+    GPU queue. There are at most as many as Julia has threads, at most 16, and fewer on a large
+    lattice (8 at 1024 × 1024, 1 at 256 × 256 × 256 with the default settings). On an AMD Radeon
+    8060S, more at once took longer per run. Other GPUs have the same limits, not measured yet.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
@@ -111,6 +113,24 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     the count of living cells, and end each replicate by its own rule. See
     [`CorePotts.BatchObservable`](@ref) and the keywords `observe`, `every` and `stop` of
     `EnsembleBatched`.
+
+    **Several GPUs (experimental).** The keyword `devices` splits the replicates over the GPUs with
+    these numbers, counted from 1:
+
+    ```julia
+    ens = solve(EnsembleProblem(prob), CheckerboardCPM(); backend = CUDABackend(),
+        trajectories = 256, devices = 1:4)
+    ```
+
+    Result `i` is still replicate `i`, with the same random stream as on one GPU. Two rules apply:
+
+    - `prob_func`, `output_func` and `rng_func` must be thread-safe, also with `EnsembleBatched()`,
+      because the GPUs call them at the same time;
+    - the arrays of the problem must be ordinary host arrays, since a GPU array belongs to one GPU.
+
+    Start Julia with at least 4 threads per GPU. `devices` is [experimental](@ref experimental-api).
+    It is tested with a mock backend of two devices and with one AMD GPU, but not yet on two or more
+    physical GPUs. Compare a short run with the same run on one GPU first.
 
     **AMD queues.** Set `GPU_MAX_HW_QUEUES=8` before Julia starts:
     `GPU_MAX_HW_QUEUES=8 julia -t 16`. By default, HIP puts all queues of a process on 4 hardware

@@ -78,7 +78,6 @@ end
     using PottsDynamics, Test
     using PottsDynamics: LatticeFields
     include(joinpath(@__DIR__, "shared", "call_allocs.jl"))
-    cpu = PottsDynamics.CorePotts.KernelAbstractions.CPU()
     # (a) a threaded host loop whose body allocates: n past the grain, so it runs in
     # chunks on the thread team's workers
     n = 4 * LatticeFields.Exec.HOST_GRAIN
@@ -91,8 +90,8 @@ end
     sink = Ref{Any}(nothing)
     work() = (sink[] = Vector{Float32}(undef, 100); nothing)
     work0() = nothing
-    spawned(b) = wait(Threads.@spawn LatticeFields.Exec._compile_job!(b, work))
-    spawned0(b) = wait(Threads.@spawn LatticeFields.Exec._compile_job!(b, work0))
+    spawned() = wait(Threads.@spawn LatticeFields.Exec._compile_job!(work))
+    spawned0() = wait(Threads.@spawn LatticeFields.Exec._compile_job!(work0))
     # the bytes under `_measured_call` alone, of the last profiled call
     call_only() = sum(
         a -> any(fr -> fr.func === :_measured_call, a.stacktrace) ? a.size : 0,
@@ -111,7 +110,7 @@ end
     end
     @testset "$label" for (label, f, f0, args) in (
             ("a threaded host loop", hostloop, hostloop0, (out,)),
-            ("a spawned task", spawned, spawned0, (cpu,)),
+            ("a spawned task", spawned, spawned0, ()),
         )
         m = measure(f, args...)
         m0 = measure(f0, args...)

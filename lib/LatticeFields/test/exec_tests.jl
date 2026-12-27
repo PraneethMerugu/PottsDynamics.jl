@@ -139,6 +139,13 @@ end
             e
         end
         @test err isa ArgumentError && err.msg == "compile failed"
+        # the jobs run on the caller's device, which a new task does not inherit
+        two = MockDevices()
+        KA.device!(two, 2)
+        @test fetch(Threads.@spawn KA.device(two)) == 1
+        ids = zeros(Int, 4)
+        Exec.compile_all!(two, [() -> (ids[k] = KA.device(two)) for k in 1:4])
+        @test ids == fill(2, 4) && KA.device(two) == 2
     end
 end
 
