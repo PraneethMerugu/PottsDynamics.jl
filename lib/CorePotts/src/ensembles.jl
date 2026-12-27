@@ -1168,7 +1168,7 @@ function _brun_replicas!(B::_EnsembleBatch, ph::P, part) where {P}
 end
 
 # the solo body of a site, cell or model phase
-function _brun_body!(B::_EnsembleBatch, body::BD, f!::F, n::Int) where {BD, F}
+function _brun_launch!(B::_EnsembleBatch, body::BD, f!::F, n::Int) where {BD, F}
     _batch_launch!(
         B, body, n, (
             f!, _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B),
@@ -1178,13 +1178,13 @@ function _brun_body!(B::_EnsembleBatch, body::BD, f!::F, n::Int) where {BD, F}
     return nothing
 end
 function _brun_phase!(B::_EnsembleBatch, ph::SitePhase{F}, part) where {F}
-    return _brun_body!(B, _site_phase_body!, ph.f!, nsites(first(B.integs).ctx.lattice))
+    return _brun_launch!(B, _site_phase_body!, ph.f!, nsites(first(B.integs).ctx.lattice))
 end
 function _brun_phase!(B::_EnsembleBatch, ph::CellPhase{F}, part) where {F}
-    return _brun_body!(B, _cell_phase_body!, ph.f!, ncells(_batch_st(B)))
+    return _brun_launch!(B, _cell_phase_body!, ph.f!, ncells(_batch_st(B)))
 end
 function _brun_phase!(B::_EnsembleBatch, ph::ModelPhase{F}, part) where {F}
-    return _brun_body!(B, _model_phase_body!, ph.f!, 1)
+    return _brun_launch!(B, _model_phase_body!, ph.f!, 1)
 end
 # a cell reduction: the solo run's launches, each for every replica
 function _brun_phase!(B::_EnsembleBatch, ph::CellReduce{D, F, O}, part) where {D, F, O}

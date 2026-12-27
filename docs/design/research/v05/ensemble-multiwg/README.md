@@ -163,7 +163,7 @@ The L4 run ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) proposed two changes. Opti
 | Merks2006, whole MCS | 5140 | 86 | 107 | 0 | 13 |
 | Merks2008 202², whole MCS | 1076 | 69 | 107 | 0 | 2 |
 
-**The timings agree.** ms per trajectory and MCS, two processes per build in the order A B C C B A, `ab.lock` held, load 1 to 3. Each value is the minimum of 12 windows of a fixed number of MCS. For OpenVT and Akeeb, whose cells grow, it is the lower of the two means over 6 windows. Their first windows hold more work than those of `matrix.jl`, so the values differ from the tables above.
+**The timings agree.** ms per trajectory and MCS, two processes per build in the order A B C C B A, `ab.lock` held, load 1 to 5. Each value is the minimum of 12 windows of a fixed number of MCS. For OpenVT and Akeeb, whose cells grow, it is the lower of the two means over 6 windows. Their first windows hold more work than those of `matrix.jl`, so the values differ from the tables above.
 
 | Case | R | Before | Option 1 | Options 1 + 2 | 1 / before | 1 + 2 / before | Spread of the two runs before |
 |---|---|---|---|---|---|---|---|
