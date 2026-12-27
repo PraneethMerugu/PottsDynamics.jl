@@ -120,7 +120,7 @@ Radeon 8060S (gfx1151, 40 compute units), 16 Julia threads, `GPU_MAX_HW_QUEUES=8
 - **Fields at 4096 blocks lose** (0.67 to 0.85). OpenVT gains there (1.50). One limit of 1024 blocks holds for all heavy models. An explicit `EnsembleBatched()` has no such limit.
 - **`CellReduce` and `ContactPhase` alone are not timed.** They count as heavy until timings support more.
 
-These limits come from one integrated GPU. On an NVIDIA L4 ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) field models of 200² and more do not gain over threads, so CUDA has no default batch until more GPUs are measured. In a scratch build with `_replica_stay_args` inlined, Graner–Glazier gained up to 2^17 blocks at once with one launch per phase. With one workgroup per trajectory, Graner–Glazier and Merks2006 lost at most 5 % at 2^16 blocks. 2^17 and 2^18 blocks in that form are not timed on CUDA.
+These limits come from one integrated GPU. On an NVIDIA L4 ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) field models of 200² and more do not gain over threads. On an NVIDIA T4 ([CUDA_T4_RESULTS.md](CUDA_T4_RESULTS.md)), field models, Zajac 384² and Graner–Glazier 128³ lose. So CUDA has no default batch (D-419). In a scratch build with `_replica_stay_args` inlined, Graner–Glazier gained up to 2^17 blocks at once with one launch per phase. With one workgroup per trajectory, Graner–Glazier and Merks2006 lost at most 5 % at 2^16 blocks. On the T4, Graner–Glazier 256² in that form was the fastest at 2^18 blocks, of 2^16 to 2^18.
 
 ### Why rounds and several queues
 
@@ -325,8 +325,9 @@ Both ROCm A/Bs pass (exit 0). Every case is faster, by 3 to 28 %. The second (20
 ## Not done
 
 - The generated site and cell phases that read a `lag` keep a zero-divisor check (`history_slot`), so their kernels have a throw exit. `main` has it in solo runs too. Not changed here.
-- Metal on a device. CUDA was run on an NVIDIA L4: see [CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md).
+- Metal on a device. CUDA ran on an NVIDIA L4 before the merge ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) and on a T4 after it ([CUDA_T4_RESULTS.md](CUDA_T4_RESULTS.md)). The merged code has no L4 timing, and nothing ran on an A100.
 - The cause of the 0.2 to 0.7 % on the CPU in the models with divisions and event logs.
-- `EnsembleThreads()` itself slows with 16 large lattices at once (above). Its number of tasks is not changed here.
+- `EnsembleThreads()` itself slows with 16 large lattices at once (above). Its number of tasks is not changed here. D-418 limits it, and the T4 page times the limit.
+- Lattices above 128³. One solo run of up to 1024³ is in [LARGE_3D_RESULTS.md](LARGE_3D_RESULTS.md).
 
-Scripts: `matrix.jl` (the tables above), `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`. Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).
+Scripts: `matrix.jl` (the tables above), `pre.jl` (models), `forms.jl`, `thr.jl`, `cpu.jl`, `sweep.jl`, `setup.jl`, `kin.jl`, `threadcap.jl` (the task limit, T4 page), `big3d.jl` (the 1024³ page). Run them from the root with `--project=benchmark` (`kin.jl`: `--project=lib/CorePotts/test`).

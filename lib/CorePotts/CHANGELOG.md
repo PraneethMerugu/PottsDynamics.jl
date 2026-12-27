@@ -22,8 +22,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `CorePotts.RemoveTo`, and the count `sol.stats.lifecycle.retire_unresolved` is now
   `remove_unresolved` (#263).
 - KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
-  Metal 1.12.1. CUDA 6.6 was tested once on an NVIDIA L4, not in CI. Metal is not tested
-  (#316, #350).
+  Metal 1.12.1. CUDA 6.6 was tested by hand on an NVIDIA T4 and, with earlier code, on an L4.
+  The CorePotts tests passed on both. CUDA is not in CI, and Metal is not tested. See the known
+  issue below (#316, #350, #380).
 - `DeviceTimeoutError` is removed: a wait for a device has no timeout (#316).
 - The copy-time read layer and `CPMFunction.reads` are removed. `CheckerboardCPM` always
   reads the live state (#206).
@@ -38,8 +39,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
   and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
   batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
-  On CUDA it is an explicit choice, tested on an NVIDIA L4. On Metal it is an explicit
-  choice and not tested (#330, #350).
+  On CUDA it is an explicit choice. On an NVIDIA T4 with 64 trajectories, it was 1.6 to 5.6
+  times as fast as `EnsembleThreads()` for small models without fields, and slower for models
+  with fields, for the Zajac model and on a 128³ lattice. On Metal it is an explicit choice and
+  not tested (#330, #350, #380).
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
@@ -64,10 +67,12 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `CheckerboardCPM` on a GPU at the default `region`, because the energy change is not exact
   there (#369).
 - On CUDA, the kernels of one checkerboard phase read their launch arguments in place and no
-  longer copy them to the stack of each work item. The effect on the time is not measured.
-  Results do not change.
+  longer copy them to the stack of each work item. On an NVIDIA T4, the Graner–Glazier
+  kernels use no stack. The effect on the time is not measured. Results do not change
+  (#377, #380).
 - `EnsembleThreads()` on a GPU runs at most 16 trajectories at once, and fewer on a large
-  lattice. On an AMD Radeon 8060S, more at once took longer per trajectory (#379).
+  lattice. On an AMD Radeon 8060S, more at once took longer per trajectory. On an NVIDIA T4, the
+  limit was the best at 128³ and 12 % slower than one trajectory at a time at 1024² (#379, #380).
 
 ### Fixed
 
@@ -80,5 +85,13 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `ArgumentError` (#378).
 - On a machine with several GPUs, `EnsembleThreads()`, the compile tasks of fields and the frame
   writer use the GPU that the caller selected, not the default one (#379).
+
+### Known issues
+
+- NVIDIA's compiler `ptxas` 13.5, which CUDA 6.6 installs, crashes on the checkerboard kernel
+  of one large model on a T4. The test model of PottsDynamics with an `interfaces` term does
+  not run there on periodic lattices of 288² and 672². It ends with an error, not with a wrong
+  result. It ran at 48², and a similar model ran on a closed 384² lattice. The A100 is
+  probably affected too, and was not tested (#380).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

@@ -2,9 +2,9 @@
 
 > **After this run** (D-416): `_replica_stay_args` is now `@inline` (the variant `args` below), and `_batch_blocks_max` is removed, so CUDA uses the limits of ROCm (2^18 blocks at once with one workgroup per trajectory, 2^17 with one launch per phase). The variant `all` was not taken: it changes no ROCm kernel, and it costs 15 % on Zajac here. "Committed code" and `base` below are the code of this run, `811c02b06`, branched from `353f06f2c`.
 >
-> **The merged branch has not run on CUDA yet.** The run also predates `c16f452bc`: the device handoff to the tasks of a batch, no fusion of MCS over a `Repeat`, and the wait for the queue after a failure.
+> **The merged code has not run on an L4.** Colab had no L4 on 2026-12-27 (HTTP 503). It ran on a T4: see [CUDA_T4_RESULTS.md](CUDA_T4_RESULTS.md) and D-419. The run on this page also predates `c16f452bc`: the device handoff to the tasks of a batch, no fusion of MCS over a `Repeat`, and the wait for the queue after a failure.
 >
-> **Blocks at once with the inlining** (`args`, a scratch build). With one launch per phase, GG was timed at 2^17 blocks (512² and 1024²), and was 14 to 21 % faster than at 2^15. With one workgroup per trajectory, GG and Merks2006 256² were timed at 2^16 blocks (64 trajectories, below the limit of 2^17 in the table), and lost at most 5 % against 2^15. 2^17 and 2^18 blocks in that form are not timed on CUDA.
+> **Blocks at once with the inlining** (`args`, a scratch build). With one launch per phase, GG was timed at 2^17 blocks (512² and 1024²), and was 14 to 21 % faster than at 2^15. With one workgroup per trajectory, GG and Merks2006 256² were timed at 2^16 blocks (64 trajectories, below the limit of 2^17 in the table), and lost at most 5 % against 2^15. 2^17 and 2^18 blocks in that form are not timed on the L4. On the T4 they are.
 
 This page reports the first run of the batched ensembles (#350, D-416) on an NVIDIA GPU. The ROCm measurements are in [README.md](README.md).
 
@@ -66,7 +66,7 @@ LatticeFields and LatticePDE ran before the last fix, which is in CorePotts. The
 |---|---|---|
 | A copied field runtime kept its launches (`fields.jl`) | After `deepcopy(integrator)`, the copy's field phase wrote into the original's arrays, and the copy's own field stayed at its old values. No error. CUDA copies a shared array once, so the identity check that starts a new binding passed. AMDGPU copies it at each reference, so the check failed there and the binding was made again | `FieldBinding.copied`: a deep copy on a device binds again. `gpu_tests.jl` covers it |
 | Scan blocks of 512 or 384 lanes | Batched lifecycles and conversions threw `ArgumentError`: their kernels hold fewer threads than the solo kernels | `_scan_lanes(::CUDABackend)` is at most 256, which every kernel holds |
-| `ptxas` 13.5 crashes (signal 11) on the solo phase kernel of the Zajac model, 288², periodic | No run. A defect of `ptxas`: 13.0.88 compiles the kernel | `maxthreads = 512` for the phase kernels, which limits them to 128 registers |
+| `ptxas` 13.5 crashes (signal 11) on the solo phase kernel of the Zajac model, 288², periodic | No run. A defect of `ptxas`: 13.0.88 compiles the kernel | `maxthreads = 512` for the phase kernels, which limits them to 128 registers. It does not help on a T4 ([CUDA_T4_RESULTS.md](CUDA_T4_RESULTS.md)) |
 | Too many blocks at once | Up to 2.3 times the time per trajectory | `_batch_blocks_max(::CUDABackend) = (2^15, 2^15)` (see the diagnosis for the cause) |
 
 ## Repeatability and equivalence
@@ -237,7 +237,7 @@ In the solo whole-MCS kernel, the same freeze is on a load of the field, and a f
 
 The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Its 1496 bytes are not only register spills: its PTX still declares a `__local_depot` of 352 bytes: 336 for a tuple that a call returns, and 16 for a closure of `_rs`. Neither is a copy of the argument. Merks2006 was not compiled again.
 
-**The effect on the time on CUDA is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
+**The effect on the time on CUDA is not measured.** The fixed kernels ran on a T4 (`sm_75`), where all GG kernels have 0 B of stack. The code before the fix did not run there, so the gain is unknown. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
 
 **ROCm (Radeon 8060S, gfx1151, 2026-12-27).** The fix (`d466cf3eb`) against `main` (`114bf15a5`):
 

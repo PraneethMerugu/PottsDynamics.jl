@@ -13,8 +13,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 ### Breaking
 
 - KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
-  Metal 1.12.1. CUDA 6.6 was tested once on an NVIDIA L4, not in CI. Metal is not tested
-  (#316, #350).
+  Metal 1.12.1. CUDA 6.6 was tested by hand on an NVIDIA T4 (219 passes, no failures) and, with
+  earlier code, on an L4. It is not in CI. Metal is not tested (#316, #350, #380).
 
 ### Added
 

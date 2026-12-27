@@ -13,7 +13,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 ### Breaking
 
 - `HEX` is public and no longer exported: write `LatticePDE.HEX` (#293).
-- KernelAbstractions 0.10 is required (#316).
+- KernelAbstractions 0.10 is required (#316). The GPU tests ran by hand on an NVIDIA T4
+  (180 passes, no failures) and, with earlier code of the repository, on an L4. CUDA is not in CI
+  (#380).
 
 ### Added
 
