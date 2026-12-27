@@ -355,6 +355,20 @@
             @test Array(current_state(i).ownership) == Array(ud.ownership) &&
                 Array(current_state(i).site.c) == Array(ud.site.c)
         end
+        # a copy taken after 4 steps, when the field launches are bound: its steps leave the
+        # original's field alone, and both end as the plain run
+        i1 = init(pd, CheckerboardCPM(; proposal = Moore(1)); backend)
+        foreach(_ -> step!(i1), 1:4)
+        i2 = deepcopy(i1)
+        c4 = Array(current_state(i1).site.c)
+        @test Array(current_state(i2).site.c) == c4 != Array(ud.site.c)
+        foreach(_ -> step!(i2), 1:6)
+        @test Array(current_state(i1).site.c) == c4
+        foreach(_ -> step!(i1), 1:6)
+        for i in (i1, i2)
+            @test Array(current_state(i).ownership) == Array(ud.ownership) &&
+                Array(current_state(i).site.c) == Array(ud.site.c)
+        end
     end
 end
 

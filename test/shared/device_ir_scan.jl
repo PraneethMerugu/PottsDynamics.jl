@@ -70,48 +70,15 @@ const KA = Base.loaded_modules[
 
 include(joinpath(@__DIR__, "kernel_listing.jl"))
 
-# the LLVM type token `double`, not part of a name (`%double`, `@julia_double_1`, `.double`)
-const DOUBLE = r"(?<![%@.\w\"])double(?![\w.\"])"
+include(joinpath(@__DIR__, "device_ir_text.jl"))     # `doubles`, `ptx_float64`
 # runtime Julia allocation, dynamic dispatch, or throw calls inside device LLVM IR
 const RUNTIME_CALL = r"\bcall\b.*@(?:i?jl_(?:alloc\w*|gc_(?:pool|big)_alloc\w*|apply_generic|throw))\b"
-# a debug-info node (`!7 = !DIBasicType(...)`); `code_llvm` strips these, so the scan skips
-# them
-const DEBUG_NODE = r"^!\d+ = (?:distinct )?!DI"
 # what a verdict keeps of the offending IR lines
 const MAX_LINES = 8
 const MAX_LINE_LENGTH = 300
 
-# CUDA: `sin` and `cos` of a Float32 come from NVIDIA's libdevice, whose reduction of a
-# large argument multiplies one Float64 by π/2 · 2^-64: `Int64 → Float64`, the product, and
-# `Float64 → Float32` (`f(x) = sin(x::Float32)` alone compiles to them). The scan passes
-# these three instructions, tied together by their registers, and no other.
-const TRIG_PRODUCT = r"(%\S+) = fmul double (%\S+), 0x3BF921FB54442D19"
-const TRIG_PTX = r"mul(?:\.rn)?\.f64\s+(%\w+), (%\w+), 0d3BF921FB54442D19;"
+# the CUDA kernels whose code had that reduction (device_ir_text.jl)
 const TRIG_KERNELS = Set{String}()
-function without_trig(lines, product, conversions)
-    drop = Set{Int}()
-    for (i, l) in enumerate(lines)
-        m = match(product, l)
-        m === nothing && continue
-        js = [findfirst(contains(c), lines) for c in conversions(m[1], m[2])]
-        any(isnothing, js) || union!(drop, js, i)
-    end
-    return lines[setdiff(eachindex(lines), drop)]
-end
-trig_ir(y, x) = ("$x = sitofp i64 ", "fptrunc double $y to float")
-trig_ptx(y, x) = (
-    Regex("cvt\\.rn\\.f64\\.s64\\s+\\Q$x\\E,"),
-    Regex("cvt\\.rn\\.f32\\.f64\\s+%\\w+, \\Q$y\\E;"),
-)
-
-"""
-The lines of `ir` that mention `double`, outside debug-info nodes and libdevice's
-reduction of a trigonometric argument (CUDA).
-"""
-function doubles(ir)
-    d = filter(l -> occursin(DOUBLE, l) && !occursin(DEBUG_NODE, l), split(ir, '\n'))
-    return without_trig(d, TRIG_PRODUCT, trig_ir)
-end
 
 """The lines of `ir` calling runtime Julia alloc, generic dispatch, or throw."""
 function runtime_calls(ir)
@@ -197,9 +164,8 @@ end
 const PKG_IS_CUDA = nameof(PKG) === :CUDA
 function scan_ptx!(job, code)
     code isa AbstractString || return push!(CHECK_ERRORS, "the code is not PTX text")
-    all64 = filter(l -> occursin(r"\.f64\b", l), split(code, '\n'))
-    f64 = without_trig(all64, TRIG_PTX, trig_ptx)
-    length(f64) < length(all64) && push!(TRIG_KERNELS, string(job.source.specTypes))
+    f64, ntrig = ptx_float64(code)
+    ntrig > 0 && push!(TRIG_KERNELS, string(job.source.specTypes))
     v = get(VERDICTS, job.source.specTypes, nothing)
     (isempty(f64) || v === nothing || v.ndouble > 0) && return nothing
     lines = String[first(l, MAX_LINE_LENGTH) for l in first(f64, MAX_LINES)]
@@ -216,15 +182,20 @@ KA.@kernel function scan_f64_convert!(a)
     i = KA.@index(Global, Linear)
     @inbounds a[i] = Float32(sqrt(Float64(a[i])))
 end
+# Float64 work of its own beside a `sin(::Float32)`, whose reduction the scan passes on CUDA
+KA.@kernel function scan_f64_sin!(a)
+    i = KA.@index(Global, Linear)
+    @inbounds a[i] = Float32(Float64(sin(a[i])) * 1.000000001)
+end
 KA.@kernel function scan_f32!(a)
     i = KA.@index(Global, Linear)
     @inbounds a[i] = a[i] * 1.000000001f0
 end
 
-"""Launch the three control kernels (so that they are built and listed)."""
+"""Launch the four control kernels (so that they are built and listed)."""
 function run_controls!()
     backend = device_backend()
-    for k in (scan_f64_literal!, scan_f64_convert!, scan_f32!)
+    for k in (scan_f64_literal!, scan_f64_convert!, scan_f64_sin!, scan_f32!)
         k(backend)(device_array(ones(Float32, 8)); ndrange = 8)
     end
     PKG.synchronize()
@@ -293,9 +264,9 @@ function check(suite::AbstractString)
         isempty(CHECK_ERRORS) ||
             @error "device IR: the build-time check failed" errors = first(CHECK_ERRORS, 4)
         ctl = filter(r -> iscontrol(r[1]), res)
-        # control: all three listed, and checked when they were built
+        # control: all four listed, and checked when they were built
         scan_ctl = filter(r -> occursin("DeviceIRScan.gpu_scan_", r[1]), ctl)
-        @test length(scan_ctl) == 3
+        @test length(scan_ctl) == 4
         @test all(r -> r[4], scan_ctl)
         @test count(r -> !isempty(r[2]), ctl) == count(r -> occursin("f64", r[1]), ctl) >= 2
         # flagged ⇔ Float64; controls must also emit zero runtime Julia calls

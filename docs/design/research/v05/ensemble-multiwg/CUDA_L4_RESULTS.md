@@ -1,6 +1,10 @@
 # `EnsembleBatched` on CUDA: an NVIDIA L4 (2026-12-26)
 
-> **After this run** (D-416): `_replica_stay_args` is now `@inline` (the variant `args` below), and `_batch_blocks_max` is removed, so CUDA uses the limits of ROCm (2^18 blocks at once with one workgroup per trajectory, 2^17 with one launch per phase). The variant `all` was not taken: it changes no ROCm kernel, and it costs 15 % on Zajac here. "Committed code" and `base` below are the code before this change (`811c02b06`). The suites were not run again on the L4 with the change. More than 2^17 blocks at once with one workgroup per trajectory were not timed here.
+> **After this run** (D-416): `_replica_stay_args` is now `@inline` (the variant `args` below), and `_batch_blocks_max` is removed, so CUDA uses the limits of ROCm (2^18 blocks at once with one workgroup per trajectory, 2^17 with one launch per phase). The variant `all` was not taken: it changes no ROCm kernel, and it costs 15 % on Zajac here. "Committed code" and `base` below are the code of this run, `811c02b06`, branched from `353f06f2c`.
+>
+> **The merged branch has not run on CUDA yet.** The run also predates `c16f452bc`: the device handoff to the tasks of a batch, no fusion of MCS over a `Repeat`, and the wait for the queue after a failure.
+>
+> **Blocks at once with the inlining** (`args`, a scratch build). With one launch per phase, GG was timed at 2^17 blocks (512² and 1024²), and was 14 to 21 % faster than at 2^15. With one workgroup per trajectory, GG and Merks2006 256² were timed at 2^16 blocks (64 trajectories, below the limit of 2^17 in the table), and lost at most 5 % against 2^15. 2^17 and 2^18 blocks in that form are not timed on CUDA.
 
 This page reports the first run of the batched ensembles (#350, D-416) on an NVIDIA GPU. The ROCm measurements are in [README.md](README.md).
 
@@ -48,7 +52,7 @@ LatticeFields and LatticePDE ran before the last fix, which is in CorePotts. The
 
 ## The three questions
 
-**1. Does the workgroup limit work under `ptxas`?** Yes, without a CUDA method of `_max_group`. `ptxas` gives registers per thread, and a block has 65,536. The compiled kernel's limit is therefore lower for a larger model, and `_max_group` reads it: G = 768 for Graner-Glazier (GG) 256², 640 for OpenVT 256², 512 for Merks, 256 for Zajac. There was no `LAUNCH_OUT_OF_RESOURCES`. The lifecycle scans did need a fix (below).
+**1. Does the workgroup limit work under `ptxas`?** Yes, without a CUDA method of `_max_group`. `ptxas` gives registers per thread, and a block has 65,536. The compiled kernel's limit is therefore lower for a larger model, and `_max_group` reads it: G = 768 for Graner-Glazier (GG) 256², 640 for OpenVT 256², 512 for Merks, 256 for Zajac. (These G are from before the inlining. With it, the GG kernel uses 96 registers, so a block holds at most 682 threads, and G will be lower.) There was no `LAUNCH_OUT_OF_RESOURCES`. The lifecycle scans did need a fix (below).
 
 **2. Do four batches at once stay apart?** Yes. They run on four different streams, and the results are correct. They bring no speed on the L4: 1, 2, 4 and 8 queues are within 3 to 6 % at the same number of blocks at once.
 
@@ -224,7 +228,7 @@ The LLVM IR of the kernels names the stack slots. They are not register spills.
 | Merks2006 batch, whole MCS | 100, 2592 B | 128, 656 B | 152, **16 B** | 152, 16 B |
 | Merks2006 batch, phase | 90, 1368 B | 108, 408 B | 128, 968 B | 128, 968 B |
 
-ms per trajectory and MCS on an idle GPU, 12 Julia threads, the minimum of 4 windows. The blocks at once are given as queues × limit.
+ms per trajectory and MCS on an idle GPU, 12 Julia threads, the minimum of 4 windows. The column "Blocks at once" gives the queues and the limit. 64 trajectories of 256² are 2^16 blocks, also under the limit of 2^17.
 
 | Case | R | Blocks at once | base | args | all | base / all |
 |---|---|---|---|---|---|---|
@@ -252,7 +256,7 @@ OpenVT varied by a factor of 3 to 9 between windows, because its cells divide du
 **What this shows**
 
 - `@inline` on `_replica_stay_args` alone gives nearly all of the gain for GG. For Merks2008 and OpenVT, the inlined `map` adds 9 to 12 % and a factor of 2.7. For Zajac, the inlined `map` costs 15 %, so `args` is best there.
-- With it, one round of 2^17 blocks is no slower than 2^15 for GG and Merks (within 5 %). On four queues it is 14 to 21 % faster for GG 512² and 1024².
+- With it, GG and Merks2006 256² lose at most 5 % in one round of 2^16 blocks against 2^15. On four queues, 2^17 blocks are 14 to 21 % faster for GG 512² and 1024².
 - Selects for the copy direction do not remove the stack of the phase kernels. The contact neighbors' offsets and the contact matrix `J` are also read at a run-time index and hold the argument structure in memory.
 
 Against `EnsembleThreads()`, `all`, with rounds of at most 2^15 blocks:

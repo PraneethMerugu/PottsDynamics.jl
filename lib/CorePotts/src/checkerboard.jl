@@ -385,8 +385,9 @@ end
 # per-replica arrays through the slice (`_rs`), the parameters through `_rp`.
 # Inlined, as an exception to the rule for leaf functions (D-416): without it, CUDA calls it
 # and returns the tuple through the stack of each work item, 544 to 904 bytes, which made
-# batches on an NVIDIA L4 up to 3.5 times slower. It has no loop, and after inlining no
-# call. The ROCm kernels are the same with and without it.
+# batches on an NVIDIA L4 up to 3.5 times slower with at most 2^15 blocks at once, and 4.4
+# times with 2^16. It has no loop, and after inlining no call. The ROCm kernels are the
+# same with and without it.
 @inline function _replica_stay_args(a, q, off, r, key, mcs)
     m = a.m
     return (

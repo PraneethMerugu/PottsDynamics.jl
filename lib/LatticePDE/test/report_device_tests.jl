@@ -27,6 +27,10 @@ if !@isdefined(PDEV)
         const PDEV = Metal.MetalBackend()
     elseif lowercase(get(ENV, "POTTS_GPU", "")) == "cuda"
         using CUDA: CUDA
+        isdefined(Main, :CUDANoFMA) || Base.include(
+            Main,
+            joinpath(@__DIR__, "..", "..", "..", "test", "shared", "cuda_no_fma.jl")
+        )
         const PDEV = CUDA.CUDABackend()
     else
         using AMDGPU: AMDGPU

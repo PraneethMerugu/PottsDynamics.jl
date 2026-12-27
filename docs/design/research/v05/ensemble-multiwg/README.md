@@ -120,7 +120,7 @@ Radeon 8060S (gfx1151, 40 compute units), 16 Julia threads, `GPU_MAX_HW_QUEUES=8
 - **Fields at 4096 blocks lose** (0.67 to 0.85). OpenVT gains there (1.50). One limit of 1024 blocks holds for all heavy models. An explicit `EnsembleBatched()` has no such limit.
 - **`CellReduce` and `ContactPhase` alone are not timed.** They count as heavy until timings support more.
 
-These limits come from one integrated GPU. On an NVIDIA L4 ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) the same limits of blocks at once hold, but field models do not gain over threads. So CUDA has no default batch until more GPUs are measured.
+These limits come from one integrated GPU. On an NVIDIA L4 ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) field models of 200² and more do not gain over threads, so CUDA has no default batch until more GPUs are measured. In a scratch build with `_replica_stay_args` inlined, Graner–Glazier gained up to 2^17 blocks at once with one launch per phase. With one workgroup per trajectory, Graner–Glazier and Merks2006 lost at most 5 % at 2^16 blocks. 2^17 and 2^18 blocks in that form are not timed on CUDA.
 
 ### Why rounds and several queues
 

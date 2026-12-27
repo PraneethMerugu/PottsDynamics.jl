@@ -149,6 +149,10 @@ end
     if pgpu in ("rocm", "cuda")
         dev = if pgpu == "cuda"
             using CUDA: CUDA
+            isdefined(Main, :CUDANoFMA) || Base.include(
+                Main,
+                joinpath(@__DIR__, "..", "..", "..", "test", "shared", "cuda_no_fma.jl")
+            )
             CUDA.CUDABackend()
         else
             using AMDGPU: AMDGPU
