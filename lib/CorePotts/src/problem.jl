@@ -1893,9 +1893,9 @@ function _check_convert_atomics(backend, u0)
     return nothing
 end
 
-# A backend that cannot launch one work item per site (ROCm from 2³² sites): a run with such
-# a launch is refused at `init`, before its arrays go to the device. The sweep launches
-# blocks and is not limited; a field's launches are checked where they are built
+# A backend that cannot launch one work item per site (ROCm above 2³² − 1024 sites): a run
+# with such a launch is refused at `init`, before its arrays go to the device. The sweep
+# launches blocks and is not limited; a field's launches are checked where they are built
 # (`Exec.Launch`).
 function _check_site_launches(backend, f, u0, frozen)
     Exec.launch_limit(backend) === nothing && return nothing
@@ -1904,11 +1904,11 @@ function _check_site_launches(backend, f, u0, frozen)
         t isa Tuple || continue
         for ph in t
             n = _site_items(ph, u0, backend)
-            Exec.check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
+            Exec._check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
         end
     end
     frozen === nothing || frozen_kinds(f.sys) === nothing ||
-        Exec.check_launch(backend, length(u0.ownership), "the refresh of the frozen mask")
+        Exec._check_launch(backend, length(u0.ownership), "the refresh of the frozen mask")
     return nothing
 end
 # the work items of the longest launch of a phase over sites, 0 for a phase without one

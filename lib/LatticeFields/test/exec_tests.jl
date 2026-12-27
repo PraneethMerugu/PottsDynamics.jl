@@ -218,7 +218,7 @@ end
     LF_exec,
 ] tags = [:latticefields, :exec] begin
     struct Mock32 <: KA.Backend end
-    Exec.launch_limit(::Mock32) = Int(typemax(UInt32))
+    Exec.launch_limit(::Mock32) = Int(typemax(UInt32)) - 1023
     n = 1626^3
     @test n > typemax(UInt32) > 1625^3
     noop(i) = nothing
@@ -227,10 +227,14 @@ end
     @test_throws ArgumentError Exec.launch!(Mock32(), noop, n, ())
     @test_throws refused Exec.launch_batched!(Mock32(), noop, n, (), 2)
     @test_throws refused Exec.Launch(Mock32(), noop, (), n; static = false)
-    @test Exec.check_launch(Mock32(), 1625^3) === nothing
+    @test Exec._check_launch(Mock32(), 1625^3) === nothing
+    # 2³² − 1 items: they fit 32 bits, but not with the last workgroup's padding
+    @test_throws refused Exec.launch!(Mock32(), noop, 65535 * 65537, ())
+    @test Exec._check_launch(Mock32(), 2^32 - 1024) === nothing
+    @test_throws refused Exec._check_launch(Mock32(), 2^32 - 1023)
     # no limit on the host and on other devices
-    @test Exec.check_launch(KA.CPU(), n) === nothing
-    @test Exec.check_launch(MockDevice(), n) === nothing
+    @test Exec._check_launch(KA.CPU(), n) === nothing
+    @test Exec._check_launch(MockDevice(), n) === nothing
 
     using LatticeFields.Solvers: CellOperator, FieldSolver, BoundOperator
     big = CellOperator((1291, 1291, 1291); shift = 0.1)

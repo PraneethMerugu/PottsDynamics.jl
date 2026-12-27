@@ -163,7 +163,6 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 |:-- | :-- |
 | `LatticeFields.Exec.kernel_argument_bytes` | The kernel-argument budget of a backend, in bytes. |
 | `LatticeFields.Exec.launch_limit` | The most work items of a launch along one axis on a backend. |
-| `LatticeFields.Exec.check_launch` | Refuse a launch above `launch_limit`. |
 | `LatticeFields.isfatal` (also `CorePotts.isfatal`) | True for the fatal runtime exceptions that are always rethrown. |
 | `LatticePDE.AbstractAdvectionScheme` | The supertype of the discretization schemes of an `Advect` term. |
 | `LatticePDE.check_vocabulary` | Check the system against the LatticePDE surface. |

@@ -1986,10 +1986,7 @@ function _position_column(c::CompiledPottsSystem, i, lat, pvals)
         )
     end
     h = _p(getfield(c, :sys), :lattice).spacing
-    ctx = (;
-        lattice = lat, (h === nothing ? (;) : (; spacing = map(Float64, h)))...,
-        CorePotts.site_width_ctx(CorePotts.nsites(lat))...,
-    )
+    ctx = h === nothing ? (; lattice = lat) : (; lattice = lat, spacing = map(Float64, h))
     return reshape(f(_default_params(c, pvals), ctx, prod(lat.dims)), lat.dims)
 end
 

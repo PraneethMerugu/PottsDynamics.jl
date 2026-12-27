@@ -147,6 +147,7 @@ function _checked_site_counts(::Type{V}, σ, n) where {V}
     end
     return volume
 end
+_volumes32(counts::Vector{Int32}) = counts
 function _volumes32(counts::Vector{Int64})
     c = findfirst(>(typemax(Int32)), counts)
     c === nothing || throw(

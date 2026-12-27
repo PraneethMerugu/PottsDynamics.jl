@@ -2331,23 +2331,17 @@ function _reads_own_only(ex, writes)
 end
 
 """
-What the hoisted fold `x` picks: `:cell`, `:site`, or `nothing` for a value.
-"""
-function _slot_kind(x)
-    x = _unwrap(x)
-    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return nothing
-    operation(x) in (gather, population) || return nothing
-    a = arguments(x)
-    return _element_kind(info(a[1]), a[1], a[end - 1])
-end
-
-"""
 The element type of the model slot of the hoisted fold `x`: `Int32` for a fold that picks a
-cell (`only(cells(k))`), the lattice's site index type `I` for one that picks a site
-(`argmax(y[s] for s in sites)`), else the scalar type `T`.
+cell (`only(cells(k))`), the site index type `I` for one that picks a site
+(`argmax(y[s] for s in sites)`), else the scalar type `T`. `I` is the lattice's type where
+the slot is made, and the expression `_site_int()` in generated code.
 """
 function _slot_type(T, I, x)
-    k = _slot_kind(x)
+    x = _unwrap(x)
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return T
+    operation(x) in (gather, population) || return T
+    a = arguments(x)
+    k = _element_kind(info(a[1]), a[1], a[end - 1])
     return k === nothing ? T : k === :site ? I : Int32
 end
 
@@ -2357,16 +2351,10 @@ One model phase computing the population folds `slots` (`name => fold`) into `st
 function _slots_phase(T, slots, rn)
     env = _model_env(T, rn; key = :key)
     # bounds: every model column has one entry
-    body = map(slots) do (n, x)
-        # a site index is computed in the type of its slot, which the lattice size sets
-        if _slot_kind(x) === :site
-            I = :(eltype(st.model.$n))
-            v = lower(x, _model_env(T, rn; key = :key, extra = (:__site_int => I,)))
-            :(@inbounds st.model.$(n)[1] = $v)
-        else
-            :(@inbounds st.model.$(n)[1] = $(_slot_type(T, Int32, x))($(lower(x, env))))
-        end
-    end
+    body = [
+        :(@inbounds st.model.$(n)[1] = $(_slot_type(T, _site_int(), x))($(lower(x, env))))
+            for (n, x) in slots
+    ]
     return CorePotts.ModelPhase(
         _rgf(:((st, p, ctx, key, mcs) -> $(Expr(:block, body..., :(return nothing)))))
     )
@@ -3197,6 +3185,7 @@ function CorePotts._batch_trait(g::_Gated)
     t = CorePotts._batch_trait(g.phase)
     return t.kind === :refuse ? t : CorePotts._BatchTrait(g, :replica)
 end
+CorePotts._site_items(g::_Gated, u0, backend) = CorePotts._site_items(g.phase, u0, backend)
 function (g::_Gated{P})(st, p, ctx, key, mcs, backend) where {P}
     return CorePotts.run_phase(g, st, p, ctx, key, mcs, backend, nothing)
 end

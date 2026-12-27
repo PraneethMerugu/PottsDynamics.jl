@@ -1646,9 +1646,8 @@ function _element_kind(ni, n, body)
 end
 
 # The type that holds a site index or a count of sites in generated code: `Int32`, or
-# `Int64` on a lattice of 2³¹ − 1 sites or more. It is the element type of the model slot
-# that a hoisted fold fills (`_slots_phase`), else it is read from the context's type.
-_site_int(env) = get(env.bind, :__site_int, :(CorePotts.site_int(ctx)))
+# `Int64` on a lattice of 2³¹ − 1 sites or more. It is read from the context's type.
+_site_int() = :(CorePotts.site_int(ctx))
 
 # The loop of the folds `argmax`, `only` and `var` (`init`, `step`, `fin` and the extra
 # `let` bindings), or `nothing`s for the other folds. `site0`: the gather's anchor site,
@@ -1661,8 +1660,8 @@ _site_int(env) = get(env.bind, :__site_int, :(CorePotts.site_int(ctx)))
 #    A site index is held in the lattice's site index type (`_site_int`).
 #  - `var`: Welford's update of the mean (`acc`) and the sum of squared deviations (`m2`);
 #    `NaN` for fewer than two values, or none with `corrected = false`, as `Statistics.var`.
-function _fold_steps(ni, n, body, env, nsym, acc, cnt, v, site0)
-    T, I = env.T, _site_int(env)
+function _fold_steps(ni, n, body, T, nsym, acc, cnt, v, site0)
+    I = _site_int()
     op = ni.options.op
     none = (nothing, nothing, nothing, ())
     op in (:argmax, :only, :var) || return none
@@ -1770,9 +1769,9 @@ function _lower_population(args, env)
     bind[:__outer] = env
     inner = LowerEnv(T, env.mode, bind, env.relname, env.keys)
     op = ni.options.op
-    init, step, fin, extra = _fold_steps(ni, n, body, env, nsym, acc, cnt, v, nothing)
+    init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, nothing)
     # a count of sites can exceed `Int32`, a count of cells cannot
-    C = ni.role === :bound_cell ? :Int32 : _site_int(env)
+    C = ni.role === :bound_cell ? :Int32 : _site_int()
     init === nothing && (
         (init, step, fin) = if op === :sum
             :(zero($T)), :($acc += $v), acc
@@ -1831,7 +1830,7 @@ function _lower_gather(args, env)
         )
     )
     op = ni.options.op
-    init, step, fin, extra = _fold_steps(ni, n, body, env, nsym, acc, cnt, v, anchor_site)
+    init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, anchor_site)
     # the anchor is bound by name only for the folds that read it on failure
     picks = init !== nothing
     init === nothing && (

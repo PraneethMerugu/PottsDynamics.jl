@@ -30,7 +30,6 @@ RuntimeGeneratedFunctions.init(@__MODULE__)
 
 public HOST_GRAIN, COMPILE_ONLY, VERBOSE, compiling, ishost, backend_name, supports,
     default_float, kernel_argument_bytes, launch_argument_bytes, launch_limit,
-    check_launch,
     register_float64!, float64_registered, FLOAT64_KERNELS, FLOAT64_ARRAY, host_launch!,
     launch!, compile!, compile_all!, Launch, Plan, walker, launch_batched!,
     compile_batched!, supports_replicas, replica_array, host_replicas!,
@@ -274,8 +273,9 @@ end
     launch_limit(backend) -> Union{Int, Nothing}
 
 The most work items that a kernel launch on `backend` can have along one axis, or `nothing`
-when no lattice that fits in memory reaches a limit. ROCm counts them in 32 bits
-(2^32 - 1; the method is in the package extension).
+when no lattice that fits in memory reaches a limit. ROCm counts them in 32 bits, with the
+padding of the last workgroup (at most 1023 items), so its limit is 2^32 - 1024; the method
+is in the package extension.
 
 # Arguments
 - `backend`: a KernelAbstractions backend.
@@ -291,8 +291,6 @@ julia> LatticeFields.Exec.launch_limit(CPU()) === nothing
 true
 ```
 
-See also [`check_launch`](@ref).
-
 !!! warning "Experimental"
     This name is experimental: it can change or be removed in any 0.x release, without
     deprecation. The Experimental API page of the PottsDynamics docs lists every
@@ -300,26 +298,9 @@ See also [`check_launch`](@ref).
 """
 launch_limit(backend) = nothing
 
-"""
-    check_launch(backend, n, what = "a kernel launch")
-
-Throw an `ArgumentError` when `n` work items along one axis exceed
-[`launch_limit`](@ref)`(backend)`.
-
-# Arguments
-- `backend`: a KernelAbstractions backend.
-- `n`: the number of work items.
-- `what`: the name of the launch in the message.
-
-# Returns
-- `nothing`.
-
-!!! warning "Experimental"
-    This name is experimental: it can change or be removed in any 0.x release, without
-    deprecation. The Experimental API page of the PottsDynamics docs lists every
-    experimental name.
-"""
-function check_launch(backend, n::Integer, what = "a kernel launch")
+# Throw when `n` work items along one axis exceed `launch_limit(backend)`; `what` names the
+# launch in the message. CorePotts checks a run's launches with it at `init`.
+function _check_launch(backend, n::Integer, what = "a kernel launch")
     limit = launch_limit(backend)
     (limit === nothing || n <= limit) || _launch_too_large(backend, n, limit, what)
     return nothing
@@ -459,7 +440,7 @@ function launch!(backend, body::B, n::Integer, args::A) where {B, A}
     elseif compiling()
         compile!(backend, body, args)
     elseif n > 0
-        check_launch(backend, n)
+        _check_launch(backend, n)
         _kernel!(backend)(body, args, Int(n); ndrange = Int(n))
     end
     return nothing
@@ -589,7 +570,7 @@ function launch_batched!(backend, body::B, n::Integer, args::A, R::Integer) wher
     elseif compiling()
         compile_batched!(backend, body, args)
     elseif n > 0 && R > 0
-        check_launch(backend, n)
+        _check_launch(backend, n)
         _batched_kernel!(backend)(
             body, args, Int(n); ndrange = (Int(n), Int(R)),
             workgroupsize = (min(Int(n), BATCH_GROUP), 1)
@@ -780,7 +761,7 @@ function Launch(
     wg = Int(workgroupsize)
     wg >= 1 || throw(ArgumentError("Launch: workgroupsize = $wg < 1"))
     nd = max(cld(Int(n), wg), 1) * wg
-    check_launch(backend, nd)
+    _check_launch(backend, nd)
     k = static ? _kernel!(backend, wg, nd) : _kernel!(backend, wg)
     return Launch{typeof(k), wg, typeof(params)}(k, params, static ? 0 : nd)
 end

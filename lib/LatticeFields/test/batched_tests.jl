@@ -246,7 +246,7 @@ end
     @test cartesian > 0
     # a backend that counts the work items of an axis in 32 bits, as ROCm
     struct Batch32 <: KA.Backend end
-    Exec.launch_limit(::Batch32) = Int(typemax(UInt32))
+    Exec.launch_limit(::Batch32) = Int(typemax(UInt32)) - 1023
     @test_throws BatchRefusal LFP._check_batch_launch(Batch32(), 1626^3)
     @test LFP._check_batch_launch(Batch32(), 1625^3) === nothing
     @test LFP._check_batch_launch(KA.CPU(), 1626^3) === nothing

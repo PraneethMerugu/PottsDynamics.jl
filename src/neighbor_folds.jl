@@ -173,7 +173,7 @@ function _lower_neighbor_fold(args, env)
     nsym = Symbol(nameof(_unwrap(n)))
     acc, cnt, v, k, a = map(p -> Symbol(p, :_, nsym), (:acc, :cnt, :v, :k, :a))
     op = ni.options.op
-    init, step, fin, extra = _fold_steps(ni, n, body, env, nsym, acc, cnt, v, nothing)
+    init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, nothing)
     # an `argmax` over no neighbors is 0 (no cell): a cell without neighbors is a valid
     # state, so it does not fail the run as an `argmax` over an empty population does
     op === :argmax && (fin = :($cnt == 0 ? Int32(0) : $(Symbol(:best_, nsym))))

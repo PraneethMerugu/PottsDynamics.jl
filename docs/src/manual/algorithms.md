@@ -206,8 +206,8 @@ run at 1024³ sites or more has been made yet.
 These limits stay, and each is an `ArgumentError` when the problem or the run is built:
 
 - An implicit field solver takes at most 2³¹ − 2 sites. Use `ExplicitEuler` on a larger lattice.
-- On ROCm, a site update or another phase with one work item per site takes fewer than 2³² sites
-  (at most 1625³). The copy sweep has no such limit.
+- On ROCm, a site update or another phase with one work item per site takes at most 2³² − 1024
+  sites (1625³ fits). The copy sweep has no such limit.
 - A cell or a cluster has at most 2³¹ − 1 sites in the initial state. A cell that grows past this
   number during a run is not detected.
 

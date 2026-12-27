@@ -667,6 +667,7 @@ end
 @testsetup module WideFoldsSetup
 using PottsDynamics, Test, StableRNGs
 using PottsDynamics: CorePotts
+isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "devices.jl"))
 @potts_model WideFolds begin
     @kinds medium A
     @variables begin
@@ -748,6 +749,37 @@ end
     end
 end
 
+@testitem "folds that pick or count sites at the Int64 site width (PottsDevices)" setup = [
+    WideFoldsSetup,
+] tags = [:potts, :small_folds, :device] begin
+    if isdefined(@__MODULE__, :PottsDevices) && PottsDevices.on_device()
+        backend = PottsDevices.device_backend()
+        T, alg = Float32, CheckerboardCPM()
+        # the folds read `y`, which the sweep does not write: their values do not depend on
+        # the order of the copies (D-370)
+        ref = solve(wide_problem(; T), alg).u[end]
+        y = vec(ref.site.y)
+        for (I, width) in ((Int32, f -> f()), (Int64, forced))
+            u = width(() -> solve(wide_problem(; T), alg; backend).u[end])
+            slot = only(
+                k for (k, v) in pairs(u.model) if eltype(v) <: Integer &&
+                    startswith(string(k), "__")
+            )
+            @test eltype(u.model[slot]) === I
+            i = LinearIndices((16, 16))[11, 13]
+            value(k) = Array(u.model[k])[1]
+            @test value(:top) == value(:one) == value(slot) == i == argmax(y)
+            @test value(:nhigh) == count(>(0.5), y)
+            @test Array(u.site.near) == ref.site.near
+            v = Array(u.cell.volume)[1]
+            @test Array(u.cell.many)[1] == value(:nhigh) + v
+            @test Array(u.cell.best)[1] == 2 + v
+        end
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
 @testitem "a fold that picks a site above 2³² gives that site" setup = [
     WideFoldsSetup,
 ] tags = [:potts, :small_folds] begin
@@ -773,4 +805,8 @@ end
     @test near(CorePotts.site_width_ctx(n)) == pick
     # negative control: the narrow width wraps
     @test near((;)) == pick % Int32
+    # a gated phase launches the work items of the phase it holds
+    items(ph) = CorePotts._site_items(ph, integ.state, CorePotts.CPU())
+    ph = CorePotts.SitePhase((a...) -> nothing)
+    @test items(PottsDynamics._Gated(3, ph)) == items(ph) == 16^2
 end

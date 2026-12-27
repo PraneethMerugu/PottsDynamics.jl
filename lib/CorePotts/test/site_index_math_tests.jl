@@ -235,6 +235,16 @@ end
             @test initial_state(σ, kinds).cell.volume isa Vector{Int32}
             @test CorePotts.recompute_cluster_volume(σ, Int32[1, 1, 3]) ==
                 [v[1] + v[2], 0, v[3]]
+            # the largest piece is counted in the type of the flood's sites
+            lat = Lattice((20, 20))
+            pieces = CorePotts.recompute_pieces(σ, lat, Val(false), 3)
+            fl = CorePotts.FloodScratch(CorePotts.CPU(), lat, 0)
+            P = zeros(Int32, 3)
+            L = CorePotts._recompute_pieces!(P, σ, lat, Val(false), fl)
+            @test L isa Vector{Int64} && (P, L) == pieces
+            @test pieces isa NTuple{2, Vector{Int32}}
+            CorePotts._FORCE_WIDE_SITES[] = false
+            @test CorePotts.recompute_pieces(σ, lat, Val(false), 3) == pieces
         finally
             CorePotts._FORCE_WIDE_SITES[] = false
         end
@@ -242,7 +252,7 @@ end
     end
     @testset "one work item per site" begin
         struct Mock32 <: CorePotts.KernelAbstractions.GPU end
-        CorePotts.Exec.launch_limit(::Mock32) = Int(typemax(UInt32))
+        CorePotts.Exec.launch_limit(::Mock32) = Int(typemax(UInt32)) - 1023
         state(n) = (;
             ownership = sparse_sites(Int32, n), cell = (; s = zeros(2), k = zeros(Int, 2)),
             site = (; u = sparse_sites(Float32, n), v = sparse_sites(Float32, n)),
