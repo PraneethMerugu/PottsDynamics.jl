@@ -661,3 +661,116 @@ end
         end
     end
 end
+
+# Folds over sites whose value is a site index or a count of sites, on a lattice of 2³¹ − 1
+# sites or more: hoisted (`yb`, `nb`: cell updates), in a model update and in a site update
+@testsetup module WideFoldsSetup
+using PottsDynamics, Test, StableRNGs
+using PottsDynamics: CorePotts
+@potts_model WideFolds begin
+    @kinds medium A
+    @variables begin
+        y(site) = 0.0
+        near(site) = 0.0
+        best(cell) = 0.0
+        many(cell) = 0.0
+        top(model) = 0.0
+        one(model) = 0.0
+        nhigh(model) = 0.0
+    end
+    @lattice Lattice((16, 16); boundary = Closed(), neighborhood = Moore(1))
+    @energy cells(A) => 50.0 * (volume - 9)^2
+    @after_mcs begin
+        best ~ y[argmax(y[s] for s in sites)] + volume
+        many ~ count(y[s] > 0.5 for s in sites) + volume
+        top ~ argmax(y[s] for s in sites)
+        one ~ only(s for s in sites if y[s] >= 2)
+        nhigh ~ count(y[s] > 0.5 for s in sites)
+        near ~ argmax(y[n] for n in Moore(1)(site))
+    end
+    @sweep Metropolis(; temperature = 0.1)
+end
+function wide_problem(; kw...)
+    σ = zeros(Int32, 16, 16)
+    σ[3:5, 3:5] .= 1
+    y = rand(StableRNG(5), 16, 16)
+    y[11, 13] = 2.0
+    op = [ownership => σ, kind => [:A], :y => y]
+    return PottsProblem(mtkcompile(WideFolds(; name = :wf)), op, (0, 2); kw...)
+end
+function forced(f)
+    CorePotts._FORCE_WIDE_SITES[] = true
+    return try
+        f()
+    finally
+        CorePotts._FORCE_WIDE_SITES[] = false
+    end
+end
+struct SparseY <: AbstractVector{Float64}
+    n::Int
+    d::Dict{Int, Float64}
+end
+Base.size(a::SparseY) = (a.n,)
+Base.getindex(a::SparseY, i::Int) = get(a.d, i, 0.0)
+Base.setindex!(a::SparseY, v, i::Int) = (a.d[i] = v; a)
+include(joinpath(@__DIR__, "shared", "export_visible.jl"))
+end
+
+@testitem "folds that pick or count sites at the Int64 site width" setup = [
+    WideFoldsSetup,
+] tags = [:potts, :small_folds] begin
+    site_slots(u) = [
+        k for (k, v) in pairs(u.model) if eltype(v) <: Integer &&
+            startswith(string(k), "__")
+    ]
+    for (T, alg) in ((Float64, SequentialCPM()), (Float32, CheckerboardCPM()))
+        prob = wide_problem(; T)
+        wprob = forced(() -> wide_problem(; T))
+        # the slot of the hoisted `argmax`
+        slot = only(site_slots(prob.u0))
+        @test only(site_slots(wprob.u0)) === slot
+        @test eltype(prob.u0.model[slot]) === Int32
+        @test eltype(wprob.u0.model[slot]) === Int64
+        # the generated code does not depend on the width
+        @test prob.f.fingerprint == wprob.f.fingerprint
+        u = solve(prob, alg).u[end]
+        w = forced(() -> solve(wprob, alg).u[end])
+        @test w.model[slot] isa Vector{Int64}
+        for part in (:cell, :site, :model), k in keys(getfield(u, part))
+            @test getfield(u, part)[k] == getfield(w, part)[k]
+        end
+        y = vec(u.site.y)
+        i = LinearIndices((16, 16))[11, 13]
+        @test w.model.top[1] == w.model.one[1] == w.model[slot][1] == i == argmax(y)
+        @test w.model.nhigh[1] == count(>(0.5), y)
+        @test w.cell.many[1] == w.model.nhigh[1] + w.cell.volume[1]
+        @test w.cell.best[1] == 2 + w.cell.volume[1]
+    end
+end
+
+@testitem "a fold that picks a site above 2³² gives that site" setup = [
+    WideFoldsSetup,
+] tags = [:potts, :small_folds] begin
+    # the site update's kernel body on a 2³³-site lattice with sparse arrays
+    integ = init(wide_problem(), SequentialCPM())
+    lat = CorePotts.Lattice((2^16, 2^17); boundary = Closed())
+    n = CorePotts.nsites(lat)
+    i = CorePotts.linear_index(lat, (100, 70_000))
+    pick = CorePotts.linear_index(lat, (101, 70_001))
+    @test pick > 2^32
+    function near(width)
+        ctx = merge(integ.ctx, (; lattice = lat), width)
+        ks = keys(integ.state.site)
+        site = NamedTuple{ks}(map(_ -> SparseY(n, Dict{Int, Float64}()), ks))
+        site.y[pick] = 1.0
+        st = (; ownership = nothing, integ.state.cell, site, integ.state.model)
+        for ph in integ.f.phases.after_mcs
+            ph isa CorePotts.SitePhase &&
+                ph.f!(st, integ.p, ctx, integ.key, 0, i)
+        end
+        return only(v for a in site if a !== site.y for v in values(a.d))
+    end
+    @test near(CorePotts.site_width_ctx(n)) == pick
+    # negative control: the narrow width wraps
+    @test near((;)) == pick % Int32
+end

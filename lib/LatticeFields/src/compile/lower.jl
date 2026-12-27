@@ -55,7 +55,8 @@ function compile_kernel(
     !isempty(k.reductions) && o.index == :cartesian &&
         irerror("kernel `", k.key, "`: reductions need the linear index strategy")
     big = maximum(nsites(p, l) * ncomp(f) for f in p.fields for l in f.levels)
-    big > typemax(Int32) && o.I == Int32 &&
+    # (a reducing kernel numbers the items of its last 256-item block past the last site)
+    big > typemax(Int32) - 255 && o.I == Int32 &&
         (
         o = CompileOptions(
             o.T, Int64, o.float64_ok, o.debug, o.index, o.lanes, o.clock, o.S,

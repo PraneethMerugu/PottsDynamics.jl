@@ -41,6 +41,7 @@ end
 function BoundOperator(
         exec, op::CellOperator{N}, ::Type{T}, solver_type, inputs
     ) where {T, N}
+    Exec._check_sites32(prod(op.dims), "the lattice of a `BoundOperator`")
     return BoundOperator{T, N, typeof(exec), typeof(inputs)}(exec, op, solver_type, inputs)
 end
 function BoundOperator(

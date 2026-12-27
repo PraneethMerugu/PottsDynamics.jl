@@ -2331,15 +2331,24 @@ function _reads_own_only(ex, writes)
 end
 
 """
-The element type of the model slot of the hoisted fold `x`: `Int32` for a fold that picks
-a cell or a site (`argmax`, `only(cells(k))`), else the scalar type `T`.
+What the hoisted fold `x` picks: `:cell`, `:site`, or `nothing` for a value.
 """
-function _slot_type(T, x)
+function _slot_kind(x)
     x = _unwrap(x)
-    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return T
-    operation(x) in (gather, population) || return T
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return nothing
+    operation(x) in (gather, population) || return nothing
     a = arguments(x)
-    return _element_kind(info(a[1]), a[1], a[end - 1]) === nothing ? T : Int32
+    return _element_kind(info(a[1]), a[1], a[end - 1])
+end
+
+"""
+The element type of the model slot of the hoisted fold `x`: `Int32` for a fold that picks a
+cell (`only(cells(k))`), the lattice's site index type `I` for one that picks a site
+(`argmax(y[s] for s in sites)`), else the scalar type `T`.
+"""
+function _slot_type(T, I, x)
+    k = _slot_kind(x)
+    return k === nothing ? T : k === :site ? I : Int32
 end
 
 """
@@ -2348,10 +2357,16 @@ One model phase computing the population folds `slots` (`name => fold`) into `st
 function _slots_phase(T, slots, rn)
     env = _model_env(T, rn; key = :key)
     # bounds: every model column has one entry
-    body = [
-        :(@inbounds st.model.$(n)[1] = $(_slot_type(T, x))($(lower(x, env))))
-            for (n, x) in slots
-    ]
+    body = map(slots) do (n, x)
+        # a site index is computed in the type of its slot, which the lattice size sets
+        if _slot_kind(x) === :site
+            I = :(eltype(st.model.$n))
+            v = lower(x, _model_env(T, rn; key = :key, extra = (:__site_int => I,)))
+            :(@inbounds st.model.$(n)[1] = $v)
+        else
+            :(@inbounds st.model.$(n)[1] = $(_slot_type(T, Int32, x))($(lower(x, env))))
+        end
+    end
     return CorePotts.ModelPhase(
         _rgf(:((st, p, ctx, key, mcs) -> $(Expr(:block, body..., :(return nothing)))))
     )

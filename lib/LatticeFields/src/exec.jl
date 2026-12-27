@@ -29,7 +29,8 @@ using ThreadTeams: ThreadTeams
 RuntimeGeneratedFunctions.init(@__MODULE__)
 
 public HOST_GRAIN, COMPILE_ONLY, VERBOSE, compiling, ishost, backend_name, supports,
-    default_float, kernel_argument_bytes, launch_argument_bytes,
+    default_float, kernel_argument_bytes, launch_argument_bytes, launch_limit,
+    check_launch,
     register_float64!, float64_registered, FLOAT64_KERNELS, FLOAT64_ARRAY, host_launch!,
     launch!, compile!, compile_all!, Launch, Plan, walker, launch_batched!,
     compile_batched!, supports_replicas, replica_array, host_replicas!,
@@ -254,6 +255,85 @@ function _holds(sig, q)
 end
 
 # ---------------------------------------------------------------------------------------
+# Limits on the number of sites
+
+# The implicit solvers keep site indices in `Int32`: `n` sites and one past the last must
+# fit. Checked where a solver is built, before it allocates.
+function _check_sites32(n::Integer, what)
+    n < typemax(Int32) || throw(
+        ArgumentError(
+            "$what has $n sites: its kernels index sites in Int32, so it takes at most " *
+                "2^31 - 2 = $(typemax(Int32) - 1); use a smaller lattice, or step the " *
+                "field with an explicit algorithm (`ExplicitEuler`)"
+        )
+    )
+    return nothing
+end
+
+"""
+    launch_limit(backend) -> Union{Int, Nothing}
+
+The most work items that a kernel launch on `backend` can have along one axis, or `nothing`
+when no lattice that fits in memory reaches a limit. ROCm counts them in 32 bits
+(2^32 - 1; the method is in the package extension).
+
+# Arguments
+- `backend`: a KernelAbstractions backend.
+
+# Returns
+- The limit, or `nothing`.
+
+# Examples
+```jldoctest
+julia> using LatticeFields; using LatticeFields.Exec.KernelAbstractions: CPU
+
+julia> LatticeFields.Exec.launch_limit(CPU()) === nothing
+true
+```
+
+See also [`check_launch`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+launch_limit(backend) = nothing
+
+"""
+    check_launch(backend, n, what = "a kernel launch")
+
+Throw an `ArgumentError` when `n` work items along one axis exceed
+[`launch_limit`](@ref)`(backend)`.
+
+# Arguments
+- `backend`: a KernelAbstractions backend.
+- `n`: the number of work items.
+- `what`: the name of the launch in the message.
+
+# Returns
+- `nothing`.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function check_launch(backend, n::Integer, what = "a kernel launch")
+    limit = launch_limit(backend)
+    (limit === nothing || n <= limit) || _launch_too_large(backend, n, limit, what)
+    return nothing
+end
+@noinline function _launch_too_large(backend, n, limit, what)
+    throw(
+        ArgumentError(
+            "$what has $n work items on one axis: $(backend_name(backend)) counts them " *
+                "in 32 bits and takes at most $limit; use a smaller lattice"
+        )
+    )
+end
+
+# ---------------------------------------------------------------------------------------
 # Host executor
 
 """
@@ -379,6 +459,7 @@ function launch!(backend, body::B, n::Integer, args::A) where {B, A}
     elseif compiling()
         compile!(backend, body, args)
     elseif n > 0
+        check_launch(backend, n)
         _kernel!(backend)(body, args, Int(n); ndrange = Int(n))
     end
     return nothing
@@ -508,6 +589,7 @@ function launch_batched!(backend, body::B, n::Integer, args::A, R::Integer) wher
     elseif compiling()
         compile_batched!(backend, body, args)
     elseif n > 0 && R > 0
+        check_launch(backend, n)
         _batched_kernel!(backend)(
             body, args, Int(n); ndrange = (Int(n), Int(R)),
             workgroupsize = (min(Int(n), BATCH_GROUP), 1)
@@ -698,6 +780,7 @@ function Launch(
     wg = Int(workgroupsize)
     wg >= 1 || throw(ArgumentError("Launch: workgroupsize = $wg < 1"))
     nd = max(cld(Int(n), wg), 1) * wg
+    check_launch(backend, nd)
     k = static ? _kernel!(backend, wg, nd) : _kernel!(backend, wg)
     return Launch{typeof(k), wg, typeof(params)}(k, params, static ? 0 : nd)
 end

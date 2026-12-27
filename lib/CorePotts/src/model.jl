@@ -124,6 +124,41 @@ See also [`ownership`](@ref), [`cell_kinds`](@ref).
 """
 volumes(st::CPMState) = st.cell.volume
 
+# The sites of each cell or cluster, by the counting loop `f(V, σ, n)`. The volume columns
+# are `Int32`: from 2³¹ − 1 lattice sites a cell can have more sites than they hold, so the
+# count is made in `Int64` there and refused when it does not fit. Growth past the limit
+# during a run is not checked: the commit is the hot path.
+function _volumes(f::F, σ, n) where {F}
+    site_index_type(length(σ)) <: Int64 && return _volumes32(f(Int64, σ, n))
+    return f(Int32, σ, n)
+end
+function _site_counts(::Type{V}, σ, n) where {V}
+    volume = zeros(V, n)
+    for s in σ
+        s > 0 && (volume[s] += V(1))
+    end
+    return volume
+end
+function _checked_site_counts(::Type{V}, σ, n) where {V}
+    volume = zeros(V, n)
+    for s in σ
+        0 <= s <= n || throw(ArgumentError("site label $s outside 0:$n"))
+        s > 0 && (volume[s] += V(1))
+    end
+    return volume
+end
+function _volumes32(counts::Vector{Int64})
+    c = findfirst(>(typemax(Int32)), counts)
+    c === nothing || throw(
+        ArgumentError(
+            "cell (or cluster) $c has $(counts[c]) sites: volumes are Int32, so it has " *
+                "at most 2^31 - 1 = $(typemax(Int32)); split it, or make a region that " *
+                "large the medium"
+        )
+    )
+    return Vector{Int32}(counts)
+end
+
 """
     initial_state(σ, kinds; cell = (;), site = (;), model = (;), history = (;),
                   shapes = (;))
@@ -176,11 +211,7 @@ function initial_state(
         cell = (;), site = (;), model = (;), history = (;), shapes = (;)
     )
     n = length(kinds)
-    volume = zeros(Int32, n)
-    for s in σ
-        0 <= s <= n || throw(ArgumentError("site label $s outside 0:$n"))
-        s > 0 && (volume[s] += Int32(1))
-    end
+    volume = _volumes(_checked_site_counts, σ, n)
     all(>=(1), kinds) || throw(ArgumentError("cell kinds must be ≥ 1 (0 is the medium)"))
     base = (; kind = Vector{Int32}(kinds), volume, generation = ones(Int32, n))
     for (name, a) in pairs(site)

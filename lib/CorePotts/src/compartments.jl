@@ -193,9 +193,12 @@ Compute the volume of every cluster from scratch, indexed by cluster id.
 See also [`commit_cluster_volume!`](@ref), [`init_clusters`](@ref).
 """
 function recompute_cluster_volume(σ, cluster)
-    v = zeros(Int32, length(cluster))
+    return _volumes(_cluster_site_counts, σ, cluster)
+end
+function _cluster_site_counts(::Type{V}, σ, cluster) where {V}
+    v = zeros(V, length(cluster))
     for s in σ
-        s > 0 && (v[cluster[s]] += Int32(1))
+        s > 0 && (v[cluster[s]] += V(1))
     end
     return v
 end

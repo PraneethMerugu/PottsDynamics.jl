@@ -483,6 +483,7 @@ function FieldSolver(
         solver_type = :auto, rule::RuleWeights = RULE_M, stages = LOWERING,
         deflate = :auto, inputs = (), bound = nothing
     ) where {N}
+    Exec._check_sites32(prod(op.dims), "the lattice of an implicit field solve")
     state = lowered_type(exec, T, "state"; op)
     T = resolve_solver_T(exec, op, state, solver_type)
     alg = resolve_inner(op, linsolve)

@@ -139,3 +139,137 @@ end
         end
     end
 end
+
+@testitem "a 2048³ lattice: sites, blocks, draws and one copy attempt" setup = [
+    CP_site_index_math,
+] tags = [
+    :corepotts, :site_index_math,
+] begin
+    dims = (2048, 2048, 2048)
+    lat = Lattice(dims)
+    @testset "linear_index and coordinates are inverse" begin
+        @test nsites(lat) == 2^33
+        for i in (1, 2^31 - 1, 2^31, 2^32 + 10, 2^33)
+            x = coordinates(lat, i)
+            @test x === Tuple(CartesianIndices(dims)[i])
+            @test linear_index(lat, x) === i
+        end
+    end
+    l = CorePotts.BlockLayout(dims, 1, 4)
+    nb = CorePotts.nblocks(l)
+    @testset "blocks" begin
+        @test nb == 2^27
+        for blk in (1, 2, nb ÷ 2, nb ÷ 2 + 1, nb)
+            bc = CorePotts.block_coords(l, blk)
+            @test CorePotts.block_index(l, bc) === blk
+            @test bc === Tuple(CartesianIndices(l.nblocks)[blk]) .- 1
+        end
+        # the last block's last phase holds the last site
+        lo, side = CorePotts.block_region(l, nb, 4^3)
+        @test linear_index(lat, lo .+ side) == 2^33
+    end
+    @testset "sites 2³² apart draw differently" begin
+        key = RNGKey(1)
+        for i in (1, 10, 2^31)
+            @test draw(key, 3, i, stream_id("a")) != draw(key, 3, i + 2^32, stream_id("a"))
+        end
+    end
+    @testset "block_attempt! near site 2³³" begin
+        lo, side = CorePotts.block_region(l, nb, 4^3)
+        t = linear_index(lat, lo .+ 1)
+        @test t > 2^32
+        # every other site is cell 2, so the copy gives `t` to it
+        σ = SparseSites{Int32}(2^33, Dict(t => Int32(1)), Int32(2))
+        seen = Any[]
+        f = (;
+            constraint = (st, p, prop, ctx) -> true, delta_H = (st, p, prop, ctx) -> -1.0,
+            temperature = (st, p, prop, ctx) -> 1.0,
+            commit! = (st, p, prop, ctx) -> (push!(seen, prop); nothing),
+        )
+        cpm = CPMFunction(f.delta_H; f.constraint, f.temperature, f.commit!)
+        ctx = (;
+            lattice = lat, proposal = relation(Moore(1), lat),
+            mobility = CorePotts.AllMobile(),
+        )
+        cnt = zeros(Int32, 1)
+        CorePotts.block_attempt!(
+            1, (; ownership = σ), cpm, nothing, ctx, Metropolis(), RNGKey(1), 0, lo, side,
+            1, nothing, cnt, UInt32[0], nothing, Val(false)
+        )
+        @test cnt == [1] && only(seen).target === t
+        @test σ.d == Dict(t => Int32(2))
+        @test only(seen).source ==
+            linear_index(
+            lat, shift(
+                lat, coordinates(lat, t),
+                ctx.proposal.offsets[only(seen).dir]
+            )[2]
+        )
+    end
+end
+
+@testitem "volumes and launches past their limits are refused" setup = [
+    CP_site_index_math,
+] tags = [
+    :corepotts, :site_index_math,
+] begin
+    @testset "volumes" begin
+        big = Int64(typemax(Int32))
+        @test CorePotts._volumes32([1, big]) == Int32[1, big]
+        @test CorePotts._volumes32([1, big]) isa Vector{Int32}
+        @test_throws ArgumentError CorePotts._volumes32([1, big + 1])
+        @test_throws "cell (or cluster) 2 has 2147483648 sites" CorePotts._volumes32(
+            [1, big + 1]
+        )
+        # the Int64 count is taken from 2³¹ − 1 sites on, and equals the Int32 one
+        σ = rand(Xoshiro(1), Int32.(0:3), 20, 20)
+        kinds = [1, 1, 1]
+        v = initial_state(σ, kinds).cell.volume
+        counts(V, σ, n) = (push!(widths, V); CorePotts._site_counts(V, σ, n))
+        widths = DataType[]
+        @test CorePotts._volumes(counts, σ, 3) == v
+        CorePotts._FORCE_WIDE_SITES[] = true
+        try
+            @test CorePotts._volumes(counts, σ, 3) == v
+            @test initial_state(σ, kinds).cell.volume == v
+            @test initial_state(σ, kinds).cell.volume isa Vector{Int32}
+            @test CorePotts.recompute_cluster_volume(σ, Int32[1, 1, 3]) ==
+                [v[1] + v[2], 0, v[3]]
+        finally
+            CorePotts._FORCE_WIDE_SITES[] = false
+        end
+        @test widths == [Int32, Int64]
+    end
+    @testset "one work item per site" begin
+        struct Mock32 <: CorePotts.KernelAbstractions.GPU end
+        CorePotts.Exec.launch_limit(::Mock32) = Int(typemax(UInt32))
+        state(n) = (;
+            ownership = sparse_sites(Int32, n), cell = (; s = zeros(2), k = zeros(Int, 2)),
+            site = (; u = sparse_sites(Float32, n), v = sparse_sites(Float32, n)),
+        )
+        f(ph) = (; phases = CorePotts.Phases(; after_mcs = (ph,)), sys = nothing)
+        check(ph, n; backend = Mock32()) =
+            CorePotts._check_site_launches(backend, f(ph), state(n), nothing)
+        n, fits = 1626^3, 1625^3
+        noop(a...) = nothing
+        for ph in (
+                CorePotts.SitePhase(noop), CorePotts.CopyPhase((:site, :u) => (:site, :v)),
+                CorePotts.CellReduce((:cell, :k), noop),
+            )
+            @test_throws ArgumentError check(ph, n)
+            @test check(ph, fits) === nothing
+            @test check(ph, n; backend = CorePotts.CPU()) === nothing
+        end
+        @test_throws "`SitePhase`" check(CorePotts.SitePhase(noop), n)
+        # no launch over the sites, and a float sum's runs of sites
+        @test check(CorePotts.CellPhase(noop), n) === nothing
+        @test check(CorePotts.CellReduce((:cell, :s), noop), 2^33) === nothing
+    end
+    @testset "the site width of generated code" begin
+        ctx(n) = CorePotts.site_width_ctx(n)
+        @test ctx(2^31 - 2) === (;)
+        @test CorePotts.site_int((; a = 1, ctx(1024^3)...)) === Int32
+        @test CorePotts.site_int((; a = 1, ctx(2048^3)...)) === Int64
+        @test @inferred(CorePotts.site_int(ctx(2048^3))) === Int64
+    end
+end
