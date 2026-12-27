@@ -344,8 +344,8 @@ function ZarrFrames(path::AbstractString; chunks = nothing, compressor = nothing
         )
     )
     return ZarrFrames(
-        _frame_dir(path), chunks === nothing ? nothing : Int.(chunks), compressor, 0, nothing,
-        nothing
+        _frame_dir(path), chunks === nothing ? nothing : Int.(chunks), compressor, 0,
+        nothing, nothing
     )
 end
 

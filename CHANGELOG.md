@@ -101,6 +101,8 @@ least one minor release. Names marked experimental are exempt.
 - `table_reduction`, from CorePotts: a large ensemble writes its observables and division logs to
   disk in batches, so host memory does not grow with the number of trajectories (experimental)
   (#381).
+- `ZarrFrames`, from CorePotts: `FrameWritingCallback` writes the frames of a run as a compressed
+  Zarr group that Python and OME-Zarr readers can open (experimental) (#382).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed

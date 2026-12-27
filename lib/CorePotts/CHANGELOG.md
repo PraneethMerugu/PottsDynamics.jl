@@ -53,6 +53,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   tables of its trajectories to disk, one file per table and batch of `batch_size`
   trajectories. `write` is any `write(path, table)`, such as `Arrow.write` or `CSV.write`
   (experimental) (#381).
+- `ZarrFrames(path; chunks, compressor)`, a second frame writer and reader beside `FrameFile`:
+  a compressed Zarr v3 group with the metadata of an OME-Zarr 0.5 label image.
+  `PottsFrames(path)` reads it. It loads with `using ZarrCore, ZarrZstd` or `using Zarr`
+  (experimental) (#382).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
@@ -62,6 +66,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Changed
 
+- `FrameFile` resolves a relative path when it is made, and refuses a path that holds a Zarr
+  group (#382).
 - On a device, `CheckerboardCPM` runs one MCS in one launch when its blocks fit one workgroup
   of at most 640 work items (#327).
 - The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 3 %

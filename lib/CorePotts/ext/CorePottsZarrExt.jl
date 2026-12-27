@@ -183,8 +183,9 @@ function plan_leaves(w::ZarrFrames, u)
     return plan
 end
 
-# ZarrCore writes a file under a temporary name first, which a kill can leave behind
-is_temporary(name) = occursin(r"^jl_[0-9A-Za-z]+$", name)
+# ZarrCore writes a file under a temporary name (`tempname`) first, which a kill can leave
+# behind
+is_temporary(path) = occursin(r"^jl_[0-9A-Za-z]{10}$", basename(path)) && isfile(path)
 
 # The files and directories at `path` that a ZarrFrames did not write, given the `potts`
 # metadata of its group: looks at the group, the group of each part and each array, not at
@@ -194,7 +195,8 @@ function foreign_files(path, potts)
     function check(dir, known)
         isdir(joinpath(path, dir)) || return nothing
         for name in readdir(joinpath(path, dir))
-            name in known || is_temporary(name) || push!(foreign, joinpath(dir, name))
+            name in known || is_temporary(joinpath(path, dir, name)) ||
+                push!(foreign, joinpath(dir, name))
         end
         return nothing
     end

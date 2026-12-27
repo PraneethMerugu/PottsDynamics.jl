@@ -340,6 +340,18 @@ end
             ZarrFrames(path), CPMState(st.ownership, (; s = [(1, 2)]))
         )
         @test PottsFrames(path).t == [5]
+        # a name like a temporary file's: a directory, or a file with another length, is the
+        # user's
+        for (name, make) in (
+                ("jl_aB3dE6gH9j", mkdir), ("jl_tracks", mkdir), ("jl_notes", touch),
+            )
+            mine = joinpath(path, "cell", name)
+            make(mine)
+            @test_throws ArgumentError open_frames!(ZarrFrames(path), st)
+            @test ispath(mine)
+            rm(mine)
+        end
+        @test PottsFrames(path).t == [5]
         # negative control: the temporary files that a kill leaves are not the user's
         foreach(d -> write(joinpath(path, d, "jl_aB3dE6gH9j"), "x"), ("", "cell", "mcs"))
         write_frames(ZarrFrames(path), [6 => st])
