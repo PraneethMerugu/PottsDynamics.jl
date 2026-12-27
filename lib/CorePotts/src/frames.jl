@@ -17,6 +17,12 @@
 # writing into them. `FrameFile` writes segment files that it closes every `checkpoint`
 # frames, so that a killed process keeps the frames of the closed segments (D-300).
 # `ZarrFrames` writes a Zarr group and commits each frame by itself.
+#
+# With `region`, the buffers hold only the selected sites of each lattice-shaped leaf. A
+# region that is one run of the leaf's memory (a slice along the last axis) is copied
+# straight from the leaf; any other region is first gathered by a kernel into a device
+# array of the region's size, one per leaf. The writer sees an ordinary host state,
+# so every `AbstractFrameWriter` works with regions.
 
 """
     AbstractFrameWriter
@@ -425,7 +431,10 @@ struct _PinnedBuffer{B}
     backend::B
 end
 function Adapt.adapt_storage(b::_PinnedBuffer, a::AbstractArray)
-    h = Array{eltype(a)}(undef, size(a))
+    return _host_buffer(b, eltype(a), size(a))
+end
+function _host_buffer(b::_PinnedBuffer, ::Type{T}, dims::Dims) where {T}
+    h = Array{T}(undef, dims)
     # (pinning an empty array is not allowed on every backend; an empty copy needs none)
     isempty(h) || _pin!(b.backend, h)
     return h
@@ -456,6 +465,210 @@ function (c::_LeafCopy)(dst::Array, src::AbstractArray)
     return nothing
 end
 
+# ---------------------------------------------------------------------------------------
+# Regions: the sites of a frame
+
+# One axis of a `region`: its first site, step and number of sites, and whether the axis is
+# dropped (a single index, as in `a[:, :, 5]`)
+struct _AxisCut
+    first::Int
+    step::Int
+    len::Int            # 0: the whole axis (`:`)
+    drop::Bool
+end
+_axis_cut(::Colon, d) = _AxisCut(1, 1, 0, false)
+function _axis_cut(i::Integer, d)
+    i isa Bool && _bad_axis_cut(i, d)
+    _check_axis_sites(i, i, i, d)
+    return _AxisCut(i, 1, 1, true)
+end
+function _axis_cut(r::Union{AbstractUnitRange{<:Integer}, StepRange{<:Integer}}, d)
+    eltype(r) === Bool && _bad_axis_cut(r, d)
+    step(r) > 0 ||
+        throw(ArgumentError("`region`: axis $d has step $(step(r)); give a positive step"))
+    isempty(r) && throw(ArgumentError("`region`: axis $d selects no sites ($r)"))
+    _check_axis_sites(r, first(r), last(r), d)
+    # (the step of a single site has no use, and need not fit an `Int`)
+    n = length(r)
+    return _AxisCut(first(r), n == 1 ? 1 : step(r), n, false)
+end
+# sites are numbered from 1 in `Int`: so the numbers convert, and a range has at most
+# `typemax(Int)` sites (`length` does not overflow to 0, which means `:`)
+function _check_axis_sites(x, lo, hi, d)
+    1 <= lo && hi <= typemax(Int) || throw(
+        ArgumentError("`region`: axis $d is $x, outside every lattice axis (1:n)")
+    )
+    return nothing
+end
+_axis_cut(x, d) = _bad_axis_cut(x, d)
+@noinline function _bad_axis_cut(x, d)
+    throw(
+        ArgumentError(
+            "`region`: axis $d is a $(typeof(x)); give `:`, an index, or a range of \
+                integers such as `10:50` or `1:4:512`"
+        )
+    )
+end
+
+# the axes of `region`, checked for all that needs no lattice (at construction)
+_region_axes(::Nothing) = nothing
+_region_axes(region::Tuple) = _AxisCut[_axis_cut(x, d) for (d, x) in enumerate(region)]
+function _region_axes(region)
+    throw(
+        ArgumentError(
+            "`region` is a $(typeof(region)); give a tuple with one index, range or `:` \
+                per lattice axis, such as `(:, :, 256)`"
+        )
+    )
+end
+
+# the axes of a region on a lattice of size `dims`: checked, whole axes with their length
+function _region_on(axes::Vector{_AxisCut}, dims::Dims{N}) where {N}
+    length(axes) == N || throw(
+        ArgumentError("`region` has $(length(axes)) axes, and the lattice $dims has $N")
+    )
+    return ntuple(Val(N)) do d
+        a = axes[d]
+        n = dims[d]
+        a.len == 0 && return _AxisCut(1, 1, n, false)
+        # (compared without the last index's product, which can overflow)
+        a.first <= n && a.len - 1 <= div(n - a.first, a.step) || throw(
+            ArgumentError("`region`: axis $d reaches outside the lattice axis 1:$n")
+        )
+        return a
+    end
+end
+
+# The region of one leaf with `M` axes: element `i` of the output is the leaf's element
+# `first + Σ kᵈ strides[d]`, with `k` the 0-based output index over `lens`. `stage` is the
+# device array that a gather writes, or `nothing`: the region is one run of the leaf's
+# memory, or the leaf is on the host.
+struct _LeafCut{M, D}
+    first::Int
+    lens::NTuple{M, Int}
+    strides::NTuple{M, Int}
+    run::Bool
+    stage::D
+end
+
+# the leaf's axes after the lattice's (a history ring's depth) are whole
+function _leaf_axes(a::AbstractArray, axes::NTuple{N, _AxisCut}) where {N}
+    return ntuple(Val(ndims(a))) do d
+        d <= N ? axes[d] : _AxisCut(1, 1, size(a, d), false)
+    end
+end
+function _cut_size(a::AbstractArray, axes::NTuple{N, _AxisCut}) where {N}
+    return Tuple(x.len for x in _leaf_axes(a, axes) if !x.drop)
+end
+
+# (one `stage` serves both host buffers: the gathers and copies of successive frames are
+# queued in order by the run's task)
+function _leaf_cut(backend, a::AbstractArray, axes::NTuple{N, _AxisCut}) where {N}
+    ax = _leaf_axes(a, axes)
+    lens = map(x -> x.len, ax)
+    s = ntuple(d -> prod(k -> size(a, k), 1:(d - 1); init = 1), Val(ndims(a)))
+    strides = map((x, st) -> x.step * st, ax, s)
+    first = 1 + sum(map((x, st) -> (x.first - 1) * st, ax, s))
+    # one run of memory: each axis with 2 or more elements continues where the ones before
+    # it end
+    run, n = true, 1
+    for d in eachindex(lens)
+        run &= lens[d] <= 1 || strides[d] == n
+        n *= lens[d]
+    end
+    stage = if run || n == 0 || !_ondevice(a)
+        nothing
+    else
+        Exec._check_launch(backend, n, "the gather of `region`")
+        KernelAbstractions.allocate(backend, eltype(a), n)
+    end
+    return _LeafCut(first, lens, strides, run, stage)
+end
+
+# `f(a)` for each lattice-shaped leaf of `src`, `g(a)` for every other one, as a state. A
+# site array is lattice-shaped if its leading axes are the lattice's (a coarse field is
+# not); a history ring has a depth axis after them. Cell and model arrays never are, and a
+# ring that could be of a cell array, by its shape, is taken for one: a state does not name
+# the source of a ring, and a ring written whole loses nothing.
+function _map_region(f::F, g::G, src::CPMState, dims::Dims{N}) where {F, G, N}
+    on(a) = ndims(a) >= N && size(a)[1:N] == dims
+    of_cells(ring) = any(c -> size(c) == size(ring)[1:(end - 1)], values(src.cell))
+    return CPMState(
+        src.ownership === nothing ? nothing : f(src.ownership),
+        map(g, src.cell),
+        map(a -> on(a) ? f(a) : g(a), src.site),
+        map(g, src.model),
+        map(a -> ndims(a) > N && on(a) && !of_cells(a) ? f(a) : g(a), src.history),
+    )
+end
+
+# a host buffer shaped like the region of `src`
+function _region_buffer(b::_PinnedBuffer, src, axes, dims)
+    cut(a) = _host_buffer(b, eltype(a), _cut_size(a, axes))
+    return _map_region(cut, a -> Adapt.adapt(b, a), src, dims)
+end
+# the cut of each leaf in the order of `_frame_leaves`: a `_LeafCut`, or `nothing` for a
+# leaf that is copied whole
+function _region_cuts(backend, src, axes, dims)
+    return _frame_leaves(
+        _map_region(a -> _leaf_cut(backend, a, axes), Returns(nothing), src, dims)
+    )
+end
+
+# bounds: i ≤ prod(lens) = length(dst), so each axis's 0-based index is < lens[d] and `j`
+# is an element of the region, which `_region_on` checked to lie in `src`; prod(lens) ≥ 1
+# where the body runs, so no `lens[d]` is 0 (`_udiv`: no zero-divisor check)
+@inline function _region_gather_body!(
+        i, dst, src, first, lens::NTuple{M, Int}, strides::NTuple{M, Int}
+    ) where {M}
+    r = (i - 1) % UInt
+    j = first
+    for d in 1:M
+        n = @inbounds(lens[d]) % UInt
+        q = _udiv(r, n)
+        j += ((r - q * n) % Int) * @inbounds(strides[d])
+        r = q
+    end
+    @inbounds dst[i] = src[j]
+    return nothing
+end
+
+(c::_LeafCopy)(::Nothing, ::Nothing, ::Nothing) = nothing
+(c::_LeafCopy)(dst::Array, src::AbstractArray, ::Nothing) = c(dst, src)
+function (c::_LeafCopy)(dst::Array, src::AbstractArray, cut::_LeafCut)
+    n = length(dst)
+    n == 0 && return nothing
+    gather(to) = Exec.launch!(
+        c.backend, _region_gather_body!, n, (to, src, cut.first, cut.lens, cut.strides)
+    )
+    if _ondevice(src)
+        _count_transfer!(c.stats, 0, 1, _nbytes(dst))
+        if cut.run
+            part = view(src, cut.first:(cut.first + n - 1))
+            _frame_copy_async!(c.backend, dst, part)
+        else
+            # (the copy is queued after the gather, on the same queue)
+            gather(cut.stage)
+            _frame_copy_async!(c.backend, dst, cut.stage)
+        end
+    elseif cut.run
+        copyto!(dst, 1, src, cut.first, n)
+    else
+        gather(dst)
+    end
+    return nothing
+end
+
+# copy the state `src` into the host state `dst`: whole, or the region `cuts`
+function _copy_frame!(c::_LeafCopy, dst, src, ::Nothing)
+    map(c, _frame_leaves(dst), _frame_leaves(src))
+    return nothing
+end
+function _copy_frame!(c::_LeafCopy, dst, src, cuts::Tuple)
+    map(c, _frame_leaves(dst), _frame_leaves(src), cuts)
+    return nothing
+end
+
 struct _Unpin{B}
     backend::B
 end
@@ -467,8 +680,9 @@ end
 
 # One run's writing: the two buffers, the channels of free buffers and of frames to write,
 # and the writer task. `failure` is set by the writer task before it closes the channels.
-mutable struct _FrameSession{B, K}
+mutable struct _FrameSession{B, K, C}
     const buffers::Tuple{B, B}
+    const cuts::C                       # the leaves' `_region_cuts`, or `nothing`
     const backend::K
     const owner::UInt                   # objectid of the integrator
     const free::Channel{Int}
@@ -485,6 +699,7 @@ mutable struct _FrameWriting{W}
     const save_start::Bool
     const save_end::Bool
     const save_idxs::Any
+    const region::Union{Nothing, Vector{_AxisCut}}
     const lock::ReentrantLock           # makes the start of a run atomic
     times::Vector{Int}                  # the `saveat` MCS of the current run
     leaves::Any                         # the resolved `save_idxs` (or nothing)
@@ -518,7 +733,7 @@ end
 
 """
     FrameWritingCallback(writer; saveat = Int[], save_everystep = isempty(saveat),
-        save_start = true, save_end = true, save_idxs = nothing)
+        save_start = true, save_end = true, save_idxs = nothing, region = nothing)
 
 Construct a `DiscreteCallback` that writes frames of a `PottsProblem` run to `writer`
 while the run continues.
@@ -545,6 +760,37 @@ refused. A warning is given when `save_everystep` is on and the frames of a run 
 than 16 GiB in total. With `verbose` on, a warning is given for `saveat` times outside the
 run.
 
+With `region`, a frame holds only some of the sites: `(:, :, 256)` is a plane of a 3D
+lattice, and `(1:4:512, 1:4:512, 1:4:512)` is every fourth site along each axis. Each
+lattice-shaped array of the frame (`ownership`, the site arrays and their history) is cut
+as `a[region...]`, so an axis with a single index is dropped; a single index on every axis,
+such as `(5, 5)`, gives 0-dimensional arrays. Only 2D and 3D frames can be plotted.
+
+Written whole are the cell and model arrays, the site arrays on a coarser grid, the site
+arrays with an axis before the lattice's (such as a size of `(2, X, Y)`), and a history of
+the shape of a cell array's history.
+
+Only the region is copied to the host. A slice along the last axis is copied directly;
+another region, and any slice of a history, is first gathered on the device into one device
+array of the region's size per array.
+
+!!! note "A region is an excerpt, not a state to restart from"
+    A frame of a region does not hold the whole lattice, so it cannot restart a run, and
+    its cell arrays (such as `volume`) still count every site of a cell. A step larger than
+    1 keeps single sites and does not average: a cell or a gap thinner than the step can be
+    missing from `ownership`, so do not measure volumes, surfaces or contacts on such
+    frames. Read the frames without `prob` in [`PottsFrames`](@ref): plots refuse frames
+    whose size is not that of the problem's lattice.
+
+!!! note "Frames do not record their region"
+    Neither the frames nor the file hold the `region`. Record it yourself, for example the
+    number of the plane, or the first site and the step of each axis. You need it to
+    compute positions and lengths, above all in an external viewer, which takes the sites
+    of a frame for neighbors. The metadata of a [`ZarrFrames`](@ref) group do not know the
+    region either: the scale of each axis stays 1, and the axes that remain are named `x`,
+    `y` and `z` in order, so the axes of the plane `(:, 8, :)` are `x` and `y`, not `x` and
+    `z`.
+
 # Arguments
 - `writer`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref) or another
   [`AbstractFrameWriter`](@ref).
@@ -557,6 +803,12 @@ The saving keywords read as `solve`'s:
 - `save_start::Bool = true`: write the frame at the start.
 - `save_end::Bool = true`: write the frame at the end.
 - `save_idxs = nothing`: the state leaves to write; `nothing` writes the whole state.
+
+And one of its own:
+- `region = nothing`: the sites to write, a tuple with one selector per lattice axis: `:`,
+  an index, or a range of integers with a positive step. `nothing` writes every site. An
+  `ArgumentError` is thrown for any other selector or an empty range, and at the start of
+  the run for a region that does not fit the lattice.
 
 # Returns
 - `DiscreteCallback`: pass it to `solve` or `init` with `callback`.
@@ -573,7 +825,8 @@ See also [`PottsFrames`](@ref), [`FrameFile`](@ref), [`ZarrFrames`](@ref).
 """
 function FrameWritingCallback(
         writer; saveat = Int[], save_everystep::Bool = isempty(saveat),
-        save_start::Bool = true, save_end::Bool = true, save_idxs = nothing
+        save_start::Bool = true, save_end::Bool = true, save_idxs = nothing,
+        region = nothing
     )
     if saveat isa Number
         _mcs(saveat, "saveat") > 0 || throw(
@@ -583,8 +836,8 @@ function FrameWritingCallback(
         foreach(s -> _mcs(s, "saveat"), saveat)
     end
     fw = _FrameWriting(
-        writer, saveat, save_everystep, save_start, save_end, save_idxs, ReentrantLock(),
-        Int[], nothing, nothing, false, false
+        writer, saveat, save_everystep, save_start, save_end, save_idxs,
+        _region_axes(region), ReentrantLock(), Int[], nothing, nothing, false, false
     )
     return DiscreteCallback(
         _FrameDue(fw), fw; initialize = _frames_initialize, finalize = _frames_finalize,
@@ -629,17 +882,26 @@ function _start_frames!(fw::_FrameWriting, integ)
     fw.times = fw.save_everystep ? Int[] : _saveat_list(fw.saveat, integ.t, integ.tstop)
     fw.leaves = _saved_leaves(integ.prob, fw.save_idxs)
     src = _select(integ.state, fw.leaves)
-    _warn_frames(fw, integ, src)
     b = _PinnedBuffer(integ.backend)
-    buffers = (Adapt.adapt(b, src), Adapt.adapt(b, src))
+    if fw.region === nothing
+        buffers = (Adapt.adapt(b, src), Adapt.adapt(b, src))
+        cuts = nothing
+    else
+        dims = size(integ.state.ownership)
+        axes = _region_on(fw.region, dims)
+        # (the device arrays first: a failed allocation leaves no pinned buffer)
+        cuts = _region_cuts(integ.backend, src, axes, dims)
+        buffers = ntuple(_ -> _region_buffer(b, src, axes, dims), Val(2))
+    end
     try
+        _warn_frames(fw, integ, buffers[1])
         open_frames!(fw.writer, buffers[1])
     catch err
         _unpin_buffers!(integ.backend, buffers)
         rethrow()
     end
     s = _FrameSession(
-        buffers, integ.backend, objectid(integ), Channel{Int}(2),
+        buffers, cuts, integ.backend, objectid(integ), Channel{Int}(2),
         Channel{Tuple{Int, Int, Any}}(2), nothing, nothing, typemin(Int)
     )
     put!(s.free, 1)
@@ -653,20 +915,20 @@ function _start_frames!(fw::_FrameWriting, integ)
 end
 
 # the warnings of `solve` on saves, for frames: `saveat` times outside the run, and a large
-# total with `save_everystep`
-function _warn_frames(fw::_FrameWriting, integ, src)
+# total with `save_everystep` (`frame` is a host buffer)
+function _warn_frames(fw::_FrameWriting, integ, frame)
     t0, t1 = integ.t, integ.tstop
     outside = filter(t -> !(t0 <= t <= t1), fw.times)
     isempty(outside) || !integ.opts.verbose ||
         @warn "FrameWritingCallback: `saveat` times outside the run ($t0, $t1) are never \
             reached: $outside"
     fw.save_everystep || return nothing
-    bytes = (t1 - t0 + 1) * Base.summarysize(src)
+    bytes = (t1 - t0 + 1) * Base.summarysize(frame)
     bytes > LARGE_FRAMES_BYTES || return nothing
     @warn string(
         "FrameWritingCallback: this run writes ", t1 - t0 + 1, " frames, about ",
         round(bytes / 2^30; digits = 1), " GiB (every MCS: `save_everystep` is true when \
-            `saveat` is empty, as in SciML). Give `saveat` or `save_idxs`"
+            `saveat` is empty, as in SciML). Give `saveat`, `save_idxs` or `region`"
     ) maxlog = 1
     return nothing
 end
@@ -705,9 +967,9 @@ function _send_frame!(fw::_FrameWriting, integ)
         rethrow()
     end
     try
-        map(
-            _LeafCopy(integ.backend, _stats(integ)), _frame_leaves(s.buffers[i]),
-            _frame_leaves(_select(integ.state, fw.leaves))
+        _copy_frame!(
+            _LeafCopy(integ.backend, _stats(integ)), s.buffers[i],
+            _select(integ.state, fw.leaves), s.cuts
         )
         token = _frame_copied(integ.backend)
         s.last = integ.t

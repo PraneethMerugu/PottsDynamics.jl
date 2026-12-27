@@ -107,6 +107,69 @@ CorePotts.read_frame(w::MemoryFrames, i) = w.u[i]
 
 struct NoMethodsWriter <: AbstractFrameWriter end
 
+# a run with every kind of leaf that a region treats: site arrays, a coarse site array, a
+# cell matrix, a model array and the history of a site and of a cell array
+function region_problem(dims::NTuple{N}; F = Float64, tf = 6) where {N}
+    σ, kinds = blocks(dims, 3)
+    rng = MersenneTwister(1)
+    c, n = rand(rng, Float32, dims), length(kinds)
+    st = initial_state(
+        σ, kinds;
+        site = (; c, mark = rand(rng, Bool, dims), coarse = rand(rng, Float32, 4, 4)),
+        shapes = (; coarse = (4, 4)), cell = (; w = rand(rng, Float32, 2, n)),
+        model = (; m = F[2.5]),
+        history = (;
+            c_hist = CorePotts.history_buffer(c, 2),
+            v_hist = CorePotts.history_buffer(zeros(Int32, n), 2),
+        )
+    )
+    phases = Phases(;
+        end_mcs = (
+            SitePhase((st, p, ctx, key, mcs, i) -> (st.site.c[i] *= 0.9f0; nothing)),
+            HistoryPush(:c_hist => (:site, :c)), HistoryPush(:v_hist => (:cell, :volume)),
+        )
+    )
+    f = CPMFunction(gg_delta_H; temperature = gg_temperature, phases)
+    return PottsProblem(
+        f, st, Lattice(dims), (0, tf), gg_params(F); contact = Moore(1), seed = 3
+    )
+end
+
+# the saved state `u` with each lattice-shaped leaf indexed by `region`: the oracle
+function cut_state(u::CPMState, region)
+    cut(a) = collect(view(a, region...))
+    σ = u.ownership === nothing ? nothing : cut(u.ownership)
+    site = NamedTuple{keys(u.site)}(
+        map(k -> k === :coarse ? u.site[k] : cut(u.site[k]), keys(u.site))
+    )
+    history = NamedTuple{keys(u.history)}(
+        map(keys(u.history)) do k
+            a = u.history[k]
+            k === :c_hist ? collect(view(a, region..., :)) : a
+        end
+    )
+    return CPMState(σ, u.cell; site, model = u.model, history)
+end
+# same names, types, shapes and bits
+function same_region(a::CPMState, b::CPMState)
+    return same_state(a, b) &&
+        map(typeof, leaves(a)) == map(typeof, leaves(b)) &&
+        all(map((x, y) -> x === y || size(x) == size(y), leaves(a), leaves(b)))
+end
+
+# regions of a 2D and of a 3D lattice of 16 sites per axis, and whether `ownership` is one
+# run of memory
+const REGIONS_2D = (
+    ((:, 4:12), true), ((:, 5), true), ((3:9, 7), true), ((5, 6), true), ((:, :), true),
+    ((1:16, 2:3), true), ((10:15, 10:15), false), ((8, :), false),
+    ((1:4:16, 2:3:16), false), ((:, 1:2:16), false),
+)
+const REGIONS_3D = (
+    ((:, :, 8), true), ((:, :, 4:12), true), ((:, 3:5, 8), true),
+    ((1:2:16, 1:2:16, 1:2:16), false), ((8, :, :), false), ((:, 8, :), false),
+    ((2:9, 5, 1:5:16), false),
+)
+
 include("shared/export_all.jl")
 end
 
@@ -441,12 +504,13 @@ end
     u = frames_problem().u0
     pinned = count(a -> a isa Array && !isempty(a), CorePotts._frame_leaves(u))
     session() = CorePotts._FrameSession(
-        (deepcopy(u), deepcopy(u)), FailingWait(), UInt(0), Channel{Int}(2),
+        (deepcopy(u), deepcopy(u)), nothing, FailingWait(), UInt(0),
+        Channel{Int}(2),
         Channel{Tuple{Int, Int, Any}}(2), nothing, nothing, 0
     )
     fw = CorePotts._FrameWriting(
-        nothing, 1, false, false, false, nothing, ReentrantLock(), Int[], nothing,
-        nothing, false, false
+        nothing, 1, false, false, false, nothing, nothing, ReentrantLock(), Int[],
+        nothing, nothing, false, false
     )
     fw.session = session()
     @test_throws "the device wait failed" CorePotts._finish_frames!(fw)
@@ -457,6 +521,170 @@ end
     UNPINNED[] = 0
     @test CorePotts._finish_frames!(fw) === nothing
     @test UNPINNED[] == 0
+end
+
+@testitem "frames: a region equals the slice of the whole frame" setup = [
+    CP_frames,
+] tags = [:corepotts] begin
+    for (dims, regions) in (((16, 16), REGIONS_2D), ((16, 16, 16), REGIONS_3D))
+        prob = region_problem(dims)
+        for alg in (SequentialCPM(), CheckerboardCPM(; proposal = Moore(1)))
+            sol = solve(prob, alg; saveat = 2)
+            @test sol.u[end].site.c != sol.u[1].site.c
+            @testset "$region" for (region, run) in regions
+                w = MemoryFrames()
+                cb = FrameWritingCallback(w; saveat = 2, region)
+                solve(prob, alg; save_everystep = false, callback = cb)
+                @test w.t == sol.t == 0:2:6
+                @test all(same_region(w.u[i], cut_state(sol.u[i], region)) for i in 1:4)
+                # negative control: the same region of another frame differs
+                @test !same_region(w.u[1], cut_state(sol.u[4], region))
+                axes = CorePotts._region_on(CorePotts._region_axes(region), dims)
+                cuts = CorePotts._region_cuts(nothing, prob.u0, axes, dims)
+                @test first(cuts).run == run
+                @test count(!isnothing, cuts) == 4       # ownership, c, mark, c_hist
+            end
+        end
+    end
+end
+
+@testitem "frames: a region with `save_idxs`, in a file" setup = [CP_frames] tags = [
+    :corepotts,
+] begin
+    prob = region_problem((16, 16, 16))
+    save_idxs = [:c, :volume]
+    mktempdir() do dir
+        for (k, region) in enumerate(((:, :, 8), (1:2:16, 1:2:16, 1:2:16)))
+            path = joinpath(dir, "run$k")
+            cb = FrameWritingCallback(FrameFile(path); saveat = 3, save_idxs, region)
+            sol = solve(prob, SequentialCPM(); saveat = 3, save_idxs, callback = cb)
+            frames = PottsFrames(path)
+            @test frames.t == sol.t == [0, 3, 6]
+            @test all(same_region(frames[i], cut_state(sol.u[i], region)) for i in 1:3)
+            @test frames[1].ownership === nothing
+            @test keys(frames[1].site) == (:c,)
+            @test size(frames[1].site.c) == (k == 1 ? (16, 16) : (8, 8, 8))
+            close(frames)
+        end
+        # a region frame is refused as the start of a run
+        cb = FrameWritingCallback(
+            FrameFile(joinpath(dir, "own")); saveat = 3, region = (:, :, 8)
+        )
+        solve(prob, SequentialCPM(); save_everystep = false, callback = cb)
+        frames = PottsFrames(joinpath(dir, "own"))
+        u0 = frames[end]
+        @test_throws ArgumentError remake(prob; u0)
+        @test_throws "state size (16, 16)" remake(prob; u0)
+        close(frames)
+    end
+end
+
+@testitem "frames: a region that does not fit is refused" setup = [CP_frames] tags = [
+    :corepotts,
+] begin
+    prob = frames_problem(; tf = 4)
+    w = MemoryFrames()
+    # at construction: what needs no lattice
+    for (region, msg) in (
+            ((1:0, :), "selects no sites"), ((5:-1:1, :), "positive step"),
+            ((:, 9:-2:1), "positive step"), ((x -> x, :), "axis 1 is a"),
+            (([1, 2], :), "axis 1 is a"),
+            ((:, 1.5), "axis 2 is a"), ((true, :), "axis 1 is a"),
+            ((:, 1.0:3.0), "axis 2 is a"), ((0, :), "outside"), ((0:3, :), "outside"),
+            ((-3:4:9, :), "outside"),
+            # numbers that no `Int` holds, and a range whose length overflows to 0
+            ((typemin(Int):typemax(Int), :), "outside"), ((typemax(UInt), :), "outside"),
+            ((:, UInt(1):typemax(UInt)), "outside"), ((big(2)^70, :), "outside"),
+            ((big(1):(big(2)^70), :), "outside"), ((1:(big(2)^69):(big(2)^70), :), "outside"),
+            (identity, "give a tuple"), (1:4, "give a tuple"),
+        )
+        @test_throws ArgumentError FrameWritingCallback(w; region)
+        @test_throws msg FrameWritingCallback(w; region)
+    end
+    # at the start of the run: the lattice's axes, before the writer is opened
+    for (region, msg) in (
+            ((:,), "1 axes"), ((:, :, 1), "3 axes"), ((), "0 axes"), ((:, 41), "outside"),
+            ((:, 30:41), "outside"), ((1:4:44, :), "outside"),
+            ((1:typemax(Int), :), "outside"), ((typemax(Int), :), "outside"),
+        )
+        cb = FrameWritingCallback(w; region)
+        @test_throws ArgumentError init(prob, SequentialCPM(); callback = cb)
+        @test_throws msg init(prob, SequentialCPM(); callback = cb)
+    end
+    @test w.opened == 0
+    # negative control: regions up to the last site run
+    for region in (
+            (:, 40), (1:3:40, 40:40), (37:4:40, :), (1:(big(2)^70):5, UInt(3):UInt(9)),
+        )
+        cb = FrameWritingCallback(w; region)
+        solve(prob, SequentialCPM(); save_everystep = false, callback = cb)
+        @test size(w.u[1].ownership) == size(view(prob.u0.ownership, region...))
+    end
+end
+
+@testitem "frames: a region leaves the history of a cell matrix whole" setup = [
+    CP_frames,
+] tags = [:corepotts] begin
+    # 4 cells with 4 numbers each on a 4×4 lattice: the ring of the cell matrix has the
+    # shape of a site array's ring
+    σ = Int32[1 1 2 2; 1 1 2 2; 3 3 4 4; 3 3 4 4]
+    region = (2:3, 2)
+    function cuts(cell)
+        history = (; h = CorePotts.history_buffer(rand(4, 4), 3))
+        u = initial_state(σ, [1, 1, 2, 2]; cell, history)
+        axes = CorePotts._region_on(CorePotts._region_axes(region), size(σ))
+        b = CorePotts._PinnedBuffer(CorePotts.KernelAbstractions.CPU())
+        buffer = CorePotts._region_buffer(b, u, axes, size(σ))
+        return buffer, CorePotts._region_cuts(nothing, u, axes, size(σ))
+    end
+    buffer, c = cuts((; w = rand(4, 4)))
+    @test size(buffer.history.h) == (4, 4, 3) && last(c) === nothing
+    @test size(buffer.ownership) == (2,) && first(c) !== nothing
+    # negative control: without a cell array of that shape the ring is a site array's
+    buffer, c = cuts((; w = rand(2, 4)))
+    @test size(buffer.history.h) == (2, 3) && last(c) !== nothing
+end
+
+@testitem "frames: a gather above the launch limit is refused at the start" setup = [
+    CP_frames,
+] tags = [:corepotts] begin
+    using CorePotts: KernelAbstractions as KA
+    struct LimitedDevice <: KA.Backend end
+    CorePotts.Exec.launch_limit(::LimitedDevice) = 100
+    # an array of the device with a size only
+    struct SizeOnly{N} <: AbstractArray{Int32, N}
+        dims::NTuple{N, Int}
+    end
+    Base.size(a::SizeOnly) = a.dims
+    KA.get_backend(::SizeOnly) = LimitedDevice()
+    function cut(region, dims)
+        axes = CorePotts._region_on(CorePotts._region_axes(region), dims)
+        return CorePotts._leaf_cut(LimitedDevice(), SizeOnly(dims), axes)
+    end
+    @test_throws ArgumentError cut((1:2:30, :), (30, 30))
+    @test_throws "the gather of `region` has 450 work items" cut((1:2:30, :), (30, 30))
+    # negative control: a direct copy launches no kernel, so it has no limit
+    @test cut((:, 1:20), (30, 30)).run
+end
+
+@testitem "frames: a warm step without a frame allocates nothing" setup = [
+    CP_frames,
+] tags = [:corepotts] begin
+    prob = frames_problem(; tf = 40)
+    stepped(integ) = @allocated step!(integ)
+    for region in (nothing, (:, 20), (1:4:40, 1:4:40))
+        w = MemoryFrames()
+        cb = FrameWritingCallback(w; saveat = [30], region)
+        integ = init(prob, SequentialCPM(); save_everystep = false, callback = cb)
+        foreach(_ -> stepped(integ), 1:5)
+        # `@allocated` counts every thread: wait until the writer task has compiled and
+        # written the first frame, and sleeps
+        @test timedwait(() -> length(w.u) == 1, 60.0; pollint = 0.05) === :ok
+        sleep(0.2)
+        @test all(_ -> stepped(integ) == 0, 1:10)
+        solve!(integ)
+        @test w.t == [0, 30, 40]
+    end
 end
 
 @testitem "frames: the reader indexes by frame and by MCS" setup = [CP_frames] tags = [
@@ -558,6 +786,67 @@ end
             frames = PottsFrames(path)
             @test !same_states(frames, sol)
             close(frames)
+        end
+    end
+end
+
+@testitem "device: frames of a region equal the slice of the saves" setup = [
+    CP_frames,
+] tags = [
+    :corepotts, :gpu, :device, :gpu_only,
+] begin
+    if !PottsDevices.on_device()
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    else
+        backend = PottsDevices.device_backend()
+        alg = CheckerboardCPM(; proposal = Moore(1))
+        # the region gathers compiled so far in this process
+        function gathers()
+            return count(PottsDevices.device_kernels()) do (F, tt)
+                occursin("_region_gather_body!", string(F, tt))
+            end
+        end
+        # leaves without a depth axis, so a region is one run of memory in all or in none
+        for (dims, regions) in (((16, 16), REGIONS_2D), ((16, 16, 16), REGIONS_3D))
+            prob = region_problem(dims; F = Float32)
+            save_idxs = [:ownership, :c, :mark, :volume]
+            sol = solve(prob, alg; backend, saveat = 2, save_idxs)
+            whole = solve(prob, alg; backend, saveat = 2)
+            # the direct copies first: they compile no gather
+            n0 = gathers()
+            for direct in (true, false), (region, run) in regions
+                run == direct || continue
+                w = SlowFrames()
+                cb = FrameWritingCallback(w; saveat = 2, save_idxs, region)
+                integ = init(prob, alg; backend, save_everystep = false, callback = cb)
+                cuts = cb.affect!.session.cuts
+                stages = [c.stage for c in cuts if c !== nothing]
+                @test length(stages) == 3        # ownership, c, mark: one array per leaf
+                @test all(isnothing, stages) == run
+                @test run || !any(isnothing, stages)
+                # the copies of one frame: a transfer per leaf, of the region's bytes only
+                step!(integ)
+                a = (integ.stats.transfers, integ.stats.transfer_bytes)
+                step!(integ)
+                b = (integ.stats.transfers, integ.stats.transfer_bytes)
+                step!(integ)
+                c = (integ.stats.transfers, integ.stats.transfer_bytes)
+                solve!(integ)
+                @test w.t == sol.t == 0:2:6
+                @test all(same_region(w.u[i], cut_state(sol.u[i], region)) for i in 1:4)
+                # (an MCS without a frame makes the transfers of the run itself)
+                @test (b .- a) .- (c .- b) == (4, sum(sizeof, leaves(w.u[1])))
+                @test (gathers() == n0) == run
+            end
+            # the whole state with its history rings, whose slices are gathered
+            for (region, _) in regions
+                w = SlowFrames()
+                cb = FrameWritingCallback(w; saveat = 2, region)
+                solve(prob, alg; backend, save_everystep = false, callback = cb)
+                @test all(same_region(w.u[i], cut_state(whole.u[i], region)) for i in 1:4)
+                # negative control: the same region of another frame differs
+                @test !same_region(w.u[1], cut_state(whole.u[4], region))
+            end
         end
     end
 end

@@ -57,6 +57,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   a compressed Zarr v3 group with the metadata of an OME-Zarr 0.5 label image.
   `PottsFrames(path)` reads it. It loads with `using ZarrCore, ZarrZstd` or `using Zarr`
   (experimental) (#382).
+- The keyword `region` of `FrameWritingCallback`, which writes only some of the sites, for
+  example `region = (:, :, 256)` or `region = (1:4:512, 1:4:512, 1:4:512)`. Only these sites
+  are copied from the device. Such frames cannot restart a run and do not record their region
+  (#384).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).

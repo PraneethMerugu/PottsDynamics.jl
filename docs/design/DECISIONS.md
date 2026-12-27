@@ -5805,6 +5805,8 @@ The last batch of the conformance series, one commit per package per change.
 
 Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a second format, on `ZarrCore` and `ZarrZstd` without the cloud packages. `FrameFile` stays the default.
 
+Amended by D-422 (2026-12-27 in PR #384): `FrameWritingCallback` has the keyword `region`, which writes some of the sites.
+
 - **API** (CorePotts). `FrameWritingCallback(writer; saveat, save_everystep, save_start, save_end, save_idxs)` is an ordinary `DiscreteCallback` with `save_positions = (false, false)`; it does not change what the solution saves (R6). Writers subtype `AbstractFrameWriter` and add `open_frames!(w, u)`, `write_frame!(w, t, u)` and `close(w)`; a readable source adds `frame_times` and `read_frame`. `FrameFile(path; checkpoint = 10)` is the built-in writer: a directory of JLD2 segment files. `PottsFrames(path_or_source; prob)` reads lazily: `frames[i]`, `frames(t)`, `frames.t`, `frames.u`, iteration. MakiePotts `record_potts` and `explore_potts` read and render a `PottsFrames` one frame at a time; `renderframes` stays eager.
 - **Design.**
   - Two reused host buffers (double buffering). On ROCm they are pinned through `KernelAbstractions.pagelock!` (documented KA API) in the extension, next to the unpin (`AMDGPU.Mem.unpin`); core has `_pin!`/`_unpin!` hooks that do nothing on other backends. The copy is `copyto!(…; async = true)` on the task's stream, and a `HIPEvent` recorded after it is the token that the writer waits on. AMDGPU has no public API for events or unpin, so `HIP.HIPEvent`, `HIP.isdone` and `Mem.unpin` stay in the extension with a comment. On the CPU the leaves are copied into the buffers with `copyto!`. No device code is added.
@@ -7460,6 +7462,8 @@ Amended by D-420 (2026-12-27 in PR #381): `table_reduction` is a freeze exceptio
 
 Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a freeze exception.
 
+Amended by D-422 (2026-12-27 in PR #384): the keyword `region` of `FrameWritingCallback` is a freeze exception.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -8100,3 +8104,19 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
 - **Load time** (5 fresh processes, after CorePotts): `using ZarrCore, ZarrZstd` with the extension 143 to 146 ms, `using JLD2` 67 to 79 ms, `using Zarr` 0.42 to 0.43 s.
 - **Interop checks** (run once in a scratch environment, not in the test suite; the 256², 128³ and Merks groups). zarr-python 3.5.0 reads every group, and the last ownership frame equals Julia's bytes. ome-zarr-models 1.9.1 validates the group as a v0.5 `ImageLabel` and `Image`. The reader of napari-ome-zarr 0.11.0, called without a window, returns one labels layer with the right shape and data and `visible = False`.
 - **Not checked.** The napari and Fiji GUIs were not opened. `ZarrFrames` was not run on a GPU. No process was killed: the tests copy a running solve's group and build partly written frames by hand. Julia 1.12 was not run.
+
+## D-422 `region` of `FrameWritingCallback` writes some of the sites (2026-12-27; maintainer approval of 2026-12-27; #384; amends D-393 and D-300)
+
+- **Scope (amends D-393).** The maintainer approved this keyword as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **`region`.** A tuple with one `:`, index or integer range per lattice axis. Each lattice-shaped leaf (`ownership`, site arrays, history rings of site arrays) is written as `a[region...]`, so an axis with a single index is dropped. Cell and model arrays, coarser site arrays and site arrays with an axis before the lattice's are written whole. `region = nothing` keeps the copy of D-300.
+- **Copy.** A region that is one run of a leaf's memory, such as `(:, :, k)`, is copied straight from the leaf, without a kernel or a device array. Any other region is gathered by a kernel into a device array of the region's size, and then copied. One such array per leaf serves both host buffers, because the run's task queues the gathers and copies in order. A slice of a history ring with a depth above 1 is gathered, because the ring has a depth axis after the lattice axes.
+- **Checks.** A selector that is no `:`, index or range of integers with a positive step is refused at construction. A region outside the lattice, and a gather above the backend's launch limit, are refused at the start of the run, before the writer opens.
+- **Writers.** A writer gets an ordinary host `CPMState`, so every `AbstractFrameWriter` works without a change, `ZarrFrames` (D-421) included.
+- **Limits.**
+  - Such a frame cannot restart a run. A step larger than 1 can skip thin cells.
+  - The frames do not record their `region`. The user records the plane, or the first site and the step of each axis. An external viewer takes the sites of a frame for neighbors. In a `ZarrFrames` group the scale of each axis stays 1, and the axes that remain are named `x`, `y` and `z` in order.
+  - With a `prob`, `pottsplot`, `pottsboundaries` and `contactmap` refuse such frames, and `fieldplot` refuses a cut site array. Without `prob`, `pottsplot` and `pottsboundaries` draw 2D and 3D frames.
+  - A state does not name the source of a history ring. A ring whose shape without the depth is that of a cell array is written whole, also when its source is a site array of the same shape.
+- **Tested.** Bitwise equality with the slice of the whole saved state in 2D and 3D, on the CPU (1 and 4 threads) and on ROCm. On ROCm a contiguous region compiles no gather kernel, and a frame transfers the bytes of the region only. The gather kernels hold no `double`. On the CPU, `ZarrFrames` reads back a plane, a line, one site and a strided block equal to the slices of the saves.
+- **Rejected.** An arbitrary function as `region`, and a maximum projection of cell numbers, which are labels.
+- **Pending.** Runs on CUDA and Metal. `ZarrFrames` with a `region` on a GPU. An A/B of the frame path. A docs build. Julia 1.12.

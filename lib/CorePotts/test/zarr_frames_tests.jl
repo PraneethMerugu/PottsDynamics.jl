@@ -103,6 +103,54 @@ end
     end
 end
 
+@testitem "zarr frames: the frames of a region" setup = [CP_zarr] tags = [
+    :corepotts,
+] begin
+    prob = zarr_problem((20, 18, 16))
+    sol = solve(prob, SequentialCPM(); saveat = 10)
+    # the oracle: the sites `region` of a saved state
+    function cut(u, region)
+        at(a) = collect(view(a, region...))
+        return CPMState(
+            at(u.ownership), u.cell; site = map(at, u.site), model = u.model
+        )
+    end
+    # a plane, a plane across the memory, every second site, a line and one site
+    regions = ((:, :, 8), (:, 8, :), (1:2:20, 1:2:18, 1:2:16), (:, 8, 8), (5, 5, 5))
+    mktempdir() do dir
+        @testset "$region" for (k, region) in enumerate(regions)
+            path = joinpath(dir, "run$k.zarr")
+            cb = FrameWritingCallback(ZarrFrames(path); saveat = 10, region)
+            solve(prob, SequentialCPM(); save_everystep = false, callback = cb)
+            frames = PottsFrames(path)
+            @test frames.t == sol.t == [0, 10, 20]
+            @test all(same_frame(frames[i], cut(sol.u[i], region)) for i in 1:3)
+            # negative control: the same region of another frame differs
+            region == (5, 5, 5) ||
+                @test !same_frame(frames[1], cut(sol.u[3], region))
+            # a label image has 2 or 3 axes; its scale does not know the region
+            group = zopen(path)
+            N = ndims(frames[1].ownership)
+            @test size(group["ownership"]) == (size(frames[1].ownership)..., 3)
+            @test haskey(group.attrs, "ome") == (N in (2, 3))
+            N in (2, 3) || continue
+            level = only(only(group.attrs["ome"]["multiscales"])["datasets"])
+            @test only(level["coordinateTransformations"])["scale"] == ones(N + 1)
+        end
+        # `chunks` has one entry per axis that remains
+        path = joinpath(dir, "chunks.zarr")
+        cb = FrameWritingCallback(
+            ZarrFrames(path; chunks = (8, 8)); saveat = 10, region = (:, 8, :)
+        )
+        solve(prob, SequentialCPM(); save_everystep = false, callback = cb)
+        @test same_frame(PottsFrames(path)[3], cut(sol.u[3], (:, 8, :)))
+        cb = FrameWritingCallback(
+            ZarrFrames(joinpath(dir, "bad.zarr"); chunks = (8, 8, 8)); region = (:, 8, :)
+        )
+        @test_throws "`chunks`" init(prob, SequentialCPM(); callback = cb)
+    end
+end
+
 @testitem "zarr frames: element types, empty arrays and special values" setup = [
     CP_zarr,
 ] tags = [:corepotts] begin

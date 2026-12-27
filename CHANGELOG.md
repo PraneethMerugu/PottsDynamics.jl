@@ -103,6 +103,8 @@ least one minor release. Names marked experimental are exempt.
   (#381).
 - `ZarrFrames`, from CorePotts: `FrameWritingCallback` writes the frames of a run as a compressed
   Zarr group that Python and OME-Zarr readers can open (experimental) (#382).
+- The keyword `region` of `FrameWritingCallback`, from CorePotts: a frame holds only some of the
+  sites, for example `region = (:, :, 256)` (#384).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed

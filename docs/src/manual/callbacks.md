@@ -78,6 +78,24 @@ other callbacks change it. A `FrameFile` holds one run. A second run with the sa
 is refused, and so is a second `FrameFile` at a path that is being written. In an
 ensemble, make the callback in `prob_func`, with a path for each trajectory.
 
+To write only some of the sites, give `region`: one index, range or `:` per lattice axis.
+Only these sites are copied from the device and written:
+
+```julia
+FrameWritingCallback(FrameFile("plane"); saveat = 10, region = (:, :, 256))
+FrameWritingCallback(FrameFile("coarse"); saveat = 100, region = (1:4:512, 1:4:512, 1:4:512))
+```
+
+`region` cuts `ownership`, the site arrays and their history. Cell arrays are written whole.
+Such a frame is an excerpt and cannot restart a run. A step larger than 1 can skip thin
+cells, so do not measure volumes or contacts on it. Read these frames without `prob`: the
+plots refuse frames whose size is not that of the problem's lattice.
+
+The frames do not record their `region`. Record it yourself (the number of the plane, or the
+first site and the step of each axis), above all if you open the frames in an external
+viewer: it takes the sites of a frame for neighbors. This holds for `ZarrFrames` (below) too:
+the scale in its metadata stays 1, and the axes that remain are named `x`, `y` and `z` in order.
+
 `FrameFile` writes a directory of segment files and closes a segment every `checkpoint`
 frames (default 10). If the process is killed (out of memory, a GPU reset, `SIGKILL`), the
 closed segments stay readable. The run then loses at most `checkpoint` + 2 frames: the
