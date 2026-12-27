@@ -99,7 +99,11 @@ end
     # rows and columns of several types: a common type
     m = written([[(; a = 1), (; a = missing)], [(; a = 2)]])
     @test m.trajectory == [1, 1, 2] && isequal(m.a, [1, missing, 2])
-    @test written([(; a = [1]), (; a = [2.5])]).a == [1.0, 2.5]
+    # mixed rows within one trajectory
+    m = written([[(; a = 1), (; a = 2.5)]])
+    @test m.a == [1.0, 2.5] && m.a isa Vector{Float64}
+    m = written([(; a = [1]), (; a = [2.5])])
+    @test m.a == [1.0, 2.5] && m.a isa Vector{Float64}
     # ranges and views are columns too
     @test written([(; a = 1:2, b = view([1, 2, 3], 2:3))]) ==
         (; trajectory = [1, 1], a = [1, 2], b = [2, 3])
@@ -153,6 +157,21 @@ end
         @test_throws "disk full" run(table_reduction(failing, dir; ext = "jld2"))
         @test parts(joinpath(dir, "cols")) == ["part-000000001.jld2"]
         @test parts(joinpath(dir, "rows")) == ["part-000000001.jld2"]
+    end
+    mktempdir() do dir
+        # a writer that makes a directory and fails: its own error, and nothing left
+        function failing_dir(path, table)
+            write(joinpath(mkpath(path), "chunk"), "x")
+            return error("disk full")
+        end
+        @test_throws "disk full" run(table_reduction(failing_dir, dir; ext = "zarr"))
+        @test isempty(readdir(joinpath(dir, "cols")))
+    end
+    mktempdir() do dir
+        # a relative directory is the one at the construction
+        red = cd(() -> table_reduction(save_object, "out"; ext = "jld2"), dir)
+        run(red)
+        @test parts(joinpath(dir, "out")) == ["cols", "rows"]
     end
     mktempdir() do dir
         # the writer sees a hidden file with the final extension

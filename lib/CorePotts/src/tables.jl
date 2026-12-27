@@ -15,7 +15,8 @@ to disk, one file per table and batch of `batch_size` trajectories.
 The `output_func` of the ensemble returns a `NamedTuple` of tables. A table is a
 `NamedTuple` of vectors of equal length, such as `sol.observables` of a batch with
 `observe`, or a vector of `NamedTuple`s, one per row, such as [`division_log`](@ref)`(sol)`.
-Every trajectory returns the same table names, and its tables have the same columns.
+The trajectories of a batch return the same table names, and their tables of one name have
+the same columns. This is checked within each batch, not from one batch to the next.
 
 After each batch, the tables of one name are joined in the order of the trajectories, with a
 first column `trajectory`, the number of the trajectory in the ensemble (`ctx.sim_id`). The
@@ -27,17 +28,22 @@ The files are `dir/<table>/part-<n>.<ext>`, where `n` is the first trajectory of
 padded with zeros to 9 digits, so that the order of the names is the order of the
 trajectories. `write` gets the path of a hidden file, `.part-<n>.<ext>`, which gets its final
 name when `write` returns. A killed process therefore keeps every finished file. If `write`
-throws, the hidden file is removed and the ensemble stops with that error.
+throws, the hidden file is removed and the ensemble stops with that error. The tables of the
+batch that were written before it stay on disk: a batch is complete only when every table
+has its part.
 
 !!! warning "Set `batch_size`"
     The files are written after each batch, and SciMLBase's default is one batch of all the
-    trajectories. Pass `batch_size` to `solve`: the outputs of one batch are then all that
-    the host holds, for any number of trajectories. A batch of more than
-    $(LARGE_TABLE_BATCH) trajectories gives one warning.
+    trajectories. Pass `batch_size` to `solve`: host memory then does not grow with the
+    number of trajectories. At its peak, the host holds the outputs of one batch and a
+    joined copy of one table, or two copies of a table of rows: about two or three times the
+    batch when one table holds most of it. A round of [`EnsembleBatched`](@ref) also holds its solutions until it ends. A batch of
+    more than $(LARGE_TABLE_BATCH) trajectories gives one warning.
 
 The solution of the ensemble holds no outputs (`sol.u` is empty). A `dir` that already holds
-part files is refused, here and at the first batch of each `solve`: give each run its own
-directory.
+part files is refused, here and in each `solve`: give each run its own directory and its own
+`table_reduction`. A second `solve` with the same one fails only after its first batch ran,
+which is the whole run at the default `batch_size`.
 
 # Arguments
 - `write`: a function `write(path, table)`, such as `Arrow.write` or `CSV.write`.
@@ -69,18 +75,19 @@ See also [`EnsembleBatched`](@ref), [`division_log`](@ref),
     experimental name.
 """
 function table_reduction(write::F, dir::AbstractString; ext::AbstractString) where {F}
-    _refuse_parts(dir)
+    root = abspath(dir)     # a later `cd` does not move the tables
+    _refuse_parts(root)
     warned = Ref(false)
     return function (u, data, I)
-        first(I) == 1 && _refuse_parts(dir)
+        first(I) == 1 && _refuse_parts(root)
         if length(I) > LARGE_TABLE_BATCH && !warned[]
             warned[] = true
             @warn "table_reduction: one batch held the outputs of $(length(I)) \
-                trajectories in memory. SciMLBase's default `batch_size` is \
-                `trajectories`: pass a smaller `batch_size` to `solve` to write the \
-                tables while the ensemble runs"
+                trajectories in memory. If you did not set `batch_size`, pass it to \
+                `solve` to write the tables while the ensemble runs: SciMLBase's default \
+                is one batch of all the trajectories"
         end
-        _write_tables(write, dir, ext, data, I)
+        _write_tables(write, root, ext, data, I)
         return u, false
     end
 end
@@ -115,7 +122,7 @@ function _write_tables(write::F, dir, ext, data, I) where {F}
             write(tmp, table)
             mv(tmp, joinpath(sub, file))
         finally
-            rm(tmp; force = true)
+            rm(tmp; force = true, recursive = true)
         end
     end
     return nothing
@@ -154,10 +161,11 @@ function _columns(name, rows::AbstractVector)
     end
     return NamedTuple{cols}(map(c -> _column(rows, Val(c)), cols))
 end
-# (an empty column keeps the type of its field)
+# (an empty column keeps the type of its field, and mixed rows get a common type)
 function _column(rows::AbstractVector{T}, ::Val{c}) where {T, c}
-    isconcretetype(T) || return [getfield(r, c) for r in rows]
-    return fieldtype(T, c)[getfield(r, c) for r in rows]
+    S = isconcretetype(T) ? fieldtype(T, c) :
+        mapreduce(r -> typeof(getfield(r, c)), promote_type, rows)
+    return S[getfield(r, c) for r in rows]
 end
 
 _nrows(t::NamedTuple) = isempty(t) ? 0 : length(first(t))
@@ -183,8 +191,4 @@ function _join_tables(name, tables, I)
     trajectory = reduce(vcat, map(fill, I, ns))
     return merge((; trajectory), NamedTuple{cols}(map(c -> _stack(parts, c), cols)))
 end
-# (`reduce(vcat, …)` over columns of several types would copy the result once per table)
-function _stack(parts, c)
-    T = mapreduce(t -> eltype(t[c]), promote_type, parts)
-    return foldl((out, t) -> append!(out, t[c]), parts; init = T[])
-end
+_stack(parts, c) = reduce(vcat, [t[c] for t in parts])

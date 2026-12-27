@@ -132,13 +132,14 @@ solve(ens, SequentialCPM(); trajectories = 10_000, batch_size = 500, saveat = 10
 
 This writes `campaign/sorting/part-000000001.arrow`, `part-000000501.arrow` and so on: one file per
 table and batch, named by the first trajectory of the batch. Each file has the columns of the table and
-a column `trajectory`. If the process is killed, the finished files stay. A directory that
-already holds parts is refused, so give each run a new one.
+a column `trajectory`. If the process is killed or a write fails, the finished files stay. With
+several tables, a batch is complete only when every table has its part. A directory that already holds
+parts is refused, so give each run a new one, with a new `table_reduction`.
 
 !!! warning "Set `batch_size`"
     By default an ensemble is one batch of all its trajectories, and the files are then written only at
-    the end. With `batch_size = 500`, the host holds the outputs of 500 trajectories at a time, however
-    many you run. All trajectories of a batch end before the next batch starts, so a very small
+    the end. With `batch_size = 500`, the host holds the outputs of 500 trajectories and one or two
+    copies of one table while it writes, however many trajectories you run. All trajectories of a batch end before the next batch starts, so a very small
     `batch_size` leaves threads, or the GPU, idle.
 
 ## See also
