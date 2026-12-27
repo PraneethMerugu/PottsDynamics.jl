@@ -217,6 +217,38 @@ end
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))
 end
 
+@testitem "total_energy: a Float32 problem loses no terms" setup = [AnalysisSetup] tags = [
+    :potts,
+] begin
+    using PottsDynamics
+    @potts_model ManySmallTerms begin
+        @kinds medium A
+        @parameters begin
+            J = 1.0
+            μ = 1.0
+        end
+        @variables h(cell) = 1.0
+        @lattice Lattice((32, 32); neighborhood = VonNeumann(1))
+        @energy begin
+            cells => h
+            contacts => J
+            sites => μ
+        end
+        @sweep Metropolis(; temperature = 1.0)
+    end
+    σ = zeros(Int, 32, 32)
+    σ[3:10, 3:10] .= 1
+    σ[17:24, 17:24] .= 2
+    # one term of 2^25, where the spacing of Float32 is 4, then only terms of at most 1:
+    # cell 2, the 4 · 8 bonds around each cell and the 32² sites
+    H = 2^25 + 1 + 2 * 32 + 32^2
+    op = [ownership => σ, kind => [:A, :A], :h => [2.0^25, 1.0]]
+    for T in (Float32, Float64)
+        prob = PottsProblem(ManySmallTerms(; name = :m), op, (0, 1); T)
+        @test total_energy(prob) === T(H)
+    end
+end
+
 @testitem "boundary_lengths against the all-pairs oracle" setup = [AnalysisSetup] tags = [
     :potts, :analysis,
 ] begin

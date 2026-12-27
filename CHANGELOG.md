@@ -121,6 +121,11 @@ least one minor release. Names marked experimental are exempt.
 - A fold that picks or counts sites (`argmax`, `only`, `count`) no longer wraps on a lattice of
   2³¹ sites or more. A checkpoint of a model with such a fold, saved before this change, does
   not load (#378).
+- `total_energy` of a `Float32` problem is correct on large lattices. Its terms were summed in
+  `Float32`, so the sum stopped growing: on a 3D Graner–Glazier tissue it was about 8 % low at
+  128³ and 79 % low at 256³. They are now summed in `Float64`, and the result is still a
+  `Float32`. Trajectories do not change. The fingerprint of every `Float32` problem changes, so
+  a `Float32` checkpoint saved before this change does not load (#383).
 
 ### Known issues
 

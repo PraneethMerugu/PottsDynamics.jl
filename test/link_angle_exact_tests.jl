@@ -308,12 +308,12 @@ end
         @test r.finite && r.worst < 1.0e-8
         @test count(p -> p.old == 3, props) > 0         # copies that kill cell 3
     end
-    # Float32: the generated total energy sums its nonnegative terms one after another, so
-    # its rounding error is at most (n − 1) eps |H| for n terms (recursive summation,
-    # Higham, Accuracy and Stability, §4.2), and each term is rounded to a few eps of
-    # itself (allow 20 eps). ΔH sums fewer, smaller terms. So |ΔH − (H(a) − H(u))| ≤
-    # (n + 20) eps (H(u) + H(a)), with n the cells, links and triples. A missing
-    # descriptor change (k Δε d ≈ 0.05) is far larger.
+    # Float32: each term of the generated total energy is rounded to a few eps of itself
+    # (allow 20 eps). The terms are summed in Float64 and the sum is rounded once, which is
+    # within the (n − 1) eps |H| of a Float32 sum of n nonnegative terms (recursive
+    # summation, Higham, Accuracy and Stability, §4.2). ΔH sums fewer, smaller terms. So
+    # |ΔH − (H(a) − H(u))| ≤ (n + 20) eps (H(u) + H(a)), with n the cells, links and
+    # triples. A missing descriptor change (k Δε d ≈ 0.05) is far larger.
     @testset "Float32" begin
         prob = problem(
             quote
