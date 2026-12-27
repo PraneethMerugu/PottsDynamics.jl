@@ -36,5 +36,6 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - An implicit solver on 2³¹ − 1 sites or more is an `ArgumentError`. Batched Cartesian fields use
   64-bit site indices where the lattice needs them, and every field kernel does from 2³¹ − 255
   values (sites × components) (#378).
+- `Exec.compile_all!` compiles on the GPU that the caller selected, not on the default one (#379).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/LatticeFields-v0.1.0

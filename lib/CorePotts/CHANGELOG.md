@@ -43,6 +43,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
+- The keyword `devices` of `solve` for an `EnsembleProblem`, which splits the trajectories over
+  several GPUs, for example `devices = 1:4` (experimental). It is tested with mock devices and
+  one AMD GPU, not yet on two or more physical GPUs (#379).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
@@ -63,6 +66,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - On CUDA, the kernels of one checkerboard phase read their launch arguments in place and no
   longer copy them to the stack of each work item. The effect on the time is not measured.
   Results do not change.
+- `EnsembleThreads()` on a GPU runs at most 16 trajectories at once, and fewer on a large
+  lattice. On an AMD Radeon 8060S, more at once took longer per trajectory (#379).
 
 ### Fixed
 
@@ -73,5 +78,7 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `init` refuses a site update, or another phase with one work item per site, above 2³² − 1024
   sites on an AMD GPU. A cell or cluster of more than 2³¹ − 1 sites in the initial state is an
   `ArgumentError` (#378).
+- On a machine with several GPUs, `EnsembleThreads()`, the compile tasks of fields and the frame
+  writer use the GPU that the caller selected, not the default one (#379).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

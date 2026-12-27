@@ -91,6 +91,8 @@ least one minor release. Names marked experimental are exempt.
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
   device and stop each trajectory by its own rule (experimental) (#330, #350).
+- The keyword `devices` of `solve`, from CorePotts: an ensemble runs on several GPUs
+  (experimental, not yet tested on two or more physical GPUs) (#379).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed

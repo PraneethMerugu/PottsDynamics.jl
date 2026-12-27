@@ -7452,6 +7452,8 @@ Amended by D-411 (2026-12-24 in PR #356): the root package is registered as `Pot
 
 Amended by D-412 (2026-12-24): `EnsembleBatched` (D-408) is a freeze exception.
 
+Amended by D-418 (2026-12-27): the `solve` keyword `devices` is a freeze exception.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -7758,6 +7760,8 @@ Amended by D-410 (2026-12-24 in PR #352): the experimental MakiePotts render-fra
 
 Amended by PR #362 (`5b0135c64`, 2026-12-25): `tools/pc/gate.sh` is removed. `tools/pc/kaimon-julia.sh` and `ci.yml` export `GPU_MAX_HW_QUEUES=8`; a direct ROCm run sets it by hand (`tools/kaimon.md`).
 
+Amended by D-418 (2026-12-27): `EnsembleThreads()` on a device has a limit of 16 trajectories and 2^17 blocks at once, and CorePotts runs it with its own tasks. The queue settings and the CPU rule are unchanged.
+
 ## D-408 A device ensemble of a fused `CheckerboardCPM` MCS runs as one batch: R trajectories in one launch of R workgroups, their per-run arrays in one arena (`EnsembleBatched`) (2026-12-23; maintainer-approved in PR #330, from the probe reports `REPORT.md` and `REPLICA_SLICE.md` of `/tmp/ensemble-probe`; amends D-273 ("not done: batched replicas") and D-407 (the default device ensemble, and "CorePotts adds no ensemble code"); extends D-406 (the fused kernel runs R workgroups); follows D-370 and D-046)
 
 Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exception to the D-393 freeze.
@@ -7881,6 +7885,8 @@ Amended by D-414: `lock_rename.sh` is removed, because CI keeps no lock. In an o
 
 Amended by D-416 (2026-12-26): #350 is part of v0.5.0, and the freeze exception covers it.
 
+Amended by D-418 (2026-12-27): the freeze exceptions include the experimental `solve` keyword `devices`.
+
 ## D-413 No Hub automation: CPU schedules run on GitHub-hosted runners, and the nightly A/B is a workflow on `rocm-pc` (2026-12-24; retires the Hub part of D-374 and the `stats:review` workflow of D-371; amends D-382 (Hub flow), D-390 (the nightly batch) and AUTONOMY §7)
 
 - **Status.** Active (maintainer-approved 2026-12-24 in PR #361).
@@ -7974,3 +7980,21 @@ Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its r
   - The growth of a cell past 2³¹ − 1 sites during a run is not checked.
   - A site index stored in a variable takes the type of the variable: `Float32` is exact only to 2²⁴.
   - Surface and contact counts of a cell stay `Int32`.
+
+## D-418 A limit of solo runs at once per device, and the experimental `solve` keyword `devices` (2026-12-27; maintainer approval of 2026-12-27; #379; amends D-393, D-407 and D-412)
+
+- **Status.** Active (maintainer-approved 2026-12-27).
+- **Freeze exception (amends D-393 and D-412).** The keyword `devices` of `solve(::EnsembleProblem, …)` is an exception to the feature freeze of v0.5.0. It is experimental (D-397), so it can change without a deprecation shim.
+- **Limit of `EnsembleThreads()` on a device (amends D-407, which had no limit and used SciMLBase's batch on every backend).** At most `clamp(2^17 ÷ blocks, 1, 16)` trajectories run at once, and at most as many as Julia has threads. `blocks` is the block count of the run. The limit of blocks is `BATCH_PHASE_ITEMS_MAX` (D-416).
+  - Large lattices: on a Radeon 8060S, 16 runs at once took 1.4 times (1024²) and 1.8 times (128³) as long per trajectory as 4 runs. D-407 measured small lattices only.
+  - Small lattices: D-407 rejected a limit of 8, which lost 6 to 19 % on 5 of 6 rows with 4 hardware queues. The limit of 16 keeps the 16 tasks of that measurement. With enough hardware queues, about 7 kernels ran at once with 16 and with 32 tasks. The throughput of 16 against 32 tasks was not compared for this decision.
+  - There is no public override in v0.5.0. On the CPU, `EnsembleThreads()` is still SciMLBase's method, without a limit.
+  - The rest of D-407 stands: `GPU_MAX_HW_QUEUES=8`, and `SequentialCPM` for CPU ensembles.
+- **Several GPUs.** `devices` is a collection of device ids from 1. Each device runs a contiguous part of the trajectories with `EnsembleThreads()` or `EnsembleBatched()`, and an equal share of the Julia threads. The default ensemble counts the trajectories per device.
+  - Unchanged: `sim_id`, the seeds, the order of the results and the caller's device.
+  - `prob_func`, `output_func` and `rng_func` must be thread-safe with more than one device, also with `EnsembleBatched()`. The arrays of the problem must be host arrays.
+  - A failure stops the other devices, also when a device cannot be chosen. It is thrown when all tasks ended: an `ArgumentError` as it is, any other as a `TaskFailedException`.
+- **Device of a new task.** The solo runs, the batches, the field compile tasks, `compile_all!` and the frame writer run on the caller's device. The last three use `KernelAbstractions.@spawn`. A plain task starts on the default device.
+- **Tested.** On the CPU, with mock backends of two devices. On one AMD GPU (Radeon 8060S), `devices = [1]` and two shards on device 1 equal the solo runs bit for bit, for a model that is repeatable on a device.
+- **Rejected.** `EnsembleBatched(; devices)` leaves out the models that do not batch. An `EnsembleMultiGPU` type is a second way to choose an ensemble.
+- **Pending.** A run on two or more physical GPUs. The limit on CUDA, which has no measurement between 1 and 12 runs at once.
