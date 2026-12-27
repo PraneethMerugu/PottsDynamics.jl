@@ -110,10 +110,11 @@ Return the MCS of the frames in `source`, in the order they were written.
 
 This is part of the reader interface of [`PottsFrames`](@ref). The generic method throws
 an `ArgumentError` that names the missing method. For a [`FrameFile`](@ref), the method
-comes from the JLD2 extension (`using JLD2`).
+comes from the JLD2 extension (`using JLD2`), and for a [`ZarrFrames`](@ref) from the Zarr
+extension (`using ZarrCore, ZarrZstd`).
 
 # Arguments
-- `source`: a [`FrameFile`](@ref) or another frame source.
+- `source`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref) or another frame source.
 
 # Returns
 - `Vector{Int}`: the MCS of every frame.
@@ -131,10 +132,11 @@ Read the `i`-th frame of `source` as a host state.
 
 This is part of the reader interface of [`PottsFrames`](@ref). The generic method throws
 an `ArgumentError` that names the missing method. For a [`FrameFile`](@ref), the method
-comes from the JLD2 extension (`using JLD2`).
+comes from the JLD2 extension (`using JLD2`), and for a [`ZarrFrames`](@ref) from the Zarr
+extension (`using ZarrCore, ZarrZstd`).
 
 # Arguments
-- `source`: a [`FrameFile`](@ref) or another frame source.
+- `source`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref) or another frame source.
 - `i`: the frame number, in `1:length(frame_times(source))`.
 
 # Returns
@@ -147,6 +149,55 @@ function read_frame(source, i)
 end
 
 Base.close(::AbstractFrameWriter) = nothing
+
+# ---------------------------------------------------------------------------------------
+# The paths of the built-in writers, `FrameFile` and `ZarrFrames` (both have `path` and
+# `state`: 0 new, 1 writing, 2 written)
+
+# the directory of `path`, absolute (a later `cd` does not move it), without a last slash
+_frame_dir(path) = dirname(joinpath(abspath(path), ""))
+
+# the open writers of this process and the real paths they write; other processes are not
+# checked
+const _OPEN_FRAMES = IdDict{AbstractFrameWriter, String}()
+const _OPEN_FRAMES_LOCK = ReentrantLock()
+
+# Claim `w` and its directory (created here) for one run, or throw. `_release_frames!` gives
+# the directory back.
+function _claim_frames!(w)
+    name = nameof(typeof(w))
+    ispath(w.path) && !isdir(w.path) && throw(
+        ArgumentError("$name writes a directory, and $(repr(w.path)) is a file")
+    )
+    (@atomicreplace w.state 0 => 1).success || throw(
+        ArgumentError(
+            "$w holds a run already (or is writing one); give each run (each `solve`, \
+                `reinit!` or trajectory) its own $name"
+        )
+    )
+    try
+        mkpath(w.path)
+        dir = realpath(w.path)
+        @lock _OPEN_FRAMES_LOCK begin
+            dir in values(_OPEN_FRAMES) && throw(
+                ArgumentError(
+                    "another frame writer writes $(repr(w.path)); give each run its \
+                        own path"
+                )
+            )
+            _OPEN_FRAMES[w] = dir
+        end
+    catch
+        @atomic w.state = 0
+        rethrow()
+    end
+    return nothing
+end
+function _release_frames!(w, state)
+    @lock _OPEN_FRAMES_LOCK delete!(_OPEN_FRAMES, w)
+    @atomic w.state = state
+    return nothing
+end
 
 """
     FrameFile(path; checkpoint = 10)
@@ -166,15 +217,16 @@ normal finish, an error or an interrupt, every segment is closed.
 
 A `FrameFile` holds one run. A second start (another `solve` with the same callback,
 `reinit!`, another trajectory of an ensemble) is refused: give each run its own
-`FrameFile`. In one Julia process, a second `FrameFile` at a path that another `FrameFile`
-writes is also refused; give each trajectory its own path. A new `FrameFile` at the path of
-an earlier, finished run replaces that run's segments.
+`FrameFile`. In one Julia process, a second `FrameFile` or [`ZarrFrames`](@ref) at a path
+that is being written is also refused; give each trajectory its own path. A new `FrameFile`
+at the path of an earlier, finished run replaces that run's segments.
 
 To share frames with other programs or to read parts of a frame, write
 [`ZarrFrames`](@ref).
 
 # Arguments
-- `path::AbstractString`: the directory of the segments.
+- `path::AbstractString`: the directory of the segments. A relative path is resolved here,
+  against the current directory.
 
 # Keywords
 - `checkpoint::Integer = 10`: the number of frames per segment, at least 1.
@@ -183,8 +235,8 @@ To share frames with other programs or to read parts of a frame, write
 ```jldoctest
 julia> using CorePotts
 
-julia> FrameFile("run1"; checkpoint = 50)
-FrameFile("run1"; checkpoint = 50)
+julia> FrameFile("/data/run1"; checkpoint = 50)
+FrameFile("/data/run1"; checkpoint = 50)
 ```
 
 See also [`FrameWritingCallback`](@ref), [`PottsFrames`](@ref), [`ZarrFrames`](@ref).
@@ -202,7 +254,7 @@ function FrameFile(path::AbstractString; checkpoint::Integer = 10)
     checkpoint >= 1 || throw(
         ArgumentError("FrameFile: `checkpoint` = $checkpoint; give at least 1 frame")
     )
-    return FrameFile(String(path), Int(checkpoint), 0, nothing, 0, 0, nothing)
+    return FrameFile(_frame_dir(path), Int(checkpoint), 0, nothing, 0, 0, nothing)
 end
 
 function Base.show(io::IO, w::FrameFile)
@@ -221,9 +273,10 @@ read one. `PottsFrames(path)` reads the group as one run.
 The group is Zarr v3. The array `ownership` has the axes `(x, y[, z], t)` in Julia and
 `(t[, z], y, x)` on disk. The other arrays of the state are in the groups `cell`, `site`,
 `model` and `history`, also with the time as the last axis, and `mcs` holds the MCS of each
-frame. The group has the metadata of an OME-Zarr 0.5 label image, so image viewers can open
-it. That image has no units, its time axis counts frames, and a hexagonal lattice appears as
-its index grid.
+frame. The group has the metadata of an OME-Zarr 0.5 label image, for image viewers
+(napari's OME-Zarr reader loads it as a labels layer that is hidden at first). That image
+has no units, its time axis counts frames, and a hexagonal lattice appears as its index
+grid.
 
 Any part of a frame can be read without the rest: `zopen(path)["ownership"][:, :, 64, 3]` is
 the slice `z = 64` of frame 3. Take the number of frames from `mcs` or `PottsFrames`, not
@@ -232,32 +285,38 @@ from the size of another array, when the run was killed or still writes.
 Each frame is committed when its MCS is added to `mcs`, after all its arrays. If the process
 is killed, every committed frame stays readable, and the run loses at most the 2 frames in
 the host buffers (one of them can be partly written). A crash of the operating system can
-also lose data that it had not yet written to the disk.
+also lose data that it had not yet written to the disk. Zarr reads a missing chunk as zeros,
+without an error: after such a crash, or in an incomplete copy of the group, a part of a
+frame can read as medium.
 
 The chunks of a large frame are compressed on all threads of Julia (`julia -t 4`). A state
 array whose elements are not real numbers or `Bool`s is refused; leave it out with
 `save_idxs`, or use a [`FrameFile`](@ref).
 
-As for a `FrameFile`, a `ZarrFrames` holds one run, and two of them cannot write one path at
-the same time. A new `ZarrFrames` at the path of an earlier, finished run replaces that run;
-a directory that holds anything else is refused.
+As for a `FrameFile`, a `ZarrFrames` holds one run. In one Julia process, a second
+`ZarrFrames` or `FrameFile` at a path that is being written is refused. Other processes are
+not checked: two processes or cluster jobs that write one path at the same time destroy each
+other's frames, so give each job its own path. A new `ZarrFrames` at the path of an earlier,
+finished run replaces that run; a directory that holds other files is refused.
 
 # Arguments
-- `path::AbstractString`: the directory of the group, for example `"run.zarr"`.
+- `path::AbstractString`: the directory of the group, for example `"run.zarr"`. A relative
+  path is resolved here, against the current directory.
 
 # Keywords
 - `chunks = nothing`: the sites per lattice axis of a chunk, a tuple such as `(256, 256)`.
   Each chunk is a file of one frame. The default is the whole lattice, up to 1024 sites per
-  axis in 2D and 128 in 3D.
-- `compressor = nothing`: a ZarrCore compressor. The default is
+  axis in 2D and 128 in 3D. A history ring of a site array has the same chunks, one for each
+  slot of the ring.
+- `compressor = nothing`: a ZarrCore compressor that Zarr v3 supports. The default is
   `ZarrZstd.ZstdCompressor(; level = 1)`.
 
 # Examples
 ```jldoctest
 julia> using CorePotts
 
-julia> ZarrFrames("run1.zarr")
-ZarrFrames("run1.zarr")
+julia> ZarrFrames("/data/run1.zarr"; chunks = (256, 256))
+ZarrFrames("/data/run1.zarr"; chunks = (256, 256))
 ```
 
 See also [`FrameWritingCallback`](@ref), [`PottsFrames`](@ref), [`FrameFile`](@ref).
@@ -285,14 +344,19 @@ function ZarrFrames(path::AbstractString; chunks = nothing, compressor = nothing
         )
     )
     return ZarrFrames(
-        String(path), chunks === nothing ? nothing : Int.(chunks), compressor, 0, nothing,
+        _frame_dir(path), chunks === nothing ? nothing : Int.(chunks), compressor, 0, nothing,
         nothing
     )
 end
 
 function Base.show(io::IO, w::ZarrFrames)
     print(io, "ZarrFrames(", repr(w.path))
-    w.chunks === nothing || print(io, "; chunks = ", w.chunks)
+    sep = "; "
+    for (name, x) in (("chunks", w.chunks), ("compressor", w.compressor))
+        x === nothing && continue
+        print(io, sep, name, " = ", x)
+        sep = ", "
+    end
     return print(io, ")")
 end
 

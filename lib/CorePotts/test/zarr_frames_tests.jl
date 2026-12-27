@@ -1,12 +1,14 @@
 # Frames in a Zarr group (`ZarrFrames`): the frames read back equal the in-memory saves in
-# 2D and 3D, a frame of many chunks is written from several tasks, a slice is read without the
-# rest, an uncommitted frame is never read, and the group's metadata are those of an
+# 2D and 3D, a frame of many chunks is written from several tasks, a slice is read without
+# the rest, an uncommitted frame is never read, and the group's metadata are those of an
 # OME-Zarr 0.5 label image. Each property has a negative control.
 
 @testsetup module CP_zarr
 using Test, CorePotts, Random, ZarrCore, ZarrZstd
 using SciMLBase: SciMLBase, ReturnCode
 include("shared/gg_model.jl")
+include("shared/geometry.jl")
+include("shared/lifecycle.jl")
 
 function zarr_problem(dims; side = 6, tf = 20, seed = 3)
     σ, kinds = blocks(dims, side)
@@ -39,6 +41,17 @@ function write_frames(w, frames)
     close(w)
     return w
 end
+
+# wait until the writer task of a running callback has written every frame sent to it and
+# waits for the next one
+function drain(cb)
+    s = cb.affect!.session
+    idle() = Base.n_avail(s.free) == 2 && !isempty(s.work.cond_take.waitq)
+    return timedwait(idle, 60; pollint = 0.01) === :ok || error("the writer is not idle")
+end
+
+# a compressor that Zarr v3 has no codec for
+struct OldCompressor <: ZarrCore.Compressor end
 
 include("shared/export_all.jl")
 end
@@ -100,7 +113,9 @@ end
         x[1:5] .= (NaN, -0.0, Inf, 5.0e-324, reinterpret(Float64, 0x7ff8000000000123))
         st = initial_state(
             σ, [1];
-            site = (; x, z = zeros(Float32, 12, 10), b = Array(σ .== 1), coarse = rand(3, 2)),
+            site = (;
+                x, z = zeros(Float32, 12, 10), b = Array(σ .== 1), coarse = rand(3, 2),
+            ),
             cell = (; none = zeros(Int32, 0, 1), u = UInt32[7], h = Float16[1.5]),
             model = (; n = [3]), history = (; ring = rand(Float32, 2, 1, 4)),
             shapes = (; coarse = (3, 2))
@@ -161,6 +176,17 @@ end
         small = ZarrFrames(joinpath(dir, "small.zarr"))
         write_frames(small, [0 => plain_state((130, 20, 20))])
         @test zopen(small.path)["ownership"].metadata.chunks == (128, 20, 20, 1)
+        # a history ring of a site array has the lattice's chunks, one for each slot; a ring
+        # of a cell array is one chunk
+        u = plain_state((130, 20, 20))
+        ring = cat(u.site.c, 2 .* u.site.c; dims = 4)
+        u = CPMState(u.ownership, u.cell; history = (; ring, cells = rand(3, 5)))
+        w = write_frames(ZarrFrames(joinpath(dir, "ring.zarr")), [0 => u])
+        history = zopen(w.path)["history"]
+        @test history["ring"].metadata.chunks == (128, 20, 20, 1, 1)
+        @test ZarrCore.dimension_names(history["ring"]) == ("x", "y", "z", "slot", "t")
+        @test history["cells"].metadata.chunks == (3, 5, 1)
+        @test same_frame(PottsFrames(w)[1], u)
         # negative controls: a chunk shape of another dimension, and bad chunk shapes
         w = ZarrFrames(joinpath(dir, "c.zarr"); chunks = (8, 8))
         @test_throws ArgumentError open_frames!(w, plain_state(dims))
@@ -214,22 +240,22 @@ end
     end
 end
 
-@testitem "zarr frames: a killed process keeps its committed frames" setup = [
+@testitem "zarr frames: a copy of a running solve's group has its frames" setup = [
     CP_zarr,
 ] tags = [:corepotts] begin
-    # byte copies of the group of a running solve, as in the FrameFile test
+    # a simulated kill: a copy of the open group at MCS 7, when the writer task is idle (the
+    # item above copies partly written frames). No process is killed.
     prob = zarr_problem((40, 40); tf = 12)
     mktempdir() do dir
         path, late = joinpath(dir, "run.zarr"), joinpath(dir, "late.zarr")
+        cb = FrameWritingCallback(ZarrFrames(path))
         snapshot = DiscreteCallback(
-            (u, t, i) -> t == 7, i -> (sleep(0.5); cp(path, late));
+            (u, t, i) -> t == 7, i -> (drain(cb); cp(path, late));
             save_positions = (false, false)
         )
-        cb = FrameWritingCallback(ZarrFrames(path))
         sol = solve(prob, SequentialCPM(); callback = CallbackSet(cb, snapshot))
         frames = PottsFrames(late)
-        @test 6 <= length(frames) <= 8      # frames 0–7, at most 2 in the buffers
-        @test frames.t == 0:(length(frames) - 1)
+        @test frames.t == 0:7
         @test all(same_frame(frames[i], sol[i]) for i in eachindex(frames))
         @test same_run(PottsFrames(path), sol)
     end
@@ -252,6 +278,24 @@ end
         @test_throws ArgumentError open_frames!(w, st)          # holds a run
         # a FrameFile there would be hidden by the Zarr group
         @test_throws ArgumentError open_frames!(FrameFile(path), st)
+        # a FrameFile and a ZarrFrames cannot open one new directory, also by another name
+        # of it (relative, a slash at the end, a link)
+        new = joinpath(dir, "new")
+        for (a, b) in ((FrameFile, ZarrFrames), (ZarrFrames, FrameFile))
+            w = a(new)
+            open_frames!(w, st)
+            symlink(new, joinpath(dir, "link"))
+            for name in (new, new * "/", relpath(new), joinpath(dir, "link"))
+                @test_throws ArgumentError open_frames!(b(name), st)
+            end
+            close(w)
+            rm(joinpath(dir, "link"))
+            rm(new; recursive = true)
+        end
+        # a relative path is that of the construction, whatever `cd` follows
+        w = cd(() -> ZarrFrames("rel.zarr"), dir)
+        write_frames(w, [1 => st])
+        @test PottsFrames(joinpath(dir, "rel.zarr")).t == [1]
         # another file in the group, another Zarr group, a plain directory and a file:
         # refused and unchanged
         write(joinpath(path, "notes.txt"), "mine")
@@ -270,15 +314,82 @@ end
         rm(joinpath(path, "notes.txt"))
         write_frames(ZarrFrames(path), [5 => st])
         @test PottsFrames(path).t == [5]
+        # files of the user's inside the group of a part or an array: refused, and the run
+        # and the files are unchanged
+        for inner in (("cell", "mine"), ("site", "mine"), ("cell", "kind", "notes.txt"))
+            mine = joinpath(path, inner...)
+            if last(inner) == "mine"        # an array that the user added
+                z = zcreate(
+                    Int32, ZarrCore.DirectoryStore(path), 2; path = join(inner, '/'),
+                    zarr_format = 3, compressor = ZarrCore.NoCompressor()
+                )
+                z[:] = Int32[4, 5]
+            else
+                write(mine, "mine")
+            end
+            err = @test_throws ArgumentError open_frames!(ZarrFrames(path), st)
+            @test occursin(joinpath(inner...), err.value.msg)
+            @test ispath(mine)
+            @test same_frame(PottsFrames(path)[1], st)
+            rm(mine; recursive = true)
+        end
+        # an unsupported compressor or element type fails before the old run is removed
+        w = ZarrFrames(path; compressor = OldCompressor())
+        @test_throws ArgumentError open_frames!(w, st)
+        @test_throws ArgumentError open_frames!(
+            ZarrFrames(path), CPMState(st.ownership, (; s = [(1, 2)]))
+        )
+        @test PottsFrames(path).t == [5]
+        # negative control: the temporary files that a kill leaves are not the user's
+        foreach(d -> write(joinpath(path, d, "jl_aB3dE6gH9j"), "x"), ("", "cell", "mcs"))
+        write_frames(ZarrFrames(path), [6 => st])
+        @test PottsFrames(path).t == [6]
         # the path choice: a directory without `zarr.json` is a FrameFile's
         ff = joinpath(dir, "ff")
         write_frames(FrameFile(ff), [1 => st])
         @test PottsFrames(ff).source isa FrameFile
         # a compressor of the user's, and one that is not a compressor
         c = ZarrFrames(joinpath(dir, "c"); compressor = ZarrCore.NoCompressor())
+        @test occursin("; compressor = ", repr(c))
+        @test !occursin("compressor", repr(ZarrFrames("c"; chunks = (8, 8))))
         write_frames(c, [1 => st])
         @test same_frame(PottsFrames(c)[1], st)
         @test_throws ArgumentError open_frames!(ZarrFrames(ff * "2"; compressor = 1), st)
+    end
+end
+
+@testitem "zarr frames: read-back across divisions and deaths" setup = [CP_zarr] tags = [
+    :corepotts, :lifecycle,
+] begin
+    # cell 1 dies at MCS 2, cell 2 divides at MCS 4 (its daughter reuses slot 1) and both
+    # halves divide at MCS 6, into unused slots
+    σ = zeros(Int32, 30, 30)
+    σ[3:8, 3:8] .= 1
+    σ[14:25, 14:21] .= 2
+    function event(st, p, ctx, key, mcs, c)
+        mcs == 2 && c == 1 && return EVENT_REMOVE
+        (mcs == 4 && c == 2 || mcs == 6) && return EVENT_DIVIDE
+        return EVENT_NONE
+    end
+    lat = Lattice((30, 30))
+    f = CPMFunction(
+        gg_delta_H; commit! = gg_commit!, temperature = gg_temperature,
+        lifecycle = Lifecycle(event)
+    )
+    prob = PottsProblem(f, lc_state(σ, [1, 2], lat; capacity = 6), lat, (0, 9), gg_params())
+    mktempdir() do dir
+        path = joinpath(dir, "run.zarr")
+        cb = FrameWritingCallback(ZarrFrames(path))
+        sol = solve(prob, SequentialCPM(); callback = cb)
+        @test sol.stats.lifecycle.divisions == 3
+        frames = PottsFrames(path; prob)
+        @test same_run(frames, sol)
+        # the run had the events: a death, a reused slot with a new generation, new slots
+        volumes = [u.cell.volume for u in frames]
+        @test any(v -> v[1] == 0, volumes)
+        @test frames[end].cell.generation[1] > frames[1].cell.generation[1]
+        @test count(>(0), volumes[end]) == 4
+        @test maximum(frames[end].ownership) > 2 == maximum(frames[1].ownership)
     end
 end
 
@@ -340,8 +451,8 @@ end
         integ = init(prob, SequentialCPM(); callback = cb, save_everystep = false)
         bytes(integ) = @allocated step!(integ)
         step!(integ, 3)
-        sleep(0.5)                  # the writer task finishes the first frame
         bytes(integ)
+        drain(cb)                   # the writer task has finished the first frame
         @test bytes(integ) == 0
         @test bytes(integ) == 0
         step!(integ, 50 - integ.t - 1)

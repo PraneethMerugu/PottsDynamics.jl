@@ -27,7 +27,6 @@ using ZarrZstd: ZarrZstd
 
 const FORMAT = "PottsDynamics.jl zarr frames 1"
 const PARTS = (:cell, :site, :model, :history)
-const ENTRIES = ("mcs", "ownership", String.(PARTS)..., "zarr.json")
 const UNCOMMITTED = typemin(Int64)
 
 # the element types that Zarr v3 has a name for
@@ -35,11 +34,6 @@ const ZarrNumber = Union{
     Bool, Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64, Float16, Float32,
     Float64,
 }
-
-# the paths that a ZarrFrames of this process writes (as in the JLD2 extension)
-const OPEN_PATHS = Set{String}()
-const OPEN_PATHS_LOCK = ReentrantLock()
-path_key(w::ZarrFrames) = normpath(abspath(w.path))
 
 # one array on disk: its place in the state, its frame shape and the chunk shape of a frame
 struct Leaf
@@ -75,22 +69,37 @@ function default_chunks(dims::Dims{N}) where {N}
     return map(n -> clamp(n, 1, N >= 3 ? 128 : 1024), dims)
 end
 
-# The chunk shape of one frame of an array: `chunks` over the lattice axes of the ownership
-# and site arrays, the whole frame of the small ones
-function leaf_chunks(part, dims::Dims, chunks)
-    part in (:ownership, :site) || return max.(dims, 1)
-    chunks === nothing && return default_chunks(dims)
-    length(chunks) == length(dims) || throw(
-        ArgumentError(
-            "ZarrFrames: `chunks` = $chunks has $(length(chunks)) axes, and a \
-                $(part === :site ? "site array" : "frame") has $(length(dims))"
-        )
-    )
-    return clamp.(chunks, 1, max.(dims, 1))
+# The site shapes of a state: of its ownership and site arrays
+function site_shapes(u)
+    shapes = Any[size(a) for a in values(u.site)]
+    u.ownership === nothing || push!(shapes, size(u.ownership))
+    return shapes
+end
+# the lattice axes that an array starts with: all axes of an ownership or site array, all
+# but the last (the slots) of a history ring of one, none of the other arrays
+function lattice_axes(part, dims::Dims{N}, shapes) where {N}
+    part in (:ownership, :site) && return N
+    return part === :history && N >= 1 && dims[1:(N - 1)] in shapes ? N - 1 : 0
 end
 
-function leaf_dimension_names(part, dims::Dims{N}) where {N}
-    part in (:ownership, :site) && N <= 3 && return (axis_names(N)..., "t")
+# The chunk shape of one frame of an array: `chunks` over the lattice axes, one slot of a
+# lattice-shaped history ring, the whole frame of the small arrays
+function leaf_chunks(dims::Dims{N}, L, chunks) where {N}
+    L == 0 && return max.(dims, 1)
+    space = dims[1:L]
+    slots = ntuple(_ -> 1, N - L)
+    chunks === nothing && return (default_chunks(space)..., slots...)
+    length(chunks) == L || throw(
+        ArgumentError(
+            "ZarrFrames: `chunks` = $chunks has $(length(chunks)) axes, and an array of \
+                the state has $L lattice axes"
+        )
+    )
+    return (clamp.(chunks, 1, max.(space, 1))..., slots...)
+end
+
+function leaf_dimension_names(part, ::Dims{N}, L) where {N}
+    1 <= L <= 3 && return (axis_names(L)..., ntuple(_ -> "slot", N - L)..., "t")
     part === :cell && return (ntuple(_ -> nothing, max(N - 1, 0))..., "cell", "t")
     return (ntuple(_ -> nothing, N)..., "t")
 end
@@ -138,9 +147,24 @@ end
 # ---------------------------------------------------------------------------------------
 # Writing
 
-# what `open_frames!` will create, checked before anything on disk changes
+# the compressor of `w`, checked
+function checked_compressor(w::ZarrFrames)
+    c = w.compressor === nothing ? ZarrZstd.ZstdCompressor(; level = 1) : w.compressor
+    c isa ZarrCore.Compressor || throw(
+        ArgumentError(
+            "ZarrFrames: `compressor` is a $(typeof(c)); give a ZarrCore compressor, for \
+                example `ZarrZstd.ZstdCompressor(; level = 3)`"
+        )
+    )
+    ZarrCore.v2_to_v3_codecs(c, 1)      # throws if Zarr v3 has no codec for it
+    return c
+end
+
+# the arrays that `open_frames!` will create: (part, name, element type, dims, lattice axes,
+# chunks)
 function plan_leaves(w::ZarrFrames, u)
-    plan = Tuple{Symbol, Symbol, Any, Dims}[]
+    plan = Tuple{Symbol, Symbol, DataType, Dims, Int, Dims}[]
+    shapes = site_shapes(u)
     function add!(part, name, a)
         eltype(a) <: ZarrNumber || throw(
             ArgumentError(
@@ -148,7 +172,8 @@ function plan_leaves(w::ZarrFrames, u)
                     type $(eltype(a)). Leave it out with `save_idxs`, or write a FrameFile"
             )
         )
-        push!(plan, (part, name, a, leaf_chunks(part, size(a), w.chunks)))
+        L = lattice_axes(part, size(a), shapes)
+        push!(plan, (part, name, eltype(a), size(a), L, leaf_chunks(size(a), L, w.chunks)))
         return nothing
     end
     u.ownership === nothing || add!(:ownership, :ownership, u.ownership)
@@ -158,57 +183,58 @@ function plan_leaves(w::ZarrFrames, u)
     return plan
 end
 
-# Remove an earlier run at the path. `mcs` goes first and the group's metadata last, so that
-# a kill in between leaves a run with no frames, which the next run can replace.
+# ZarrCore writes a file under a temporary name first, which a kill can leave behind
+is_temporary(name) = occursin(r"^jl_[0-9A-Za-z]+$", name)
+
+# The files and directories at `path` that a ZarrFrames did not write, given the `potts`
+# metadata of its group: looks at the group, the group of each part and each array, not at
+# the chunks
+function foreign_files(path, potts)
+    foreign = String[]
+    function check(dir, known)
+        isdir(joinpath(path, dir)) || return nothing
+        for name in readdir(joinpath(path, dir))
+            name in known || is_temporary(name) || push!(foreign, joinpath(dir, name))
+        end
+        return nothing
+    end
+    check("", ("zarr.json", "mcs", "ownership", String.(PARTS)...))
+    arrays = ["mcs", "ownership"]
+    for part in String.(PARTS)
+        check(part, ["zarr.json"; potts[part]])
+        append!(arrays, joinpath.(part, potts[part]))
+    end
+    foreach(a -> check(a, ("zarr.json", "c")), arrays)
+    return foreign
+end
+
+# Remove an earlier run at the path, if it is all there is. `mcs` goes first and the group's
+# metadata last, so that a kill in between leaves a run with no frames, which the next run
+# can replace.
 function remove_old!(path)
     names = readdir(path)
     isempty(names) && return nothing
-    potts_metadata(path) !== nothing && issubset(names, ENTRIES) || throw(
+    potts = potts_metadata(path)
+    foreign = potts === nothing ? names : foreign_files(path, potts)
+    isempty(foreign) || throw(
         ArgumentError(
             "ZarrFrames replaces only a run that a ZarrFrames wrote, and $(repr(path)) \
-                holds other files; give a new path"
+                holds other files ($(join(first(foreign, 3), ", "))); give a new path"
         )
     )
-    for name in ENTRIES
+    for name in ["mcs"; setdiff(names, ("mcs", "zarr.json")); "zarr.json"]
         rm(joinpath(path, name); recursive = true, force = true)
     end
     return nothing
 end
 
 function CorePotts.open_frames!(w::ZarrFrames, u)
-    ispath(w.path) && !isdir(w.path) && throw(
-        ArgumentError("ZarrFrames writes a directory, and $(repr(w.path)) is a file")
-    )
-    compressor = w.compressor === nothing ? ZarrZstd.ZstdCompressor(; level = 1) :
-        w.compressor
-    compressor isa ZarrCore.Compressor || throw(
-        ArgumentError(
-            "ZarrFrames: `compressor` is a $(typeof(compressor)); give a ZarrCore \
-                compressor, for example `ZarrZstd.ZstdCompressor(; level = 3)`"
-        )
-    )
+    # every check of the arguments comes before anything on disk changes
+    compressor = checked_compressor(w)
     plan = plan_leaves(w, u)
-    (@atomicreplace w.state 0 => 1).success || throw(
-        ArgumentError(
-            "$w holds a run already (or is writing one); give each run (each `solve`, \
-                `reinit!` or trajectory) its own ZarrFrames"
-        )
-    )
-    key = path_key(w)
-    claimed = @lock OPEN_PATHS_LOCK begin
-        key in OPEN_PATHS ? false : (push!(OPEN_PATHS, key); true)
-    end
-    if !claimed
-        @atomic w.state = 0
-        throw(
-            ArgumentError(
-                "another ZarrFrames writes $(repr(w.path)); give each run its own path"
-            )
-        )
-    end
+    CorePotts._claim_frames!(w)
     try
         w.reader = nothing
-        mkpath(w.path)
         remove_old!(w.path)
         store = DirectoryStore(w.path)
         zgroup(store, "", 3; attrs = group_attributes(u))
@@ -219,18 +245,17 @@ function CorePotts.open_frames!(w::ZarrFrames, u)
         for part in PARTS
             isempty(getfield(u, part)) || zgroup(store, String(part), 3)
         end
-        leaves = map(plan) do (part, name, a, chunks)
+        leaves = map(plan) do (part, name, T, dims, L, chunks)
             z = zcreate(
-                eltype(a), store, size(a)..., 0; path = leaf_path(part, name),
-                zarr_format = 3, chunks = (chunks..., 1), compressor,
-                dimension_names = leaf_dimension_names(part, size(a))
+                T, store, dims..., 0; path = leaf_path(part, name), zarr_format = 3,
+                chunks = (chunks..., 1), compressor,
+                dimension_names = leaf_dimension_names(part, dims, L)
             )
-            Leaf(part, name, size(a), chunks, z)
+            Leaf(part, name, dims, chunks, z)
         end
         w.writer = Writer(leaves, mcs, 0)
     catch
-        @lock OPEN_PATHS_LOCK delete!(OPEN_PATHS, key)
-        @atomic w.state = 0
+        CorePotts._release_frames!(w, 0)
         rethrow()
     end
     return nothing
@@ -292,8 +317,7 @@ function Base.close(w::ZarrFrames)
             end
         finally
             w.writer = nothing
-            @atomic w.state = 2
-            @lock OPEN_PATHS_LOCK delete!(OPEN_PATHS, path_key(w))
+            CorePotts._release_frames!(w, 2)
         end
     end
     w.reader = nothing
