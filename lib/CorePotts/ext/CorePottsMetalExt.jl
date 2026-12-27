@@ -33,5 +33,9 @@ function CorePotts._arena_slice_array(
     ) where {T}
     return Metal.GPUArrays.derive(T, arena, dims, div(off, CorePotts._esize(T)))
 end
+# a Metal pointer is a buffer and an offset in bytes
+function CorePotts._arena_offset(arena::Metal.MtlArray{UInt8, 1}, a::Metal.MtlArray)
+    return Int(pointer(a).offset) - Int(pointer(arena).offset)
+end
 
 end

@@ -113,7 +113,8 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
       default settings), or at least 16 of a larger one, up to 1448 × 1448 or 128 × 128 × 128 sites;
     - a model with explicit fields or lifecycle rules has at least 16 replicates and at most 1024
       blocks. Implicit fields and host phases do not batch by default;
-    - there is no `callback`;
+    - there is no `callback`, except a [`FrameWritingCallback`](@ref manual-callbacks) without a
+      `region`;
     - `prob_func` changes only the seed and the parameter values.
 
     At most 512 replicates run at once, fewer on a large lattice, and more run in consecutive

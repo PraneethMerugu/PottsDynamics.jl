@@ -61,6 +61,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   example `region = (:, :, 256)` or `region = (1:4:512, 1:4:512, 1:4:512)`. Only these sites
   are copied from the device. Such frames cannot restart a run and do not record their region
   (#384).
+- `EnsembleBatched` accepts `FrameWritingCallback`: each trajectory of a batch writes its own
+  frames, also with `devices`. Make the callback in `prob_func`, as for the other ensemble
+  algorithms. A `region` and every other callback are refused (#385).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
