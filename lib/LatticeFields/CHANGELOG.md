@@ -13,7 +13,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 ### Breaking
 
 - KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
-  Metal 1.12.1. The CUDA and Metal versions are not tested (#316).
+  Metal 1.12.1. CUDA 6.6 was tested once on an NVIDIA L4, not in CI. Metal is not tested
+  (#316, #350).
 
 ### Added
 
@@ -22,7 +23,7 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - Linear solvers for the implicit steps: `LatticePCG`, `LatticeGMRES` and `LatticeMultigrid`.
 - `Problems.group_batch` and `Problems.advance_batch!`, which step an explicit field group of
   several replicas in shared launches. The replicas can have different parameters and substep
-  counts. The batched ensembles of CorePotts use them. The CUDA and Metal methods are not tested
+  counts. The batched ensembles of CorePotts use them. The Metal methods are not tested
   on a device (#350).
 - `LatticeFieldsMakieExt`, a package extension with the plot `fieldplot`. It loads with a Makie
   backend and replaces the field plots of the package `MakiePotts` (#352).

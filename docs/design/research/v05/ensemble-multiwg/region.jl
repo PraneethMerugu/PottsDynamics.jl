@@ -7,8 +7,8 @@
 const EXPS = isempty(ARGS) ? (11:16) : parse.(Int, split(ARGS[1], ','))
 empty!(ARGS)
 include(joinpath(@__DIR__, "matrix.jl"))
-# no limit of the device, so that a batch holds every trajectory that it is given
-CP._batch_blocks_max(::typeof(Light.device_backend())) = (2^24, 2^24)
+# no limit of blocks, so that a batch holds every trajectory that it is given
+@eval CP _batch_plan(R::Int, blocks::Int; _...) = (R, 1)
 function caps(name, alg, group, es)
     P = Light.reps(make("gg512"), 64)
     kw = (; backend = Light.device_backend(), kw0...)

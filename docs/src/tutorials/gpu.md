@@ -103,8 +103,9 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
     `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On CUDA the batch
-    is always your choice: it was tested on one NVIDIA L4, where small ensembles run faster with
-    `EnsembleThreads()`. On Metal it is written but not tested. The docstring of [`EnsembleBatched`](@ref) has the full rules.
+    is always your choice: it was tested on one NVIDIA L4, and models with fields can run faster there
+    with `EnsembleThreads()`. On Metal it is written but not tested. The docstring of
+    [`EnsembleBatched`](@ref) has the full rules.
 
     **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
     the count of living cells, and end each replicate by its own rule. See

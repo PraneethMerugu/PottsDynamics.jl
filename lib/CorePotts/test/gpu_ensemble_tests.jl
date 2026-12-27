@@ -459,9 +459,8 @@ end
         x = solve(be, alg, EnsembleBatched(); backend, trajectories = 2)
         b = solve(be, alg, EnsembleSerial(); backend, trajectories = 2)
         @test a.u == b.u && x.u == b.u
-        # 9216 blocks: rounds of 11 trajectories (3 on CUDA), one launch per phase, in
-        # several batches at once when Julia has the threads. The default batches from 16
-        # trajectories.
+        # 9216 blocks: rounds of 11 trajectories, one launch per phase, in several batches
+        # at once when Julia has the threads. The default batches from 16 trajectories.
         lσ, lk = blocks((768, 768), 6)
         large = PottsProblem(
             gg, initial_state(lσ, lk), Lattice((768, 768)), (0, 2), pf(0.0f0); seed = 1
@@ -471,10 +470,8 @@ end
             [remake(large; replica = UInt32(r)) for r in 1:15], alg; nosave..., whole = true
         )
         le = EnsembleProblem(large; output_func = out)
-        nr, q = CP._batch_plan(
-            33, 9216; queues = CP._batch_queues(), items = CP._batch_blocks_max(backend)
-        )
-        ns = join([length(CP._even_part(nr, q, j)) for j in 1:q], " + ")
+        q = CP._batch_queues()
+        ns = join([length(CP._even_part(11, q, j)) for j in 1:q], " + ")
         recl = (:debug, "EnsembleBatched: $ns replicas, one launch per checkerboard phase")
         lx = @test_logs recl recl recl min_level = dbg match_mode = :any default(
             le; nosave..., trajectories = 33
@@ -483,8 +480,7 @@ end
         # batches at once: a failure in one ends the others and reaches the caller
         lp = [remake(large; replica = UInt32(r)) for r in 1:6]
         Bs = CP._batch_builds(k -> (lp[k], (;)), 6, alg; queues = 3, nosave...)
-        n6 = first(CP._batch_plan(6, 9216; items = CP._batch_blocks_max(backend)))
-        @test [length(B.integs) for B in Bs] == fill(n6 ÷ 3, 3)       # 2 each on ROCm
+        @test [length(B.integs) for B in Bs] == [2, 2, 2]
         @test allunique(pointer(B.arena) for B in Bs)
         # three queues at any number of Julia threads: every trajectory is its solo run
         sols = CP._batch_solve!(Bs)

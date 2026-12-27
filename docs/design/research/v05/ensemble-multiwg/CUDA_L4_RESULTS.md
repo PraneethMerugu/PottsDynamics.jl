@@ -1,5 +1,7 @@
 # `EnsembleBatched` on CUDA: an NVIDIA L4 (2026-12-26)
 
+> **After this run** (D-416): `_replica_stay_args` is now `@inline` (the variant `args` below), and `_batch_blocks_max` is removed, so CUDA uses the limits of ROCm (2^18 blocks at once with one workgroup per trajectory, 2^17 with one launch per phase). The variant `all` was not taken: it changes no ROCm kernel, and it costs 15 % on Zajac here. "Committed code" and `base` below are the code before this change (`811c02b06`). The suites were not run again on the L4 with the change. More than 2^17 blocks at once with one workgroup per trajectory were not timed here.
+
 This page reports the first run of the batched ensembles (#350, D-416) on an NVIDIA GPU. The ROCm measurements are in [README.md](README.md).
 
 **Results**

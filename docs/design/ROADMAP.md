@@ -419,7 +419,7 @@ Maintainer rulings of 2026-12-09 (D-387, D-388). These items hold nothing in thi
 | FBA part of G2: the FBA operator and the random-order write-back (08b p.287) | deferred (#202) | A dynamic-FBA library in its own repository (AbstractFBCModels/SBMLFBCModels I/O, one persistent HiGHS model per instance, a fixed-step stepper first), coupled through a Potts package extension. D-332 Q2 (host FBA on device runs) and the cell priority rounds go with it. |
 | U5 membrane-restricted fields (#177) | deferred (D-388) | No paper model in the plan needs it. |
 | U8 stochastic field noise (#179) | deferred (D-388) | No paper model in the plan needs it. The noise scale is σ·sqrt(dt/hᵈ) (correction on #179). |
-| Batched device ensembles v2 (#350): `CellReduce`, explicit `FieldPhase`, `ConvertPass`, active `LifecyclePhase`, device observables (`GE8`), early exits | done in v0.5.0 (D-416, 2026-12-26) | Extends `D-408` (`#330`) to lattices of any size. `HostPhase` and adaptive ODEs stay on `EnsembleThreads()`, and implicit fields run once per trajectory. A device-side setup was not built: a batch of 64 is built in 4.5 to 6.2 ms. Metal and CUDA are written and not run on a device. |
+| Batched device ensembles v2 (#350): `CellReduce`, explicit `FieldPhase`, `ConvertPass`, active `LifecyclePhase`, device observables (`GE8`), early exits | done in v0.5.0 (D-416, 2026-12-26) | Extends `D-408` (`#330`) to lattices of any size. `HostPhase` and adaptive ODEs stay on `EnsembleThreads()`, and implicit fields run once per trajectory. A device-side setup was not built: a batch of 64 is built in 4.5 to 6.2 ms. CUDA was tested on an NVIDIA L4 and batches by explicit choice only. Metal is written and not run on a device. |
 
 ### Machine time
 

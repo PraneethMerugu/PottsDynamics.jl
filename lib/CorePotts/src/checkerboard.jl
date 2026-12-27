@@ -382,8 +382,12 @@ end
 # and their parameters `ps` (`nothing`: they share `a.p`).
 
 # The arguments of a work item's stay (as `_stay_args`) of replica `r` with key `key`: the
-# per-replica arrays through the slice (`_rs`), the parameters through `_rp`
-function _replica_stay_args(a, q, off, r, key, mcs)
+# per-replica arrays through the slice (`_rs`), the parameters through `_rp`.
+# Inlined, as an exception to the rule for leaf functions (D-416): without it, CUDA calls it
+# and returns the tuple through the stack of each work item, 544 to 904 bytes, which made
+# batches on an NVIDIA L4 up to 3.5 times slower. It has no loop, and after inlining no
+# call. The ROCm kernels are the same with and without it.
+@inline function _replica_stay_args(a, q, off, r, key, mcs)
     m = a.m
     return (
         _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), mcs),

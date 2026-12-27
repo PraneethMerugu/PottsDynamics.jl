@@ -50,15 +50,10 @@ KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
 # MCS: a wrong slice is a refusal, not a wrong run.
 # Tested on an L4 (docs/design/research/v05/ensemble-multiwg/CUDA_L4_RESULTS.md), but a CUDA
 # ensemble batches only with an explicit `EnsembleBatched()` (no `_auto_batched_supported`
-# method): the replica counts of `_auto_replicas` are those of ROCm. On an L4 a batch is
-# slower than `EnsembleThreads()` with few trajectories, on 384² and 512², and on field
-# models of 200² and more.
+# method): the replica counts of `_auto_replicas` are those of ROCm, and other NVIDIA GPUs
+# are not measured. On an L4 a batch does not gain over `EnsembleThreads()` with 4
+# trajectories of 512², or on field models of 200² and more.
 CorePotts._arena_supported(::CUDABackend) = true
-# The most blocks at once, in either launch form: 2^15 (8 lattices of 512²). With 2^16 an L4
-# takes up to 2.3 times as long per trajectory and MCS. The stack that `_replica_stay_args`
-# returns its tuple through is involved: inlined, there is no such limit. Measure again when
-# that changes.
-CorePotts._batch_blocks_max(::CUDABackend) = (2^15, 2^15)
 CorePotts._device_free_memory(::CUDABackend) = CUDA.free_memory()
 function CorePotts._arena_slice_array(
         arena::CUDA.CuArray{UInt8, 1}, ::Type{T}, dims::Dims, off::Int

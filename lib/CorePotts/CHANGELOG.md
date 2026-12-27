@@ -38,9 +38,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
   and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
   batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
-  On CUDA it is an explicit choice: it was tested on an NVIDIA L4, where small batches are
-  slower than `EnsembleThreads()`. On Metal it is an explicit choice and not tested
-  (#330, #350).
+  On CUDA it is an explicit choice, tested on an NVIDIA L4. On Metal it is an explicit
+  choice and not tested (#330, #350).
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
@@ -66,5 +65,7 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 - A declared 64-bit site minimum (`SiteMin`) is no longer below its true value (#291).
 - `init` refuses a state whose contact pair store does not match its cells (#209).
+- On CUDA, a `deepcopy` of an integrator with a field no longer writes into the original's
+  field (#350).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

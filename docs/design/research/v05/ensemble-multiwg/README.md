@@ -120,7 +120,7 @@ Radeon 8060S (gfx1151, 40 compute units), 16 Julia threads, `GPU_MAX_HW_QUEUES=8
 - **Fields at 4096 blocks lose** (0.67 to 0.85). OpenVT gains there (1.50). One limit of 1024 blocks holds for all heavy models. An explicit `EnsembleBatched()` has no such limit.
 - **`CellReduce` and `ContactPhase` alone are not timed.** They count as heavy until timings support more.
 
-These limits come from one integrated GPU. An NVIDIA L4 differs ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)): it is fastest with 2^15 blocks at once, and small batches lose there. So CUDA has its own limit and no default batch.
+These limits come from one integrated GPU. On an NVIDIA L4 ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) the same limits of blocks at once hold, but field models do not gain over threads. So CUDA has no default batch until more GPUs are measured.
 
 ### Why rounds and several queues
 
@@ -145,6 +145,52 @@ A single MCS kernel for both was built and compared by ROCm ISA on the 14 gate c
 | Akeeb 99 × 60 | 0 → 3 | 0 → 0 |
 
 The instruction counts rose by 1 to 7 %.
+
+### Two inlining options from the L4: no effect on ROCm
+
+The L4 run ([CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md)) proposed two changes. Option 1 is `@inline` on `_replica_stay_args`. Option 2 unrolls the `map` of `_map_entries`.
+
+**The ROCm kernels do not change.** Batches of GG 256² and 512², Zajac 384², OpenVT 100², Akeeb, Merks2006 100² and 256², and Merks2008 202² compile 70 kernels. All 70 have the same instructions in the three builds. They hold no call before the change either: the AMDGPU compiler inlines them without the hint. So the registers and spills are equal in all three:
+
+| Batched kernel | Instructions | VGPRs | SGPRs | Spilled VGPRs | Spilled SGPRs |
+|---|---|---|---|---|---|
+| GG 256², whole MCS | 942 | 59 | 103 | 0 | 0 |
+| GG 512², phase | 883 | 64 | 50 | 0 | 0 |
+| Zajac 384², phase | 9879 | 192 | 107 | 111 | 66 |
+| Zajac 384², whole MCS (workgroup 1024) | 11926 | 192 | 107 | 99 | 130 |
+| OpenVT 100², whole MCS | 2239 | 60 | 107 | 0 | 5 |
+| Akeeb, whole MCS | 2486 | 70 | 107 | 0 | 6 |
+| Merks2006, whole MCS | 5140 | 86 | 107 | 0 | 13 |
+| Merks2008 202², whole MCS | 1076 | 69 | 107 | 0 | 2 |
+
+**The timings agree.** ms per trajectory and MCS, two processes per build in the order A B C C B A, `ab.lock` held, load 1 to 3. Each value is the minimum of 12 windows of a fixed number of MCS. For OpenVT and Akeeb, whose cells grow, it is the lower of the two means over 6 windows. Their first windows hold more work than those of `matrix.jl`, so the values differ from the tables above.
+
+| Case | R | Before | Option 1 | Options 1 + 2 | 1 / before | 1 + 2 / before | Spread of the two runs before |
+|---|---|---|---|---|---|---|---|
+| GG 128² | 16 | 0.0124 | 0.0124 | 0.0125 | 1.001 | 1.006 | 0.4 % |
+| GG 128² | 64 | 0.0046 | 0.0046 | 0.0046 | 0.996 | 0.998 | 0.2 % |
+| GG 256² | 4 | 0.0683 | 0.0680 | 0.0683 | 0.995 | 0.999 | 0.2 % |
+| GG 256² | 16 | 0.0192 | 0.0192 | 0.0192 | 1.001 | 1.001 | 0.4 % |
+| GG 256² | 64 | 0.0173 | 0.0174 | 0.0175 | 1.007 | 1.012 | 0.6 % |
+| GG 512² | 16 | 0.0611 | 0.0605 | 0.0612 | 0.991 | 1.002 | 0.5 % |
+| GG 512² | 64 | 0.0596 | 0.0604 | 0.0607 | 1.014 | 1.018 | 2.1 % |
+| GG 1024² | 16 | 0.2609 | 0.2569 | 0.2598 | 0.985 | 0.996 | 0.7 % |
+| Zajac 384² | 16 | 0.3267 | 0.3265 | 0.3278 | 0.999 | 1.003 | 0.1 % |
+| Zajac 384² | 64 | 0.3215 | 0.3220 | 0.3233 | 1.002 | 1.006 | 0.5 % |
+| OpenVT 100² | 16 | 0.0847 | 0.0854 | 0.0848 | 1.008 | 1.001 | 1.4 % |
+| OpenVT 100² | 64 | 0.0053 | 0.0053 | 0.0054 | 0.998 | 1.009 | 1.3 % |
+| OpenVT 256² | 16 | 0.0288 | 0.0295 | 0.0295 | 1.024 | 1.024 | 2.8 % |
+| OpenVT 256² | 64 | 0.0128 | 0.0128 | 0.0128 | 0.997 | 0.997 | 0.1 % |
+| Akeeb 99 × 60 | 16 | 0.0532 | 0.0529 | 0.0523 | 0.996 | 0.984 | 0.1 % |
+| Akeeb 99 × 60 | 64 | 0.0148 | 0.0148 | 0.0149 | 0.999 | 1.005 | 0.4 % |
+| Merks2006 100² | 16 | 0.0405 | 0.0410 | 0.0408 | 1.012 | 1.008 | 0.5 % |
+| Merks2006 100² | 64 | 0.0170 | 0.0171 | 0.0170 | 1.004 | 1.001 | 1.1 % |
+| Merks2006 256² | 16 | 0.0862 | 0.0867 | 0.0863 | 1.006 | 1.001 | 0.5 % |
+| Merks2006 256² | 64 | 0.1106 | 0.1110 | 0.1105 | 1.003 | 1.000 | 0.2 % |
+| Merks2008 202² | 16 | 0.0544 | 0.0540 | 0.0546 | 0.993 | 1.003 | 0.0 % |
+| Merks2008 202² | 64 | 0.0508 | 0.0513 | 0.0511 | 1.010 | 1.006 | 3.2 % |
+
+No difference is larger than 2.4 %, and they have both signs. The kernels are the same, so this is noise. Option 1 is taken for its gain on the L4. Option 2 is not: it has no gain here, and it costs 15 % on Zajac on the L4.
 
 ### A parameter sweep
 
