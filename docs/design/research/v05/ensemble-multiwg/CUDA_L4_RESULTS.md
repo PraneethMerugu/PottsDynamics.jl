@@ -214,7 +214,64 @@ The LLVM IR of the kernels names the stack slots. They are not register spills.
 
 1. **`_replica_stay_args` (`checkerboard.jl`) is a real call in both batch kernels.** It returns a tuple of 15 entries with every sliced device array. For GG that is `%sret_box = alloca [68 x i64]`, 544 of the 568 bytes. For Merks2006 it is `[113 x i64]`, 904 bytes. Each work item writes the tuple to the stack and reads the arrays' pointers and sizes from there. The solo function `_stay_args` is inlined.
 2. **`map` in `_map_entries` (`ensembles.jl`) is not inlined for larger states.** Merks2006 has 3 such calls (2 in the phase kernel), which return the sliced cell and site columns through more slots.
-3. **`ctx.proposal.offsets[dir]` in `block_attempt!` (`checkerboard.jl`)** reads a tuple of the launch arguments at an index known only at run time. LLVM then keeps the whole argument structure in memory: 536 bytes for GG, 896 for Merks2006. Only the phase kernels show it. Why the whole-MCS kernels escape it was not examined.
+3. **`ctx.proposal.offsets[dir]` in `block_attempt!` (`checkerboard.jl`)** reads a tuple of the launch arguments at an index known only at run time. LLVM then keeps the whole argument structure in memory: 536 bytes for GG, 896 for Merks2006. Only the phase kernels show it. The dynamic index is necessary, but it is not the full cause: the whole-MCS kernels have the same index and no such stack. See "The cause of the phase kernels' stack" below.
+
+### The cause of the phase kernels' stack (2026-12-27)
+
+GPUCompiler stores each launch argument in a stack slot, and a dynamic index keeps the slot. After the optimization, `read_byval_in_place!` (GPUCompiler 2.33.1, `src/irgen.jl:868`) removes a slot that is only read, and the kernel reads the parameter in place (`byval`). It does not do so when the whole argument has a use other than `extractvalue` or `store`. The phase kernels had such a use:
+
+1. `_stay_attempts` computed `_udiv(a, b)` and `_urem(a, b)`.
+2. LLVM's `DivRemPairs` replaces the remainder with `a - q * b` and freezes the operands.
+3. `InstCombine` moves the freeze of the `switches` field up to the whole argument: `freeze {T} %"a::_LaunchArgs"`.
+
+In the solo whole-MCS kernel, the same freeze is on a load of the field, and a freeze does not move above a load.
+
+**The fix:** `_stay_attempts` computes the remainder as `a - q * b`. The integers are the same. `ptx_stack.jl` compiles the kernels for `sm_89` on a host without an NVIDIA GPU, with the same versions as the L4 run of CUDA.jl, GPUCompiler and KernelAbstractions (Julia 1.13.4). The base is `35ae9a0a2`, which has the `@inline` on `_replica_stay_args`. "Stack" is the cumulative stack size that `ptxas` 13.5 reports:
+
+| Kernel | Base: whole-argument freeze, stack | Fixed: whole-argument freeze, stack |
+|---|---|---|
+| GG 256² solo, phase | yes, 536 B | no, **0 B** |
+| GG 256² batch, phase | yes, 600 B | no, **0 B** |
+| Zajac 384² solo, phase | yes, 1424 B | no, 912 B |
+| Zajac 384² batch, phase | no, 1496 B | no, 1496 B |
+
+The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Its 1496 bytes are not only register spills: its PTX still declares a `__local_depot` of 352 bytes: 336 for a tuple that a call returns, and 16 for a closure of `_rs`. Neither is a copy of the argument. Merks2006 was not compiled again.
+
+**The effect on the time on CUDA is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
+
+**ROCm (Radeon 8060S, gfx1151, 2026-12-27).** The fix (`d466cf3eb`) against `main` (`114bf15a5`):
+
+- *Kernels.* The 14 gate cases and Zajac 384², solo and in batches, compile 58 sweep kernels (one phase and whole MCS) and 213 others. No sweep kernel is byte-identical: each has 0 to 4 instructions fewer. In the GG kernels, LLVM joins two XORs of the random draw into one and reorders its multiplications. The VGPRs, SGPRs, spills and private memory are equal in all 58. The 213 others have the same instructions.
+- *Tests.* The device items of the batches, GG and the Zajac term pass at 4 threads: 1818 in CorePotts, and 600 in the root suite with the 1 broken test that `main` marks.
+- *Time.* The paired A/B of all 14 cases passes (exit 0, 8 rounds, margin 1.035). It shows no gain and no loss. It times solo runs only, no batches.
+
+| Zajac kernel | Instructions, `main` → fix | Spilled VGPRs, both | Spilled SGPRs, both |
+|---|---|---|---|
+| 150² solo, phase | 9815 → 9812 | 85 | 75 |
+| 150² solo, whole MCS | 11592 → 11591 | 89 | 89 |
+| 384² batch, phase | 9879 → 9877 | 111 | 66 |
+| 384² batch, whole MCS | 11926 → 11922 | 99 | 130 |
+
+Time ratios with 95 % intervals. The controls compare two checkouts of the same code:
+
+| Case | Fix / `main` | Control, `main` | Control, fix |
+|---|---|---|---|
+| `akeeb_99x60` | 1.003 [1.000, 1.008] | 1.004 [0.998, 1.009] | 1.000 [0.989, 1.012] |
+| `compartments_100` | 0.998 [0.995, 1.001] | 0.995 [0.994, 1.003] | 1.000 [0.997, 1.004] |
+| `divisions_100` | 1.001 [0.994, 1.007] | 1.002 [0.999, 1.004] | 1.001 [0.995, 1.010] |
+| `divisions_logged_100` | 1.001 [0.996, 1.006] | 1.001 [0.990, 1.007] | 1.000 [0.995, 1.002] |
+| `events_logged_100` | 0.998 [0.991, 1.003] | 0.998 [0.989, 1.007] | 0.999 [0.995, 1.002] |
+| `fortuna_80` | 0.988 [0.972, 1.028] | 0.985 [0.971, 1.000] | 1.000 [0.968, 1.002] |
+| `graner_glazier_72` | 1.000 [0.997, 1.002] | 0.999 [0.996, 0.999] | 0.999 [0.998, 1.001] |
+| `merks2006_100` | 1.024 [0.961, 1.055] | 1.011 [0.992, 1.061] | 1.000 [0.949, 1.047] |
+| `merks2008_202` | 1.009 [0.975, 1.035] | 1.010 [0.997, 1.033] | 1.000 [0.966, 1.015] |
+| `merks_100` | 1.002 [1.001, 1.004] | 1.000 [0.997, 1.001] | 0.997 [0.996, 1.004] |
+| `openvt_monolayer_100` | 1.002 [0.999, 1.008] | 1.006 [0.999, 1.015] | 1.005 [0.984, 1.015] |
+| `openvt_reference_100` | 1.005 [0.998, 1.013] | 1.002 [1.002, 1.008] | 1.001 [0.991, 1.004] |
+| `wortel_act_100` | 1.001 [0.998, 1.004] | 0.998 [0.995, 1.003] | 0.999 [0.997, 1.003] |
+| `zajac_150` | 1.000 [0.999, 1.000] | 1.000 [1.000, 1.001] | 1.001 [1.000, 1.001] |
+
+The largest control deviation is 1.5 %. `akeeb_99x60` and `merks_100` read 0.3 and 0.2 % slower with intervals that exclude 1 before rounding. Both are less than that deviation. `merks2006_100`, `merks2008_202` and `fortuna_80` have wide intervals, so a change of a few percent in them is not excluded.
 
 ### Scratch test of the fixes
 
@@ -281,10 +338,10 @@ Against `EnsembleThreads()`, `all`, with rounds of at most 2^15 blocks:
 
 1. **Add `@inline` to `_replica_stay_args`.** One word. It gives the gain of the `args` column for GG, Merks and Zajac. The code rules allow `@inline` on leaf primitives only, so this needs an exception. The function makes no loop and no real call after inlining.
 2. **Replace the `map` in `_map_entries` with the inlined `ntuple` that it already has for more than 31 entries.** A small change that also removes a branch. It helps Merks2008 and OpenVT and costs 15 % on Zajac, so decide it with the ROCm numbers.
-3. **Copy the tables that are read at a run-time index (offsets, `J`) into a small local value in the phase kernels,** so that the rest of the argument structure stays in parameters and registers. It would remove 536 to 968 bytes of stack from the solo and the batched phase kernels. Not tested. The gain is unknown, and the solo kernels change too.
+3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. On ROCm, the registers and spills are equal and the paired A/B passes. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
 4. **Pass the slice offset and move each array where it is read,** instead of a tuple of moved arrays. A large change of `block_stay!` and the trackers. Not advised while option 1 works.
 
-Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function.
+Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function. Option 3 also changes the solo kernels. It has passed these checks on ROCm.
 
 **Constants of `_batch_plan`:**
 
@@ -303,4 +360,4 @@ Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Za
 
 ## Scripts
 
-Run from the root with `POTTS_GPU=cuda` and `--project=benchmark`, with CUDA.jl added to that environment: `matrix.jl`, `sweep.jl`, `memreuse.jl`, `region.jl`, `kernel_attrs.jl` and `cuda_groups.jl`. `kin.jl` uses `--project=lib/CorePotts/test`.
+Run from the root with `POTTS_GPU=cuda` and `--project=benchmark`, with CUDA.jl added to that environment: `matrix.jl`, `sweep.jl`, `memreuse.jl`, `region.jl`, `kernel_attrs.jl` and `cuda_groups.jl`. `kin.jl` uses `--project=lib/CorePotts/test`. `ptx_stack.jl` needs no GPU, and its header describes its environment.

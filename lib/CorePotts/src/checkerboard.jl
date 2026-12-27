@@ -155,10 +155,16 @@ end
 end
 
 # attempts in one stay: n / s, the fractional part rounded up with probability rem(n, s) / s
-# (n < 2^16 sites and s ≥ 1 switches, `CheckerboardCache`)
+# (n < 2^16 sites and s ≥ 1 switches, `CheckerboardCache`). The remainder is `a - q * b`,
+# not `_urem(a, b)`: LLVM's `DivRemPairs` makes the same rewrite of a division and
+# remainder pair, but freezes the operands, and `InstCombine` moves the freeze of `s` up to
+# the whole launch argument. GPUCompiler (`read_byval_in_place!`) then no longer reads that
+# argument in place, and each work item of a CUDA phase kernel keeps a copy of it on its
+# stack.
 @inline function _stay_attempts(n, s, r::UInt32)
     a, b = n % UInt32, s % UInt32
-    return Int(_udiv(a, b)) + (bounded(r, s) < Int(_urem(a, b)))
+    q = _udiv(a, b)
+    return Int(q) + (bounded(r, s) < Int(a - q * b))
 end
 
 # draw local index of attempt k (1:n; 0 draws the stay's length) in the MCS's phase number q
