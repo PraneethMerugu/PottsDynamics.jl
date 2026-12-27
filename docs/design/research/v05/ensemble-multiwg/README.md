@@ -276,24 +276,24 @@ These timings are of `model.jl`, `geometry.jl` and `contact_pairs.jl`. The commi
 
 **Paired A/B of single runs** (`~/potts-queue/ab.sh`, all gate cases, `353f06f2c` against `main` `02c933e86`, 2026-12-26; 8 rounds on ROCm, 16 on the CPU). The numbers are the median of candidate / base over the rounds, with a 95 % bootstrap interval. The ablation (4 rounds) compared the earlier commit `97ff0c382` with the same code and `main`'s order of the commit atomics.
 
-| ROCm case | Candidate / base | Earlier ablation: atomics only |
-|---|---|---|
-| `akeeb_99x60` | 0.718 [0.709, 0.729] | 0.729 [0.725, 0.730] |
-| `compartments_100` | 0.891 [0.884, 0.894] | 0.936 [0.930, 0.944] |
-| `divisions_100` | 0.778 [0.771, 0.784] | 0.779 [0.776, 0.782] |
-| `divisions_logged_100` | 0.775 [0.761, 0.780] | 0.773 [0.771, 0.777] |
-| `events_logged_100` | 0.772 [0.769, 0.779] | 0.779 [0.775, 0.782] |
-| `fortuna_80` | 0.923 [0.906, 0.933] | 0.920 [0.913, 0.935] |
-| `graner_glazier_72` | 0.881 [0.878, 0.884] | 0.883 [0.879, 0.888] |
-| `merks2006_100` | 0.870 [0.825, 0.898] | 0.896 [0.873, 0.913] |
-| `merks2008_202` | 0.923 [0.896, 0.948] | 0.928 [0.921, 0.937] |
-| `merks_100` | 0.874 [0.871, 0.876] | 0.875 [0.869, 0.876] |
-| `openvt_monolayer_100` | 0.932 [0.927, 0.944] | 0.944 [0.933, 0.953] |
-| `openvt_reference_100` | 0.802 [0.796, 0.805] | 0.866 [0.864, 0.875] |
-| `wortel_act_100` | 0.971 [0.969, 0.975] | 0.971 [0.968, 0.973] |
-| `zajac_150` | 0.910 [0.910, 0.911] | 0.911 [0.910, 0.912] |
+| ROCm case | `353f06f2c` / base | `6515ebd75` / base | Earlier ablation: atomics only |
+|---|---|---|---|
+| `akeeb_99x60` | 0.718 [0.709, 0.729] | 0.722 [0.714, 0.728] | 0.729 [0.725, 0.730] |
+| `compartments_100` | 0.891 [0.884, 0.894] | 0.889 [0.885, 0.894] | 0.936 [0.930, 0.944] |
+| `divisions_100` | 0.778 [0.771, 0.784] | 0.780 [0.775, 0.785] | 0.779 [0.776, 0.782] |
+| `divisions_logged_100` | 0.775 [0.761, 0.780] | 0.772 [0.768, 0.774] | 0.773 [0.771, 0.777] |
+| `events_logged_100` | 0.772 [0.769, 0.779] | 0.772 [0.768, 0.777] | 0.779 [0.775, 0.782] |
+| `fortuna_80` | 0.923 [0.906, 0.933] | 0.937 [0.907, 0.948] | 0.920 [0.913, 0.935] |
+| `graner_glazier_72` | 0.881 [0.878, 0.884] | 0.881 [0.879, 0.883] | 0.883 [0.879, 0.888] |
+| `merks2006_100` | 0.870 [0.825, 0.898] | 0.867 [0.832, 0.874] | 0.896 [0.873, 0.913] |
+| `merks2008_202` | 0.923 [0.896, 0.948] | 0.915 [0.901, 0.931] | 0.928 [0.921, 0.937] |
+| `merks_100` | 0.874 [0.871, 0.876] | 0.874 [0.872, 0.875] | 0.875 [0.869, 0.876] |
+| `openvt_monolayer_100` | 0.932 [0.927, 0.944] | 0.931 [0.929, 0.939] | 0.944 [0.933, 0.953] |
+| `openvt_reference_100` | 0.802 [0.796, 0.805] | 0.802 [0.794, 0.805] | 0.866 [0.864, 0.875] |
+| `wortel_act_100` | 0.971 [0.969, 0.975] | 0.970 [0.968, 0.974] | 0.971 [0.968, 0.973] |
+| `zajac_150` | 0.910 [0.910, 0.911] | 0.911 [0.910, 0.912] | 0.911 [0.910, 0.912] |
 
-The ROCm A/B passes (exit 0). Every case is faster, by 3 to 28 %. The ablation gave the same gains as the A/B of its commit within 0.025, so the order of the atomics explains them. `compartments_100` and `openvt_reference_100` gained about 5 and 7 % more after the atomics of the cluster columns, the contact counts, the Euler counts and the pieces were relaxed. These were not ablated one by one.
+Both ROCm A/Bs pass (exit 0). Every case is faster, by 3 to 28 %. The second (2026-12-27, 8 rounds) is of the code with the CUDA fixes and `@inline` on `_replica_stay_args`. The CPU was not timed again with it. The ablation gave the same gains as the A/B of its commit within 0.025, so the order of the atomics explains them. `compartments_100` and `openvt_reference_100` gained about 5 and 7 % more after the atomics of the cluster columns, the contact counts, the Euler counts and the pieces were relaxed. These were not ablated one by one.
 
 | CPU case | Sequential | Checkerboard |
 |---|---|---|
