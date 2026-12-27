@@ -2634,11 +2634,12 @@ host or once per trajectory (an implicit field), too few trajectories for the la
 trajectories of different sizes, or another backend. It runs several trajectories at once,
 each on its own queue, so their kernels overlap: as many as Julia has threads, at most 16,
 and at most as many as make 2^17 blocks together (at the default `region` and `parts`, 8 of
-a 1024² lattice, 4 of 128³ and 1 of 256³). More at once take longer per trajectory. A
-waiting trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4
-hardware queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads
-AMDGPU. Set from Julia after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about
-8 queues run at once. Other GPUs are not measured.
+a 1024² lattice, 4 of 128³ and 1 of 256³). On an AMD Radeon 8060S, more at once took longer
+per trajectory; other GPUs have the same limits, not measured yet. A waiting trajectory
+yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware queues by
+default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set from Julia
+after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues run at once.
+Other GPUs are not measured.
 
 # Several GPUs
 `devices` gives the GPUs of `backend` that the ensemble runs on, as a collection of ids from
@@ -2678,7 +2679,7 @@ function SciMLBase.__solve(
     (ids === nothing || !haskey(kw, :trajectories)) ||
         (kw = merge(kw, (; trajectories = fld(kw.trajectories, length(ids)))))
     ens = _default_ensemble(prob, alg, backend, kw)
-    return SciMLBase.__solve(prob, alg, ens; backend, devices = ids, kwargs...)
+    return SciMLBase.__solve(prob, alg, _sharded(ens, ids); backend, kwargs...)
 end
 
 # SciMLBase hands every trajectory an `rng`; it seeds the trajectories only when the

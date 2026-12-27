@@ -27,6 +27,8 @@ const LF_NONPUBLIC = (
     # conversion of a kernel argument to its device form (the measured size of a launch's
     # argument tuple); KA declares no `public`
     :argconvert, :launch_config, :select_launch, :kernel_subgroups, :mkcontext,
+    # and its documented macro that starts a task on the caller's device
+    Symbol("@spawn"),
     # Base's documented hook for a type's own `deepcopy` (LatticeRHS: a copy has no owner
     # task)
     :deepcopy_internal,

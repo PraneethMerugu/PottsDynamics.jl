@@ -448,7 +448,7 @@ function phase_context(
     # start and the slot-1 copies) compile on host tasks, awaited before the first enqueue
     # (a batch launches its own kernels: `batched_field_cache`)
     Exec.ishost(backend) || _RUN_ARENA[] !== nothing ||
-        (rt.pending = Exec._spawn_on_device(() -> _field_compile!(backend, rt), backend))
+        (rt.pending = KernelAbstractions.@spawn backend _field_compile!(backend, rt))
     return NamedTuple{(K,)}((FieldHandle(rt),))
 end
 

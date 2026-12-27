@@ -602,15 +602,11 @@ function _live_pairs_notice(backend, region, ctx, b, k)
     return true
 end
 
-# `launch`: the sweep's run-constant kernel arguments `(; st, f, ctx, law, key)` (the
-# integrator's state, device functions, context, law and key), converted once with the
-# cache's own into `args`; `p`: the parameters, a round value (their type picks the fused
-# kernel whose workgroup limit `_fused_group` reads)
-function CheckerboardCache(
-        backend, lat::Lattice{N}, f::CPMFunction, proposal; region = nothing,
-        parts = nothing,
-        switches = 1, min_read = 0, launch, p, arena = nothing
-    ) where {N}
+# The side `b` of a sub-region and the parts `k` of a block on an `N`-dimensional lattice:
+# `region` and `parts`, or their defaults. Work items that run at once are `(k - 1) * b`
+# sites apart, at least the distance `need` that a copy with the proposal relation
+# `proposal` reads and writes (`min_read`: the read distance of the copy step's relations).
+function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, min_read)
     r, w = reach(f.footprint, proposal)
     r = max(r, min_read, _window(f.connectivity))
     need = max(r + w, 1)
@@ -623,6 +619,19 @@ function CheckerboardCache(
                 (parts - 1) × region ≥ $need"
         )
     )
+    return b, k, need
+end
+
+# `launch`: the sweep's run-constant kernel arguments `(; st, f, ctx, law, key)` (the
+# integrator's state, device functions, context, law and key), converted once with the
+# cache's own into `args`; `p`: the parameters, a round value (their type picks the fused
+# kernel whose workgroup limit `_fused_group` reads)
+function CheckerboardCache(
+        backend, lat::Lattice{N}, f::CPMFunction, proposal; region = nothing,
+        parts = nothing,
+        switches = 1, min_read = 0, launch, p, arena = nothing
+    ) where {N}
+    b, k, need = _region_parts(f, proposal, N; region, parts, min_read)
     _live_pairs_notice(backend, region, launch.ctx, b, k)
     layout = BlockLayout(lat.dims, b, k)
     nbox = boxsize(layout)

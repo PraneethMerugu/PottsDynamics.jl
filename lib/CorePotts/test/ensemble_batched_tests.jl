@@ -40,6 +40,15 @@ end
 KernelAbstractions.synchronize(::TwoBatchDevices) = nothing
 CorePotts._arena_supported(::TwoBatchDevices) = true
 CorePotts._auto_batched_supported(::TwoBatchDevices) = true
+# the same as `TwoDevices`, but device 2 cannot be chosen
+struct BrokenDevice <: KernelAbstractions.Backend end
+KernelAbstractions.ndevices(::BrokenDevice) = 2
+KernelAbstractions.device(::BrokenDevice) = 1
+function KernelAbstractions.device!(::BrokenDevice, id::Int)
+    id == 2 && error("device 2 is broken")
+    return nothing
+end
+KernelAbstractions.synchronize(::BrokenDevice) = nothing
 # A trajectory without a kernel, for the scheduling of ensembles: its `solve` calls
 # `f(ctx, kw)`. The seed is no problem's, so `EnsembleProblem` leaves the replica alone.
 struct MockRun{F, C}
@@ -653,8 +662,10 @@ end
             KernelAbstractions.device!(dev, 2)
             @test fetch(Threads.@spawn KernelAbstractions.device(dev)) == 1
             mine() = KernelAbstractions.device(dev)
-            @test fetch(CP.Exec._spawn_on_device(mine, dev)) == 2
-            @test fetch(CP.Exec._spawn_on_device(mine, dev, 1)) == 1 && mine() == 2
+            run(devices...) =
+                CP._run_tasks([mine, mine], dev, Threads.Atomic{Bool}(false), devices...)
+            @test run() == [2, 2]
+            @test run([1, 2]) == [1, 2] && mine() == 2
         end
 
         @testset "a state of more than 31 cell columns" begin
@@ -845,12 +856,38 @@ end
                 (2048, 2048) => 2, (160, 160, 160) => 2, (256, 256, 256) => 1,
                 (2048, 2048, 2048) => 1, (4, 4) => 16,
             )
-            @test CP._device_tasks(dims, alg) == n
+            layout = CP.BlockLayout(dims, 1, CP.default_parts(length(dims)))
+            @test CP._device_tasks(CP.nblocks(layout)) == n
         end
-        # larger sub-regions make fewer blocks
-        @test CP._device_tasks((2048, 2048), CheckerboardCPM(; region = 2)) == 8
-        @test CP._device_tasks((512, 512), CheckerboardCPM(; region = 1, parts = 2)) == 2
         @test CP._device_tasks(EnsembleProblem(prob), alg) == 16
+    end
+    @testset "the blocks are those of the run, $N-D, $kw" for N in (2, 3), kw in (
+                (;), (; region = 3), (; parts = 2), (; region = 3, parts = 2),
+                (; proposal = Moore(1)),
+            )
+        # a contact range and a declared footprint past the default `region`
+        d = N == 2 ? (96, 80) : (32, 24, 24)
+        s0, k0 = blocks(d, 6)
+        for (contact, read) in ((Moore(1), 1), (Moore(2), 1), (Moore(1), 5))
+            f = CPMFunction(
+                gg_delta_H; temperature = gg_temperature,
+                footprint = CP.Footprint(; read)
+            )
+            q = PottsProblem(
+                f, initial_state(s0, k0), Lattice(d), (0, 1), gg_params(); contact
+            )
+            a = CheckerboardCPM(; kw...)
+            run = try
+                init(q, a; save_start = false)
+            catch err
+                err
+            end
+            if run isa ArgumentError       # a region too small for the model
+                @test_throws run.msg CP._solo_blocks(q, a)
+            else
+                @test CP._solo_blocks(q, a) == CP.nblocks(run.cache.layout)
+            end
+        end
     end
 
     # `R` runs that each wait until `n` runs are going at once; returns the most that were
@@ -1059,6 +1096,63 @@ end
             @test now[] == 0
             @test 1 <= runs[] <= max(1, Threads.nthreads() ÷ 2)
         end
+    end
+
+    @testset "a device that cannot be chosen stops the other" begin
+        runs = Threads.Atomic{Int}(0)
+        run(ctx, kw) = (Threads.atomic_add!(runs, 1); sleep(0.05); ctx.sim_id)
+        err = try
+            solve(
+                mock_ensemble(run, prob), alg, EnsembleThreads();
+                backend = BrokenDevice(), trajectories = 400, devices = 1:2
+            )
+        catch e
+            e
+        end
+        @test err isa TaskFailedException
+        @test root_cause(err) == ErrorException("device 2 is broken")
+        @test runs[] < 100          # of the 200 of device 1
+    end
+
+    @testset "an `ArgumentError` reaches the caller as it is" begin
+        thrown(e, a, ens; kw...) = try
+            solve(e, a, ens; backend = dev, trajectories = 4, kw...)
+        catch err
+            err
+        end
+        real = EnsembleProblem(prob)
+        bad = mock_ensemble((ctx, kw) -> throw(ArgumentError("bad run")), prob)
+        for kw in ((;), (; devices = [1]), (; devices = 1:2))
+            # a refusal of `EnsembleBatched` names the alternative
+            err = thrown(real, alg, EnsembleBatched(); kw...)
+            @test err isa ArgumentError && occursin("EnsembleThreads()", err.msg)
+            # a `region` that the model's range refuses
+            wide = remake(
+                prob; f = CPMFunction(
+                    gg_delta_H; temperature = gg_temperature,
+                    footprint = CP.Footprint(; read = 40)
+                )
+            )
+            err = thrown(
+                EnsembleProblem(wide), CheckerboardCPM(; region = 1), EnsembleThreads();
+                kw...
+            )
+            @test err isa ArgumentError && occursin("region = 1", err.msg)
+            # from a trajectory, through the tasks of a device and of the solo runs
+            @test thrown(bad, alg, EnsembleThreads(); kw...) == ArgumentError("bad run")
+        end
+    end
+
+    @testset "no more reruns when another device failed" begin
+        abort = Threads.Atomic{Bool}(false)
+        e = EnsembleProblem(prob; output_func = (sol, ctx) -> (abort[] = true; (sol, true)))
+        ctx = SciMLBase.EnsembleContext(1, 1, 0, nothing, nothing, nothing)
+        # a rerun would solve a problem on `dev`, which has no arrays
+        out = CP._batch_output(
+            e, alg, EnsembleBatched(), :sol, ctx, nothing, Val(:rng), abort,
+            (; backend = dev)
+        )
+        @test out === :sol
     end
 
     @testset "a failure on one device stops the batches of the other" begin

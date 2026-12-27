@@ -369,7 +369,7 @@ The callback saves nothing in the solution (`save_positions = (false, false)`): 
 `save_everystep = false` or `saveat` to `solve` so that the solution holds few states.
 
 A frame is copied into one of two reused host buffers (pinned on ROCm, where the copy does
-not wait for the device), and a writer task (`Threads.@spawn`) appends it to the file. The
+not wait for the device), and a writer task on the run's device appends it to the file. The
 run waits only when both buffers are still being written. Start Julia with 2 or more
 threads (`julia -t 2`) to write while the run continues.
 
@@ -485,11 +485,8 @@ function _start_frames!(fw::_FrameWriting, integ)
     )
     put!(s.free, 1)
     put!(s.free, 2)
-    # on the run's device, whose queue the writer task synchronizes (`let`: `s` is assigned
-    # twice in this function, and the task keeps this session)
-    s.task = let s = s, writer = fw.writer
-        Exec._spawn_on_device(() -> _frame_writer_loop(writer, s), integ.backend)
-    end
+    # on the run's device, whose queue the writer task synchronizes
+    s.task = KernelAbstractions.@spawn integ.backend _frame_writer_loop($(fw.writer), $s)
     fw.session = s
     fw.ended = false
     fw.warned = false

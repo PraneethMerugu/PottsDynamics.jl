@@ -98,8 +98,8 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     rounds. Past 1024 blocks, a round is up to four batches side by side, so start Julia with at
     least 4 threads. Every other ensemble runs with `EnsembleThreads()`: several runs at once, each on its own
     GPU queue. There are at most as many as Julia has threads, at most 16, and fewer on a large
-    lattice (8 at 1024 × 1024, 1 at 256 × 256 × 256 with the default settings), where more at once
-    take longer per run.
+    lattice (8 at 1024 × 1024, 1 at 256 × 256 × 256 with the default settings). On an AMD Radeon
+    8060S, more at once took longer per run. Other GPUs have the same limits, not measured yet.
 
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
