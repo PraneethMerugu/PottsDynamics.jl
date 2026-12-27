@@ -38,7 +38,7 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
 |:---|:---|:---|:---|
 | AMD (ROCm) | [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl) | `ROCBackend()` | tested in CI |
 | Apple (Metal) | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MetalBackend()` | supported, not tested in CI |
-| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested by hand on a T4 and an L4, not in CI; one model fails on large lattices on the T4 |
+| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested by hand on a T4 and an L4, not in CI; one model fails on large periodic lattices on the T4 |
 
 !!! details "What was tested on NVIDIA GPUs"
     - **Tesla T4**, 27 December 2026, with the current code: the GPU tests of CorePotts,
@@ -129,7 +129,7 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
     `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On CUDA the batch
     is always your choice. On a Tesla T4 it was faster for 64 replicates of small models without
-    fields, and slower for models with fields and for 3D lattices
+    fields, and slower for models with fields and for a 128³ lattice
     ([timings](@ref performance-ensembles)). On Metal it is written but not tested. The docstring of
     [`EnsembleBatched`](@ref) has the full rules.
 

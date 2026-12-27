@@ -100,7 +100,7 @@ The crash repeats on a host without an NVIDIA GPU, with the same `ptxas` and the
 
 - **Effect.** This model does not run on a T4 where each phase is a launch, solo or in a batch. It is an error, not a wrong result. At 48², where one launch runs a whole MCS, its item passes. The closed Zajac 384² lattice of the timings below ran per phase.
 - **Limits.** CUDA.jl can generate other PTX for another target, so the rows of the other GPUs are hints, not device results.
-- **Not known.** Whether the crash on `sm_75` is older than the `_stay_attempts` change (#377).
+- **Bisect.** #377 did not introduce it: compiled on a host, the kernel also crashes `ptxas` 13.5 at `114bf15a5`, for both `sm_75` and `sm_80`. Candidate workaround: `codegen = :nvvm`, which compiles with 80 B of stack but is experimental in CUDA 6.6 and has not run on a GPU.
 
 ### The 3 failures
 
@@ -204,7 +204,7 @@ ms per trajectory and MCS, and the ratio to the best cap of the row.
 | GG 1024², R = 16 | 0.5335 (1.06) | **0.5054** | 0.5998 (1.19) | 0.5780 (1.14) | 0.5561 (1.10) |
 | GG 256², R = 256, one queue | | | 0.0322 (1.02) | 0.0343 (1.08) | **0.0317** |
 
-- GG 512² at R = 32 is only 2^17 blocks in total, so I added R = 64 for the 2^18 point.
+- GG 512² at R = 32 is only 2^17 blocks in total, so R = 64 was added for the 2^18 point.
 - **No cliff.** A cliff is defined here as a step up of at least 1.25. The largest is 1.19 (1024², 2^15 to 2^16). A cliff at 2^12 to 2^13, predicted from the cache fraction of the L4, did not appear. Caps below 2^14 were not timed.
 - The curve is not monotonic: 2^16 is the slowest cap from 2^15 up on both lattices. The cause was not examined. At 1024², 2^15 has 2 active queues and 2^14 has 1, because a queue needs one trajectory.
 - The row of GG 256² (one workgroup per trajectory) supports the limit of 2^18: it is the best of the three.
@@ -245,7 +245,7 @@ A candidate that fits this run is R >= 32, at most 1024 blocks, and no explicit 
 
 ## Open points
 
-1. The `ptxas` crash on `sm_75`, and probably `sm_80`: a workaround, and whether #377 introduced it.
+1. The `ptxas` crash on `sm_75`, and probably `sm_80`: #377 did not introduce it (also crashes at `114bf15a5`); candidate workaround `codegen = :nvvm` compiles on a host with 80 B of stack but has not run on a GPU.
 2. The launch-fusion item on a quiet T4, and the 1 % limit of the `interfaces` item on CUDA.
 3. Registers and stack of the batched Merks kernels on `sm_75`. This is the largest loss.
 4. The 128³ batch against threads.

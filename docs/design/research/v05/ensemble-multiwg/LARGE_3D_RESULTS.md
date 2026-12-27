@@ -72,7 +72,6 @@ The 128³ row has only 6 MCS, and a CPU test suite was running at that time.
 
 | Lattice | `total_energy`, `Float32` | Recount | Error |
 |---|---|---|---|
-| 64³, state after 13 MCS | 1.227142e7 | 1.2170633e7 | +0.8 % |
 | 128³, first state | 8.069267e7 | 8.7240163e7 | −7.5 % |
 | 128³, state after 13 MCS | 8.005075e7 | 8.6819925e7 | −7.8 % |
 | 256³, state after 87 MCS | 1.3421773e8 | 6.3726145e8 | **−79 %** |

@@ -8037,7 +8037,7 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
   - A CUDA default rule of at least 32 trajectories, at most 1024 blocks and no explicit fields. It fits the T4 data, but it was fitted to them, and no other GPU has tested it on the merged code.
   - A limit of 2^15 blocks on CUDA, for the 128³ loss above.
 - **Pending.**
-  - The `ptxas` crash on `sm_75`: a workaround, and whether #377 introduced it.
+  - The `ptxas` crash on `sm_75`: #377 did not introduce it (compiled on a host, the kernel also crashes `ptxas` at `114bf15a5`, for `sm_75` and `sm_80`). Candidate workaround: `codegen = :nvvm`, which compiles with 80 B of stack but is experimental in CUDA 6.6 and has not run on a GPU.
   - The two failing checks on a T4: the launch-fusion control on a quiet GPU, and the 1 % limit of `interfaces` on CUDA.
   - The merged code on an L4 and an A100. A default rule for CUDA. CUDA in CI. Two or more physical GPUs.
   - The cause of the batch losses on the T4 for Merks2006, Merks2008 and 128³.

@@ -127,7 +127,7 @@ Below 1, the batch is slower:
 | elongated cells with `interfaces` | 384 × 384 | 0.43 |
 | `Merks2008`, one field | 202 × 202 | 0.15 |
 
-With 4 replicates, the batch did not gain on any cell sorting lattice. So use `EnsembleBatched()` on
+With 4 replicates, the batch gained at most 5 % on cell sorting lattices. So use `EnsembleBatched()` on
 CUDA for many replicates of a small model without fields, and time both. These timings are from
 27 December 2026 (commit `fbc75b555`, CUDA.jl 6.6.0), on a shared cloud computer. The T4 often ran at its
 power limit. The current code was not timed on another NVIDIA GPU.
