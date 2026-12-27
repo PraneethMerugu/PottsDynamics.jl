@@ -237,9 +237,41 @@ In the solo whole-MCS kernel, the same freeze is on a load of the field, and a f
 
 The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Its 1496 bytes are not only register spills: its PTX still declares a `__local_depot` of 352 bytes: 336 for a tuple that a call returns, and 16 for a closure of `_rs`. Neither is a copy of the argument. Merks2006 was not compiled again.
 
-**The effect on the time is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
+**The effect on the time on CUDA is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
 
-**ROCm is pending for this fix.** The ROCm suites, the spill counts and the paired A/B were not run on it.
+**ROCm (Radeon 8060S, gfx1151, 2026-12-27).** The fix (`d466cf3eb`) against `main` (`114bf15a5`):
+
+- *Kernels.* The 14 gate cases and Zajac 384², solo and in batches, compile 58 sweep kernels (one phase and whole MCS) and 213 others. No sweep kernel is byte-identical: each has 0 to 4 instructions fewer. In the GG kernels, LLVM joins two XORs of the random draw into one and reorders its multiplications. The VGPRs, SGPRs, spills and private memory are equal in all 58. The 213 others have the same instructions.
+- *Tests.* The device items of the batches, GG and the Zajac term pass at 4 threads: 1818 in CorePotts, and 600 in the root suite with the 1 broken test that `main` marks.
+- *Time.* The paired A/B of all 14 cases passes (exit 0, 8 rounds, margin 1.035). It shows no gain and no loss. It times solo runs only, no batches.
+
+| Zajac kernel | Instructions, `main` → fix | Spilled VGPRs, both | Spilled SGPRs, both |
+|---|---|---|---|
+| 150² solo, phase | 9815 → 9812 | 85 | 75 |
+| 150² solo, whole MCS | 11592 → 11591 | 89 | 89 |
+| 384² batch, phase | 9879 → 9877 | 111 | 66 |
+| 384² batch, whole MCS | 11926 → 11922 | 99 | 130 |
+
+Time ratios with 95 % intervals. The controls compare two checkouts of the same code:
+
+| Case | Fix / `main` | Control, `main` | Control, fix |
+|---|---|---|---|
+| `akeeb_99x60` | 1.003 [1.000, 1.008] | 1.004 [0.998, 1.009] | 1.000 [0.989, 1.012] |
+| `compartments_100` | 0.998 [0.995, 1.001] | 0.995 [0.994, 1.003] | 1.000 [0.997, 1.004] |
+| `divisions_100` | 1.001 [0.994, 1.007] | 1.002 [0.999, 1.004] | 1.001 [0.995, 1.010] |
+| `divisions_logged_100` | 1.001 [0.996, 1.006] | 1.001 [0.990, 1.007] | 1.000 [0.995, 1.002] |
+| `events_logged_100` | 0.998 [0.991, 1.003] | 0.998 [0.989, 1.007] | 0.999 [0.995, 1.002] |
+| `fortuna_80` | 0.988 [0.972, 1.028] | 0.985 [0.971, 1.000] | 1.000 [0.968, 1.002] |
+| `graner_glazier_72` | 1.000 [0.997, 1.002] | 0.999 [0.996, 0.999] | 0.999 [0.998, 1.001] |
+| `merks2006_100` | 1.024 [0.961, 1.055] | 1.011 [0.992, 1.061] | 1.000 [0.949, 1.047] |
+| `merks2008_202` | 1.009 [0.975, 1.035] | 1.010 [0.997, 1.033] | 1.000 [0.966, 1.015] |
+| `merks_100` | 1.002 [1.001, 1.004] | 1.000 [0.997, 1.001] | 0.997 [0.996, 1.004] |
+| `openvt_monolayer_100` | 1.002 [0.999, 1.008] | 1.006 [0.999, 1.015] | 1.005 [0.984, 1.015] |
+| `openvt_reference_100` | 1.005 [0.998, 1.013] | 1.002 [1.002, 1.008] | 1.001 [0.991, 1.004] |
+| `wortel_act_100` | 1.001 [0.998, 1.004] | 0.998 [0.995, 1.003] | 0.999 [0.997, 1.003] |
+| `zajac_150` | 1.000 [0.999, 1.000] | 1.000 [1.000, 1.001] | 1.001 [1.000, 1.001] |
+
+The largest control deviation is 1.5 %. `akeeb_99x60` and `merks_100` read 0.3 and 0.2 % slower with intervals that exclude 1 before rounding. Both are less than that deviation. `merks2006_100`, `merks2008_202` and `fortuna_80` have wide intervals, so a change of a few percent in them is not excluded.
 
 ### Scratch test of the fixes
 
@@ -306,10 +338,10 @@ Against `EnsembleThreads()`, `all`, with rounds of at most 2^15 blocks:
 
 1. **Add `@inline` to `_replica_stay_args`.** One word. It gives the gain of the `args` column for GG, Merks and Zajac. The code rules allow `@inline` on leaf primitives only, so this needs an exception. The function makes no loop and no real call after inlining.
 2. **Replace the `map` in `_map_entries` with the inlined `ntuple` that it already has for more than 31 entries.** A small change that also removes a branch. It helps Merks2008 and OpenVT and costs 15 % on Zajac, so decide it with the ROCm numbers.
-3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. The ROCm suites, the spill counts and the paired A/B are pending. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
+3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. On ROCm, the registers and spills are equal and the paired A/B passes. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
 4. **Pass the slice offset and move each array where it is read,** instead of a tuple of moved arrays. A large change of `block_stay!` and the trackers. Not advised while option 1 works.
 
-Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function. Option 3 needs them too, and it also changes the solo kernels.
+Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function. Option 3 also changes the solo kernels. It has passed these checks on ROCm.
 
 **Constants of `_batch_plan`:**
 
