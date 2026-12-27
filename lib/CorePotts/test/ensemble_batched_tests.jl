@@ -684,6 +684,10 @@ end
 # body of each phase kernel is compiled to the LLVM IR of its PTX, with the GPUCompiler that
 # KernelAbstractions loads: no GPU and no CUDA.jl. The work item's index is an argument
 # here, since the index functions are CUDA.jl's.
+# Scope: these are copies of the kernels' bodies, compiled with `always_inline = true`, and
+# the check counts the `alloca`s of the IR. The real kernels and the `__local_depot` of
+# their PTX are in docs/design/research/v05/ensemble-multiwg/ptx_stack.jl, which needs
+# CUDA.jl.
 @testsetup module CP_ptx_ir
 using CorePotts: CorePotts, KernelAbstractions
 const GPUCompiler = KernelAbstractions.POCL.GPUCompiler
@@ -719,16 +723,28 @@ function batched_phase(a, blk::Int, g::Int)
     end
     return nothing
 end
-# the control: a remainder beside the division of two fields, as `_stay_attempts` had
-function frozen(out, a, i::Int)
-    n, s = a[1], a[2]
-    q, r = CorePotts._udiv(n, s), CorePotts._urem(n, s)
-    unsafe_store!(out, @inbounds(a[(i & 15) + 1]) + q + 0x03 * r)
-    return nothing
-end
-"""Of the kernel's IR: whether an argument is `byval`, and the numbers of freezes of a whole
+"""Of a kernel's IR: whether an argument is `byval`, and the numbers of freezes of a whole
 aggregate and of stack slots, and whether it commits copies (the body is compiled whole)."""
-function ptx_ir(f, args...)
+function facts(ir)
+    sig = only(filter(startswith("define ptx_kernel"), split(ir, '\n')))
+    return (;
+        byval = occursin("byval(", sig), freezes = count(r"= freeze [\[{]", ir),
+        slots = count(" = alloca ", ir), commits = occursin("atomicrmw", ir),
+    )
+end
+# the IR of a kernel that copies its argument, as the phase kernels did (shortened): one
+# freeze of the whole argument, and one of an integer, which does not count
+const COPIED = """
+define ptx_kernel void @k({ [2 x i64], i64 } %"a::Args", i64 signext %"i::Int64") {
+  %0 = alloca { [2 x i64], i64 }, align 8
+  %"a::Args.fr" = freeze { [2 x i64], i64 } %"a::Args"
+  %"a::Args.fca.1.extract" = extractvalue { [2 x i64], i64 } %"a::Args.fr", 1
+  %.fr = freeze i64 %"i::Int64"
+  ret void
+}
+"""
+"""The `facts` of the kernel `f(args...)`."""
+function ptx_facts(f, args...)
     src = GPUCompiler.methodinstance(typeof(f), Tuple{map(typeof, args)...})
     target = GPUCompiler.PTXCompilerTarget(; cap = v"8.9", ptx = v"8.0")
     # inlined, as the generated functions of a model are: a call of the hand-written ones
@@ -740,11 +756,7 @@ function ptx_ir(f, args...)
     ir = GPUCompiler.JuliaContext() do _
         string(first(GPUCompiler.compile(:llvm, job)))
     end
-    sig = only(filter(startswith("define ptx_kernel"), split(ir, '\n')))
-    return (;
-        byval = occursin("byval(", sig), freezes = count(r"= freeze [\[{]", ir),
-        slots = count(" = alloca ", ir), commits = occursin("atomicrmw", ir),
-    )
+    return facts(ir)
 end
 end
 
@@ -753,10 +765,9 @@ end
 ] tags = [:corepotts, :sciml] begin
     @testset "phase kernels on CUDA read their launch arguments in place" begin
         CP = CorePotts
-        # the check sees the freeze where there is one
-        @test CP_ptx_ir.ptx_ir(
-            CP_ptx_ir.frozen, Ptr{UInt32}(0), ntuple(UInt32, 16), 1
-        ) == (; byval = false, freezes = 1, slots = 1, commits = false)
+        # the check sees a copied argument
+        @test CP_ptx_ir.facts(CP_ptx_ir.COPIED) ==
+            (; byval = false, freezes = 1, slots = 1, commits = false)
 
         σ, kinds = blocks((64, 64), 5)
         p = gg_params(Float32)
@@ -774,8 +785,11 @@ end
                 (CP_ptx_ir.solo_phase, (solo, 1)),
                 (CP_ptx_ir.batched_phase, (batched, 1, 1)),
             )
-            @test CP_ptx_ir.ptx_ir(f, args...) ==
-                (; byval = true, freezes = 0, slots = 0, commits = true)
+            # with `--check-bounds=yes` the calls of the bounds errors have stack slots of
+            # their own
+            @test CP_ptx_ir.ptx_facts(f, args...) ==
+                (; byval = true, freezes = 0, slots = 0, commits = true) skip =
+                Base.JLOptions().check_bounds == 1
         end
     end
 end

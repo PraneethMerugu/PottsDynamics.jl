@@ -235,9 +235,11 @@ In the solo whole-MCS kernel, the same freeze is on a load of the field, and a f
 | Zajac 384² solo, phase | yes, 1424 B | no, 912 B |
 | Zajac 384² batch, phase | no, 1496 B | no, 1496 B |
 
-The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Merks2006 was not compiled again.
+The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Its 1496 bytes are not only register spills: its PTX still declares a `__local_depot` of 352 bytes: 336 for a tuple that a call returns, and 16 for a closure of `_rs`. Neither is a copy of the argument. Merks2006 was not compiled again.
 
 **The effect on the time is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
+
+**ROCm is pending for this fix.** The ROCm suites, the spill counts and the paired A/B were not run on it.
 
 ### Scratch test of the fixes
 
@@ -304,10 +306,10 @@ Against `EnsembleThreads()`, `all`, with rounds of at most 2^15 blocks:
 
 1. **Add `@inline` to `_replica_stay_args`.** One word. It gives the gain of the `args` column for GG, Merks and Zajac. The code rules allow `@inline` on leaf primitives only, so this needs an exception. The function makes no loop and no real call after inlining.
 2. **Replace the `map` in `_map_entries` with the inlined `ntuple` that it already has for more than 31 entries.** A small change that also removes a branch. It helps Merks2008 and OpenVT and costs 15 % on Zajac, so decide it with the ROCm numbers.
-3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
+3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. The ROCm suites, the spill counts and the paired A/B are pending. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
 4. **Pass the slice offset and move each array where it is read,** instead of a tuple of moved arrays. A large change of `block_stay!` and the trackers. Not advised while option 1 works.
 
-Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function.
+Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function. Option 3 needs them too, and it also changes the solo kernels.
 
 **Constants of `_batch_plan`:**
 
