@@ -214,7 +214,30 @@ The LLVM IR of the kernels names the stack slots. They are not register spills.
 
 1. **`_replica_stay_args` (`checkerboard.jl`) is a real call in both batch kernels.** It returns a tuple of 15 entries with every sliced device array. For GG that is `%sret_box = alloca [68 x i64]`, 544 of the 568 bytes. For Merks2006 it is `[113 x i64]`, 904 bytes. Each work item writes the tuple to the stack and reads the arrays' pointers and sizes from there. The solo function `_stay_args` is inlined.
 2. **`map` in `_map_entries` (`ensembles.jl`) is not inlined for larger states.** Merks2006 has 3 such calls (2 in the phase kernel), which return the sliced cell and site columns through more slots.
-3. **`ctx.proposal.offsets[dir]` in `block_attempt!` (`checkerboard.jl`)** reads a tuple of the launch arguments at an index known only at run time. LLVM then keeps the whole argument structure in memory: 536 bytes for GG, 896 for Merks2006. Only the phase kernels show it. Why the whole-MCS kernels escape it was not examined.
+3. **`ctx.proposal.offsets[dir]` in `block_attempt!` (`checkerboard.jl`)** reads a tuple of the launch arguments at an index known only at run time. LLVM then keeps the whole argument structure in memory: 536 bytes for GG, 896 for Merks2006. Only the phase kernels show it. The dynamic index is necessary, but it is not the full cause: the whole-MCS kernels have the same index and no such stack. See "The cause of the phase kernels' stack" below.
+
+### The cause of the phase kernels' stack (2026-12-27)
+
+GPUCompiler stores each launch argument in a stack slot, and a dynamic index keeps the slot. After the optimization, `read_byval_in_place!` (GPUCompiler 2.33.1, `src/irgen.jl:868`) removes a slot that is only read, and the kernel reads the parameter in place (`byval`). It does not do so when the whole argument has a use other than `extractvalue` or `store`. The phase kernels had such a use:
+
+1. `_stay_attempts` computed `_udiv(a, b)` and `_urem(a, b)`.
+2. LLVM's `DivRemPairs` replaces the remainder with `a - q * b` and freezes the operands.
+3. `InstCombine` moves the freeze of the `switches` field up to the whole argument: `freeze {T} %"a::_LaunchArgs"`.
+
+In the solo whole-MCS kernel, the same freeze is on a load of the field, and a freeze does not move above a load.
+
+**The fix:** `_stay_attempts` computes the remainder as `a - q * b`. The integers are the same. `ptx_stack.jl` compiles the kernels for `sm_89` on a host without an NVIDIA GPU, with the same versions as the L4 run of CUDA.jl, GPUCompiler and KernelAbstractions (Julia 1.13.4). The base is `35ae9a0a2`, which has the `@inline` on `_replica_stay_args`. "Stack" is the cumulative stack size that `ptxas` 13.5 reports:
+
+| Kernel | Base: whole-argument freeze, stack | Fixed: whole-argument freeze, stack |
+|---|---|---|
+| GG 256² solo, phase | yes, 536 B | no, **0 B** |
+| GG 256² batch, phase | yes, 600 B | no, **0 B** |
+| Zajac 384² solo, phase | yes, 1424 B | no, 912 B |
+| Zajac 384² batch, phase | no, 1496 B | no, 1496 B |
+
+The base values of the solo kernels equal those of the L4. In the fixed Zajac solo phase kernel, the PTX declares no stack, so the 912 bytes are register spills of `ptxas`. The Zajac batch phase kernel already read its argument in place. Merks2006 was not compiled again.
+
+**The effect on the time is not measured.** The fixed kernels have not run on an NVIDIA GPU. The host test "phase kernels on CUDA read their launch arguments in place" (CorePotts) covers the IR.
 
 ### Scratch test of the fixes
 
@@ -281,7 +304,7 @@ Against `EnsembleThreads()`, `all`, with rounds of at most 2^15 blocks:
 
 1. **Add `@inline` to `_replica_stay_args`.** One word. It gives the gain of the `args` column for GG, Merks and Zajac. The code rules allow `@inline` on leaf primitives only, so this needs an exception. The function makes no loop and no real call after inlining.
 2. **Replace the `map` in `_map_entries` with the inlined `ntuple` that it already has for more than 31 entries.** A small change that also removes a branch. It helps Merks2008 and OpenVT and costs 15 % on Zajac, so decide it with the ROCm numbers.
-3. **Copy the tables that are read at a run-time index (offsets, `J`) into a small local value in the phase kernels,** so that the rest of the argument structure stays in parameters and registers. It would remove 536 to 968 bytes of stack from the solo and the batched phase kernels. Not tested. The gain is unknown, and the solo kernels change too.
+3. **Compute the remainder of `_stay_attempts` as `a - q * b`.** Done on 2026-12-27. It removes the copy of the launch argument from the stack of the phase kernels (see "The cause of the phase kernels' stack"). The gain in time is unknown until a run on an NVIDIA GPU. This replaces the first proposal, to copy the tables that are read at a run-time index (offsets, `J`) into a local value: such a value is itself a stack slot.
 4. **Pass the slice offset and move each array where it is read,** instead of a tuple of moved arrays. A large change of `block_stay!` and the trackers. Not advised while option 1 works.
 
 Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Zajac kernels and an A/B. The solo kernels do not call either function.
@@ -303,4 +326,4 @@ Before a merge, options 1 and 2 need the ROCm suites, the spill counts of the Za
 
 ## Scripts
 
-Run from the root with `POTTS_GPU=cuda` and `--project=benchmark`, with CUDA.jl added to that environment: `matrix.jl`, `sweep.jl`, `memreuse.jl`, `region.jl`, `kernel_attrs.jl` and `cuda_groups.jl`. `kin.jl` uses `--project=lib/CorePotts/test`.
+Run from the root with `POTTS_GPU=cuda` and `--project=benchmark`, with CUDA.jl added to that environment: `matrix.jl`, `sweep.jl`, `memreuse.jl`, `region.jl`, `kernel_attrs.jl` and `cuda_groups.jl`. `kin.jl` uses `--project=lib/CorePotts/test`. `ptx_stack.jl` needs no GPU, and its header describes its environment.

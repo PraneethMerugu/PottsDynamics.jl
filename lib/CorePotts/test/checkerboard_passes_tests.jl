@@ -122,6 +122,16 @@ end
             @test all(r -> CorePotts._stay_attempts(9, 4, r) in (2, 3), rs)
             @test abs(sum(r -> CorePotts._stay_attempts(9, 4, r), rs) / 20_000 - 9 / 4) <
                 0.02
+            # its remainder without a `urem` is that of the plain formula, bit for bit
+            old(n, s, r) = Int(div(n, s)) + (bounded(r, s) < rem(n, s))
+            ws = [
+                0x00000000; typemax(UInt32);
+                [draw(RNGKey(3), 1, i, CorePotts.STREAM_BLOCK, 0)[1] for i in 1:64]
+            ]
+            @test all(
+                CorePotts._stay_attempts(n, s, r) === old(n, s, r)
+                    for n in [1:4096; 2^16 - 1], s in 1:16, r in ws
+            )
             # block numbers and coordinates are inverse (first axis fastest)
             for dims in ((30, 30), (31, 17, 9)), k in (2, 3)
                 l = CorePotts.BlockLayout(dims, 1, k)

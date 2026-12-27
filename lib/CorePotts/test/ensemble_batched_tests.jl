@@ -677,3 +677,105 @@ end
         end
     end
 end
+
+# A CUDA kernel holds a launch argument that it indexes at run time on the stack of each
+# work item, unless GPUCompiler reads it in place (`read_byval_in_place!`: the parameter is
+# then `byval`). A use of the whole argument, such as LLVM's `freeze`, prevents that. The
+# body of each phase kernel is compiled to the LLVM IR of its PTX, with the GPUCompiler that
+# KernelAbstractions loads: no GPU and no CUDA.jl. The work item's index is an argument
+# here, since the index functions are CUDA.jl's.
+@testsetup module CP_ptx_ir
+using CorePotts: CorePotts, KernelAbstractions
+const GPUCompiler = KernelAbstractions.POCL.GPUCompiler
+module Runtime
+    signal_exception() = return
+    malloc(sz) = C_NULL
+    report_oom(sz) = return
+    report_exception(ex) = return
+    report_exception_name(ex) = return
+    report_exception_frame(idx, func, file, line) = return
+end
+struct Params <: GPUCompiler.AbstractCompilerParams end
+GPUCompiler.runtime_module(::GPUCompiler.CompilerJob{<:Any, Params}) = Runtime
+# the device methods of the arrays (`CLDeviceArray`): on the host their reads only throw
+GPUCompiler.method_table(::GPUCompiler.CompilerJob{<:Any, Params}) =
+    KernelAbstractions.POCL.method_table
+
+function solo_phase(a, i::Int)
+    CorePotts.block_stay!(
+        CorePotts.block_coords(a.layout, i), CorePotts._stay_args(a)...
+    )
+    return nothing
+end
+function batched_phase(a, blk::Int, g::Int)
+    r = CorePotts._run_slot(a.slots, g)
+    if blk <= CorePotts.nblocks(a.layout) && r != 0
+        key = CorePotts._rk(a.keys, r)
+        off = CorePotts._drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+        CorePotts.block_stay!(
+            CorePotts.block_coords(a.layout, blk),
+            CorePotts._replica_stay_args(a, a.q, off, r, key, a.mcs)...
+        )
+    end
+    return nothing
+end
+# the control: a remainder beside the division of two fields, as `_stay_attempts` had
+function frozen(out, a, i::Int)
+    n, s = a[1], a[2]
+    q, r = CorePotts._udiv(n, s), CorePotts._urem(n, s)
+    unsafe_store!(out, @inbounds(a[(i & 15) + 1]) + q + 0x03 * r)
+    return nothing
+end
+"""Of the kernel's IR: whether an argument is `byval`, and the numbers of freezes of a whole
+aggregate and of stack slots, and whether it commits copies (the body is compiled whole)."""
+function ptx_ir(f, args...)
+    src = GPUCompiler.methodinstance(typeof(f), Tuple{map(typeof, args)...})
+    target = GPUCompiler.PTXCompilerTarget(; cap = v"8.9", ptx = v"8.0")
+    # inlined, as the generated functions of a model are: a call of the hand-written ones
+    # takes its arguments through the stack
+    config = GPUCompiler.CompilerConfig(
+        target, Params(); kernel = true, always_inline = true
+    )
+    job = GPUCompiler.CompilerJob(src, config)
+    ir = GPUCompiler.JuliaContext() do _
+        string(first(GPUCompiler.compile(:llvm, job)))
+    end
+    sig = only(filter(startswith("define ptx_kernel"), split(ir, '\n')))
+    return (;
+        byval = occursin("byval(", sig), freezes = count(r"= freeze [\[{]", ir),
+        slots = count(" = alloca ", ir), commits = occursin("atomicrmw", ir),
+    )
+end
+end
+
+@testitem "phase kernels on CUDA read their launch arguments in place" setup = [
+    CP_batched, CP_ptx_ir,
+] tags = [:corepotts, :sciml] begin
+    @testset "phase kernels on CUDA read their launch arguments in place" begin
+        CP = CorePotts
+        # the check sees the freeze where there is one
+        @test CP_ptx_ir.ptx_ir(
+            CP_ptx_ir.frozen, Ptr{UInt32}(0), ntuple(UInt32, 16), 1
+        ) == (; byval = false, freezes = 1, slots = 1, commits = false)
+
+        σ, kinds = blocks((64, 64), 5)
+        p = gg_params(Float32)
+        prob = PottsProblem(GG, initial_state(σ, kinds), Lattice((64, 64)), (0, 4), p)
+        probs = [remake(prob; replica = UInt32(r)) for r in 1:2]
+        B = host_batch(probs, CheckerboardCPM(); group = 0)
+        ig = first(B.integs)
+        c = ig.cache
+        solo = CP._with_round(
+            c.args, (; ig.p, mcs = 0, off = CP.phase_offset(c.layout, 1), q = 1)
+        )
+        kN = c.layout.k^2
+        batched = CP._with_round(c.args, (; ig.p, mcs = 0, q = 1, kN, B.m, B.kargs...))
+        for (f, args) in (
+                (CP_ptx_ir.solo_phase, (solo, 1)),
+                (CP_ptx_ir.batched_phase, (batched, 1, 1)),
+            )
+            @test CP_ptx_ir.ptx_ir(f, args...) ==
+                (; byval = true, freezes = 0, slots = 0, commits = true)
+        end
+    end
+end

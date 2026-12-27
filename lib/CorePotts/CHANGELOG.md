@@ -60,6 +60,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `init` and `solve` warn once per session when a model with an `interfaces` term runs under
   `CheckerboardCPM` on a GPU at the default `region`, because the energy change is not exact
   there (#369).
+- On CUDA, the kernels of one checkerboard phase read their launch arguments in place and no
+  longer copy them to the stack of each work item. The effect on the time is not measured.
+  Results do not change.
 
 ### Fixed
 
