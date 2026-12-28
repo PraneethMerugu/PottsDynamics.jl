@@ -74,6 +74,7 @@ function CorePotts._arena_slice_array(
     ) where {T}
     return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
 end
+CorePotts._arena_offset(a::HostArena, x::Array) = Int(pointer(x)) - Int(pointer(a.bytes))
 const CLArray = KernelAbstractions.POCL.CLDeviceArray
 @inline function CorePotts.Exec.replica_array(
         a::CLArray{T, N, A}, off::Int
@@ -93,14 +94,13 @@ function host_batch(probs, alg; run = (;), kw...)
     CorePotts._arena_init(first(probs), alg, plan; nosave..., _rng_seeds = false)
     S = CorePotts._arena_record(plan)
     arena = HostArena(zeros(UInt8, S * length(probs)))
+    recs = [CorePotts._ArenaAlloc(arena, (r - 1) * S, S) for r in eachindex(probs)]
     integs = [
-        CorePotts._arena_init(
-            q, alg, CorePotts._ArenaAlloc(arena, (r - 1) * S, S);
-            Base.structdiff(nosave, NamedTuple(q.kwargs))...
-        )
-            for (r, q) in enumerate(probs)
+        CorePotts._arena_init(q, alg, a; Base.structdiff(nosave, NamedTuple(q.kwargs))...)
+            for (a, q) in zip(recs, probs)
     ]
-    return CorePotts._batch_check(integs, arena, S, cpu; kw...)
+    callbacks = Any[a.callback for a in recs]
+    return CorePotts._batch_check(integs, arena, S, cpu; callbacks, kw...)
 end
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
 function stub_field_phase()
@@ -242,7 +242,33 @@ end
         @test CP._batch_kwargs_refusal((; saveat = 2)) === nothing
         @test occursin("callback", CP._batch_kwargs_refusal((; callback = cb)))
         @test CP._batch_kwargs_refusal((; callback = nothing)) === nothing
+        # frames are the one callback that batches, also alone in a `CallbackSet`
+        fcb = FrameWritingCallback(FrameFile("unused"))
+        for ok in (fcb, CallbackSet(fcb), CallbackSet())
+            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+        end
+        for bad in (CallbackSet(fcb, cb), CallbackSet(cb, fcb))
+            why = CP._batch_kwargs_refusal((; callback = bad))
+            @test occursin("FrameWritingCallback", why)
+        end
         @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
+        # a batch writes whole arrays: a `region` is refused, never ignored, and the message
+        # names the ensemble that writes it
+        rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
+        for bad in (rcb, CallbackSet(fcb, rcb))
+            @test occursin("region", CP._batch_kwargs_refusal((; callback = bad)))
+        end
+        err = try
+            solve(
+                ens, CheckerboardCPM(), EnsembleBatched(); trajectories = 2,
+                backend = BatchDevice(), callback = rcb
+            )
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("region", err.msg) && occursin("EnsembleThreads()", err.msg)
+        @test !ispath("unused")
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS
         # order does not batch whole (a host phase, an implicit field phase), and for fewer
@@ -256,6 +282,10 @@ end
         @test !CP._auto_batched_supported(cpu)
         @test def(alg, BatchDevice(), (; trajectories = 4)) isa EnsembleThreads
         @test def(cb_alg, BatchDevice(), (; trajectories = 4, callback = cb)) isa
+            EnsembleThreads
+        @test def(cb_alg, BatchDevice(), (; trajectories = 4, callback = fcb)) isa
+            EnsembleBatched
+        @test def(cb_alg, BatchDevice(), (; trajectories = 4, callback = rcb)) isa
             EnsembleThreads
         e = def(cb_alg, BatchDevice(), (; trajectories = 4))
         @test e isa EnsembleBatched && e.fallback && e.auto

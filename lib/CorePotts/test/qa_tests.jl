@@ -42,6 +42,9 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # Base.aligned_sizeof: an array element's stride, the size of an arena array of a
     # batched ensemble (`_esize`)
     :aligned_sizeof,
+    # Base.donotdelete: keeps the capture of a finalizer, which roots the host buffer of a
+    # batch's frames while a slice of it lives (`_SlabFrame`)
+    :donotdelete,
     # Adapt's documented struct-adaptor macro; Adapt declares no public API
     Symbol("@adapt_structure"),
     # Atomix's documented atomics (GPU-portable); not declared public

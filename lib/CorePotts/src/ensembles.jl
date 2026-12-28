@@ -23,8 +23,9 @@
 # arrays as in a solo run. A first `init` of trajectory 1 with plain arrays measures S.
 #
 # What a batch needs, checked on the host before the first MCS (`_batch_build`): a device
-# backend with an arena (`_arena_supported`), no host callbacks and no phase that runs on
-# the host (`_batch_trait`), and replicas of one type, one time span and one record.
+# backend with an arena (`_arena_supported`), no host callbacks (but the frames of
+# `FrameWritingCallback`, frames_batch.jl) and no phase that runs on the host
+# (`_batch_trait`), and replicas of one type, one time span and one record.
 # The last check is generic: the converted launch arguments of replica r must equal those
 # of replica 1 moved by `_rs`, bit for bit (apart from the key). A per-replica array that
 # is not in the arena (a field runtime, a lattice mask) fails it, and the
@@ -203,6 +204,7 @@ _arena_align(::Type{T}) where {T} = lcm(256, max(_esize(T), 1))
 The allocations of one trajectory's `init` in a batch's arena: its record starts at byte
 `base` of `arena`, and holds at most `record` bytes. With `arena = nothing` (a sizing run)
 the arrays are plain ones, and `used` and `align` measure the record (`_arena_record`).
+`callback` is the trajectory's `callback` keyword, which its `init` leaves to the batch.
 """
 mutable struct _ArenaAlloc{A}
     const arena::A
@@ -210,9 +212,10 @@ mutable struct _ArenaAlloc{A}
     const record::Int
     used::Int
     align::Int
+    callback::Any
 end
 function _ArenaAlloc(arena, base::Integer, record::Integer)
-    return _ArenaAlloc(arena, Int(base), Int(record), 0, 256)
+    return _ArenaAlloc(arena, Int(base), Int(record), 0, 256, nothing)
 end
 
 # the record's next array of `T` and size `dims`: its offset in the record
@@ -268,6 +271,8 @@ function _arena_slice_array(arena::Array{UInt8}, ::Type{T}, dims::Dims, off::Int
     v = view(arena, (off + 1):(off + prod(dims; init = 1) * _esize(T)))
     return reshape(reinterpret(T, v), dims)
 end
+"""The offset in bytes of `a`, an array of the arena, from the arena's start."""
+_arena_offset(arena, a) = Int(UInt(pointer(a)) - UInt(pointer(arena)))
 
 # The state in the record: each host array of the initial state copied into the arena
 struct _ArenaAdaptor{A, B}
@@ -314,7 +319,8 @@ run at once, each on its own device queue in a Julia task. Start Julia with at l
 
 A batch needs:
 - a device backend with batch support (ROCm and CUDA; Metal untested);
-- no `callback` and no phase that runs on the host (`HostPhase`, an adaptive ODE);
+- no `callback` other than a [`FrameWritingCallback`](@ref) without a `region`, and no phase
+  that runs on the host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
   parameter values, not the capacity or the parameter types.
 
@@ -328,8 +334,9 @@ run slower in a batch than with `EnsembleThreads()`.
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
 the whole MCS order batches, on ROCm (Metal is untested, and on an NVIDIA T4 the limits
 below select cases where a batch is slower, such as models with explicit fields, so both
-need an explicit `EnsembleBatched()`), without a callback, and within these limits (the
-lattice sizes are those of the default `region` and `parts`):
+need an explicit `EnsembleBatched()`), without a callback other than a
+`FrameWritingCallback` that writes whole arrays, and within these limits (the lattice sizes
+are those of the default `region` and `parts`):
 - at least 2 trajectories of at most `$(BATCH_GROUP_MAX)` blocks (256²), or
   `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
 - with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least
@@ -476,9 +483,7 @@ end
 function _batch_kwargs_refusal(kw::NamedTuple)
     get(kw, :checkpoint, nothing) === nothing ||
         return "a run from a `checkpoint` does not batch"
-    cb = get(kw, :callback, nothing)
-    (cb === nothing || isempty(_callbacks(cb))) && return nothing
-    return "a `callback` runs on the host after every MCS of each trajectory"
+    return _batch_callback_refusal(get(kw, :callback, nothing))
 end
 
 # the reason the MCS order of `phases` prevents a batch, or `nothing`
@@ -509,18 +514,14 @@ end
 
 # the reason an integrator (the sizing run's) prevents a batch, or `nothing`
 function _batch_integ_refusal(ig::PottsIntegrator)
-    isempty(ig.callbacks) ||
-        return "a `callback` runs on the host after every MCS of each trajectory"
-    c = ig.cache
-    c isa CheckerboardCache || return "only `CheckerboardCPM` batches"
-    return nothing
+    return ig.cache isa CheckerboardCache ? nothing : "only `CheckerboardCPM` batches"
 end
 
 """
 The ensemble that `solve(ens, alg; backend)` runs without an ensemble algorithm: a
 batch (`EnsembleBatched` with `fallback` and `auto`) for a `CheckerboardCPM` ensemble of
 enough trajectories (`_auto_replicas`) on a device whose batches are tested
-(`_auto_batched_supported`), without callbacks, and whose whole MCS order batches
+(`_auto_batched_supported`), without callbacks but frames, and whose whole MCS order batches
 (`_auto_order_refusal`); `EnsembleThreads()` otherwise. In a batch, `auto` also needs the
 phases to run as batched launches (`_EnsembleBatch.whole`) and enough trajectories for the
 lattice, else it falls back.
@@ -599,8 +600,9 @@ the host reads the stop rule's result at each sample (`_BatchTrait`).
 
 `G` is the workgroup of a whole MCS in one launch (`mcs!`), or 0: one launch per phase
 (`phase!`) and one that re-centers (`recenter!`). `fuse` is the most MCS in one launch.
+`frames` holds the frames that the trajectories write (`_BatchFrames`), or `nothing`.
 """
-mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O}
+mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O, F}
     const integs::Vector{I}
     const arena::A
     const m::_ArenaSlice
@@ -620,6 +622,7 @@ mutable struct _EnsembleBatch{I, A, M, KA, HA, H, S, K1, K2, K3, O}
     const phase!::K2
     const recenter!::K3
     const observer::O
+    const frames::F
 end
 _nrunning(B::_EnsembleBatch) = length(B.running)
 
@@ -674,6 +677,7 @@ function _batch_builds(
         kw..., backend, save_start = false, verbose = false, _rng_seeds = false
     )
     (r = _batch_integ_refusal(sizing)) === nothing || throw(_BatchIneligible(r))
+    (r = _batch_callback_refusal(plan.callback)) === nothing || throw(_BatchIneligible(r))
     S = _arena_record(plan)
     nb = nblocks(sizing.cache.layout)
     whole && R < _auto_replicas(prob1.f, nb) && throw(
@@ -687,14 +691,15 @@ function _batch_builds(
     parts = [_even_part(n, q, j) for j in 1:q]
     runs = map(parts) do part
         arena = KernelAbstractions.zeros(backend, UInt8, length(part) * S)
-        igs = map(enumerate(part)) do (i, k)
+        recs = [_ArenaAlloc(arena, (i - 1) * S, S) for i in eachindex(part)]
+        igs = map(recs, part) do rec, k
             p, kwk = k == 1 ? (prob1, kw1) : next(k)
-            _arena_init(p, alg, _ArenaAlloc(arena, (i - 1) * S, S); kw..., kwk..., backend)
+            _arena_init(p, alg, rec; kw..., kwk..., backend)
         end
-        return (; arena, igs)
+        return (; arena, igs, callbacks = Any[rec.callback for rec in recs])
     end
     I = typeof(first(first(runs).igs))
-    Bs = map(parts, runs) do part, (; arena, igs)
+    Bs = map(parts, runs) do part, (; arena, igs, callbacks)
         for (i, ig) in enumerate(igs)
             ig isa I || throw(
                 _BatchIneligible(
@@ -704,7 +709,7 @@ function _batch_builds(
         end
         _batch_check(
             convert(Vector{I}, igs), arena, S, backend;
-            group, fuse, observe, every, stop
+            group, fuse, observe, every, stop, callbacks
         )
     end
     whole && !all(B -> B.whole, Bs) && throw(
@@ -748,7 +753,7 @@ end
 
 function _batch_check(
         integs::Vector{I}, arena, S, backend; group::Int = -1, fuse::Int = 0,
-        observe = (;), every::Int = 1, stop = nothing
+        observe = (;), every::Int = 1, stop = nothing, callbacks = nothing
     ) where {I}
     R = length(integs)
     ig1 = first(integs)
@@ -806,7 +811,8 @@ function _batch_check(
     return _EnsembleBatch(
         integs, arena, m, order, phases, whole, polls, kargs, hargs, (hkeys, hps), slots,
         ros.running, zeros(Int, R), G, K, mcs!, batched_phase_kernel!(backend),
-        batched_recenter_kernel!(backend), observer
+        batched_recenter_kernel!(backend), observer,
+        _batch_frames(callbacks, integs, arena, Int(S))
     )
 end
 
@@ -1065,7 +1071,7 @@ end
 `K` MCS of every running trajectory of the batch, in the model's MCS order, then each
 trajectory's bookkeeping as its own `step!` does (`_after_mcs!`: the MCS count, the stops,
 the saves), and the observables. `K > 1` only as `_fuse_count` allows. Enqueues without
-synchronizing, as `step!`, unless a save is due or the stop rule is read.
+synchronizing, as `step!`, unless a save or a frame is due or the stop rule is read.
 """
 function _bstep!(B::_EnsembleBatch, K::Int = 1)
     integs = B.integs
@@ -1085,14 +1091,15 @@ function _bstep!(B::_EnsembleBatch, K::Int = 1)
     for r in B.running, _ in 1:K
         _after_mcs!(integs[r], @inbounds B.attempts[r])
     end
+    _batch_frames_at!(B.frames, t + K)
     _drop_ended!(B)
     return nothing
 end
 
 # The most MCS that the next launch may run: up to the next MCS at which the host acts (a
-# save of any replica, the end of the run, `maxiters`) or an observable is sampled. The
-# replicas share their time, stops and `maxiters` (`_batch_check`), but a `prob_func` can
-# give each its own save times.
+# save or a frame of any replica, the end of the run, `maxiters`) or an observable is
+# sampled. The replicas share their time, stops and `maxiters` (`_batch_check`), but a
+# `prob_func` can give each its own save and frame times.
 function _fuse_count(B::_EnsembleBatch)
     B.fuse > 1 || return 1
     ig = B.integs[first(B.running)]
@@ -1104,7 +1111,7 @@ function _fuse_count(B::_EnsembleBatch)
         i = searchsortedfirst(o.saveat, t + 1)
         i <= length(o.saveat) && (k = min(k, o.saveat[i] - t))
     end
-    return max(min(k, _until_sample(B.observer, t)), 1)
+    return max(min(k, _until_sample(B.observer, t), _until_frame(B.frames, t)), 1)
 end
 
 # The trajectories that ended (a stop rule, a failed status, `maxiters`) leave the batch:
@@ -1419,16 +1426,18 @@ function _batch_observe!(B::_EnsembleBatch, ob::_BatchObserver, t)
     return nothing
 end
 
-# Whether the host reads the stop rule's result after MCS `t`: before a save of any replica,
-# at the end of the run or at `maxiters` (which would hide an earlier stop), every
-# `OBSERVE_POLL` samples, and at each sample when an entry does not see that a replica ended
-# (`polls`). It runs before `_after_mcs!`, so a replica's time and count are still the old.
+# Whether the host reads the stop rule's result after MCS `t`: before a save or a frame of
+# any replica, at the end of the run or at `maxiters` (which would hide an earlier stop),
+# every `OBSERVE_POLL` samples, and at each sample when an entry does not see that a replica
+# ended (`polls`). It runs before `_after_mcs!`, so a replica's time and count are still the
+# old.
 _batch_reads(B::_EnsembleBatch, t) = _batch_reads(B, B.observer, t)
 _batch_reads(B, ::Nothing, t) = false
 function _batch_reads(B, ob::_BatchObserver, t)
     ob.unread > 0 || return false
     ig = B.integs[first(B.running)]
     return B.polls || ob.unread >= OBSERVE_POLL || t >= _final_stop(ig) ||
+        _frame_due(B.frames, t) ||
         ig.iter + (t - ig.t) >= ig.opts.maxiters || any(B.running) do r
         o = B.integs[r].opts
         o.save_everystep || insorted(t, o.saveat)
@@ -1477,13 +1486,23 @@ Run the batch to its end, then end each trajectory's run as `solve!` does. A tra
 that ends early (the stop rule, a failed status, `maxiters`) leaves the batch, and the
 others run on in it. When the flag `abort` is set (a batch beside this one failed, or the
 caller was interrupted), the run stops at the next launch and returns no solution, when the
-launches before it are complete.
+launches before it are complete. However it ends, the frame writers of the trajectories are
+closed.
 """
 function _batch_solve!(B::_EnsembleBatch, abort = nothing)
+    try
+        return _batch_run!(B, abort)
+    finally
+        # a run that failed or stopped early; does nothing after a normal end
+        _abort_batch_frames!(B.frames)
+    end
+end
+function _batch_run!(B::_EnsembleBatch, abort)
     aborted() = abort !== nothing && abort[]
     integs = B.integs
     kerr = nothing
     try
+        aborted() || _start_batch_frames!(B.frames)
         _drop_ended!(B)
         while _nrunning(B) > 0 && !aborted() &&
                 _batch_mcs(B) < _final_stop(integs[first(B.running)])
@@ -1501,9 +1520,11 @@ function _batch_solve!(B::_EnsembleBatch, abort = nothing)
     end
     observed = _batch_observed(B.observer, integs)
     # every trajectory at its end: only the end of each run is left
-    return map(eachindex(integs)) do r
+    sols = map(eachindex(integs)) do r
         _with_observables(solve!(integs[r]), observed(r))
     end
+    _end_batch_frames!(B.frames)
+    return sols
 end
 
 """

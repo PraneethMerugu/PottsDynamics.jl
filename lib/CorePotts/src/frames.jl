@@ -35,7 +35,8 @@ A writer implements:
   state shaped like every frame; its values are not defined. It is called on the run's
   task when the run starts.
 - [`write_frame!(w, t, u)`](@ref write_frame!): append the frame `u` (a host `CPMState`)
-  saved at MCS `t`. `u` is a reused buffer, so copy what you keep before returning.
+  saved at MCS `t`. `u` is a reused buffer: do not write to it, and copy what you keep
+  before returning.
 - `close(w)`: finish the frames. The default does nothing.
 
 `write_frame!` and `close` run on the writer task, in order and never at the same time.
@@ -86,9 +87,11 @@ end
 Append the frame `u`, saved at MCS `t`, to `writer`.
 
 [`FrameWritingCallback`](@ref) calls it on the writer task. `u` is a reused buffer: a
-writer copies what it keeps. The generic method throws an `ArgumentError` that names the
-missing method. For a [`FrameFile`](@ref), the method comes from the JLD2 extension
-(`using JLD2`); it closes the open segment when the segment holds `checkpoint` frames.
+writer copies what it keeps. `u` is also read-only: a writer must not change its arrays,
+because two writers of one trajectory in a batch get the same memory. The generic method
+throws an `ArgumentError` that names the missing method. For a [`FrameFile`](@ref), the
+method comes from the JLD2 extension (`using JLD2`); it closes the open segment when the
+segment holds `checkpoint` frames.
 
 # Arguments
 - `writer`: an [`AbstractFrameWriter`](@ref).
@@ -755,8 +758,10 @@ the end of the run. The writer is closed at the end of the run, after a writer f
 when `solve` fails or is interrupted. A hand-driven integrator (`init` and `step!`) writes
 until `solve!(integ)` ends the run; to stop early, call `terminate!(integ)` and then
 `solve!(integ)`. One callback writes one run at a time; give each trajectory of an ensemble
-its own callback and writer (build them in `prob_func`). Runs with derivative parts are
-refused. A warning is given when `save_everystep` is on and the frames of a run are more
+its own callback and writer (build them in `prob_func`). This works with every ensemble
+algorithm. The trajectories of a batch ([`EnsembleBatched`](@ref)) share two host buffers
+and one writer task, and a failure of one writer stops them all. Runs with derivative parts
+are refused. A warning is given when `save_everystep` is on and the frames of a run are more
 than 16 GiB in total. With `verbose` on, a warning is given for `saveat` times outside the
 run.
 
@@ -772,7 +777,8 @@ the shape of a cell array's history.
 
 Only the region is copied to the host. A slice along the last axis is copied directly;
 another region, and any slice of a history, is first gathered on the device into one device
-array of the region's size per array.
+array of the region's size per array. A batch ([`EnsembleBatched`](@ref)) refuses `region`:
+run such an ensemble with `EnsembleThreads()`.
 
 !!! note "A region is an excerpt, not a state to restart from"
     A frame of a region does not hold the whole lattice, so it cannot restart a run, and
@@ -874,11 +880,7 @@ function _start_frames!(fw::_FrameWriting, integ)
         # `reinit!` of the run that writes: its frames end here, the new run's start
         _finish_frames!(fw)
     end
-    tangent_on(integ.ctx) isa Val{true} && throw(
-        ArgumentError(
-            "FrameWritingCallback: this run has derivative parts, which frames do not hold"
-        )
-    )
+    _refuse_tangent_frames(integ)
     fw.times = fw.save_everystep ? Int[] : _saveat_list(fw.saveat, integ.t, integ.tstop)
     fw.leaves = _saved_leaves(integ.prob, fw.save_idxs)
     src = _select(integ.state, fw.leaves)
@@ -911,6 +913,15 @@ function _start_frames!(fw::_FrameWriting, integ)
     fw.session = s
     fw.ended = false
     fw.warned = false
+    return nothing
+end
+
+function _refuse_tangent_frames(integ)
+    tangent_on(integ.ctx) isa Val{true} && throw(
+        ArgumentError(
+            "FrameWritingCallback: this run has derivative parts, which frames do not hold"
+        )
+    )
     return nothing
 end
 
@@ -1024,6 +1035,10 @@ function _finish_frames!(fw::_FrameWriting)
     s === nothing && return nothing
     fw.session = nothing
     fw.ended = true
+    return _end_session!(s)
+end
+# the end of a session, of one run or of a batch (frames_batch.jl)
+function _end_session!(s::_FrameSession)
     close(s.work)
     try
         s.task === nothing || wait(s.task)
@@ -1041,9 +1056,10 @@ end
 
 # The run failed or was interrupted: the writing ends as `_finish_frames!`, and any error
 # of it is logged, not raised (the run's own error is the one to see). Never throws.
-function _abort_frames!(fw::_FrameWriting)
+_abort_frames!(fw::_FrameWriting) = _log_frame_errors(() -> _finish_frames!(fw))
+function _log_frame_errors(f::F) where {F}
     try
-        _finish_frames!(fw)
+        f()
     catch e
         if e isa FrameWriteError
             @error "writing frames also failed" exception = e.error

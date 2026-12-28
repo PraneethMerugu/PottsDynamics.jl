@@ -76,7 +76,21 @@ a time, when you index it. `pottsplot(frames; index = i)` draws one frame, so a
 Put `FrameWritingCallback` first in a `CallbackSet`, so that it writes the state before
 other callbacks change it. A `FrameFile` holds one run. A second run with the same callback
 is refused, and so is a second `FrameFile` at a path that is being written. In an
-ensemble, make the callback in `prob_func`, with a path for each trajectory.
+ensemble, make the callback in `prob_func`, with a path for each trajectory:
+
+```julia
+frames_of(prob, ctx) = remake(prob; callback =
+    FrameWritingCallback(FrameFile("run_$(ctx.sim_id)"); saveat = 100))
+ens = EnsembleProblem(prob; prob_func = frames_of)
+```
+
+The same code works with every ensemble algorithm and with `devices`. It is the only
+callback that [`EnsembleBatched`](@ref) accepts. A batch copies the frames of all its
+trajectories together into two shared host buffers, each about as large as all their states
+together. If the host memory is short, give `solve` a smaller `batch_size`, or write fewer
+arrays with `save_idxs`. Each `FrameFile` keeps one file open during its run, so a batch of
+512 trajectories holds about 512 open files, and `N` devices about `N × 512`: check the limit
+of your system (`ulimit -n`).
 
 To write only some of the sites, give `region`: one index, range or `:` per lattice axis.
 Only these sites are copied from the device and written:
@@ -88,7 +102,8 @@ FrameWritingCallback(FrameFile("coarse"); saveat = 100, region = (1:4:512, 1:4:5
 
 `region` cuts `ownership`, the site arrays and their history. Cell arrays are written whole.
 Such a frame is an excerpt and cannot restart a run. A step larger than 1 can skip thin
-cells, so do not measure volumes or contacts on it. Read these frames without `prob`: the
+cells, so do not measure volumes or contacts on it. `EnsembleBatched()` refuses `region`: run
+such an ensemble with `EnsembleThreads()`. Read these frames without `prob`: the
 plots refuse frames whose size is not that of the problem's lattice.
 
 The frames do not record their `region`. Record it yourself (the number of the plane, or the

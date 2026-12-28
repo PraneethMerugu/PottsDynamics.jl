@@ -1259,7 +1259,8 @@ Base.@nospecializeinfer function _init(
         prob, alg, law, state, cache, lcache, prob.f, kf, p, ctx, backend, key,
         prob.tspan[1], prob.tspan[2], opts, Int[], Any[],
         SciMLBase.ReturnCode.Default, _initial_stats(prob.f),
-        _callbacks(callback), prob.frozen === nothing ? nsites(lat) : count(!, prob.frozen),
+        _callbacks(_batch_callback!(arena, callback)),
+        prob.frozen === nothing ? nsites(lat) : count(!, prob.frozen),
         _mobility_scratch(backend, prob, ctx.mobility), 0, false
     )
     # compile the handler of each MCS entry before `step!` is compiled: if `step!` is
@@ -2625,9 +2626,10 @@ included (`--threads=auto`). A CPU `CheckerboardCPM` trajectory in an ensemble r
 phases on its own thread. It is slower per site than `SequentialCPM`.
 
 On ROCm, a `CheckerboardCPM` ensemble runs in batches ([`EnsembleBatched`](@ref)) when every
-phase of the MCS and the lifecycle batch, there is no `callback`, and the lattice and the
-number of trajectories are within the limits that the docstring of `EnsembleBatched` lists.
-The trajectories of a batch share their kernel launches.
+phase of the MCS and the lifecycle batch, there is no `callback` other than a
+[`FrameWritingCallback`](@ref), and the lattice and the number of trajectories are within
+the limits that the docstring of `EnsembleBatched` lists. The trajectories
+of a batch share their kernel launches.
 
 Every other device ensemble runs `EnsembleThreads()`: a model with a phase that runs on the
 host or once per trajectory (an implicit field), too few trajectories for the lattice,

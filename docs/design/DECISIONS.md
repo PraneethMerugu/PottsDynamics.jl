@@ -7464,6 +7464,8 @@ Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a freeze exception.
 
 Amended by D-422 (2026-12-27 in PR #384): the keyword `region` of `FrameWritingCallback` is a freeze exception.
 
+Amended by D-423 (2026-12-27 in PR #385): `FrameWritingCallback` inside `EnsembleBatched` is a freeze exception.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -7974,6 +7976,8 @@ Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its r
 
 Amended by D-419 (2026-12-27 in PR #380): the merged code ran on an NVIDIA T4. The root device suite has 3 failures and 4 errors there. The T4 has 0 bytes of stack in the Graner–Glazier kernels. CUDA keeps the limits of blocks at once and stays without a default batch.
 
+Amended by D-423 (2026-12-27 in PR #385): a batch, also the default one on ROCm, accepts `FrameWritingCallback` without a `region`. Every other callback is still refused.
+
 ## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
 
 - **Gap.** D-253 widened the site lists and counters. These places still held a site index or a count of sites in 32 bits:
@@ -8120,3 +8124,42 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
 - **Tested.** Bitwise equality with the slice of the whole saved state in 2D and 3D, on the CPU (1 and 4 threads) and on ROCm. On ROCm a contiguous region compiles no gather kernel, and a frame transfers the bytes of the region only. The gather kernels hold no `double`. On the CPU, `ZarrFrames` reads back a plane, a line, one site and a strided block equal to the slices of the saves.
 - **Rejected.** An arbitrary function as `region`, and a maximum projection of cell numbers, which are labels.
 - **Pending.** Runs on CUDA and Metal. `ZarrFrames` with a `region` on a GPU. An A/B of the frame path. A docs build. Julia 1.12.
+
+## D-423 `FrameWritingCallback` inside `EnsembleBatched` (2026-12-27; maintainer approval of 2026-12-27; #385; amends D-393 and D-416)
+
+- **Scope (amends D-393 and D-416).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`. D-416 refused every callback.
+- **Contract.** A batch accepts `FrameWritingCallback` (alone, or several in a `CallbackSet`) and refuses every other callback with an `ArgumentError`. It also refuses the keyword `region` (D-422), because a batch copies whole arrays: an explicit `EnsembleBatched()` throws an `ArgumentError` that names `EnsembleThreads()`, and the default ensemble runs `EnsembleThreads()`. User code is the same for `EnsembleSerial`, `EnsembleThreads`, `EnsembleBatched` and `devices`. The default ensemble may now batch a run whose only callback writes frames.
+- **Mechanism** (`frames_batch.jl`). `init` hands the callback to the batch, so the integrators of a batch hold none. A batch has two reused host slabs, one writer task and one event per frame time, on its own device queue. Batches and devices share no buffer, task or lock on the frame path, except the process-wide path check of `FrameFile` and `ZarrFrames`, taken when a writer opens and closes.
+- **Gate.** Arena record over whole-state frame, `Float32` models:
+
+  | Model | ROCm | CPU sizing |
+  |---|---|---|
+  | Graner-Glazier 256² | 1.016 | 1.016 |
+  | Merks 256² | 1.004 | 1.004 |
+  | Merks 2006 100², Merks 2008 202² | not measured | 1.076, 1.065 |
+  | Zajac 150², Fortuna 80×80×21 | not measured | 1.030, 1.313 |
+  | Divisions 100², capacity 1024 | 2.811 | 3.041 |
+  | Akeeb 99×60 (growth, division) | 2.390 | 2.577 |
+  | OpenVT monolayer, reference 100² | not measured | 2.276, 2.364 |
+  | Divisions with an event log 100² | not measured | 3.491 |
+
+- **Copy strategy.** Two copies, chosen per batch by the ratio. The state arrays come first in each record, so a frame is one contiguous range of it. With a ratio of at most 2, a slot is a whole record and neighboring due trajectories share one copy. Above 2 (lifecycles, or few leaves in `save_idxs`), a slot is the state's range, with one copy per trajectory. A copy per leaf was rejected. Copy times in µs (gfx1151, pinned, minimum of 15, on a host with other jobs at load 4.5 to 5.2):
+
+  | Model, trajectories | whole arena | one range each | one per leaf |
+  |---|---|---|---|
+  | Graner-Glazier 256², 16 / 64 | 54 / 199 | 145 / 502 | 530 / 2157 |
+  | Merks 256², 16 / 64 | 192 / 959 | 272 / 1351 | 1317 / 5575 |
+  | Divisions 100², 16 / 64 | 57 / 204 | 109 / 374 | 860 / 2841 |
+  | Akeeb 99×60, 16 / 64 | 58 / 205 | 143 / 394 | 1204 / 4234 |
+
+  On this integrated GPU the whole arena is the fastest copy for lifecycles too. The range copy is kept there because it makes the pinned slabs 2.4 to 2.8 times smaller, for at most 0.2 ms per frame time. On a discrete GPU the scratch would also cross the bus (not measured).
+- **Slices.** Writers get plain `Array`s over the slab (`unsafe_wrap`), so JLD2 stores plain arrays. A finalizer on each array's `Memory` keeps the slab alive, also for `vec` and `reshape` of the array: a writer that keeps the buffer reads later frames, not freed memory. Its closure needs `Base.donotdelete`, because the optimizer of Julia 1.13 drops the `finalizer` call without it. Writers must not change a frame: two writers of one trajectory share its memory.
+- **Timing rules.** `_fuse_count` stops at the next frame of any running trajectory, and the stop rule is read before a frame. A trajectory that ends early gets its `save_end` frame at its own end, written when the batch ends.
+- **Memory.** Two slabs per batch, each about the size of the states of all its trajectories that write. The launch limits of a round (`_batch_plan`) bound them; there is no host memory planner. One was written and removed: under a control group, the free memory that Julia reports counts the page cache of frames already written as used, so it refused runs that fit. Users lower `batch_size` or set `save_idxs`.
+- **Failure.** A failed writer stops the batch and the ensemble. One batch on one device throws `FrameWriteError`. When several batches run at once, or with `devices`, each runs in a task, and the error is a `TaskFailedException` (nested for batches inside `devices`) whose root cause is the `FrameWriteError`. An `ArgumentError` is always thrown as it is. After any failure, abort or interrupt, the writer task ends, every writer is closed, the queue is drained and the slabs are unpinned.
+- **Cost.** Graner-Glazier 256², 64 trajectories, 1000 MCS, ROCm, whole `solve`, minimum of 3, host load 8 to 10: 1.149 s without frames, 1.197 s with a frame every 100 MCS (+4 %), 1.366 s every 20 MCS (+19 %). `EnsembleThreads`: 6.191 s and 6.281 s. Indicative only: this is not an A/B.
+- **Open files.** 512 trajectories with `FrameFile` held up to 536 file descriptors; the limit of this host is 1048576. `N` devices hold about `N × 512`. The manual says so.
+- **No frames, no change.** The AMDGPU instructions of the 7 batched and solo sweep kernels of Graner-Glazier 256² and Zajac 384² are the same as at `80135d38e`.
+- **When it was measured.** The gate, the copy times, the cost, the open files and the instruction comparison are from before the rebase onto #380 to #384. They were not repeated.
+- **Tested.** On the CPU, with 4 threads and `--check-bounds=yes`: 12 items (10465 checks) on batches, ensemble scheduling and mock devices, and 27 items (554 checks) on frames, `region` and `ZarrFrames`. Most of the 10465 are checks of the batch plan and the ensemble schedule that were there before, not checks of frames. This is not the full CorePotts suite. On ROCm, one item (55 checks) compares the frames of `EnsembleThreads`, a batch, rounds, `devices = [1]` and two shards on one GPU with `EnsembleSerial`, bit for bit, with divisions and removals. `ZarrFrames` in a batch was run on the CPU only.
+- **Pending, not tested.** CUDA; `region` in a batch (refused); Metal (its `_arena_offset` method was written without a Mac); two or more physical GPUs (one ROCm GPU ran two shards); the docs build; a full A/B (`ab.sh`); Julia 1.12; the full CPU suite (CI).
