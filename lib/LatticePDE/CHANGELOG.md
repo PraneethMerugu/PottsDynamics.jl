@@ -25,6 +25,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   and `QuasiSteady`, and the linear solvers `LatticePCG`, `LatticeGMRES` and
   `LatticeMultigrid`.
 - `fieldplot`, re-exported from LatticeFields. Load a Makie backend to use it (#352).
+- `DivKGrad(:face)(K, c)` with `across(u)` for two-sided face coefficients (cell
+  permeability), and `DivKGrad(:face)(K, b, c)` with a directional bias (#219, #394).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/LatticePDE-v0.1.0
