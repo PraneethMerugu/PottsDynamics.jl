@@ -202,6 +202,9 @@ On a GPU, the energy change of this term is not exact by default. See
   variables, parameters, `id`, and the cell's own quantities without an index (`volume`, not
   `volume[id]`). The site that the fold starts from must be static. Folds over `cells` and `sites` have no
   such limit.
+  A `sites` term may hold such a fold too: `sites => J[kind] * sum(q[n] for n in Moore(1)(site))`.
+- **Per-kind parameters** of a term's own cells, such as `α[kind[a]]` in a link, angle or `interfaces`
+  term, are allowed: a copy does not change the kind of a cell.
 - **`window_mean`** includes the current value, so it follows the rules of that value: a contact term
   refuses `window_mean(volume[owner], 2)` as it refuses `volume[owner]`.
 - **`interfaces`** needs an unweighted `contact` neighborhood. The model cannot have `@divide`,
