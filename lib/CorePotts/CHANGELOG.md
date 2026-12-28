@@ -63,7 +63,12 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   (#384).
 - `EnsembleBatched` accepts `FrameWritingCallback`: each trajectory of a batch writes its own
   frames, also with `devices`. Make the callback in `prob_func`, as for the other ensemble
-  algorithms. A `region` and every other callback are refused (#385).
+  algorithms. With a `region`, the host buffers hold only the selected sites. Every other
+  callback is refused (#385, #388).
+- `VTKFrames(path; cells, spacing, origin, compress)`, a frame writer of VTK image data with a
+  `.pvd` time series, for ParaView. It loads with `using WriteVTK` (experimental) (#218, #388).
+- `TiffFrames(path; labels, cells)`, a frame writer and reader of TIFF images, for Fiji. It loads
+  with `using TiffImages` (experimental) (#218, #388).
 - `SidedPlane(normal, side)`, a division normal of `Lifecycle` with the side that the daughter
   takes: `RandomSide()` or `CanonicalSide()`. A bare normal keeps the canonical side. All
   three names are experimental (#182).
@@ -74,7 +79,7 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 ### Changed
 
 - `FrameFile` resolves a relative path when it is made, and refuses a path that holds a Zarr
-  group (#382).
+  group or a `frames.csv`, which `VTKFrames` and `TiffFrames` write (#382, #388).
 - On a device, `CheckerboardCPM` runs one MCS in one launch when its blocks fit one workgroup
   of at most 640 work items (#327).
 - The copy commits of `CheckerboardCPM` use relaxed atomics. On an AMD GPU, a single run took 3 %
