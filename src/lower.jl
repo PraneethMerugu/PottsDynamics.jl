@@ -30,7 +30,8 @@ const _MODE_NAMES = Dict(
     :angle => "an angle term (`angles(rel) => …`)",
     :interface => "an interfaces term (`interfaces(k1, k2) => …`)",
     :edge_update => "a link update (`@before_mcs`/`@after_mcs` writing a link variable)",
-    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)"
+    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)",
+    :acceptance => "the acceptance probability (`@sweep Acceptance(…)`)"
 )
 
 _unwrap(x) = Symbolics.unwrap(x)
@@ -415,6 +416,8 @@ end
 function _lower_named(x, i::Entity, env::LowerEnv)
     r = i.role
     r === :param && return :(p.$(i.name))
+    # `ΔH` and `temperature` of `@sweep Acceptance(…)`, bound in its environment only
+    r === :acceptance && return env.bind[i.name]
     r === :kindtable &&
         throw(PottsCompileError("kind table `$(i.name)` must be indexed by kinds, e.g. \
             `$(i.name)[kind, neighbor_kind]`"))

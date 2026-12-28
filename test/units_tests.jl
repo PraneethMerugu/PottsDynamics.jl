@@ -125,6 +125,44 @@ end
     @equations D(m) ~ -k * m
     @sweep Metropolis(; temperature = T)
 end
+
+# `maximum(x)`, `minimum(x)` have the unit of `x`; the acceptance probability has none, with
+# `ΔH` and `temperature` in the unit of H
+@potts_model UnitLaw begin
+    @structural_parameters case = :good
+    @kinds medium A
+    @parameters begin
+        λ = 1.0, [unit = u"J"]
+        δ = 1.0, [unit = u"J"]
+        μ = 1.0, [unit = u"m"]
+        T = 4.0, [unit = u"J"]
+    end
+    @variables begin
+        c(field) = 0.0, [unit = u"mol"]
+        m(cell) = 0.0, [unit = u"mol"]
+    end
+    @lattice Lattice((8, 8))
+    @energy cells => λ * (volume - 16)^2
+    if case === :extremum_bad
+        @after_mcs m ~ maximum(c) * μ
+    else
+        @after_mcs m ~ maximum(c) - minimum(c)
+    end
+    if case === :law_shift_bad
+        @sweep Acceptance(exp(-(ΔH - μ) / temperature); temperature = T)
+    elseif case === :law_energy_bad
+        @sweep Acceptance(ΔH - δ; temperature = T)
+    elseif case === :law_metre_bad
+        @sweep Acceptance(ΔH / μ; temperature = T)
+    elseif case === :temperature_bad
+        @sweep Acceptance(0.5; temperature = μ)
+    else
+        @sweep Acceptance(
+            ifelse(ΔH <= δ, 1.0, max(0, 1 - (ΔH - δ) / temperature));
+            temperature = T
+        )
+    end
+end
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))
 end
 
@@ -192,4 +230,18 @@ end
     @testset "units: rates per unit of time (A-56)" begin
         @test mtkcompile(UnitRate(; name = :r)) isa CompiledPottsSystem
     end
+end
+
+@testitem "units: maximum, minimum and the acceptance probability" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    compile(case) = mtkcompile(UnitLaw(; name = :u, case))
+    @test compile(:good) isa PottsDynamics.CompiledPottsSystem
+    for case in (
+            :extremum_bad, :law_shift_bad, :law_energy_bad, :law_metre_bad,
+            :temperature_bad,
+        )
+        @test_throws "units: " compile(case)
+    end
+    @test_throws "the acceptance probability has units" compile(:law_energy_bad)
 end

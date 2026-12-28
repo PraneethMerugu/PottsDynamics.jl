@@ -944,7 +944,8 @@ function _compile_bound(
     _located(
         () -> (
             _check_copy_geometry(_p(sys, :sweep).temperature, "the @sweep temperature");
-            _check_ref_sources(_p(sys, :sweep).temperature, "the @sweep temperature")
+            _check_ref_sources(_p(sys, :sweep).temperature, "the @sweep temperature");
+            _check_acceptance(sys)
         ),
         sys, _p(sys, :sweep)
     )
@@ -3063,7 +3064,11 @@ _describe_text(x, ::Any) = _describe_text(x)
 function _describe_text(r::LinkRule)
     return "@$(r.action) $(r.relationship)$(_cadence_string(r.every)) when = $(r.when)"
 end
-_describe_text(s::SweepSpec) = "@sweep temperature = $(s.temperature)"
+function _describe_text(s::SweepSpec)
+    s.law === :acceptance &&
+        return "@sweep Acceptance($(s.acceptance); temperature = $(s.temperature))"
+    return "@sweep temperature = $(s.temperature)"
+end
 function _describe_text(b::DiscreteBlock)
     return "@components $(b.scope === :model ? "model" : "cells") $(b.name) (discrete)"
 end
@@ -3342,6 +3347,34 @@ function _check_copy_integral(x, what; when = "every copy attempt")
                 "updated @before_mcs (`s ~ $f(x)`) and read `s[new]`, `s[old]`"
         )
     )
+end
+
+# The probability of `@sweep Acceptance(…)` against the model: its parameters are the
+# model's, and no declared name hides behind `ΔH` or `temperature`, which it reads as the
+# copy's
+function _check_acceptance(sys::PottsSystem)
+    s = _p(sys, :sweep)
+    s.law === :acceptance || return nothing
+    declared = Dict{Symbol, Any}(info(x).name => x for x in _p(sys, :parameters))
+    _walk(s.acceptance) do y
+        i = info(y)
+        (i !== nothing && i.role in (:param, :kindtable)) || return
+        haskey(declared, i.name) ||
+            throw(PottsCompileError(_acceptance_read_message(i.name)))
+    end
+    for x in Iterators.flatten((_p(sys, :parameters), _p(sys, :variables)))
+        n = info(x).name
+        n === :ΔH || (n === :temperature && !isequal(_unwrap(s.temperature), _unwrap(x))) ||
+            continue
+        throw(
+            PottsCompileError(
+                "`@sweep Acceptance(…)` reads `$n` as the copy's own, and the model " *
+                    "declares another `$n`; rename the declared one"
+            )
+        )
+    end
+    # the lowering environment holds nothing else, so what it lowers reads nothing else
+    lower(s.acceptance, _acceptance_env(Float64))
     return nothing
 end
 

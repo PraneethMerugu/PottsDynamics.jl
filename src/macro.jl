@@ -1752,6 +1752,7 @@ function _section!(parts, sec, args, ln = nothing)
         ex = _replace_call(
             ex, :MetropolisHastings, :($P.sweep_spec), QuoteNode(:metropolis_hastings)
         )
+        ex = _acceptance_call(ex)
         push!(code, :(__sweep = $(_copy_scope(rewrite(ex)))))
     end
     return parts
@@ -1829,6 +1830,24 @@ function _replace_call(ex, from, to, extra...)
     params = filter(a -> a isa Expr && a.head === :parameters, ex.args[2:end])
     rest = filter(a -> !(a isa Expr && a.head === :parameters), ex.args[2:end])
     return Expr(:call, to, params..., extra..., rest...)
+end
+
+# `Acceptance(expr; temperature = T, …)`: `ΔH` and `temperature` are bound in `expr` only
+# (the keyword `temperature` is evaluated outside, so it may read a parameter of that name)
+function _acceptance_call(ex)
+    ex isa Expr && ex.head === :call && ex.args[1] === :Acceptance || return ex
+    iskw(a) = a isa Expr && a.head in (:parameters, :kw)
+    args = map(ex.args[2:end]) do a
+        iskw(a) && return a
+        return :(
+            let ΔH = PottsDynamics.ACCEPT_DH,
+                    temperature = PottsDynamics.ACCEPT_TEMPERATURE
+                $a
+            end
+        )
+    end
+    params = filter(iskw, args)
+    return Expr(:call, :(PottsDynamics.acceptance_spec), params..., filter(!iskw, args)...)
 end
 
 # Link-scoped statements see the link endpoints `a`, `b` (bound only there). No

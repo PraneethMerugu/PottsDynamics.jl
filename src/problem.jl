@@ -649,10 +649,13 @@ function _problem_function(
                 )
                 i2 = length(glog)
                 connectivity = _connectivity_hooks(c, T)
+                # compiled last, and only for a symbolic law, so every other model compiles
+                # as before
+                acceptance = _acceptance(_p(sys, :sweep), T)
                 copy_step = [glog[(i0 + 1):i1]; glog[(i2 + 1):end]]
                 (;
                     delta_H, commit!, constraint, temperature, phases,
-                    lifecycle, total, delta_E, connectivity, copy_step,
+                    lifecycle, total, delta_E, connectivity, acceptance, copy_step,
                 )
             end
         end
@@ -766,7 +769,7 @@ function _problem_function(
     )
     return CorePotts.CPMFunction(
         fns.delta_H; fns.commit!, fns.constraint, fns.temperature,
-        phases, lifecycle, acceptance = _acceptance(_p(sys, :sweep), T),
+        phases, lifecycle, fns.acceptance,
         attempts = _p(sys, :sweep).attempts,
         footprint = getfield(c, :footprint),
         fingerprint = _code_hash(generated, h),
@@ -977,6 +980,9 @@ function _check_kind_tables(sys::PottsSystem, p)
 end
 
 function _acceptance(s::SweepSpec, T)
+    s.law === :acceptance && return CorePotts.AcceptanceProbability(
+        _rgf(:((p, dH, temperature) -> $T($(lower(s.acceptance, _acceptance_env(T))))))
+    )
     if s.law === :barker
         return s.offset == 0 ? CorePotts.Barker() : CorePotts.Barker(T(s.offset))
     end

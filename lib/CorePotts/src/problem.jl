@@ -1648,7 +1648,8 @@ end
 
 # A nonzero status word fails the run, with a warning naming each reason (once per run)
 const _STATUS_REASONS = (
-    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf)",
+    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf), or the probability \
+        of the model's `Acceptance` law was not",
     STATUS_DRAW_EXHAUSTED => "a bounded randn(μ, σ; lower_bound) draw exhausted \
         its $MAX_DRAW_ATTEMPTS attempts",
     STATUS_DRAW_NEGATIVE_SD => "a bounded randn(μ, σ; lower_bound) draw was given σ < 0",

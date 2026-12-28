@@ -2346,7 +2346,9 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
         println(io, "  schedule ", join(_p(sys, :schedule), ", "))
     println(
         io, "  sweep: ", _p(sys, :sweep).law,
-        "(temperature = ", _p(sys, :sweep).temperature, ")"
+        "(", _p(sys, :sweep).acceptance === nothing ? "" :
+            "$(_p(sys, :sweep).acceptance); ",
+        "temperature = ", _p(sys, :sweep).temperature, ")"
     )
     s = inner(sys)
     print(

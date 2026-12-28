@@ -148,6 +148,19 @@ function PottsDynamics._check_units(sys::PottsSystem)
             )
         end
     end
+    # the acceptance probability: `ΔH` and `temperature` have the unit of H
+    accept = PottsDynamics._p(sys, :sweep).acceptance
+    if accept !== nothing
+        H = first_term === nothing ? UNITLESS : first_term[2]
+        sub = Dict{Any, Any}(
+            x => _with_unit(H, SymbolicUtils.symtype(x)) for x in Symbolics.unwrap.(
+                    (PottsDynamics.ACCEPT_DH, PottsDynamics.ACCEPT_TEMPERATURE)
+                )
+        )
+        label = "@sweep Acceptance($accept)"
+        x = Symbolics.substitute(Symbolics.unwrap(accept), sub; fold = Val(false))
+        _require(label, _unit(label, x), UNITLESS, "the acceptance probability")
+    end
     for u in PottsDynamics._p(sys, :updates)
         label = PottsDynamics._describe(u)
         _literal_zero(u.eq.rhs) ||

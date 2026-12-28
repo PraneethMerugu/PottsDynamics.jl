@@ -1723,6 +1723,13 @@ function _connectivity_hooks(c::CompiledPottsSystem, T)
     )
 end
 
+# The expression of `@sweep Acceptance(…)`: a function of the parameters `p`, the energy
+# change and the copy's temperature
+_acceptance_env(T) = LowerEnv(
+    T, :acceptance, Dict{Symbol, Any}(:ΔH => :dH, :temperature => :temperature),
+    Dict{Any, Symbol}()
+)
+
 # The copy temperature: a copy-scope expression, or a cell-scope one evaluated for the
 # gaining and losing cells and combined (`combine`, default `min`); the medium never
 # contributes (CompuCell3D/Morpheus convention).

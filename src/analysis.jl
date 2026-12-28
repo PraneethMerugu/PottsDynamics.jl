@@ -110,8 +110,9 @@ expression.
 Everything else is the run's own: the parameters `prob.p`, the lattice and neighborhoods,
 the proposal, the acceptance law and the full ΔH, drives included. The built-in laws
 (`Metropolis`, `Barker`) at T ≤ 0 accept ΔH below their offset, and accept ties
-with probability ½. A custom law receives temperature 0 and follows its own `accept`. A
-bias term vanishes at T = 0.
+with probability ½. A custom law receives temperature 0 and follows its own `accept`, and
+the expression of `@sweep Acceptance(…)` reads `temperature` as 0: one that divides by it
+gives a NaN at ΔH = 0, which stops the run. A bias term vanishes at T = 0.
 
 Only copy attempts run. Before each MCS, PottsDynamics runs the derived refreshes that the
 energies read (the model's at-init phase: integrals and population-fold energy snapshots).
@@ -172,7 +173,8 @@ function anneal(
     SciMLBase.successful_retcode(sol) || throw(
         PottsSolveError(
             "anneal: the T = 0 copy dynamics stopped with retcode " *
-                "$(sol.retcode) after $(sol.stats.mcs) of $mcs MCS (a non-finite ΔH; the " *
+                "$(sol.retcode) after $(sol.stats.mcs) of $mcs MCS (a non-finite ΔH or " *
+                "acceptance probability; the " *
                 "run itself stops the same way); inspect the energy terms and initial \
                     volumes for singular values"
         )

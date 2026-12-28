@@ -120,6 +120,12 @@ const DCSURFACE = _tag(
     _sym(:δcluster_surface),
     Entity(:delta, :cluster_surface, nothing, (;))
 )
+# The two quantities of the expression of `@sweep Acceptance(expr; temperature)`, bound there
+# only: the copy's energy change (drives and biases included) and its temperature
+const ACCEPT_DH = _tag(_sym(:ΔH), Entity(:acceptance, :ΔH, nothing, (;)))
+const ACCEPT_TEMPERATURE = _tag(
+    _sym(:temperature), Entity(:acceptance, :temperature, nothing, (;))
+)
 # not deltas: the cell's moment-tensor descriptors after the copy (not additive)
 const DMAJOR = _tag(_sym(:δmajor_length), Entity(:delta, :major_length, nothing, (;)))
 const DMINOR = _tag(_sym(:δminor_length), Entity(:delta, :minor_length, nothing, (;)))
@@ -3551,18 +3557,78 @@ struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}
     offset::O                 # `float` of the given value
     mcs_duration::M           # `float` of the given value
     attempts::Int             # copy attempts per mobile site per MCS
+    # `law === :acceptance`: the probability, an expression of `ACCEPT_DH`,
+    # `ACCEPT_TEMPERATURE` and parameters; `nothing` for a built-in law
+    acceptance::Any
     # D-126: the `offset`, `combine`, `mcs_duration` and `attempts` checks live here, in
     # that order, so a hand-built `SweepSpec` passed to `PottsSystem(; sweep)` is checked as
     # `@sweep` checks it
     function SweepSpec(
-            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1
+            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1,
+            acceptance = nothing
         )
         o = _sweep_offset(offset)
         _sweep_combine(combine)
         md = _sweep_mcs_duration(mcs_duration)
         k = _sweep_attempts(attempts)
-        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k)
+        _sweep_acceptance(law, acceptance, o)
+        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k, acceptance)
     end
+end
+# The expression belongs to the law `:acceptance`, and reads `ΔH`, `temperature` and
+# parameters only (its names are checked against the model in `mtkcompile`)
+function _sweep_acceptance(law, acceptance, offset)
+    (law === :acceptance) == (acceptance !== nothing) || throw(
+        ArgumentError(
+            "`SweepSpec`: the law `:acceptance` has a probability expression, and no \
+                other law has one; got `$law` with $(repr(acceptance))"
+        )
+    )
+    acceptance === nothing && return nothing
+    offset == 0 || throw(
+        ArgumentError("`@sweep Acceptance(…)` takes no `offset`; write the shift in the \
+            expression, `ΔH - offset`")
+    )
+    acceptance isa Real || _unwrap(acceptance) isa SymbolicUtils.BasicSymbolic || throw(
+        ArgumentError(
+            "`@sweep Acceptance(expr; temperature = T)`: `expr` is an expression of `ΔH`, \
+                `temperature` and parameters that gives the acceptance probability, not a \
+                function; got $(repr(acceptance))::$(typeof(acceptance))"
+        )
+    )
+    bad = _acceptance_misread(acceptance)
+    bad === nothing || throw(ArgumentError(_acceptance_read_message(bad)))
+    return nothing
+end
+# The first thing in `x` that an acceptance law may not read, as text, or `nothing`. A name
+# is a quantity's; a call is a fold, a draw or a helper that reads the state.
+function _acceptance_misread(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return nothing
+    SymbolicUtils.isconst(x) && return nothing
+    i = info(x)
+    if i !== nothing
+        i.role in (:acceptance, :param, :kindtable) && return nothing
+        return string(i.name)
+    end
+    iscall(x) || return string(nameof(x))
+    op = operation(x)
+    # the package's own operations read the state (an entry of a table does not); any
+    # other is a function of numbers
+    op isa Function && op !== value_at && parentmodule(op) === @__MODULE__() &&
+        return _is_cell_reduction(op) ? _reduction_name(op) :
+        op === random_uniform ? "rand()" : string(nameof(op))
+    op isa SymbolicUtils.BasicSymbolic && return string(op)
+    for a in arguments(x)
+        bad = _acceptance_misread(a)
+        bad === nothing || return bad
+    end
+    return nothing
+end
+function _acceptance_read_message(name)
+    return "`@sweep Acceptance(…)`: the acceptance probability reads `$name`; it may read \
+        `ΔH`, `temperature` and parameters only. A term that depends on the copy or the \
+        state belongs in `ΔH` (`@energy`, `@drive`) or in `temperature`"
 end
 # an integer of at least 1; a fraction of an MCS is a `repeat` of `@schedule`
 function _sweep_attempts(attempts)
@@ -3692,6 +3758,34 @@ function sweep_spec(
     # `offset`, `combine`, `mcs_duration` and `attempts` are checked by the constructor, in
     # that order
     return SweepSpec(law, temperature, combine, offset, mcs_duration, attempts)
+end
+
+"""
+    acceptance_spec(expr; temperature, combine = min, mcs_duration = 1.0, attempts = 1)
+
+The `SweepSpec` built by `@sweep Acceptance(expr; temperature = T)` (`law = :acceptance`):
+a copy is accepted with the probability `expr`, an expression of `ΔH`, `temperature` (the
+copy's temperature, the value of the keyword) and parameters. Any other name is an
+`ArgumentError` that names it. The other keywords are those of [`sweep_spec`](@ref).
+"""
+function acceptance_spec(
+        expr...; temperature, combine = min, mcs_duration = 1.0, attempts = 1, kwargs...
+    )
+    haskey(kwargs, :offset) && _sweep_acceptance(:acceptance, 1.0, 1.0)     # throws
+    isempty(kwargs) || throw(
+        ArgumentError(
+            "`@sweep Acceptance(…)`: unknown keyword(s) " *
+                "$(join(("`$k`" for k in keys(kwargs)), ", ")); it takes `temperature`, " *
+                "`combine`, `mcs_duration` and `attempts`"
+        )
+    )
+    length(expr) == 1 || throw(
+        ArgumentError("`@sweep Acceptance(expr; temperature = T)` takes one expression, \
+            the acceptance probability; got $(length(expr))")
+    )
+    return SweepSpec(
+        :acceptance, temperature, combine, 0.0, mcs_duration, attempts, only(expr)
+    )
 end
 
 # ---------------------------------------------------------------------------------------
