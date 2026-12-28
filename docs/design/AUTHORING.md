@@ -1355,7 +1355,8 @@ end
   `contact_with(kind_a, kind_b)`, `centroid(kind)`, with optional `clamp = cmax`.
 - Substeps are chosen automatically from the stability limit; secretion is split
   across substeps.
-- `@brownians` inside `@equations` gives cell SDEs and noisy fields (StochasticDiffEq).
+- `@brownians W` declares noise for cell and model `@equations`, `D(x) ~ f + g * W` (Itô;
+  `EulerMaruyama`). Noise in fields is a separate item (#179).
 
 ### 12.6 Kind-scoped dynamics and intracellular models
 

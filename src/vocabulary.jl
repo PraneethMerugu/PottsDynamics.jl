@@ -3496,6 +3496,43 @@ Base.@kwdef struct RK4
     substeps::Int = 1
 end
 
+"""
+    EulerMaruyama(; substeps = 1)
+
+The Euler–Maruyama method for cell and model ODEs with noise, with `substeps` steps per MCS.
+
+It integrates `D(x) ~ f + g * W`, where `W` is a brownian (`@brownians`), in the Itô sense:
+each step of length `h` adds `h f + √h g ξ`, with `f` and `g` at the start of the step and
+`ξ` a standard normal. It has strong order 1/2 and weak order 1. For an equation without
+noise it is the explicit Euler method.
+
+It is the default `ode_solver` of a cell or model scope whose equations have noise. The
+other ODE solvers throw an `ArgumentError` for an equation with noise. `ξ` is a counter
+draw addressed by the seed, the cell, the MCS, the substep and the brownian, so it does not
+depend on the algorithm, the thread order or the backend. Another `substeps` gives another
+noise path.
+
+# Keywords
+- `substeps::Int = 1`: the number of equal steps per MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(sys, op, (0, 100); ode_solver = EulerMaruyama(; substeps = 4))
+```
+
+See also [`PottsDynamics.RK4`](@ref), [`Adaptive`](@ref).
+"""
+struct EulerMaruyama
+    substeps::Int
+    function EulerMaruyama(; substeps::Integer = 1)
+        substeps >= 1 || throw(
+            ArgumentError("`EulerMaruyama(; substeps)`: `substeps` is at least 1; got \
+                $substeps")
+        )
+        return new(substeps)
+    end
+end
+
 """The sweep protocol: acceptance law, temperature expression, MCS duration and attempts per
 site. The solvers are `PottsProblem` keywords, not part of the model."""
 struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}

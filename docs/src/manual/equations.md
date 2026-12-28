@@ -184,6 +184,46 @@ end
 
 [Limits](#Limits) lists what a definition cannot do.
 
+### Noise: `@brownians`
+
+`@brownians W` declares a brownian, as in ModelingToolkit. A rate `D(x) ~ f + g * W` is then
+the stochastic differential equation `dx = f dt + g dW` in the Itô sense. `f` and `g` read what
+a rate reads, but no brownian.
+
+```@example equations
+@potts_model Polarity begin
+    @kinds medium cell
+    @parameters begin
+        τ = 5.0
+        s = 0.2
+    end
+    @variables z(cell) = 0.0
+    @brownians W
+    @equations D(z) ~ -z / τ + s * W
+    @lattice Lattice((30, 30))
+    @energy Volume(cell; target = 25.0, strength = 1.0)
+    @sweep Metropolis(; temperature = 5.0)
+end
+@named polarity = Polarity()
+op_z = layout(Tiling((5, 5); region = (11:20, 11:20), kinds = [:cell]), polarity)
+prob_z = PottsProblem(polarity, op_z, (0, 50); ode_solver = EulerMaruyama(substeps = 4))
+solve(prob_z, SequentialCPM(); save_everystep = false)[:z][end]
+```
+
+- In cell equations, each cell has its own `W`. In model equations, `W` is one process. One
+  brownian cannot be in both.
+- Equations of one cell that read the same `W` get the same noise. Use one brownian per
+  independent source.
+- `EulerMaruyama(; substeps)` integrates the noise. It is the default solver of the cell (or
+  model) equations when one of them has noise. `ExplicitEuler`, `PottsDynamics.RK4` and
+  `Adaptive` throw an `ArgumentError` for an equation with noise.
+- A run with the same seed and `substeps` gets the same noise in every algorithm and backend.
+  Another `substeps` is another noise path.
+- `rand()` and `randn()` in a rate are not white noise: each is one number that is held over the
+  MCS, so its effect depends on `mcs_duration`.
+- A brownian has no value at a time. An update, an energy or an `@observed` quantity cannot read
+  it.
+
 ## Solvers are part of the problem
 
 The model states the equations; the problem states how to integrate them:
@@ -225,7 +265,7 @@ sol[:q][end], sol[:g][end]
 | Keyword | Takes | Default |
 |:---|:---|:---|
 | `field_solver` | one field solver for every field (below) | `ExplicitEuler()` |
-| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `Adaptive(alg; kwargs...)` | `ExplicitEuler()`, one step per MCS |
+| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](#Noise:-@brownians) |
 | `solvers` | `[x => solver, …]`, per variable or component | — |
 
 | Field solver | Steps |
@@ -373,7 +413,12 @@ The system's unknowns become cell (or model) variables named `name₊x`, read in
 `name.x`. A coupling `@equations name.p ~ expression` replaces the parameter `p` by an
 expression of the cell; the other parameters become model parameters `name₊p`, which
 `remake` can change. Division rules can read and set component variables
-(`when = name.x >= 1`, `name.x => 0.0`).
+(`when = name.x >= 1`, `name.x => 0.0`). The component's own symbols name its quantities
+everywhere: `sol[model.name.x]`, `remake(prob; p = [model.name.p => 0.5])`.
+
+A system with `@brownians`, or a flat `SDESystem`, is a component with
+[noise](#Noise:-@brownians). In a cell of a kind without the component, its state does not
+change. Jumps (`JumpSystem`, `@poissonians`) are not supported.
 
 Discrete-time systems with a `ShiftIndex` clock (Boolean or discrete networks) tick once
 per MCS, or every `n` MCS with `ShiftIndex(Clock(n))`; continuous and discrete components

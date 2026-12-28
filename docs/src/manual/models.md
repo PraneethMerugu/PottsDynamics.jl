@@ -46,6 +46,7 @@ ModelingToolkit's `@mtkmodel` does for a system.
 | `@fields` | the fields: a ModelingToolkit `PDESystem`, its inputs bound to site expressions | [Equations and solvers](@ref manual-equations) |
 | `@equations` | ODEs for cells and the model, algebraic equations, component couplings | [Equations and solvers](@ref manual-equations) |
 | `@components` | ModelingToolkit systems in every cell or once in the model | [Equations and solvers](@ref manual-equations) |
+| `@brownians` | the brownians of noise in cell and model equations | [Equations and solvers](@ref manual-equations) |
 | `@divide` | cell and cluster division | [Lifecycle](@ref manual-lifecycle) |
 | `@relationship`, `@link`, `@unlink` | links between cells | [Relationships](@ref manual-relationships) |
 | `@observed` | derived quantities | [Observables](@ref manual-observables) |

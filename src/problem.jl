@@ -51,7 +51,7 @@ function _add_initial_chain_link!(store, r, x, y, ncell, defaults)
 end
 
 """
-    generated_code(sys; T = Float64, field_solver = nothing, ode_solver = ExplicitEuler(),
+    generated_code(sys; T = Float64, field_solver = nothing, ode_solver = nothing,
         solvers = (), discretization = nothing)
 
 Return the code that PottsDynamics generates for model `sys`, as expressions.
@@ -64,7 +64,7 @@ function (for example for JET).
 
 # Keywords
 - `T::Type = Float64`: the scalar type of the generated code.
-- `field_solver = nothing`, `ode_solver = ExplicitEuler()`, `solvers = ()`,
+- `field_solver = nothing`, `ode_solver = nothing`, `solvers = ()`,
   `discretization = nothing`: the solver keywords of `PottsProblem`.
 
 # Returns
@@ -93,7 +93,7 @@ See also [`CompiledPottsSystem`](@ref).
 """
 function generated_code(
         sys; T::Type = Float64, field_solver = nothing,
-        ode_solver = ExplicitEuler(), solvers = (),
+        ode_solver = nothing, solvers = (),
         discretization = nothing
     )
     c = sys isa CompiledPottsSystem ? sys : ModelingToolkitBase.mtkcompile(sys)
@@ -133,7 +133,7 @@ function _generated_code(c, T, field_solver, ode_solver, solvers, discretization
 end
 """
     PottsProblem(sys, op, tspan; capacity, seed = 0, replica = 0, repeat = 0,
-                 field_solver = ExplicitEuler(), ode_solver = ExplicitEuler(),
+                 field_solver = ExplicitEuler(), ode_solver = nothing,
                  solvers = [], discretization = nothing, backend = nothing, T,
                  track = (), initializealg = nothing, expression = Val(false))
 
@@ -185,7 +185,9 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   table entry, is an `ArgumentError`;
 - `ode_solver` integrates the cell and model ODEs (`D(x) ~ …`, components): `ExplicitEuler(;
   substeps)` (the default, one step per MCS), `PottsDynamics.RK4(;
-  substeps)` or `Adaptive(alg; reltol, …)`;
+  substeps)` or `Adaptive(alg; reltol, …)`. Equations with noise (`@brownians`) take
+  [`EulerMaruyama`](@ref)`(; substeps)` only, which is the default when the scope (cell or
+  model) has one;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
   `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
@@ -236,7 +238,7 @@ function CorePotts.PottsProblem(
         T::Type = backend === nothing ? Float64 : LatticeFields.Exec.default_float(backend),
         capacity = nothing,
         seed = 0, replica = 0, repeat = 0, expression = Val(false), field_solver = nothing,
-        ode_solver = ExplicitEuler(), solvers = (), discretization = nothing,
+        ode_solver = nothing, solvers = (), discretization = nothing,
         track = (), initializealg = nothing, kwargs...
     )
     sys = getfield(c, :sys)

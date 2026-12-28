@@ -324,7 +324,8 @@ See also [`uniform`](@ref), [`bounded_gaussian`](@ref).
 @inline function gaussian(::Type{T}, a::UInt32, b::UInt32) where {T <: AbstractFloat}
     u1 = uniform(T, a)
     u2 = uniform(T, b)
-    return sqrt(-2 * log(u1)) * cos(T(6.283185307179586) * u2)
+    # `cospi`, not `cos(2π u)`: the Float32 `cos` of CUDA reduces its argument in Float64
+    return sqrt(-2 * log(u1)) * cospi(2 * u2)
 end
 
 """Most attempts of a bounded normal draw (`bounded_gaussian`)."""
