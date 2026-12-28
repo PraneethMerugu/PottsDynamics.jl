@@ -2386,23 +2386,24 @@ matches in both orders and `E` is not symmetric in `a` and `b`, the energy of th
 the mean of the two orders.
 
 The model keeps a per-pair contact store of `max_neighbors` slots per cell (default 16;
-a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must touch
-at most that many cells within one MCS: a full row fails the run with a message that
-names `max_neighbors`. `@divide`, `@remove`, `@create` and `@convert_sites` keep the store
-exact. In their round a row holds the neighbors of its cell from before and after the
-events together, so leave a margin over the number of neighbors at one time. 2D lattices
-only. The energy change of a copy is exact on `SequentialCPM`, and on `CheckerboardCPM` on one thread or for
-a phase of at most 256 blocks (D-370). With more threads or on a device, concurrent work
-items read other cells live. On a device at the default `region`, work items about one cell
-apart read the moments of neighboring cells while those cells change, so the energy change
-is relatively exact only to about 10 % of the term's own energy change (about 1 % of the
+a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must
+touch at most that many cells within one MCS: a full row fails the run with a message
+that names `max_neighbors`. `@divide`, `@transition`, `@remove`, `@create` and
+`@convert_sites` keep the store exact. In their round a row holds the neighbors of its
+cell from before and after the events together, so leave a margin over the number of
+neighbors at one time. 2D lattices only. The energy change of a copy is exact on
+`SequentialCPM`, and on `CheckerboardCPM` on one thread or for a phase of at most 256
+blocks (D-370). With more threads or on a device, concurrent work items read other cells
+live. On a device at the default `region`, work items about one cell apart read the
+moments of neighboring cells while those cells change, so the energy change is
+relatively exact only to about 10 % of the term's own energy change (about 1 % of the
 total on a 256² tiling of 18-site cells). `CheckerboardCPM(; region = 3)` keeps the work
-items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about 10
-times the device time on that lattice. `init` warns once per session about a device run
-at the default `region`; an explicit `region` silences the warning. `region = 3` is
-measured for these 18-site cells with the default `parts`: for larger or elongated cells,
-`(parts - 1) * region` must cover about two cell lengths. To keep the default spacing,
-pass the value that the warning prints (1 for most 2D models).
+items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about
+10 times the device time on that lattice. `init` warns once per session about a device
+run at the default `region`; an explicit `region` silences the warning. `region = 3` is
+measured for these 18-site cells with the default `parts`: for larger or elongated
+cells, `(parts - 1) * region` must cover about two cell lengths. To keep the default
+spacing, pass the value that the warning prints (1 for most 2D models).
 
 # Arguments
 - `k1`, `k2`: kinds or kind classes; the medium (kind 0) is not allowed.

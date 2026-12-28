@@ -215,6 +215,8 @@ end
   the removed cells' numbers, so the sum is the same in every run.
 - **Order.** If the receiving cell divides or transitions in the same MCS, it does so after the sites
   join it.
+- **Size.** If the joined cell reaches more than half of a periodic axis from its centroid, its centroid,
+  its shape and the contact points of an `interfaces` term are wrong.
 
 ## Creation: `@create`
 

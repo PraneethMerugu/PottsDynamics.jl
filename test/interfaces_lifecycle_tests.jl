@@ -15,6 +15,7 @@
 @testsetup module InterfacesLifecycleSetup
 using PottsDynamics, Test
 using PottsDynamics: CorePotts
+isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "devices.jl"))
 include(joinpath(@__DIR__, "shared", "lifecycle_oracle_recount.jl"))
 
 const IL_ALGS = (SequentialCPM(), CheckerboardCPM(; proposal = Moore(1)))
@@ -399,7 +400,7 @@ end
         quiet = (2, 5)
         function each(p, c)
             rate = T(!(c.sim_id in quiet))
-            return remake(p; seed = 100 + c.sim_id, p = merge(p.p, (; rate)))
+            return remake(p; seed = 100 + c.sim_id, p = [:rate => rate])
         end
         sols = solve(
             EnsembleProblem(prob; prob_func = each), alg,

@@ -2238,15 +2238,11 @@ end
     if !touched & (q != 0)
         # the third cell's row; its anchor does not move in the round, unless it is an add
         # target, whose join shifts the row
-        aq = _walk_link_anchor(pr.cols, w.p.anchor, q, Val(ndims(lat)))
+        aq = _walk_anchor(w.p.anchor, q, Val(ndims(lat)))
         _walk_link!(pr, lat, q, c, w.x, d, aq, Int32(-1))
         ((n != 0) & (n != q)) && _walk_link!(pr, lat, q, n, w.x, d, aq, Int32(1))
     end
     return nothing
-end
-# the anchor of row `q` for the contact-point sums, not read by a store without them
-@inline function _walk_link_anchor(cols, anchors, q, V::Val)
-    return _has_pair_sums(cols) ? _walk_anchor(anchors, q, V) : nothing
 end
 
 """One link of site `x` and its neighbor at offset `d`, added (`s = 1`) to or taken
