@@ -149,9 +149,10 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
     `EnsembleThreads()`. An implicit or `QuasiSteady` field is solved once per replicate, one after
-    another, and a message says so once per session. If it cannot batch, it throws an error that names the reason. On CUDA the batch
-    is always your choice. On a Tesla T4 it was faster for 64 replicates of models of up to 256 × 256
-    sites, also with fields. It was slower for elongated cells at 384 × 384 and for a 128³ lattice
+    another, and a message says so once per session. If the ensemble cannot batch, `EnsembleBatched()`
+    throws an error that names the reason. On CUDA the batch is always your choice. On a Tesla T4 it
+    was faster for 64 replicates of models of up to 256 × 256 sites, also with fields. It was slower
+    for elongated cells at 384 × 384 and for a 128³ lattice
     ([timings](@ref performance-ensembles)). On Metal it is written but not tested. The docstring of
     [`EnsembleBatched`](@ref) has the full rules.
 

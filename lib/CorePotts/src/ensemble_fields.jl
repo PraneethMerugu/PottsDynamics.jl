@@ -27,13 +27,13 @@ end
 # A batch runs an implicit or steady field solve once per trajectory, one after another: a
 # notice, once per session. Returns whether the model has such a phase.
 function _unbatched_field_notice(phases::Phases)
-    _has_implicit_field_phase(phases) || return false
     names = unique!(
         [
-            string(nameof(typeof(ph.alg))) for ph in _field_phases(phases)
-                if ph.alg isa Problems.AbstractImplicitFieldAlgorithm
+            nameof(typeof(ph.alg)) for ph in _field_phases(phases)
+                if !ph.aux_only && ph.alg isa Problems.AbstractImplicitFieldAlgorithm
         ]
     )
+    isempty(names) && return false
     @info string(
         "EnsembleBatched: the field solver ", join(("`$n`" for n in names), ", "),
         " has no batched form, so it runs once per trajectory, one after another. \

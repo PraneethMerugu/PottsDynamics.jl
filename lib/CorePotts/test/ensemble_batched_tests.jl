@@ -239,24 +239,21 @@ end
         rep = Phases(; mcs = ((), Repeat(2, ((host,), SweepPhase())), LifecyclePhase()))
         @test CP._batch_phase_refusal(rep) !== nothing
         cb = DiscreteCallback((u, t, i) -> false, i -> nothing)
-        @test CP._batch_kwargs_refusal((; saveat = 2)) === nothing
-        @test occursin("callback", CP._batch_kwargs_refusal((; callback = cb)))
-        @test CP._batch_kwargs_refusal((; callback = nothing)) === nothing
+        @test occursin("callback", CP._batch_callback_refusal(cb))
+        @test CP._batch_callback_refusal(nothing) === nothing
         # frames are the one callback that batches, also alone in a `CallbackSet`
         fcb = FrameWritingCallback(FrameFile("unused"))
         for ok in (fcb, CallbackSet(fcb), CallbackSet())
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         for bad in (CallbackSet(fcb, cb), CallbackSet(cb, fcb))
-            why = CP._batch_kwargs_refusal((; callback = bad))
+            why = CP._batch_callback_refusal(bad)
             @test occursin("FrameWritingCallback", why)
         end
-        # a checkpoint batches (`solve` refuses one for several trajectories)
-        @test CP._batch_kwargs_refusal((; checkpoint = 1)) === nothing
         # also with a `region`
         rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
         for ok in (rcb, CallbackSet(fcb, rcb))
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS

@@ -72,7 +72,7 @@ end
     calls = Threads.Atomic{Int}(0)
     count_calls(p, ctx) = (Threads.atomic_add!(calls, 1); p)
     plain = EnsembleProblem(prob; prob_func = count_calls)
-    held = EnsembleProblem(remake(prob; checkpoint = ck); prob_func = count_calls)
+    held = EnsembleProblem(remake(prob; checkpoint = ck))
     kw = (; save_everystep = false)
     @testset "$name" for (name, ens) in (
             "the default" => (), "EnsembleSerial" => (EnsembleSerial(),),
@@ -92,7 +92,7 @@ end
                     kw...
                 )
             end,
-            # the ensemble's own problem holds it
+            # the ensemble's own problem holds it, and no `prob_func` changes anything
             ec_error(() -> solve(held, alg, ens...; trajectories = 3, kw...)),
         ]
         for err in errs
@@ -100,6 +100,9 @@ end
             msg = sprint(showerror, err)
             @test occursin("one `checkpoint` for 3 trajectories", msg)
             @test occursin("prob_func", msg) && occursin("remake(p; checkpoint", msg)
+            # the way to independent replicates, and what it restarts
+            @test occursin("u0 = ck.state, tspan = (ck.t, tend)", msg)
+            @test occursin("fresh start", msg)
         end
     end
     # refused before any trajectory
@@ -118,9 +121,87 @@ end
             @test ec_same(only(sol.u), whole)
         end
     end
-    # `checkpoint = nothing` is no checkpoint, and the trajectories are replicates
-    r = solve(plain, alg; checkpoint = nothing, trajectories = 3, kw...).u
+    # `checkpoint = nothing` is no checkpoint, also over the problem's own, and the
+    # trajectories are replicates
+    for ens in (plain, held)
+        r = solve(ens, alg; checkpoint = nothing, trajectories = 3, kw...).u
+        @test all(s -> s.t == [0, 8], r)
+        @test allunique(s.u[end].ownership for s in r)
+    end
+    # the way that the message names: new runs from the checkpoint's state
+    fresh = remake(prob; u0 = ck.state, tspan = (ck.t, 8))
+    r = solve(EnsembleProblem(fresh), alg; trajectories = 3, kw...).u
+    @test all(s -> s.t == [3, 8] && s.u[1].ownership == ck.state.ownership, r)
+    @test all(s -> s.stats.mcs == 5, r)
     @test allunique(s.u[end].ownership for s in r)
+end
+
+@testitem "a prob_func with a checkpoint: scans, own checkpoints, seeds" setup = [
+    CP_batched, CP_ensemble_checkpoint,
+] tags = [:corepotts, :sciml, :checkpoint] begin
+    σ, kinds = blocks((40, 40), 5)
+    prob = PottsProblem(
+        GG, initial_state(σ, kinds), Lattice((40, 40)), (0, 8), gg_params(); seed = 3
+    )
+    alg = SequentialCPM(; proposal = Moore(1))
+    kw = (; save_everystep = false)
+    first_part = solve(
+        EnsembleProblem(remake(prob; tspan = (0, 3))), alg; trajectories = 3, kw...
+    )
+    cks = checkpoint.(first_part.u)
+    ck = cks[1]
+    held = remake(prob; checkpoint = ck)
+    run(e, ens) = solve(e, alg, ens; trajectories = 3, kw...).u
+    @testset "$(nameof(typeof(ens)))" for ens in (EnsembleSerial(), EnsembleThreads())
+        # a scan of a parameter from the problem's checkpoint: each run is the solo run
+        temps = [5.0, 10.0, 20.0]
+        hot(p, T) = remake(p; p = merge(p.p, (; T)))
+        r = run(EnsembleProblem(held; prob_func = (p, c) -> hot(p, temps[c.sim_id])), ens)
+        for (s, T) in zip(r, temps)
+            @test s.t == [3, 8] && s.u[1].ownership == ck.state.ownership
+            @test ec_same(s, solve(hot(prob, T), alg; checkpoint = ck, kw...))
+        end
+        @test allunique(s.u[end].ownership for s in r)
+        # a checkpoint of its own for each trajectory, over the problem's
+        own = EnsembleProblem(
+            held; prob_func = (p, c) -> remake(p; checkpoint = cks[c.sim_id])
+        )
+        whole = run(EnsembleProblem(prob), ens)
+        @test all(ec_same.(run(own, ens), whole))
+        @test allunique(s.u[end].ownership for s in whole)
+
+        # another seed or replica has no effect next to a checkpoint: refused
+        @testset "$name" for (name, f) in (
+                "seed" => (p, c) -> remake(p; checkpoint = ck, seed = 100 + c.sim_id),
+                "replica" => (p, c) -> remake(p; checkpoint = ck, replica = 100 + c.sim_id),
+                "seed" => (p, c) -> remake(p; seed = 100 + c.sim_id),
+            )
+            # the last one leaves the problem's checkpoint in place
+            err = ec_error(() -> run(EnsembleProblem(held; prob_func = f), ens))
+            while err isa Union{TaskFailedException, CompositeException}
+                err = err isa CompositeException ? first(err.exceptions) :
+                    err.task.exception
+            end
+            @test err isa ArgumentError
+            @test occursin("the new $name would have no effect", sprint(showerror, err))
+        end
+        # the checkpoint's own seed and replica are no change
+        same = EnsembleProblem(
+            prob; prob_func = (p, c) -> begin
+                k = cks[c.sim_id]
+                remake(p; checkpoint = k, seed = k.seed, replica = k.replica)
+            end
+        )
+        @test all(ec_same.(run(same, ens), whole))
+        # a new seed without a checkpoint, from the checkpoint's state (as the message says)
+        new = EnsembleProblem(
+            held; prob_func = (p, c) -> remake(
+                p; u0 = ck.state, tspan = (ck.t, 8), seed = 100 + c.sim_id,
+                checkpoint = nothing
+            )
+        )
+        @test allunique(s.u[end].ownership for s in run(new, ens))
+    end
 end
 
 @testitem "checkpoint(sol) equals the integrator's checkpoint" setup = [
@@ -172,6 +253,15 @@ end
         # from the keyword, the solution does not tell where its run began
         d = solve(prob, alg; checkpoint = ck, callback = stop(17), nosave...)
         @test ec_error(() -> checkpoint(d)) isa ArgumentError
+    end
+    @testset "a write after the last save is not in the solution" begin
+        # (the limit that the docstring names)
+        write!(i) = (fill!(i.u.site.c, 7.0); derivative_discontinuity!(i, true))
+        cb = DiscreteCallback((u, t, i) -> t == 12, write!; save_positions = (true, false))
+        i = init(short, alg; callback = cb, save_everystep = false)
+        s = solve!(i)
+        @test all(==(7.0), checkpoint(i).state.site.c)
+        @test checkpoint(s).state.site.c == s.u[end].site.c == ref.state.site.c
     end
     @testset "refused: $name" for (name, bad) in (
             "`save_end = true`" => solve(prob, alg; saveat = [10], save_end = false),

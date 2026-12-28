@@ -482,11 +482,6 @@ function _batch_backend_refusal(backend)
     return "the $(Exec.backend_name(backend)) backend has no batch support"
 end
 
-# the reason the solve keywords `kw` (a NamedTuple) prevent a batch, or `nothing`
-function _batch_kwargs_refusal(kw::NamedTuple)
-    return _batch_callback_refusal(get(kw, :callback, nothing))
-end
-
 # the reason the MCS order of `phases` prevents a batch, or `nothing`
 function _batch_phase_refusal(phases::Phases)
     t = _order_trait(phases.mcs, nothing)
@@ -531,10 +526,12 @@ function _default_ensemble(prob, alg, backend, kw::NamedTuple)
     alg isa CheckerboardCPM || return EnsembleThreads()
     _batch_backend_refusal(backend) === nothing || return EnsembleThreads()
     _auto_batched_supported(backend) || return EnsembleThreads()
-    _batch_kwargs_refusal(kw) === nothing || return EnsembleThreads()
+    _batch_callback_refusal(get(kw, :callback, nothing)) === nothing ||
+        return EnsembleThreads()
     p = prob.prob
     p isa PottsProblem || return EnsembleThreads()
-    _batch_kwargs_refusal(p.kwargs) === nothing || return EnsembleThreads()
+    _batch_callback_refusal(get(p.kwargs, :callback, nothing)) === nothing ||
+        return EnsembleThreads()
     _auto_order_refusal(p.f) === nothing || return EnsembleThreads()
     get(kw, :trajectories, 1) >= _auto_replicas(p.f) || return EnsembleThreads()
     return EnsembleBatched(true, true, 0)
@@ -667,7 +664,8 @@ function _batch_builds(
     (r = _batch_backend_refusal(backend)) === nothing || throw(_BatchIneligible(r))
     alg isa CheckerboardCPM || throw(_BatchIneligible("only `CheckerboardCPM` batches"))
     kw = NamedTuple(kwargs)
-    (r = _batch_kwargs_refusal(kw)) === nothing || throw(_BatchIneligible(r))
+    (r = _batch_callback_refusal(get(kw, :callback, nothing))) === nothing ||
+        throw(_BatchIneligible(r))
     prob1, kw1 = next(1)
     (r = _batch_phase_refusal(prob1.f.phases)) === nothing || throw(_BatchIneligible(r))
     whole && (r = _auto_order_refusal(prob1.f)) !== nothing && throw(_BatchIneligible(r))
@@ -717,7 +715,8 @@ function _batch_builds(
         _BatchIneligible("the phases run once per trajectory (their context holds arrays \
             outside the arena)")
     )
-    first(first(Bs).integs).opts.verbose && _unbatched_field_notice(prob1.f.phases)
+    R > 1 && first(first(Bs).integs).opts.verbose &&
+        _unbatched_field_notice(prob1.f.phases)
     return Bs
 end
 
@@ -1633,31 +1632,68 @@ function _trajectory_kwargs(mode, rng, seed, ctx, kw)
 end
 
 # A checkpoint holds its run's random stream (seed, replica, repeat), so trajectories that
-# share one are copies of one run, not replicates: `solve` refuses it before any of them
-# runs. It comes as a keyword of `solve` or with the ensemble's own problem (`remake(prob;
-# checkpoint)`). A `prob_func` that gives a checkpoint chooses it for its trajectory.
+# share one and nothing else are copies of one run: `solve` refuses it before any of them
+# runs. The checkpoint comes as a keyword of `solve`, or with the ensemble's own problem
+# (`remake(prob; checkpoint)`) and no `prob_func`. With a `prob_func` the problem's
+# checkpoint is allowed: the function can change the parameters or give another checkpoint.
 function SciMLBase.solve(
         ens::SciMLBase.EnsembleProblem{<:PottsProblem}, args...; kwargs...
     )
-    _refuse_shared_checkpoint(ens.prob, NamedTuple(kwargs))
+    _refuse_shared_checkpoint(ens, NamedTuple(kwargs))
     return invoke(
         SciMLBase.solve, Tuple{SciMLBase.EnsembleProblem, Vararg{Any}}, ens, args...;
         kwargs...
     )
 end
-function _refuse_shared_checkpoint(prob::PottsProblem, kw::NamedTuple)
+function _refuse_shared_checkpoint(ens, kw::NamedTuple)
     n = get(kw, :trajectories, 1)
     n > 1 || return nothing
-    get(_merge_kwargs(prob.kwargs, kw), :checkpoint, nothing) === nothing && return nothing
+    shared = if haskey(kw, :checkpoint)     # it wins over the problem's, also as `nothing`
+        kw.checkpoint !== nothing
+    else
+        _default_prob_func(ens.prob_func) && _held_checkpoint(ens.prob) !== nothing
+    end
+    shared || return nothing
     throw(
         ArgumentError(
             "one `checkpoint` for $n trajectories: a checkpoint continues its own random \
-                stream, so the trajectories would be copies of one run, not replicates. \
-                Give each trajectory its own checkpoint: `EnsembleProblem(prob; prob_func \
-                = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))`, with `prob` \
-                without a checkpoint"
+                stream, so the trajectories would be copies of one run. To continue $n \
+                runs, give each its own checkpoint: `EnsembleProblem(prob; prob_func = \
+                (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))`. To scan a \
+                parameter from one checkpoint, give the checkpoint to the problem and \
+                change the parameter in `prob_func`: `EnsembleProblem(remake(prob; \
+                checkpoint = ck); prob_func)`. For independent replicates from one \
+                state, start new runs from it: `EnsembleProblem(remake(prob; u0 = \
+                ck.state, tspan = (ck.t, tend)))`. That is a fresh start: field clamps \
+                and steady starts run again, and the statistics and the division log \
+                start again"
         )
     )
+end
+_held_checkpoint(prob::PottsProblem) = get(prob.kwargs, :checkpoint, nothing)
+_default_prob_func(f::_ReplicaProbFunc) = _default_prob_func(f.f)
+_default_prob_func(f) = f === SciMLBase.DEFAULT_PROB_FUNC
+
+# The problem `q` that a `prob_func` made from `prob` with another seed or replica. A
+# checkpoint in it brings its own stream, which would silently win: refused, unless the new
+# values are the checkpoint's.
+_check_stream(q, prob) = q
+function _check_stream(q::PottsProblem, prob)
+    ck = _held_checkpoint(q)
+    ck === nothing && return q
+    for k in (:seed, :replica)
+        new = getproperty(q, k)
+        new == getproperty(prob, k) || new == getproperty(ck, k) || throw(
+            ArgumentError(
+                "`prob_func` gave a trajectory the $k $(Int128(new)) and a checkpoint \
+                    with the $k $(Int128(getproperty(ck, k))): a checkpoint continues its \
+                    own random stream, so the new $k would have no effect. Leave out \
+                    `$k`, or start a new run from the checkpoint's state: `remake(p; u0 \
+                    = ck.state, tspan = (ck.t, tend), $k, checkpoint = nothing)`"
+            )
+        )
+    end
+    return q
 end
 
 _rng_snapshot(rng) = applicable(copy, rng) ? copy(rng) : rng

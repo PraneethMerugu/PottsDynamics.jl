@@ -263,8 +263,9 @@ end
         MERKS, [ownership => merks_state(), kind => [1, 1], :V₀ => 9.0], tspan;
         T = Float32, field_solver = QuasiSteady()
     )
-    kw = (; backend, trajectories = 3, save_everystep = false)
-    whole, short = EnsembleProblem(make((0, 10))), EnsembleProblem(make((0, 4)))
+    n, half = 60, 4
+    kw = (; backend, trajectories = 3, saveat = 1)
+    whole, short = EnsembleProblem(make((0, n))), EnsembleProblem(make((0, half)))
     notice = (:info, r"`QuasiSteady` has no batched form.*`EnsembleThreads\(\)`")
     a = @test_logs notice match_mode = :any solve(whole, alg, EnsembleBatched(); kw...)
     # not with `verbose = false`, nor in an ensemble that does not batch
@@ -276,6 +277,7 @@ end
     end
     @test noticed(EnsembleBatched())            # control
     @test !noticed(EnsembleBatched(); verbose = false)
+    @test !noticed(EnsembleBatched(); trajectories = 1)
     @test !noticed(EnsembleThreads())
     b = solve(whole, alg, EnsembleSerial(); kw...)
     cks = checkpoint.(solve(short, alg, EnsembleBatched(); kw..., verbose = false).u)
@@ -285,11 +287,18 @@ end
     c = solve(resume, alg, EnsembleBatched(); kw..., verbose = false)
     for (x, y, z) in zip(a.u, b.u, c.u)
         @test x.retcode == y.retcode == z.retcode == ReturnCode.Success
-        @test z.t == [4, 10]
-        u, v, w = x.u[end], y.u[end], z.u[end]
-        @test u.ownership == v.ownership == w.ownership
-        @test u.site.c == v.site.c
-        # a steady solve starts from the last field, which a checkpoint holds
-        @test w.site.c ≈ u.site.c rtol = 1.0f-3
+        @test x.t == y.t == 0:n && z.t == half:n
+        # the largest difference of the fields over the MCS, from the batch to the solo run
+        # and from the continued run to the uninterrupted one: the solve starts from the
+        # last field, which the checkpoint holds, so both are 0
+        far(us, vs) = maximum(maximum(abs, u.site.c .- v.site.c) for (u, v) in zip(us, vs))
+        same_cells(us, vs) = all(u.ownership == v.ownership for (u, v) in zip(us, vs))
+        later = x.u[(half + 1):end]
+        @test same_cells(x.u, y.u) && same_cells(z.u, later)
+        @test far(x.u, y.u) == 0
+        @test far(z.u, later) == 0
+        # the cells moved and the field followed them after the checkpoint
+        @test length(unique(u.ownership for u in later)) > 5
+        @test length(unique(u.site.c for u in later)) > 5
     end
 end

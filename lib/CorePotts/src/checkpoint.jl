@@ -120,6 +120,11 @@ It continues the run as a checkpoint of the integrator at its end does. Use it w
 is no integrator, as in an ensemble: `checkpoint.(ens_sol.u)` gives one checkpoint per
 trajectory. To run past the end of the first run, give the problem a longer `tspan`.
 
+A callback that writes the state after the last save is not seen: its write is not in
+`sol.u[end]`, so it is not in the checkpoint, and nothing says so. This happens at the last
+MCS when the callback has `save_positions = (true, false)`, or `(false, false)` with that
+MCS in `saveat`. The checkpoint of the integrator has the write.
+
 An `ArgumentError` says why a solution has no checkpoint:
 - it does not hold the whole state at the end of the run (`save_end = false`,
   `save_idxs`);
@@ -147,7 +152,10 @@ ens = EnsembleProblem(longer;
 rest = solve(ens, alg; trajectories = 8, save_everystep = false)
 ```
 One checkpoint for several trajectories, `solve(ens, alg; checkpoint = ck, trajectories =
-8)`, is an `ArgumentError`: they would all be copies of one run.
+8)`, is an `ArgumentError`: they would all be copies of one run. To scan a parameter from
+one checkpoint, give the checkpoint to the problem, `remake(prob; checkpoint = ck)`, and
+change the parameter in `prob_func`. For independent replicates from one state, start new
+runs with `remake(prob; u0 = ck.state, tspan = (ck.t, tend))`.
 """
 function checkpoint(sol::PottsSolution)
     prob = sol.prob
