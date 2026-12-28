@@ -38,29 +38,49 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
 |:---|:---|:---|:---|
 | AMD (ROCm) | [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl) | `ROCBackend()` | tested in CI |
 | Apple (Metal) | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MetalBackend()` | supported, not tested in CI |
-| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested by hand on a T4 and an L4, not in CI; one model fails on large periodic lattices on the T4 |
+| NVIDIA (CUDA) | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CUDABackend()` | tested by hand on a T4 and an L4, not in CI; needs CUDA.jl 6.6 |
 
 !!! details "What was tested on NVIDIA GPUs"
-    - **Tesla T4**, 27 December 2026, with the current code: the GPU tests of CorePotts,
-      LatticeFields and LatticePDE passed. Those of PottsDynamics gave 6460 passes, 3 failures and
-      4 errors.
-        - The 4 errors are one compiler crash. NVIDIA's `ptxas` 13.5 stops on the test model of
+    - **Tesla T4**, 27 December 2026, before the CUDA kernels were changed: the GPU tests of
+      CorePotts, LatticeFields and LatticePDE passed. Those of PottsDynamics gave 6460 passes,
+      3 failures and 4 errors.
+        - The 4 errors were one compiler crash. NVIDIA's `ptxas` 13.5 stops on the test model of
           elongated cells with an `interfaces` term on **periodic** lattices of 288 × 288 and
-          672 × 672 sites. The run ends with an error, not with a wrong result. The model did run at
-          48 × 48, and a model of the same kind ran on a closed lattice of 384 × 384.
-          The A100 can have the same problem: a trial compilation for it crashed too, but no A100 was
-          tested.
+          672 × 672 sites. The change below fixes it.
         - One failure is an energy check of the `interfaces` term on a 36 × 30 lattice at the default
           `region`: 1.3 to 2.7 % off, with a limit of 1 %. The check with
           `CheckerboardCPM(; region = 3)`, on 256 × 256, passed.
         - Two failures are in a timing test that shared the GPU with other tests. It was not repeated
           on a quiet GPU.
+    - **Tesla T4**, the same day, with the changed kernels: all 66 GPU test items of CorePotts
+      passed, and so did the 4 tests that had crashed. The rest is not complete: 29 of 82 items of
+      PottsDynamics ran, 2 of 18 of LatticeFields and 1 of 26 of LatticePDE. The only failures
+      were the 3 above and one faulty new test, which is corrected.
     - **L4**, 26 December 2026, with an earlier version of the batch code: the same groups of tests
       passed. The current code did not run on an L4.
     - No other NVIDIA GPU was tested, and no run used two or more GPUs.
 
     The tests turn off CUDA.jl's contraction of `a * b + c` into one rounding. With the default
     setting, a result can differ from the CPU in its last digits.
+
+!!! details "The code generator on older NVIDIA GPUs (T4, A100)"
+    On NVIDIA GPUs older than `sm_86`, such as the T4 (`sm_75`) and the A100 (`sm_80`), `ptxas` 13.5
+    crashes on the kernel of the model above. So with a CUDA compiler of 13.5 or later, CorePotts
+    compiles one kernel there with NVIDIA's libNVVM (`codegen = :nvvm`). It is the kernel of a single
+    run with one launch per checkerboard phase. **CUDA.jl 6.6 calls this option experimental.** It ran
+    on a T4. For the A100 it was only compiled.
+
+    Your own choice always wins. To turn libNVVM off, set the preference of CUDACore to `"nvptx"`,
+    then restart Julia:
+
+    ```julia
+    using CUDA, Preferences
+    set_preferences!(CUDA.CUDACore, "codegen" => "nvptx"; force = true)
+    ```
+
+    With `"nvptx"`, the model above crashes the compiler again on these GPUs. With `"nvvm"`, CUDA.jl
+    compiles every kernel with libNVVM, on every NVIDIA GPU. To return to the automatic choice, run
+    `delete_preferences!(CUDA.CUDACore, "codegen"; force = true)`.
 
 ## Try it without a GPU
 
@@ -129,8 +149,8 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
     `EnsembleThreads()`. If it cannot batch, it throws an error that names the reason. On CUDA the batch
-    is always your choice. On a Tesla T4 it was faster for 64 replicates of small models without
-    fields, and slower for models with fields and for a 128³ lattice
+    is always your choice. On a Tesla T4 it was faster for 64 replicates of models of up to 256 × 256
+    sites, also with fields. It was slower for elongated cells at 384 × 384 and for a 128³ lattice
     ([timings](@ref performance-ensembles)). On Metal it is written but not tested. The docstring of
     [`EnsembleBatched`](@ref) has the full rules.
 

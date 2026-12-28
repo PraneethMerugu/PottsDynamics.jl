@@ -2,6 +2,8 @@
 
 This page reports the first run of the merged batch code (D-416, D-418) on an NVIDIA GPU: a Tesla T4 (`sm_75`). The ruling from it is D-419. The earlier L4 run, of older code, is in [CUDA_L4_RESULTS.md](CUDA_L4_RESULTS.md), and the ROCm measurements are in [README.md](README.md).
 
+> **After this run** (D-424, #386): the kernels on CUDA are inlined, and the periodic Zajac model runs on the T4. The section ["Inlined kernels and `:nvvm`"](#inlined-kernels-and-nvvm-386) has the second run. The sections before it are of the older code and are not changed.
+
 **Code.** The timings, the kernel attributes and the selected tests are of commit `fbc75b555`. It differs from `main` at `80135d38e` in one test file only (`test/call_allocs_tests.jl`), so they are timings of the merged source. The full device suites are a separate run, of `80135d38e` (see "Tests").
 
 ## Results
@@ -245,12 +247,94 @@ A candidate that fits this run is R >= 32, at most 1024 blocks, and no explicit 
 
 ## Open points
 
-1. The `ptxas` crash on `sm_75`, and probably `sm_80`: #377 did not introduce it (also crashes at `114bf15a5`); candidate workaround `codegen = :nvvm` compiles on a host with 80 B of stack but has not run on a GPU.
+1. (Worked around in #386, see the next section.) The `ptxas` crash on `sm_75`, and probably `sm_80`: #377 did not introduce it (also crashes at `114bf15a5`); candidate workaround `codegen = :nvvm` compiles on a host with 80 B of stack but has not run on a GPU.
 2. The launch-fusion item on a quiet T4, and the 1 % limit of the `interfaces` item on CUDA.
-3. Registers and stack of the batched Merks kernels on `sm_75`. This is the largest loss.
+3. (Done in #386: 176 to 656 B of stack, 0 to 72 B after it.) Registers and stack of the batched Merks kernels on `sm_75`. This is the largest loss.
 4. The 128³ batch against threads.
 5. OpenVT 100² at R = 16 on a quiet host.
 6. The dip at 2^16.
+
+## Inlined kernels and `:nvvm` (#386)
+
+A second run on a T4, on 2026-12-27, of the three parts of #386 (D-424): **A**, `always_inline = true` for the per-site kernels of LatticeFields; **B**, the same for 32 kernels of CorePotts, with at most 512 threads in the batched whole-MCS kernel ("cap"); **C**, `codegen = :nvvm` for the solo phase kernel below `sm_86`.
+
+**Code.** `main` is `d1a918009`. The combined tree has the CUDA code of #386 on that base. It does not have #385 (frames in a batch), which has not run on CUDA. Same GPU model and software as above, with Julia 1.13.4.
+
+### Results
+
+1. **The stack was the cause of the batch losses of the field models.** A alone removes 77 to 87 % of the time of the Merks batches. With all parts, Merks2008 202² is 11.7 times and Merks2006 256² 8.2 times as fast as `main`, and both now beat threads.
+2. **The cap stays.** Without it, Merks2006 256² holds only 384 threads per workgroup, needs 3 passes in place of 2, and takes 12 % longer (0.1621 against 0.1452 ms). In the other batches the two are within about 2 %.
+3. **The crash is worked around.** The 4 Zajac testsets that crashed `ptxas` pass, with multiply-add contraction off and on (494 checks each).
+4. **No resolved case of the table below is more than 5 % slower than `main`.** Solo runs of a young OpenVT colony are up to 5 % slower with C ("The cost of `:nvvm`"). The `BackwardEuler` cases with PCG and multigrid do not change.
+5. **Zajac 384² and GG 128³ batches still lose to threads** (0.71 and 0.73).
+
+### Times
+
+Median ms per trajectory and MCS. The ratio to `main` is in brackets: the geometric mean of the ratios within each visit. 64 trajectories, 16 for Zajac and GG 128³, 8 for the implicit cases.
+
+| Case | Form | `main` | A | A+B cap | A+B uncapped | A+B+C |
+|---|---|---|---|---|---|---|
+| Merks2006 256² | batch | 1.1987 | 0.2294 (0.19) | 0.1452 (0.12) | 0.1621 (0.14) | 0.1468 (0.12) |
+| Merks2006 256² | threads | 0.2109 | 0.2028 (0.97) | 0.2020 (0.96) | 0.2011 (0.96) | 0.2046 (0.97) |
+| Merks2008 202² | batch | 0.7478 | 0.0942 (0.13) | 0.0636 (0.09) | 0.0634 (0.09) | 0.0638 (0.09) |
+| Merks2008 202² | threads | 0.1284 | 0.1044 (0.81) | 0.1013 (0.80) | 0.0994 (0.78) | 0.1042 (0.81) |
+| Merks2006 100² | batch | 0.1908 | 0.0444 (0.23) | 0.0295 (0.15) | 0.0289 (0.15) | 0.0294 (0.15) |
+| Merks2006 100² | threads | 0.1236 | 0.1217 (0.98) | 0.1215 (0.98) | 0.1214 (0.97) | 0.1218 (0.97) |
+| Zajac 384² | batch | 3.7273 | 3.6829 (0.99) | 1.7089 (0.46) | 1.7005 (0.45) | 1.7119 (0.46) |
+| Zajac 384² | threads | 1.6545 | 1.6579 (1.00) | 1.6497 (0.99) | 1.6369 (0.99) | 1.2095 (0.73) |
+| OpenVT 256² | batch † | 0.0675 | 0.0671 (0.99) | 0.0171 (0.25) | 0.0170 (0.25) | 0.0175 (0.26) |
+| OpenVT 256² | threads | 0.1152 | 0.1161 (0.99) | 0.1160 (0.99) | 0.1188 (1.03) | 0.1190 (1.03) |
+| Akeeb 99×60 | batch † | 0.0279 | 0.0278 (1.00) | 0.0112 (0.40) | 0.0111 (0.40) | 0.0114 (0.41) |
+| Akeeb 99×60 | threads † (not resolved) | 0.0815 | 0.0825 (1.01) | 0.0800 (0.98) | 0.0859 (1.05) | 0.0919 (1.13) |
+| Frequent divisions 128² | batch | 0.7549 | 0.7559 (1.00) | 0.0395 (0.05) | 0.0397 (0.05) | 0.0397 (0.05) |
+| Frequent divisions 128² | threads † | 0.0877 | 0.0780 (0.89) | 0.0672 (0.77) | 0.0690 (0.79) | 0.0694 (0.79) |
+| GG 128³ | batch | 1.7075 | 1.7065 (1.00) | 1.6037 (0.94) | 1.6104 (0.94) | 1.6104 (0.94) |
+| GG 128³ | threads | 1.1681 | 1.1610 (1.00) | 1.1584 (0.99) | 1.1654 (1.00) | 1.1799 (1.01) |
+| GG 256² | batch | 0.0337 | 0.0337 (1.00) | 0.0338 (1.00) | 0.0336 (1.00) | 0.0339 (1.01) |
+| GG 256² | threads | 0.1039 | 0.1059 (1.02) | 0.1051 (1.01) | 0.1059 (1.01) | 0.1078 (1.05) |
+| Merks, implicit, PCG | threads | 1.0131 | 1.0056 (0.99) | 1.0040 (1.02) | 1.0090 (1.02) | 0.9957 (0.99) |
+| Merks, implicit, multigrid | threads | 0.9380 | 0.9354 (0.99) | 0.9260 (0.95) | 0.9341 (1.00) | 0.9399 (1.00) |
+
+- † The mean of the 4 fastest windows, because some windows contain compilation or host stalls. By their medians, the OpenVT batch takes 0.0679 ms on `main` and 0.0182 ms with A+B+C, and the Akeeb batch 0.0375 and 0.0127 ms.
+- OpenVT 256² with one launch per phase: 0.1338 to 0.0299 ms.
+- "Frequent divisions" is a model with growth, division and random removal in every MCS.
+- **Akeeb with threads is not resolved.** Two arms that run the same code there differ by more than 10 %.
+- Solo with one launch per phase, C changes Zajac 384² from 7.21 to 6.48 ms (10 % faster).
+- Each arm had 4 visits per case with 2 windows each, in the order 1 to 5, 5 to 1, 1 to 5, 5 to 1. The software power cap was active in 34 % of the samples, in all arms. In most columns with threads, the noise between arms with the same code is about 3 %.
+
+### The cost of `:nvvm`
+
+The generator was switched every 20 MCS within one solo run, with one launch per phase:
+
+| Case | `:nvvm` / `:nvptx` | The same generator twice |
+|---|---|---|
+| OpenVT 256², MCS 0 to 1000 (4 seeds) | 1.008, 1.043, 1.049, 1.052 | 0.996 |
+| OpenVT 256², MCS 1000 to 3000 | 1.005 to 1.010 | 1.003 |
+| OpenVT 256², MCS 3000 to 8000 | 0.996 to 1.000 | 0.998 |
+| GG 128³ (2 seeds) | 1.018, 1.022 | 1.000 |
+| Merks2006 256² (2 seeds) | 0.979 to 0.983 | 0.999 to 1.001 |
+
+### Solo against batch
+
+Solo runs (`:nvvm`) equal batched runs (`:nvptx`) bit for bit over 10 MCS: 3 of 3 trajectories in each of 6 cases at `region = 3` (Zajac 672² and 288², GG 288²; one launch per phase and whole MCS), with contraction off and on. At the default `region` this was not checked: a run there depends on the order of the work items.
+
+### Tests
+
+| Suite, `gpu` | Items finished | Result |
+|---|---|---|
+| CorePotts | **66 of 66** | no failures |
+| PottsDynamics (root) | **29 of 82** | 3 failed checks, the same as above: `gpu_interfaces_tests.jl:185`, and `launch_fusion_tests.jl:369` twice |
+| LatticeFields | 2 of 18 | pass |
+| LatticePDE | 1 of 26 | pass |
+
+- The new option tests pass, except one check that was wrong: `cuda_codegen_tests.jl:63` measured the allocations of its own lookup through a global that is not constant (`48 == 16 == 0`). It is fixed in #386 and passes on a host with mock devices. The fixed file has not run on a GPU.
+- A warm step with one launch per phase allocates 0 bytes.
+
+### Not covered
+
+- **No L4.** Colab gave none (HTTP 503 on 2026-12-27 and 2026-12-28). So the cap on `sm_89` is not timed. On an L4, an older build with one more loop inlined cost 15 % on Zajac. The gain here does not exclude a loss there.
+- **The items that did not finish**: 53 of the root suite, 16 of LatticeFields and 25 of LatticePDE. They and the L4 run are due before the tag of v0.5.0.
+- **No A100.** For `sm_80`, the kernel compiles with `:nvvm` (128 registers, 80 B of stack) and crashes `ptxas` with `:nvptx`. Nothing ran on one.
 
 ## Raw rows
 

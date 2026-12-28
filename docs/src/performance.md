@@ -113,24 +113,26 @@ With 4 replicates, the batch and the side-by-side runs take about the same time 
 [GPU tutorial](@ref tutorial-gpu) lists when `solve` batches by itself.
 
 **On an NVIDIA GPU, `EnsembleBatched()` is your choice**, because `solve` does not batch there by
-itself. These are the gains over the same 64 replicates side by side on a Tesla T4, with 8 Julia threads.
+itself. These are the gains over the same replicates side by side on a Tesla T4, with 8 Julia threads.
 Below 1, the batch is slower:
 
-| Model | Lattice | Gain |
-|:---|:---|---:|
-| Graner–Glazier cell sorting | 128 × 128 | 5.6 |
-| Graner–Glazier cell sorting | 256 × 256 | 3.1 |
-| Graner–Glazier cell sorting | 512 × 512 | 1.1 |
-| Graner–Glazier cell sorting | 1024 × 1024 | 0.93 |
-| cell sorting in 3D | 128 × 128 × 128 | 0.66 |
-| growing monolayer (`OpenVTGrowingMonolayer`) | 256 × 256 | 1.6 |
-| elongated cells with `interfaces` | 384 × 384 | 0.43 |
-| `Merks2008`, one field | 202 × 202 | 0.15 |
+| Model | Lattice | Replicates | Gain |
+|:---|:---|---:|---:|
+| Graner–Glazier cell sorting | 128 × 128 | 64 | 5.6 (earlier code) |
+| Graner–Glazier cell sorting | 256 × 256 | 64 | 3.2 |
+| Graner–Glazier cell sorting | 512 × 512 | 64 | 1.1 (earlier code) |
+| Graner–Glazier cell sorting | 1024 × 1024 | 64 | 0.93 (earlier code) |
+| cell sorting in 3D | 128 × 128 × 128 | 16 | 0.73 |
+| growing monolayer (`OpenVTGrowingMonolayer`) | 256 × 256 | 64 | 6.8 |
+| elongated cells with `interfaces` | 384 × 384 | 16 | 0.71 |
+| `Merks2006`, one field | 256 × 256 | 64 | 1.4 |
+| `Merks2008`, one field | 202 × 202 | 64 | 1.6 |
 
 With 4 replicates, the batch gained at most 5 % on cell sorting lattices. So use `EnsembleBatched()` on
-CUDA for many replicates of a small model without fields, and time both. These timings are from
-27 December 2026 (commit `fbc75b555`, CUDA.jl 6.6.0), on a shared cloud computer. The T4 often ran at its
-power limit. The current code was not timed on another NVIDIA GPU.
+CUDA for many replicates of a model of up to 256 × 256 sites, and time both. These timings are from
+27 December 2026 (CUDA.jl 6.6.0), on a shared cloud computer. The rows "earlier code" are of commit
+`fbc75b555`, and so is the test with 4 replicates. The T4 often ran at its power limit. The current code
+was not timed on another NVIDIA GPU.
 
 **For runs side by side on an AMD GPU, set `GPU_MAX_HW_QUEUES=8`** ([how](@ref tutorial-gpu)). With 64 replicates, it
 raised the total over the default of 4 queues in all five cases that we timed:
