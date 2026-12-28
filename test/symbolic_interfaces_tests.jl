@@ -576,6 +576,20 @@ end
             p, SequentialCPM(); save_everystep = false
         )
         @test sol.retcode == PottsDynamics.SciMLBase.ReturnCode.Failure
+        # `@terminate` in the MCS of the full row does not hide it
+        @potts_model SixStops begin
+            @extend V₀ = six = Six()
+            @parameters n_stop = 1.0
+            @terminate when = mcs >= n_stop
+        end
+        full = sol.t[end]
+        stops = PottsProblem(SixStops(; name = :t), tiling_op(), (0, 200); seed = 3)
+        ends(n) = solve(
+            remake(stops; p = [:n_stop => Float64(n)]), SequentialCPM();
+            save_everystep = false
+        )
+        s = @test_logs (:warn, r"max_neighbors") match_mode = :any ends(full)
+        @test (s.t[end], s.retcode) == (full, PottsDynamics.SciMLBase.ReturnCode.Failure)
         # control: with room for every partner the same run succeeds
         @potts_model Roomy begin
             @kinds medium cell
@@ -590,6 +604,13 @@ end
         p36 = PottsProblem(Roomy(; name = :r), tiling_op(), (0, 200); seed = 3)
         @test solve(p36, SequentialCPM(); save_everystep = false).retcode ==
             PottsDynamics.SciMLBase.ReturnCode.Success
+        @potts_model RoomyStops begin
+            @extend V₀ = roomy = Roomy()
+            @terminate when = mcs >= 1
+        end
+        stops = PottsProblem(RoomyStops(; name = :u), tiling_op(), (0, 200); seed = 3)
+        s = solve(stops, SequentialCPM(); save_everystep = false)
+        @test (s.t[end], s.retcode) == (1, PottsDynamics.SciMLBase.ReturnCode.Terminated)
     end
     @testset "interfaces: the symmetric term has no mean of two orders" begin
         # `(E(a, b) + E(b, a)) / 2`, the form of a term that is not symmetric

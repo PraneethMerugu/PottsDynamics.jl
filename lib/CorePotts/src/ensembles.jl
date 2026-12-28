@@ -1226,14 +1226,21 @@ end
 struct BatchedTerminate{F, A, K, L}
     phase::TerminatePhase{F}
     flags::A
+    host::Vector{Int32}     # `flags` on the host, read at each check
     kflags::K               # `flags` in kernel form
     launch!::L
 end
-_batch_trait(ph::Union{TerminatePhase, BatchedTerminate}) = _BatchTrait(ph, :batched)
+# It takes its replicas from the host's list and shortens it (`_drop_ended!`), so the host
+# reads the stop rule's result first (`polls`): the shortened list would otherwise restart a
+# trajectory that the rule ended since the last read
+function _batch_trait(ph::Union{TerminatePhase, BatchedTerminate})
+    return _BatchTrait(ph, :batched; polls = true)
+end
 function _batch_phase(ph::TerminatePhase, ros)
     flags = KernelAbstractions.zeros(ros.backend, Int32, length(ros.integs))
     return BatchedTerminate(
-        ph, flags, _argconvert(ros.kernel, flags), batch_terminate_kernel!(ros.backend)
+        ph, flags, zeros(Int32, length(flags)), _argconvert(ros.kernel, flags),
+        batch_terminate_kernel!(ros.backend)
     )
 end
 @kernel function batch_terminate_kernel!(f, a, flags)
@@ -1254,9 +1261,9 @@ function _brun_phase!(B::_EnsembleBatch, ph::BatchedTerminate, part)
     a = _with_round(ig.cache.args, (; ig.p, mcs, B.m, B.kargs...))
     ph.launch!(ph.phase.f, a, ph.kflags; ndrange = _nrunning(B))
     _count_launches!(B, 1)
-    flags = Array(ph.flags)
+    copyto!(ph.host, ph.flags)
     for r in B.running
-        _stats(B.integs[r]).terminated |= flags[r] != 0
+        _stats(B.integs[r]).terminated |= ph.host[r] != 0
     end
     return nothing
 end

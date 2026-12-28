@@ -1734,6 +1734,9 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
     if _stats(integ).terminated
         _stats(integ).terminated = false
+        # a run that failed in this MCS or before is no normal end: on a device this is the
+        # first read of the status words in a loop of `step!`
+        _check_status!(integ)
         integ.retcode == SciMLBase.ReturnCode.Default &&
             (integ.retcode = SciMLBase.ReturnCode.Terminated)
     end
