@@ -525,14 +525,26 @@ end
             initial_state(σ, kinds), Lattice((20, 20)), (0, 4), gg_params()
         )
         # (without a save: the step itself finds it, #375)
-        for alg in (SequentialCPM(), CheckerboardCPM())
-            integ = init(bad, alg; save_everystep = false)
-            step!(integ)
-            @test integ.retcode == ReturnCode.Unstable &&
+        # and a `terminate!` in the same MCS does not hide it
+        stop = DiscreteCallback((u, t, i) -> true, terminate!)
+        nan = (:warn, r"failed at MCS 1: an energy change was not finite")
+        for alg in (
+                    SequentialCPM(; skip_interior = false),
+                    SequentialCPM(; skip_interior = true), CheckerboardCPM(),
+                ), callback in (nothing, stop)
+            integ = init(bad, alg; save_everystep = false, callback)
+            @test_logs nan step!(integ)
+            @test integ.t == 1 && integ.retcode == ReturnCode.Unstable &&
                 SciMLBase.check_error(integ) == ReturnCode.Unstable
             # a finished run
             @test_throws ArgumentError step!(integ)
+            sol = @test_logs nan solve(bad, alg; save_everystep = false, callback)
+            @test sol.retcode == ReturnCode.Unstable && sol.t[end] == 1
         end
+        # control: `terminate!` ends a healthy run
+        integ = init(prob, SequentialCPM(); callback = stop)
+        @test_logs step!(integ)
+        @test integ.retcode == ReturnCode.Terminated
     end
 end
 

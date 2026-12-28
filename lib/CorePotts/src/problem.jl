@@ -1626,8 +1626,9 @@ function _check_failures!(integ, count_stats)
     _status_failure!(integ, st)
     return nothing
 end
-# After every MCS of a solo run on the CPU, where the words are host memory (three loads, no allocation).
-# On a device a read is a synchronization, so the host read points do it (#375).
+# After every MCS of a solo run on the CPU, where the words are host memory (three loads,
+# no allocation). On a device a read is a synchronization, so the host read points do it
+# (#375).
 function _check_host_failures!(integ)
     Exec.ishost(integ.backend) && _check_failures!(integ, nothing)
     return nothing
@@ -1653,10 +1654,11 @@ const _STATUS_REASONS = (
         table holds: give more slots (`maxdeg` of `empty_contacts`; in a Potts model, \
         `max_neighbors` of `neighbors(…)`)",
 )
-function _status_failure!(integ, st::UInt32)
+# (`t`: the MCS of the failure)
+function _status_failure!(integ, st::UInt32, t::Int = integ.t)
     st == 0 && return nothing
     code = _status_code(st)
-    integ.retcode == code || _warn_failure(integ.t, st)
+    integ.retcode == code || _warn_failure(t, st)
     integ.retcode = code
     return nothing
 end
@@ -1707,8 +1709,10 @@ function _step!(integ::PottsIntegrator)
 end
 # The end of an MCS of `attempts` attempts: the clock, the counts, the stops, the
 # callbacks and the saves (`step!`; a batched MCS ends each of its runs with it). `check`
-# reads the status words on the CPU (`_check_host_failures!`). A batch passes `false`: one
-# launch may run several MCS, so only the state at a read point has a known MCS.
+# reads the status words on the CPU (`_check_host_failures!`). A batch passes `false`: it
+# runs on a device (`EnsembleBatched` refuses the CPU), where no step reads them. The flag
+# matters for the tests' batches on the CPU: one launch runs several MCS there too, and a
+# check in each `_after_mcs!` would name the first of them.
 function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     # a field or adaptive ODE solve that failed ends the run
     (c = _phase_failed_code(_stats(integ))) != SciMLBase.ReturnCode.Default &&
@@ -1719,11 +1723,7 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     _stats(integ).attempts += attempts
     _drop_reached!(integ.opts.tstops, integ.t)
     check && _check_host_failures!(integ)
-    if !isempty(integ.callbacks)
-        _apply_callbacks!(integ)
-        # (again: a `terminate!` does not hide a failure)
-        check && _check_host_failures!(integ)
-    end
+    isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
     _past_maxiters(integ) && _maxiters!(integ)
     integ.opts.progress && integ.iter % integ.opts.progress_steps == 0 && _progress!(integ)
@@ -1787,7 +1787,8 @@ function _sequential_sweep!(integ::PottsIntegrator, ctx, part::NTuple{2, Int})
     _compact_pairs_host!(integ.state.cell, _contact_pairs(ctx))
     _stats(integ).accepted = max(_stats(integ).accepted, 0) + acc
     tracked === nothing || (_stats(integ).accepted_energy_change += tracked)
-    status != 0 && (integ.retcode = _status_code(status))
+    # (the clock advances after the sweep)
+    _status_failure!(integ, status, integ.t + 1)
     return nothing
 end
 
@@ -2279,7 +2280,9 @@ function SciMLBase.terminate!(
         integ::PottsIntegrator,
         retcode = SciMLBase.ReturnCode.Terminated
     )
-    integ.retcode = retcode
+    # a failure keeps its code: a callback that stops the run in the MCS of a failure does
+    # not hide it (#375)
+    _run_failed(integ.retcode) || (integ.retcode = retcode)
     return integ
 end
 

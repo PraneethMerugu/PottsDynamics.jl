@@ -1273,10 +1273,7 @@ end
 
 # The status word where the host reads it (`_check_failures!`): a full row fails the run
 function _check_pair_status!(integ, count_stats = _stats(integ))
-    return _check_pair_status!(integ, count_stats, integ.state.model)
-end
-_check_pair_status!(integ, count_stats, model) = nothing
-function _check_pair_status!(integ, count_stats, model::NamedTuple)
+    model = integ.state.model
     haskey(model, PAIR_STATUS) || return nothing
     s = _readback(count_stats, getfield(model, PAIR_STATUS))
     s == 0 && return nothing

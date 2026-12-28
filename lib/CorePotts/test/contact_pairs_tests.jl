@@ -531,8 +531,8 @@ end
     end
 end
 
-# #375: a loop of `step!` reports a full row. On the CPU the MCS that filled the row ends the
-# run; the store is wrong from there on.
+# #375: a loop of `step!` reports a full row. On the CPU the MCS that filled the row ends
+# the run; the store is wrong from there on.
 @testitem "contact pairs: a full row ends a run of step!" setup = [
     CP_contact_pairs,
 ] tags = [:corepotts, :contact_pairs] begin
@@ -592,8 +592,11 @@ end
             save_positions = (false, false)
         )
         integ = init(cp_overflow_problem(7), CheckerboardCPM(); callback = cb, quiet...)
-        Test.collect_test_logs(() -> step!(integ, 30))
+        logs, _ = Test.collect_test_logs(() -> step!(integ, 30))
+        @test count(l -> occursin("degree", l.message), logs) == 1
         @test word(integ) != 0 && integ.retcode == ReturnCode.Failure
+        @test_logs solve!(integ)
+        @test integ.retcode == ReturnCode.Failure
     end
 end
 
