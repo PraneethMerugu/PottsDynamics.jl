@@ -396,12 +396,14 @@ end
             @test all(map((t, u) -> same_state(u, ref(t)), w.t, w.u))
         end
     end
-    # a failed status and `maxiters`: the frames of the solo runs
+    # a failed status and `maxiters`: the frames of the solo runs. A solo run on the CPU
+    # finds the NaN energy after MCS 1 and a batch at its next save (#375): the save at
+    # MCS 1 gives both the same end.
     for (λ, kw) in ((NaN, (;)), (0.0, (; maxiters = 7, verbose = false)))
         make() = CountingFrames()
         run(w, r) = remake(
             base; replica = UInt32(r), p = p(10.0, r == 2 ? λ : 0.0),
-            callback = FrameWritingCallback(w; saveat = 5), saveat = [6]
+            callback = FrameWritingCallback(w; saveat = 5), saveat = [1, 6]
         )
         ws, vs = [make() for _ in 1:2], [make() for _ in 1:2]
         sols = CP._batch_solve!(

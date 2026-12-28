@@ -2373,9 +2373,9 @@ function _cell_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = f
     env = _cell_env(T, :c, rn; mcs = :mcs, key = :key, extra = (bind..., :time => :tt))
     names = [info(x).name for (x, _) in odes]
     outs = scratch ? _ode_scratch_name.(names) : names
-    body = _ode_steps(
-        solver, T, dt, ys,
-        [lower(_substitute_locals(rate, locals), env) for (_, rate) in odes]
+    body = _fixed_steps(
+        solver, T, dt, ys, odes, rate -> lower(_substitute_locals(rate, locals), env),
+        env.bind[:__draw]
     )
     live = if scratch
         # bounds: the cell phase runs over c ∈ 1:capacity, every cell column's length
@@ -2419,9 +2419,9 @@ function _model_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = 
     )
     names = [info(x).name for (x, _) in odes]
     outs = scratch ? _ode_scratch_name.(names) : names
-    body = _ode_steps(
-        solver, T, dt, ys,
-        [lower(_substitute_locals(rate, locals, :model), env) for (_, rate) in odes]
+    body = _fixed_steps(
+        solver, T, dt, ys, odes,
+        rate -> lower(_substitute_locals(rate, locals, :model), env), env.bind[:__draw]
     )
     return :(
         (st, p, ctx, key, mcs) -> begin

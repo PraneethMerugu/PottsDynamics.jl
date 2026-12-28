@@ -481,8 +481,8 @@ end
   - With no element or several (`only`), or no element (`argmax`), the fold reads 0 (a
     site fold reads its anchor site, or site 1 over `sites`, so that indexing stays in
     bounds). It sets the bit `CorePotts.STATUS_FOLD_SIZE` of the model's status word, and
-    the run ends with `ReturnCode.Failure` at the next host read point. Kernels never
-    throw.
+    the run ends with `ReturnCode.Failure`: after that MCS on the CPU, at the next host
+    read point on a device. Kernels never throw.
   - `var(x for …)` is `Statistics.var`: the sample variance, or the population variance
     with `corrected = false`. It is NaN for fewer than two values, or for no value with
     `corrected = false`.
@@ -1099,8 +1099,8 @@ end
 ```
 
 (On periodic axes use a wrapped difference for the velocity.) `displacement(c)` without an
-axis is the vector of the shifts (the table's `δcentroid[c]`). `normal`, `velocity[c]`
-and `PersistentMotion` are still to come.
+axis is the vector of the shifts (the table's `δcentroid[c]`). `normal` and
+`velocity[c]` are still to come.
 
 Library: `DirectedMotion(d; strength, update_direction, kinds)` (**implemented**, #216,
 Morpheus's `directed_motion.cpp`: `copy => Σ_{c ∈ new, old, c ≠ 0} -μ[c] · u(c) ·
@@ -1113,9 +1113,9 @@ cell variable, or a built-in such as `kind` or `volume`) is read at each cell, s
 `strength = μ[kind]` is per kind; `θ[new]` and `kind[new]` there are refused. Morpheus's `protrusion`, `retraction`, `mode = "oriented"` and
 `surface-normal` are not built. The raw law
 `copy => -μ * Σ_c dot(d[c], displacement(c))` stays a hand-written line),
-`PersistentMotion(; memory, strength)` (not built: it
-needs per-cell state and an `@after_mcs` rule, so it is not one term; write the memory
-update and use `DirectedMotion(p; …)`),
+`PersistentMotion(; persistence_memory, persistence_strength)` (**implemented**, #216, as a
+base model of `PottsModels` for `@extend`, not as a term: it needs per-cell state and an
+`@after_mcs` rule. A `@divide` rule adds `centroid_known => 0.0`),
 `Chemotaxis(c; law = Linear() | Saturating(s) | MichaelisMenten(K) | LogScaled(),
 mode = Extension() | Retraction() | Reciprocal() | Interface(filter))`.
 
@@ -1200,7 +1200,8 @@ end
   - `max_neighbors` defaults to 16 in 2D and 32 in 3D; the largest value among a model's
     reads applies. A cell that touches more cells sets `STATUS_CONTACT_OVERFLOW` in the
     model status word, and the run ends with `ReturnCode.Failure` and a warning naming
-    `max_neighbors` and the MCS at the next host read (as D-150 and D-383).
+    `max_neighbors` and the MCS: after that MCS on the CPU, at the next host read point on
+    a device (as D-150 and D-383).
   - Planned: `contact_point(a, b)` (per-pair sums of the contact points),
     `Pre(neighbors)`, a `neighborhood` keyword and `per_length`.
 - Reductions over a cell's sites (`sum`, `mean`, `integral`, `maximum`, …) and over
@@ -1321,11 +1322,11 @@ reached 11 % of the total. The workaround is `CheckerboardCPM(; region = 3)`, wh
 the work items 21 sites apart: the error falls to Float32 rounding, and a run takes about
 10 times as long on that lattice (2.1 s against 0.2 s for 20 MCS).
 
-The limits are enforced: a model with an `interfaces` term cannot have `@divide`,
-`@transition`, `@create`, `@remove` or `@convert_sites` yet; a cell that touches more than
-`max_neighbors` cells within one MCS fails the run; a weighted `contact` neighborhood is
-refused; and a term that is not symmetric in `a` and `b` takes the mean of its two orders
-when a pair matches the filter in both orders.
+The lifecycle rules and `@convert_sites` keep the store exact (#215). The limits are
+enforced: a cell that touches more than `max_neighbors` cells within one MCS fails the run
+(in a round of events its neighbors from before and after them count together); a weighted
+`contact` neighborhood is refused; and a term that is not symmetric in `a` and `b` takes the
+mean of its two orders when a pair matches the filter in both orders.
 
 ### 12.5 Fields
 
@@ -1355,7 +1356,8 @@ end
   `contact_with(kind_a, kind_b)`, `centroid(kind)`, with optional `clamp = cmax`.
 - Substeps are chosen automatically from the stability limit; secretion is split
   across substeps.
-- `@brownians` inside `@equations` gives cell SDEs and noisy fields (StochasticDiffEq).
+- `@brownians W` declares noise for cell and model `@equations`, `D(x) ~ f + g * W` (Itô;
+  `EulerMaruyama`). Noise in fields is a separate item (#179).
 
 ### 12.6 Kind-scoped dynamics and intracellular models
 

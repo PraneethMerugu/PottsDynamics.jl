@@ -63,51 +63,14 @@ function mock_ensemble(f::F, prob; kw...) where {F}
 end
 # the exception at the root of nested `TaskFailedException`s
 root_cause(e) = e isa TaskFailedException ? root_cause(e.task.exception) : e
-# A batch on the CPU, which `solve` refuses: an arena in host memory whose records are
-# plain `Array`s (`unsafe_wrap`; the batch keeps the memory alive), so their kernel form is
-# PoCL's device array, moved by a byte offset as the device extensions move theirs.
-struct HostArena
-    bytes::Vector{UInt8}
-end
-function CorePotts._arena_slice_array(
-        a::HostArena, ::Type{T}, dims::Dims, off::Int
-    ) where {T}
-    return unsafe_wrap(Array, Ptr{T}(pointer(a.bytes) + off), dims)
-end
-CorePotts._arena_offset(a::HostArena, x::Array) = Int(pointer(x)) - Int(pointer(a.bytes))
-const CLArray = KernelAbstractions.POCL.CLDeviceArray
-@inline function CorePotts.Exec.replica_array(
-        a::CLArray{T, N, A}, off::Int
-    ) where {T, N, A}
-    return CLArray{T, N, A}(a.dims, a.ptr + off, a.maxsize)
-end
-# the host executor runs the batched phases on the `Array`s themselves
-@inline function CorePotts.Exec.replica_array(a::Array, off::Int)
-    return off == 0 ? a : unsafe_wrap(Array, pointer(a) + off, size(a))
-end
-# `kw`: the launch and the observables of `_batch_check`; `run`: more keywords of `init`.
-# A `solve` keyword that a problem holds itself wins over the saves that are off here.
-function host_batch(probs, alg; run = (;), kw...)
-    cpu = KernelAbstractions.CPU()
-    nosave = (; save_start = false, save_everystep = false, save_end = false, run...)
-    plan = CorePotts._ArenaAlloc(nothing, 0, 0)
-    CorePotts._arena_init(first(probs), alg, plan; nosave..., _rng_seeds = false)
-    S = CorePotts._arena_record(plan)
-    arena = HostArena(zeros(UInt8, S * length(probs)))
-    recs = [CorePotts._ArenaAlloc(arena, (r - 1) * S, S) for r in eachindex(probs)]
-    integs = [
-        CorePotts._arena_init(q, alg, a; Base.structdiff(nosave, NamedTuple(q.kwargs))...)
-            for (a, q) in zip(recs, probs)
-    ]
-    callbacks = Any[a.callback for a in recs]
-    return CorePotts._batch_check(integs, arena, S, cpu; callbacks, kw...)
-end
+# a batch on the CPU (`host_batch`), which `solve` refuses
+include("shared/host_batch.jl")
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
-function stub_field_phase()
+function stub_field_phase(alg = nothing)
     return CorePotts.FieldPhase{
-        :stub, Nothing, Nothing, Tuple{}, Nothing, Nothing, Nothing,
+        :stub, Nothing, typeof(alg), Tuple{}, Nothing, Nothing, Nothing,
     }(
-        nothing, nothing, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
+        nothing, alg, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
         nothing, 1.0, 1.0, false, false, false, Pair{String, Symbol}[], nothing, Float32
     )
 end
@@ -239,23 +202,21 @@ end
         rep = Phases(; mcs = ((), Repeat(2, ((host,), SweepPhase())), LifecyclePhase()))
         @test CP._batch_phase_refusal(rep) !== nothing
         cb = DiscreteCallback((u, t, i) -> false, i -> nothing)
-        @test CP._batch_kwargs_refusal((; saveat = 2)) === nothing
-        @test occursin("callback", CP._batch_kwargs_refusal((; callback = cb)))
-        @test CP._batch_kwargs_refusal((; callback = nothing)) === nothing
+        @test occursin("callback", CP._batch_callback_refusal(cb))
+        @test CP._batch_callback_refusal(nothing) === nothing
         # frames are the one callback that batches, also alone in a `CallbackSet`
         fcb = FrameWritingCallback(FrameFile("unused"))
         for ok in (fcb, CallbackSet(fcb), CallbackSet())
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         for bad in (CallbackSet(fcb, cb), CallbackSet(cb, fcb))
-            why = CP._batch_kwargs_refusal((; callback = bad))
+            why = CP._batch_callback_refusal(bad)
             @test occursin("FrameWritingCallback", why)
         end
-        @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
         # also with a `region`
         rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
         for ok in (rcb, CallbackSet(fcb, rcb))
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS

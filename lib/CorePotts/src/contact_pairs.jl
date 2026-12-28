@@ -29,10 +29,13 @@
 # checkerboard, in the per-cell kernel that re-centers the moments), so slot reuse never
 # races with an insert. A row therefore holds every partner the cell touched in the MCS. A
 # row with no free slot drops the link and records the cell in the status word
-# `PAIR_STATUS`; the integrator fails the run at its next host read point.
+# `PAIR_STATUS`; the integrator fails the run (after the MCS on the CPU, at its next host
+# read point on a device).
 #
-# Lifecycle events and conversion passes rewrite σ outside the copy commit, and neither
-# rebuilds the store yet: a problem with both is refused (`_check_contact_pairs`).
+# Lifecycle events and conversion passes rewrite σ outside the copy commit: their site walk
+# moves the links of each touched site (`site_walk.jl`, "Contact pairs"; a creation goes
+# through the commit), and one launch per event round then compacts the rows
+# (`_pair_compact!`). Inside the round a row holds the partners of before and after it.
 # `init` also refuses a state whose store is not the store of its σ (`_check_pair_store`).
 
 """
@@ -42,8 +45,8 @@ The `st.model` key of the status word of the per-pair contact store, a `UInt32[1
 `Symbol` `Symbol("#pair_status")`.
 
 It holds the largest number of a cell whose row of slots was full when a copy needed a new
-partner (0: none). A nonzero word fails the run at the integrator's next host read point,
-with `ReturnCode.Failure`.
+partner (0: none). A nonzero word fails the run with `ReturnCode.Failure`: after the MCS on
+the CPU, at the integrator's next host read point on a device ([`PottsIntegrator`](@ref)).
 
 See also [`contact_pair_state`](@ref), [`ContactPairs`](@ref).
 """
@@ -62,9 +65,11 @@ ignored: each link counts once. Build the state's columns with
 [`commit_contact_pairs!`](@ref) in the model's `commit!`. The model reads the store with
 [`pair_slot`](@ref), [`pair_contacts`](@ref) and [`pair_point`](@ref).
 
-A problem with a `Lifecycle` or a conversion pass and a store is refused: neither rebuilds
-the store yet. `init` refuses a state whose store does not match its `σ`, for example
-after a host edit of `σ`: call [`rebuild_trackers!`](@ref) on the state first.
+A `Lifecycle` and a `ConvertPass` keep the store exact. In an MCS with events a row holds
+the partners of its cell before and after them, so allow a margin in `degree`. The
+`commit!` of a `CreateCells` must call [`commit_contact_pairs!`](@ref) too. `init` refuses
+a state whose store does not match its `σ`, for example after a host edit of `σ`: call
+[`rebuild_trackers!`](@ref) on the state first.
 
 The problem resolves the store against its lattice (`relation(store, lattice)`). The
 resolved store is a `ContactPairs{R, C}`, with `C = true` for a lattice without a periodic
@@ -158,7 +163,8 @@ state, and give the problem a [`ContactPairs`](@ref) over the same relation.
 
 # Keywords
 - `degree::Integer`: the slots per cell. A row holds every partner the cell touched in one
-  MCS, so allow a margin over the number of neighbors.
+  MCS, in the sweep or in one event round (division, removal, creation, conversion), so
+  allow a margin over the number of neighbors.
 - `anchor = nothing`: the moment anchors (`init_moments(σ, lattice, ncell).anchor`); with
   them the store keeps the contact-point sums. The run must then keep the moment trackers.
 
@@ -508,6 +514,26 @@ function _compact_rows!(cell)
         _compact_pairs!(cell, c)
     end
     return nothing
+end
+
+# The rows after an event round of the lifecycle or a conversion pass, one work item per
+# cell: `on(a)` is whether the round may have moved a site (`_all_rows`: the host has
+# decided). `reps`: the replicas of a batched launch, or `nothing`.
+@kernel function _pair_compact!(a0, on, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
+    # bounds: launched over 1:capacity, the columns of the store
+    on(a) && _compact_pairs!(a.st.cell, c)
+end
+@inline _all_rows(a) = true
+"""Enqueue the compaction of the contact pair store of state `st` (`_pair_compact!`) with
+the stage arguments `a` over `cap` cells per replica. Returns the number of launches (0
+without a store)."""
+function _pair_compact_launch!(st, a, cap, backend, on::F, reps) where {F}
+    _has_pairs(st.cell) || return 0
+    _pair_compact!(backend)(
+        a, on, cap, _per_replica(reps, cap); ndrange = _launch_size(reps, cap)
+    )
+    return 1
 end
 
 """
@@ -1177,20 +1203,6 @@ function _check_contact_pairs(prob, cp::ContactPairs)
                 lattice"
         )
     )
-    prob.f.lifecycle === nothing || throw(
-        ArgumentError(
-            "the contact pair store is not rebuilt by the lifecycle yet: a model with a \
-                `Lifecycle` cannot keep a store (`relations.contact_pairs`); drop one of \
-                the two"
-        )
-    )
-    _has_convert(prob.f.phases) && throw(
-        ArgumentError(
-            "the contact pair store is not rebuilt by a conversion pass (`ConvertPass`) \
-                yet: a model with one cannot keep a store (`relations.contact_pairs`); \
-                drop one of the two"
-        )
-    )
     _check_pair_store(prob.u0, prob.lattice, cp)
     return nothing
 end
@@ -1262,28 +1274,24 @@ end
 _slot_sums(::Nothing, N, j, c) = Int32[]
 _slot_sums(S, N, j, c) = S[((j - 1) * N + 1):(j * N), c]
 
-# whether the MCS order has a conversion pass
-function _has_convert(phases::Phases)
-    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple && any(ph -> ph isa ConvertPass, t) && return true
-    end
-    return false
-end
-
-# The status word at a host read point (`_check_status!`): a full row fails the run
-_check_pair_status!(integ) = _check_pair_status!(integ, integ.state.model)
-_check_pair_status!(integ, model) = nothing
-function _check_pair_status!(integ, model::NamedTuple)
+# The status word where the host reads it (`_check_failures!`): a full row fails the run
+function _check_pair_status!(integ, count_stats = _stats(integ))
+    model = integ.state.model
     haskey(model, PAIR_STATUS) || return nothing
-    s = _readback(_stats(integ), getfield(model, PAIR_STATUS))
+    s = _readback(count_stats, getfield(model, PAIR_STATUS))
     s == 0 && return nothing
     # an earlier failure (for example `Unstable`) keeps its code
-    integ.retcode == SciMLBase.ReturnCode.Default || return nothing
-    D = size(integ.state.cell.pair_cell, 1)
-    @warn "the run failed: the contact pair row of cell $(Int(s)) had no free slot of its \
-        $D (a cell touched more cells in one MCS), detected at MCS $(integ.t); build the \
-        state with a larger `degree` (`contact_pair_state`), or, for a model with an \
-        `interfaces(…)` term, pass a larger `max_neighbors` to `interfaces`"
+    _run_failed(integ.retcode) && return nothing
+    _warn_full_row(Int(s), size(integ.state.cell.pair_cell, 1), integ.t)
     integ.retcode = SciMLBase.ReturnCode.Failure
+    return nothing
+end
+@noinline function _warn_full_row(c::Int, D::Int, t::Int)
+    @warn string(
+        "the run failed: the contact pair row of cell ", c, " had no free slot of its ", D,
+        " (a cell touched more cells in one MCS), detected at MCS ", t, "; build the \
+            state with a larger `degree` (`contact_pair_state`), or, for a model with an \
+            `interfaces(…)` term, pass a larger `max_neighbors` to `interfaces`"
+    )
     return nothing
 end

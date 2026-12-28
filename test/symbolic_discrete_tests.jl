@@ -471,12 +471,12 @@ end
     end
 end
 
-@testitem "stdlib frames are not PottsDynamics', brownians are rejected" setup = [
+@testitem "stdlib frames are not PottsDynamics'" setup = [
     SymbolicSetup,
 ] tags = [
     :potts, :symbolic,
 ] begin
-    @testset "stdlib frames are not PottsDynamics', brownians are rejected" begin
+    @testset "stdlib frames are not PottsDynamics'" begin
         # a stdlib frame (recorded under the build machine's path) is not PottsDynamics code
         bt = try
             Statistics.quantile([1.0], 2.0)
@@ -484,20 +484,5 @@ end
             catch_backtrace()
         end
         @test !PottsDynamics._raised_in_potts(bt)
-        PottsDynamics.ModelingToolkitBase.@variables y(PottsDynamics.t) = 1.0
-        PottsDynamics.ModelingToolkitBase.@parameters k = 0.3
-        PottsDynamics.ModelingToolkitBase.@brownians B
-        noisy = System(
-            [PottsDynamics.D(y) ~ -k * y + 5.0 * B], PottsDynamics.t; name = :noisy
-        )
-        err = try
-            PottsDynamics._reject_ignored_features(
-                PottsDynamics.ComponentSpec(:noisy, noisy, :model)
-            )
-            nothing
-        catch e
-            e
-        end
-        @test err isa PottsDynamics.PottsCompileError
     end
 end

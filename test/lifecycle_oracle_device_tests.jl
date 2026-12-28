@@ -41,12 +41,20 @@ end
         @test any(!=(0), res.cells[end].pair_cell)
         @test all(s -> s.pairs === true && isempty(failing(s)), res.stages)
     end
-    # the per-pair store under the lifecycle (pending #215; see lifecycle_oracle_tests.jl)
-    @testset "the per-pair store, $name, $(lat[1]) (pending #215)" for (name, lat) in (
-            (:life, LATTICES[1]), (:declared, LATTICES[3]),
+end
+
+@testitem "lifecycle oracle on the device: the per-pair store with events" setup = [
+    LifecycleOracleSetup,
+] tags = [:potts, :gpu, :device] begin
+    using PottsDynamics
+    # the store under the lifecycle and the conversion passes (#215)
+    backend = PottsDevices.device_backend()
+    alg = CheckerboardCPM(; proposal = Moore(1))
+    @testset "$name, $(lat[1])" for (name, lat) in (
+            (:life, LATTICES[1]), (:retire, LATTICES[1]), (:retire, LATTICES[2]),
+            (:cluster, LATTICES[1]), (:convert, LATTICES[1]), (:chain, LATTICES[2]),
+            (:create, LATTICES[1]), (:declared, LATTICES[3]), (:moves, LATTICES[3]),
         )
-        r = pair_store_oracle(name, lat, alg; backend, T = Float32)
-        @test r === true || r === :refused
-        @test_broken r === true
+        check_pair_store(name, lat, alg; backend, T = Float32)
     end
 end
