@@ -443,9 +443,12 @@ end
         cell = (;
             kind = Int32[1, 2], volume = Int32[count(==(c), σ) for c in 1:2],
             anchor = mom.anchor, m1 = mom.m1,
-            m2 = mom.m2, cluster = Int32[2, 2], surface = Int32[16, 24], z = [1.0, 2.0],
+            m2 = mom.m2, cluster = Int32[2, 2], surface = Int32[16, 24],
+            generation = UInt32[2, 2], z = [1.0, 2.0],
         )
         prop = CorePotts.Proposal{2}(1, 2, (2, 7), 1, Int32(0), Int32(1))
+        ring = fill(99.0, 2, 1)
+        stamp = UInt32[1, 1]
         calls = Dict(
             "CorePotts.centroid_distance" =>
                 c -> CorePotts.centroid_distance(Float64, c, lat, 1, 2),
@@ -461,6 +464,9 @@ end
             "CorePotts.eccentricity" => c -> CorePotts.eccentricity(Float64, c, lat, 2),
             "CorePotts.orientation" => c -> CorePotts.orientation(Float64, c, lat, 2),
             "CorePotts.polar_moment" => c -> CorePotts.polar_moment(Float64, c, lat, 2),
+            "PottsDynamics._shape_lag" => c -> PottsDynamics._shape_lag(
+                CorePotts.eccentricity, Float64, c, lat, 2, ring, stamp, 1, 1
+            ),
             "CorePotts.cluster_of" => c -> CorePotts.cluster_of(c, 1)
         )
         # every listed helper is pinned
