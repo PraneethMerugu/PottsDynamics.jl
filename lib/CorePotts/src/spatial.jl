@@ -132,6 +132,11 @@ The result is the same for every order of the sites:
   throw. Use a float, a `Dual` of a float, or an integer column. A non-isbits column
   (`BigFloat`) is refused by [`initial_state`](@ref): kernels take isbits values only.
 
+A slot without sites gets the identity of `op`: 0 for `+`, `typemin` of the column's type for
+`max` (`-Inf` for a float) and `typemax` for `min` (`Inf`). `max` and `min` give NaN for a
+cell with a NaN, and they refuse a `ForwardDiff.Dual` column when the integrator is created
+(`ArgumentError`).
+
 `f` must not read the destination column: it keeps its old values until the sum is
 written.
 
@@ -587,6 +592,25 @@ column without float parts that is not an integer column is refused."""
 function phase_context(ph::CellReduce{D, F, typeof(+)}, st, p, backend) where {D, F}
     _check_sum_type(eltype(ph.dst(st)), "the cell sum (`CellReduce`)", _part_name(D))
     return (;)
+end
+# `max` and `min` compare and swap the whole value, so the column is one machine number (a
+# `Dual` has no such atomic, and its order would drop the partials of a tie)
+function phase_context(
+        ph::CellReduce{D, F, <:Union{typeof(max), typeof(min)}}, st, p, backend
+    ) where {D, F}
+    T = eltype(ph.dst(st))
+    T <: Union{Integer, _PartFloat} && return (;)
+    throw(
+        ArgumentError(
+            string(
+                "the cell ", ph.op === max ? "maximum" : "minimum", " (`CellReduce`) into ",
+                "the ", T, " column `", _part_name(D), "` is refused on every backend: it ",
+                "takes an integer or a float (Float16, Float32, Float64). A ",
+                "ForwardDiff.Dual cannot be compared and swapped in one atomic step; ",
+                "reduce the plain value"
+            )
+        )
+    )
 end
 _part_name(::Type{Part{A, B}}) where {A, B} = B
 

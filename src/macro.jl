@@ -2319,6 +2319,14 @@ function rewrite(ex)
     elseif h === :call && length(ex.args) == 2 && ex.args[2] isa Expr &&
             ex.args[2].head === :generator
         return _rewrite_gather(ex.args[1], ex.args[2])
+    elseif h === :call && ex.args[1] in (:maximum, :minimum) && length(ex.args) >= 2
+        # `maximum(x)`: over the cell's sites when `x` is a model expression
+        params = filter(_isparams, ex.args[2:end])
+        rest = filter(!_isparams, ex.args[2:end])
+        return Expr(
+            :call, :($P._extremum), map(rewrite, params)..., ex.args[1],
+            map(rewrite, rest)...
+        )
     elseif h === :call && ex.args[1] === :euler
         # `euler(c; adjacency)`
         return Expr(:call, :($P._euler), map(rewrite, ex.args[2:end])...)

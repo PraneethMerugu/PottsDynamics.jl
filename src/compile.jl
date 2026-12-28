@@ -327,10 +327,11 @@ end
 function _check_names(x, allowed, what; between_copies::Bool = false)
     # an integral's operand is a site expression, lowered in site scope: checked there (the
     # owner reads of `integral(x; over = cluster)`'s operand, `volume[owner]`, D-243)
-    ints = _calls(==(cell_integral), x)
+    ints = _calls(_is_cell_reduction, x)
     for y in ints
         _check_names(
-            arguments(y)[1], _SITE_BUILTINS, "the site expression of `integral`"
+            arguments(y)[1], _SITE_BUILTINS,
+            "the site expression of `$(_reduction_name(operation(y)))`"
         )
     end
     x = _blank(x, ints)
@@ -2347,7 +2348,8 @@ end
 # lifecycle, which maintains no gathers, folds, integrals, histories, bounded draws or cell
 # references for it
 const _ALONG_REFUSED = Any[
-    gather, population, cell_integral, cluster_integral_sum, history_lag, history_window,
+    gather, population, cell_integral, cell_maximum, cell_minimum, cluster_integral_sum,
+    history_lag, history_window,
     random_normal_above, cell_alive, cluster_sibling, as_ref, ref_centroid, ref_separation,
 ]
 """
@@ -3313,12 +3315,13 @@ Implemented by the DynamicQuantities extension; without it (or without units) a 
 _check_units(sys) = nothing
 
 function _check_integral_pre_outside(x, E::Type{<:Exception} = PottsCompileError)
-    _integral_pre(x) && throw(
+    f = _integral_pre(x)
+    f === nothing || throw(
         E(
-            "`integral(Pre(x))` is only available in update blocks, where it folds the " *
+            "`$f(Pre(x))` is only available in update blocks, where it folds the " *
                 "values before the block; elsewhere `Pre(x)` is the stored value. Keep " *
-                "it in a cell variable updated in the block (`s ~ integral(Pre(x))`), or \
-                    write `integral(x)`"
+                "it in a cell variable updated in the block (`s ~ $f(Pre(x))`), or \
+                    write `$f(x)`"
         )
     )
     return nothing
@@ -3328,11 +3331,15 @@ end
 # updates, both sides, at every accepted copy (D-129); σ changes with each accepted copy,
 # while an integral is refreshed only between sweeps.
 function _check_copy_integral(x, what; when = "every copy attempt")
-    _has_op(x, cell_integral) && throw(
+    ys = _calls(_is_cell_reduction, x)
+    isempty(ys) && return nothing
+    f = _reduction_name(operation(first(ys)))
+    throw(
         PottsCompileError(
-            "`integral` is not available in $what: they are evaluated at $when, while an " *
-                "integral is refreshed only between sweeps. Keep it in a cell variable " *
-                "updated @before_mcs (`s ~ integral(x)`) and read `s[new]`, `s[old]`"
+            "`$f` is not available in $what: they are evaluated at $when, while " *
+                "$(f == "integral" ? "an integral" : "`$f(x)`") is refreshed only " *
+                "between sweeps. Keep it in a cell variable " *
+                "updated @before_mcs (`s ~ $f(x)`) and read `s[new]`, `s[old]`"
         )
     )
     return nothing
@@ -3527,10 +3534,10 @@ function _check_geometry(x, N; energy = false, hex = false)
                     lattice (a literal 1 to $N)"))
             return
         end
-        if op === cell_integral
+        if _is_cell_reduction(op)
             energy && throw(
                 PottsCompileError(
-                    "`integral` is not available in energies (it is refreshed once per " *
+                    "`$(_reduction_name(op))` is not available in energies (it is refreshed once per " *
                         "MCS, so it has no ΔH); write the site term in the energy instead"
                 )
             )

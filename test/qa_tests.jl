@@ -166,6 +166,7 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
     :random_uniform, :gather, :population,   # operators whose `get_unit` rules it defines
+    :cell_maximum, :cell_minimum,
     :_check_units,        # the unit-check hook `mtkcompile` calls, defined by the extension
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)

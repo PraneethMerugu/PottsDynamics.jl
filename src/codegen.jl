@@ -1759,9 +1759,9 @@ end
 # ---------------------------------------------------------------------------------------
 # Phases: synchronous updates, field equations, per-cell ODEs
 
-"""The phases recomputing every stored `integral(x)` (or every one, with `observed = true`):
-the hoisted folds (`_integral_hoist`), then one `CellReduce` per integral (the site
-expression `x` summed over each cell)."""
+"""The phases recomputing every stored `integral(x)`, `maximum(x)` and `minimum(x)` (or every
+one, with `observed = true`): the hoisted folds (`_integral_hoist`), then one `CellReduce`
+for each (the site expression `x` reduced over each cell)."""
 function _integral_phases(c::CompiledPottsSystem, T; observed = false)
     reduces, folds = _integral_reduces(c, T; observed)
     return _integral_refresh(
@@ -1776,10 +1776,11 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
     ints, folds = _integrals_folds(getfield(c, :sys); observed)
     return Any[
             CorePotts.CellReduce(
-                (:cell, _integral_name(x)),
-                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(x, env))))
+                (:cell, _reduction_column(y)),
+                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(arguments(y)[1], env))));
+                op = _reduction_op(operation(y))
             )
-            for x in ints
+            for y in ints
         ],
         folds
 end
@@ -1808,8 +1809,8 @@ function _integrals_read(xs, ints, jt = 0)
     for x in xs
         jt == 0 || jt in out || !_reads_neighbors(x) || push!(out, jt)
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a = _integral_operand(arguments(y)[1])
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            a = _stored_reduction(y)
             j = findfirst(z -> isequal(z, a), ints)
             j === nothing || j in out || push!(out, j)
         end

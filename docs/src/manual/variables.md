@@ -359,6 +359,7 @@ These names are always available where they make sense:
 | `euler`, `euler(; adjacency = :full)` | Euler characteristic of the cell (see [below](@ref "Euler characteristic")) | cell; `euler[c]`, `euler(c; adjacency)` in drives |
 | `centroid(k)` | coordinate `k` of the centroid | cell (not energies) |
 | `integral(x)` | sum of the site expression `x` over the cell's sites | cell (not energies, drives, constraints or on-copy updates) |
+| `maximum(x)`, `minimum(x)` | largest and smallest value of the site expression `x` over the cell's sites; `-Inf` and `Inf` for a cell with no sites | as `integral(x)` |
 | `integral(x; over = cluster)` | sum of the site expression `x` over the sites of the cell's compartment cluster (its alive members); `volume`, `kind` in `x` are each site's owner's | as `integral(x)` |
 | `centroid(c, k)`, `separation(a, b)` | another cell's centroid; the minimum-image centroid difference (see [Cell references](@ref manual-references)) | between sweeps, and in drives as the centroids before the copy (not energies, constraints or on-copy updates) |
 | `minimum_image(d, k)` | `d` wrapped to the image nearest 0 on axis `k` | everywhere (square lattices) |

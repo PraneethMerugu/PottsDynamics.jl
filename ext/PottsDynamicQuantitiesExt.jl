@@ -18,8 +18,10 @@ _same(a, b) = DQ.dimension(a) == DQ.dimension(b)
 
 # unit rules for PottsDynamics' symbolic operations
 function MTK.get_unit(
-        ::Union{typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral)},
-        args
+        ::Union{
+            typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
+            typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
+        }, args
     )
     return get_unit(args[1])
 end

@@ -1735,8 +1735,8 @@ function _initial_state(
     # operating-point values of algebraic variables (D-170), solved for unless `NoInit()`
     init.mode === :none || _check_drawn_conditions(c, opd)
     _initialize!(c, opd, σ, kinds, ncell, cell, model, pvals, init)
-    for x in _integrals(sys)
-        push!(cell, _integral_name(x) => zeros(T, ncell))
+    for y in _integrals(sys)
+        push!(cell, _reduction_column(y) => zeros(T, ncell))
     end
     if getfield(c, :uses_surface)
         push!(
@@ -2144,10 +2144,10 @@ end
 
 # The scratch of the cell sums of stored integrals (`CorePotts.reduce_scratch`: exact
 # Int64 fixed-point sums), made where the state lives; a state that has it, or a model
-# without a stored integral, is returned as is
+# without a stored integral (`maximum` and `minimum` need none), is returned as is
 function _reduce_layout(st::CorePotts.CPMState, c::CompiledPottsSystem)
-    (isempty(_integrals(getfield(c, :sys))) || haskey(st.model, CorePotts.REDUCE_STATUS)) &&
-        return st
+    sums = any(y -> operation(y) === cell_integral, _integrals(getfield(c, :sys)))
+    (!sums || haskey(st.model, CorePotts.REDUCE_STATUS)) && return st
     sc = CorePotts.reduce_scratch(length(st.cell.kind))
     # zeros, where the state lives
     dev(a) = fill!(similar(st.ownership, eltype(a), size(a)), zero(eltype(a)))

@@ -1142,6 +1142,49 @@ Folds that draw `rand()`, and folds nested inside a fold that reads the site, st
 """
 cell_integral(x) = throw(ArgumentError("`integral` is symbolic-only"))
 Symbolics.@register_symbolic cell_integral(x)
+"""
+`maximum(x)` and `minimum(x)`: the largest and the smallest value of the site expression `x`
+over the cell's sites (cell scope). They are `integral(x)` with another reduction: they are
+read in the same places, and refreshed at the same points (`integral`'s rules for `Pre(x)`
+and for folds in `x` hold too). A NaN at any site of the cell gives NaN. A slot without a
+cell has no sites and reads the identity of the reduction: `-Inf` for `maximum`, `Inf` for
+`minimum`.
+"""
+cell_maximum(x) = throw(ArgumentError("`maximum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_maximum(x)
+"""The smallest value of `x` over the cell's sites: see `cell_maximum`."""
+cell_minimum(x) = throw(ArgumentError("`minimum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_minimum(x)
+
+# The reductions of a site expression over a cell's sites. They share one path: a stored
+# cell column per distinct (operation, operand), with one refresh order.
+_is_cell_reduction(op) = op === cell_integral || op === cell_maximum || op === cell_minimum
+_has_cell_reduction(x) = !isempty(_calls(_is_cell_reduction, x))
+# the name a user writes, and the operation of the `CellReduce`
+_reduction_name(op) =
+    op === cell_maximum ? "maximum" : op === cell_minimum ? "minimum" : "integral"
+_reduction_op(op) = op === cell_maximum ? max : op === cell_minimum ? min : +
+# the text of a call for an error message: the user's names, not the registered ones
+_reduction_text(x) = replace(
+    string(x), r"\S*cell_integral" => "integral", r"\S*cell_maximum" => "maximum",
+    r"\S*cell_minimum" => "minimum"
+)
+
+# `maximum(x)`, `minimum(x)` of one argument in a model body (`rewrite`): the cell's
+# reduction of a scalar model expression, and ordinary Julia for every other argument (a
+# vector of components, a tuple, numbers) and for a function of the user's own
+function _extremum(f::F, x...; kws...) where {F}
+    (f === maximum || f === minimum) && length(x) == 1 && only(x) isa Num ||
+        return f(x...; kws...)
+    isempty(kws) || throw(
+        ArgumentError(
+            "`$(nameof(f))(x)` over a cell's sites takes no keywords; got \
+                `$(first(keys(kws)))`"
+        )
+    )
+    return f === maximum ? cell_maximum(only(x)) : cell_minimum(only(x))
+end
+
 """`cluster_integral_sum(y)`: `y = cell_integral(x)` summed over the alive members of the
 current cell's compartment cluster (`integral(x; over = cluster)`, E7)."""
 function cluster_integral_sum(y)
@@ -1180,8 +1223,11 @@ function _integral_over(x, over)
 end
 # named by content (`_symkey`), not by Symbolics' hash, which differs between builds
 # (D-107), of the operand as stored (its site-independent folds read from slots, D-110)
-function _integral_name(x)
-    return Symbol(:integral_, string(_fnv64(_symkey(_integral_operand(x))); base = 62))
+_integral_name(x) = _reduction_column(cell_integral, x)
+function _reduction_column(op, x)
+    return Symbol(
+        _reduction_name(op), :_, string(_fnv64(_symkey(_integral_operand(x))); base = 62)
+    )
 end
 
 """`history_lag(x, k)`: `x` at the end of the MCS `k` before the current one."""

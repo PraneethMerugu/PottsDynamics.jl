@@ -37,7 +37,7 @@ function _observed_scope(x)
     )
     x, _ = _strip_populations(_unwrap(x))
     # an integral is a cell quantity, whatever site expression it sums
-    ints = _calls(==(cell_integral), x)
+    ints = _calls(_is_cell_reduction, x)
     x = _blank(x, ints)
     scope = !isempty(ints) || _has_op(x, cell_centroid) ? :cell : :model
     # a contact fold (D-150)
@@ -166,11 +166,11 @@ function _observed_build(info::PottsModelInfo, c, T, x)
         f
     end
     # integrals of the state itself (not the stored refresh)
-    return if _has_op(e, cell_integral)
+    return if _has_cell_reduction(e)
         # observed-only integrals (D-120) have no stored column: computed here, with the
         # rest
         ph = _integral_phases(c, T; observed = true)
-        names = [_integral_name(x) for x in _integrals(getfield(c, :sys); observed = true)]
+        names = [_reduction_column(y) for y in _integrals(getfield(c, :sys); observed = true)]
         (u, p, t) -> fr(_fresh_integrals(T, u, p, hctx, t, ph, names), p, hctx, t)
     else
         (u, p, t) -> fr(u, p, hctx, t)

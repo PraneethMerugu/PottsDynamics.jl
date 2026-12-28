@@ -139,7 +139,7 @@ end
             ]
         end
         names = [
-            PottsDynamics._integral_name(x)
+            PottsDynamics._reduction_column(x)
                 for x in PottsDynamics._integrals(getfield(p.f.sys.csys, :sys))
         ]
         for (t, u) in zip(sol.t, sol.u)
@@ -499,7 +499,7 @@ end
             )
         )
         @test length(xs) == 2 &&
-            PottsDynamics._integral_name(xs[1]) != PottsDynamics._integral_name(xs[2])
+            PottsDynamics._reduction_column(xs[1]) != PottsDynamics._reduction_column(xs[2])
         s = zeros(Int32, 12, 8)
         s[3:6, 3:6] .= 1
         u = solve(
@@ -584,7 +584,7 @@ end
         @test count(n -> startswith(String(n), "__ifold_"), propertynames(prob.u0.model)) ==
             4
         # (o has its fold slot, no column)
-        @test !hasproperty(prob.u0.cell, PottsDynamics._integral_name(last(xs)))
+        @test !hasproperty(prob.u0.cell, PottsDynamics._reduction_column(last(xs)))
         live(u) = findall(>(0), Array(u.cell.volume))
         function per(u, f)
             return [
@@ -601,7 +601,7 @@ end
         @test prob[:o] ≈ obs(prob.u0)                                         # at init
         sol = solve(prob, alg; saveat = 0:4)
         names = [
-            PottsDynamics._integral_name(x) for x in PottsDynamics._integrals(
+            PottsDynamics._reduction_column(x) for x in PottsDynamics._integrals(
                     getfield(c, :sys)
                 )
         ]
@@ -660,7 +660,7 @@ end
         vsum(u) = sum(Array(u.cell.v)[Array(u.cell.volume) .> 0])
         # at init: the stored tracker of the before-MCS operand, and its reader in MCS 1
         names = [
-            PottsDynamics._integral_name(x)
+            PottsDynamics._reduction_column(x)
                 for x in PottsDynamics._integrals(
                     getfield(
                         mtkcompile(
@@ -819,10 +819,8 @@ end
         end
 
         c = mtkcompile(StoredIntegralOrder(; name = :x))
-        @test [
-            PottsDynamics.info(x).name for x in PottsDynamics._integrals(getfield(c, :sys))
-        ] ==
-            [:pa, :pb]
+        operand(y) = PottsDynamics.info(PottsDynamics.arguments(y)[1]).name
+        @test map(operand, PottsDynamics._integrals(getfield(c, :sys))) == [:pa, :pb]
         @test isequal(
             PottsDynamics._integrals(getfield(c, :sys); observed = true),
             PottsDynamics._integrals(getfield(c, :sys))
