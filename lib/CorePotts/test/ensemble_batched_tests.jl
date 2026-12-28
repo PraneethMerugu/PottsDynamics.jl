@@ -66,11 +66,11 @@ root_cause(e) = e isa TaskFailedException ? root_cause(e.task.exception) : e
 # a batch on the CPU (`host_batch`), which `solve` refuses
 include("shared/host_batch.jl")
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
-function stub_field_phase()
+function stub_field_phase(alg = nothing)
     return CorePotts.FieldPhase{
-        :stub, Nothing, Nothing, Tuple{}, Nothing, Nothing, Nothing,
+        :stub, Nothing, typeof(alg), Tuple{}, Nothing, Nothing, Nothing,
     }(
-        nothing, nothing, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
+        nothing, alg, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
         nothing, 1.0, 1.0, false, false, false, Pair{String, Symbol}[], nothing, Float32
     )
 end
@@ -202,23 +202,21 @@ end
         rep = Phases(; mcs = ((), Repeat(2, ((host,), SweepPhase())), LifecyclePhase()))
         @test CP._batch_phase_refusal(rep) !== nothing
         cb = DiscreteCallback((u, t, i) -> false, i -> nothing)
-        @test CP._batch_kwargs_refusal((; saveat = 2)) === nothing
-        @test occursin("callback", CP._batch_kwargs_refusal((; callback = cb)))
-        @test CP._batch_kwargs_refusal((; callback = nothing)) === nothing
+        @test occursin("callback", CP._batch_callback_refusal(cb))
+        @test CP._batch_callback_refusal(nothing) === nothing
         # frames are the one callback that batches, also alone in a `CallbackSet`
         fcb = FrameWritingCallback(FrameFile("unused"))
         for ok in (fcb, CallbackSet(fcb), CallbackSet())
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         for bad in (CallbackSet(fcb, cb), CallbackSet(cb, fcb))
-            why = CP._batch_kwargs_refusal((; callback = bad))
+            why = CP._batch_callback_refusal(bad)
             @test occursin("FrameWritingCallback", why)
         end
-        @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
         # also with a `region`
         rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
         for ok in (rcb, CallbackSet(fcb, rcb))
-            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
+            @test CP._batch_callback_refusal(ok) === nothing
         end
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS

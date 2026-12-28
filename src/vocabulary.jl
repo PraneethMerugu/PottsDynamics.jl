@@ -951,9 +951,10 @@ _normalize(a::AbstractVector) = (n = _norm(a); [ifelse(n > 0, x / n, zero(x)) fo
 """
 State of one model build: the bound-variable and draw counter, the spatial dimension of
 the lattice being declared (for `centroid()`, `displacement(c)`) and a one-shot flag set
-just before an `@extend` base's constructor runs. Every constructor call gets its own state
-(`_in_build`) except that base, so builds on other threads or tasks, or other models built
-inside a model's body, never share or reset it.
+just before an `@extend` base's constructor runs. `vecdim` is the dimension for which this
+model wrote out a vector (`_lattice_dim`), 0 if it wrote none. Every constructor call gets
+its own state (`_in_build`) except that base, so builds on other threads or tasks, or other
+models built inside a model's body, never share or reset it.
 """
 mutable struct _Build
     count::Int
@@ -963,8 +964,9 @@ mutable struct _Build
     # there and not in `count`
     indefault::Bool
     initcount::Int
+    vecdim::Int
 end
-_Build(count, dim, enter) = _Build(count, dim, enter, false, 0)
+_Build(count, dim, enter) = _Build(count, dim, enter, false, 0, 0)
 const _BUILD = Base.ScopedValues.ScopedValue{Union{Nothing, _Build}}(nothing)
 """The current build's state (task-local outside a constructor, e.g. at the REPL)."""
 function _build()
@@ -980,17 +982,18 @@ function _in_build(f)
     return Base.ScopedValues.with(f, _BUILD => _Build(0, 0, false))
 end
 """`f(args...; kws...)` as an `@extend` base: numbering continues, and the outer model's
-lattice dimension is kept. Only `f`'s own build continues the outer state; any other model
+lattice dimensions are kept. Only `f`'s own build continues the outer state; any other model
 built meanwhile (in `f`'s body) gets its own."""
 function _nested(f, args...; kws...)
     b = _build()
-    dim = b.dim
+    dim, vecdim = b.dim, b.vecdim
     b.enter = true
+    b.vecdim = 0
     try
         return f(args...; kws...)
     finally
         b.enter = false
-        b.dim = dim
+        b.dim, b.vecdim = dim, vecdim
     end
 end
 _set_dim!(d) = (_build().dim = d)
@@ -1019,7 +1022,9 @@ end
 _draw_number!() = (b = _build(); b.indefault ? -(b.initcount += 1) : _next_number!())
 _in_default() = _build().indefault
 function _lattice_dim()
-    if (d = _build().dim) > 0
+    b = _build()
+    if (d = b.dim) > 0
+        b.vecdim = d
         return d
     else
         throw(ArgumentError("`centroid()` and `displacement(c)` need the model's @lattice \
@@ -3990,8 +3995,8 @@ and `strength = μ[kind]` is per kind. Write `θ`, not `θ[new]`, and `μ[kind]`
 Morpheus's `protrusion = false`, `retraction = false`, `mode = "oriented"` and
 `surface-normal` direction are not built. The raw drive without normalization or volume is
 one line by hand: `copy => -μ * (dot(d[new], displacement(new)) + dot(d[old],
-displacement(old)))`. For persistent motion, keep `d` as a running mean of the cell's own
-displacement in an `@after_mcs` update (AUTHORING §12.2). See also
+displacement(old)))`. For persistent motion, extend `PersistentMotion` of PottsModels: it
+keeps `d` as a running mean of the cell's own displacement. See also
 [`ExternalPotential`](@ref).
 """
 function DirectedMotion(d; strength, update_direction::Symbol = :copy, kinds = ())

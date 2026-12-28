@@ -246,3 +246,59 @@
         end
     end
 end
+
+# An implicit field has no batched form: a batch runs it once per trajectory and says so
+# once per session, and its trajectories equal solo runs. They also continue from the
+# checkpoints of a first part (`checkpoint(sol)`). The lattice of 12 × 12 sites has one
+# block per phase, so no two work items run at once and a run is repeatable.
+@testitem "EnsembleBatched on the device: a QuasiSteady field, notice and resume" setup = [
+    GpuSetup, PortsSetup,
+] tags = [:potts, :gpu, :device] begin
+    using Logging: Logging
+    using SciMLBase: ReturnCode
+    backend = PottsDevices.device_backend()
+    alg = CheckerboardCPM(; proposal = Moore(1))
+    # V₀ = 9.0 keeps a unique steady state on this small lattice (D-276)
+    make(tspan) = PottsProblem(
+        MERKS, [ownership => merks_state(), kind => [1, 1], :V₀ => 9.0], tspan;
+        T = Float32, field_solver = QuasiSteady()
+    )
+    n, half = 60, 4
+    kw = (; backend, trajectories = 3, saveat = 1)
+    whole, short = EnsembleProblem(make((0, n))), EnsembleProblem(make((0, half)))
+    notice = (:info, r"`QuasiSteady` has no batched form.*`EnsembleThreads\(\)`")
+    a = @test_logs notice match_mode = :any solve(whole, alg, EnsembleBatched(); kw...)
+    # not with `verbose = false`, nor in an ensemble that does not batch
+    function noticed(ens; k...)
+        logs, _ = Test.collect_test_logs(; min_level = Logging.Info) do
+            solve(whole, alg, ens; kw..., k...)
+        end
+        return any(l -> occursin("has no batched form", string(l.message)), logs)
+    end
+    @test noticed(EnsembleBatched())            # control
+    @test !noticed(EnsembleBatched(); verbose = false)
+    @test !noticed(EnsembleBatched(); trajectories = 1)
+    @test !noticed(EnsembleThreads())
+    b = solve(whole, alg, EnsembleSerial(); kw...)
+    cks = checkpoint.(solve(short, alg, EnsembleBatched(); kw..., verbose = false).u)
+    resume = EnsembleProblem(
+        whole.prob; prob_func = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id])
+    )
+    c = solve(resume, alg, EnsembleBatched(); kw..., verbose = false)
+    for (x, y, z) in zip(a.u, b.u, c.u)
+        @test x.retcode == y.retcode == z.retcode == ReturnCode.Success
+        @test x.t == y.t == 0:n && z.t == half:n
+        # the largest difference of the fields over the MCS, from the batch to the solo run
+        # and from the continued run to the uninterrupted one: the solve starts from the
+        # last field, which the checkpoint holds, so both are 0
+        far(us, vs) = maximum(maximum(abs, u.site.c .- v.site.c) for (u, v) in zip(us, vs))
+        same_cells(us, vs) = all(u.ownership == v.ownership for (u, v) in zip(us, vs))
+        later = x.u[(half + 1):end]
+        @test same_cells(x.u, y.u) && same_cells(z.u, later)
+        @test far(x.u, y.u) == 0
+        @test far(z.u, later) == 0
+        # the cells moved and the field followed them after the checkpoint
+        @test length(unique(u.ownership for u in later)) > 5
+        @test length(unique(u.site.c for u in later)) > 5
+    end
+end

@@ -124,6 +124,10 @@ end
   `@variables x(cell) = 1.0` replaces the base's variable `x`. Every expression that reads the name uses
   the new value. A parameter stays a parameter, and a variable a variable (see [Names](#Names)).
 
+- A base that writes out a vector over the lattice axes, such as `centroid()`, `displacement(c)` or
+  `DirectedMotion`, needs a lattice with the same number of axes as the extension's. Another number is
+  an error.
+
 `extend(sys, base)` is the functional form.
 
 ## Inspecting a model
