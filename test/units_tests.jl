@@ -3,7 +3,8 @@
 
 @testsetup module UnitsSetup
 using PottsDynamics, Test
-using PottsDynamics: CorePotts
+using PottsDynamics: CorePotts, Fields
+using PottsDynamics.Fields: laplacian, Differential, @parameters, @variables
 isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "devices.jl"))
 using DynamicQuantities: @u_str
 
@@ -163,6 +164,48 @@ end
         )
     end
 end
+
+# a membrane quantity in mol, fed by a site variable in mol
+@potts_model UnitMembrane begin
+    @structural_parameters begin
+        sys = nothing
+        case = :good
+    end
+    @kinds medium A
+    @parameters begin
+        E = 1.0, [unit = u"J"]
+        μ = 1.0, [unit = u"J/mol"]
+        T = 4.0, [unit = u"J"]
+    end
+    @variables begin
+        c(site) = 0.0, [unit = u"mol"]
+        w(site) = 0.0, [unit = u"m"]
+        q(cell) = 0.0, [unit = u"mol"]
+    end
+    @lattice Lattice((12, 12))
+    @membrane m[1:8] = sys (s => c)
+    @energy contacts => E * (kind != neighbor_kind)
+    if case === :drive_bad
+        @drive copy => E * m[target]
+    elseif case === :atan_bad
+        @drive copy => E * atan(c[target], w[target])
+    elseif case === :update_bad
+        @after_mcs q ~ E * m[1]
+    else
+        @drive copy => μ * m[target] + E * atan(c[target], c[source])
+        @after_mcs q ~ m[1] + m[2]
+    end
+    @sweep Metropolis(; temperature = T)
+end
+function unit_ring(input = u"mol")
+    @parameters φ ks = 1.0 [unit = u"mol" / input]
+    @variables m(..) = 0.0 [unit = u"mol"] s(..) [input = true, unit = input]
+    M, S = m(Fields.t, φ), s(Fields.t, φ)
+    return Fields.PDESystem(
+        [Differential(Fields.t)(M) ~ laplacian(M) + ks * S - M], [], [], [Fields.t, φ],
+        [M, S], [ks]; name = :ring
+    )
+end
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))
 end
 
@@ -244,4 +287,15 @@ end
         @test_throws "units: " compile(case)
     end
     @test_throws "the acceptance probability has units" compile(:law_energy_bad)
+end
+
+@testitem "units: a membrane quantity, its inputs and atan" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    compile(case; sys = unit_ring()) = mtkcompile(UnitMembrane(; name = :u, sys, case))
+    @test compile(:good) isa PottsDynamics.CompiledPottsSystem
+    for case in (:drive_bad, :atan_bad, :update_bad)
+        @test_throws "units: " compile(case)
+    end
+    @test_throws "the input `s`" compile(:good; sys = unit_ring(u"m"))
 end

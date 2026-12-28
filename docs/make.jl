@@ -284,6 +284,7 @@ manual = [
         "manual/connectivity.md",
         "manual/updates.md",
         "manual/equations.md",
+        "manual/membrane.md",
         "manual/lifecycle.md",
         "manual/relationships.md",
     ],

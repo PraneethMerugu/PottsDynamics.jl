@@ -302,7 +302,10 @@ function CorePotts.PottsProblem(
         (spacing === nothing ? (;) : (; spacing))...,
         CorePotts.site_width_ctx(CorePotts.nsites(lat))...,
     )
-    f = _problem_function(c, T, spec, values, hctx, Dict{Any, Any}(); track)
+    f = _problem_function(
+        c, T, spec, values, hctx, Dict{Any, Any}(); track,
+        capacity = length(st.cell.kind)
+    )
     _check_field_substeps(f, p; tspan)
     _check_discretized(f, st)
     frozen = _frozen_mask(sys, st)
@@ -406,6 +409,13 @@ function _tangent(
     sys = getfield(c, :sys)
     ps = _p(sys, :parameters)
     first_seed = isempty(seeds) ? first(u0) : first(seeds)
+    isempty(_membranes(sys)) || throw(
+        ArgumentError(
+            "`$(first_seed.first)` holds derivative parts (ForwardDiff): model \
+                `$(nameof(c))` has a `@membrane`, which does not carry them. Take finite \
+                differences of the run"
+        )
+    )
     _has_fields(c) || throw(
         ArgumentError(
             string(
@@ -607,7 +617,8 @@ end
 # scalar type `T` and solvers `spec`, as a `CPMFunction` (construction, and `remake` with
 # solvers).
 function _problem_function(
-        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache; track::Tuple = ()
+        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache;
+        track::Tuple = (), capacity::Int = _MEMBRANE_NOMINAL
     )
     sys = getfield(c, :sys)
     # `track = (:references,)` (E4/E5): the dereference counters are compiled in; else
@@ -636,7 +647,7 @@ function _problem_function(
                     )
                 end
                 i1 = length(glog)
-                phases = _phases_parts(c, T, values, spec)
+                phases = _phases_parts(c, T, values, spec; capacity)
                 lifecycle = _with_ref_term(
                     () -> _lifecycle(c, T), _lifecycle_label(getfield(c, :sys))
                 )
@@ -858,7 +869,10 @@ function CorePotts.remake_function(
     )
     values = _parameter_dict(c, prob.p)
     track = _track(track)
-    f = _problem_function(c, mi.T, spec, values, mi.ctx, mi.cache; track)
+    f = _problem_function(
+        c, mi.T, spec, values, mi.ctx, mi.cache; track,
+        capacity = length(prob.u0.cell.kind)
+    )
     # the policy's refusals at `remake`, as at the build
     _check_field_substeps(f, prob.p; prob.tspan)
     _check_discretized(f, prob.u0)
@@ -1715,6 +1729,9 @@ function _initial_state(
             else
                 push!(cell, i.name => (v isa AbstractArray ? T.(v) : fill(T(v), ncell)))
             end
+        elseif i.role === :membrane
+            s = given ? nothing : _membrane_starts(i)
+            push!(cell, i.name => _membrane_column(i, something(s, v), ncell, T))
         elseif i.role === :link
             continue                                   # link payloads, below
         elseif i.role === :model
@@ -1892,9 +1909,11 @@ function _initial_state(
     else
         capacity
     end
+    # (the grid of a membrane has at least one cell slot)
+    isempty(_membranes(sys)) || (cap = max(cap, 1))
     st = cap > ncell ? CorePotts.with_capacity(st, cap) : st
     st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)])
-    return _reduce_layout(_convert_layout(st, c), c)
+    return _membrane_layout(_reduce_layout(_convert_layout(st, c), c), c, T)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -2784,6 +2803,7 @@ Base.@nospecializeinfer function _remake_state_map(
         ),
         info.csys, info.solvers
     )
+    _check_membrane_capacity(info.csys, old, length(st.cell.kind))
     drawn = if keep
         _drawn_pre(info.csys, opd, st)
     else

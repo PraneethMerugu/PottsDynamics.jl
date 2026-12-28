@@ -659,6 +659,7 @@ const SCOPE_KEYWORDS = SCOPES
 # What a quantity of role `role` is, in a message: `a link variable`, `a field`
 function _role_noun(role::Symbol)
     role === :field && return "a field"
+    role === :membrane && return "a membrane quantity"
     role in SCOPES && return "a $role variable"
     role === :param && return "a parameter"
     role === :kindtable && return "a kind table"
@@ -668,7 +669,8 @@ function _role_noun(role::Symbol)
 end
 # A declared quantity written `x(t)`, a scoped variable or a built-in input: one leaf of an
 # expression (walks never descend into its call of `t`).
-_is_quantity_call(i) = i !== nothing && (i.role in SCOPES || i.role === :builtin)
+_is_quantity_call(i) =
+    i !== nothing && (i.role in SCOPES || i.role === :builtin || i.role === :membrane)
 
 """
 `variable(x, scope; default, guess, options...)`: tag an `x(t)` variable with its scope.
@@ -1350,6 +1352,38 @@ _nonzero(x::Real) = !iszero(x)
 _nonzero(x::Bool) = x
 Symbolics.@register_symbolic _nonzero(x)::Bool
 
+"""`membrane_read(m, k)`: bin `k` of the membrane quantity `m` of the current cell."""
+membrane_read(m, k) = throw(ArgumentError("`membrane_read` is symbolic-only"))
+"""
+`membrane_at(m, s, c)`: the membrane quantity `m` of cell `c` in the bin of site `s`, seen
+from the centroid of `c`.
+"""
+membrane_at(m, s, c) = throw(ArgumentError("`membrane_at` is symbolic-only"))
+Symbolics.@register_symbolic membrane_read(m, k)
+Symbolics.@register_symbolic membrane_at(m, s, c)
+
+# `m[k]` (a literal bin), `m[target]` (the bin of a site in the cell `new`) and
+# `m[site, cell]`. Any other index is refused: a number computed in the model would name
+# neither
+function _membrane_index(m::Num, i, c = B.new)
+    e = info(m)
+    n, k = e.options.bins, _unwrap_number(i)
+    if k isa Integer && !(k isa Bool) && c === B.new
+        1 <= k <= n || throw(
+            ArgumentError("`$(e.name)[$k]`: the membrane quantity `$(e.name)` has bins 1:$n")
+        )
+        return membrane_read(m, Int(k))
+    end
+    _sort(i) === :site && _sort(c) === :cell && return membrane_at(m, i, c)
+    throw(
+        ArgumentError(
+            "`$(e.name)[$i$(c === B.new ? "" : ", $c")]`: a membrane quantity is read as a \
+                literal bin, `$(e.name)[3]`, or at a site in a drive, `$(e.name)[target]` \
+                (the bin of `target` in the cell `new`) or `$(e.name)[target, old]`"
+        )
+    )
+end
+
 """`random_uniform(n)`: the `n`-th authored draw of a model, uniform in (0, 1)."""
 random_uniform(n) = throw(ArgumentError("`random_uniform` is symbolic-only"))
 Symbolics.@register_symbolic random_uniform(n)
@@ -1369,7 +1403,8 @@ _rand() = random_uniform(Num(_draw_number!()))
 """`x[i...]` inside a model: indexing of symbolic quantities, `getindex` otherwise."""
 # a Bool quantity (a node of a discrete component) read at a cell stays a Bool
 function _index(x::Num, i)
-    (
+    role(x) === :membrane && return _membrane_index(x, i)
+    return (
         _no_class_index(i);
         if SymbolicUtils.symtype(Symbolics.unwrap(x)) <: Bool
             _nonzero(value_at(x, i))
@@ -1379,7 +1414,23 @@ function _index(x::Num, i)
     )
 end
 # the vector at a cell/site
-_index(x::QuantityVector, i::Num) = Num[value_at(c, i) for c in x.components]
+# (a component index that is not a literal would read a cell slot of that number)
+function _index(x::QuantityVector, i::Num)
+    (_sort(i) !== :unknown || _is_ref(i) || _plain_index(i)) || throw(
+        ArgumentError(
+            "`$(x.name)[$i]`: an index of the vector `$(x.name)` is a literal component, \
+                `$(x.name)[2]`, or a cell or site, `$(x.name)[new]`; `$i` is neither. \
+                To choose a component by a value, write `ifelse` over the components"
+        )
+    )
+    return Num[value_at(c, i) for c in x.components]
+end
+# `m[site, cell]` of a membrane quantity
+function _index(x::Num, i, j)
+    role(x) === :membrane && return _membrane_index(x, i, j)
+    _no_class_index(i, j)
+    return getindex(x, i, j)
+end
 _index(x::QuantityVector, i::Integer) = x.components[i]
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
@@ -5117,3 +5168,21 @@ end
 # parameters, compared exactly at registration (the collision guard)
 const _DERIVATIONS = Dict{Any, Any}()
 const _DERIVATIONS_LOCK = ReentrantLock()
+
+"""
+    MembraneSpec
+
+A `@membrane` line: the PDESystem `source` on `(t, φ)` as given, its unknowns `names` with
+`bins` angular bins each, and its input bindings `inputs` (input, site expression, element
+type). `eqs`, `dvs` and `ps` are the system written on the grid of bins and cell slots
+(`membrane.jl`).
+"""
+struct MembraneSpec
+    names::Vector{Symbol}
+    bins::Int
+    source::Any
+    eqs::Vector{Equation}
+    dvs::Vector{Any}
+    ps::Vector{Any}
+    inputs::Vector{Tuple{Symbol, Any, Type}}
+end

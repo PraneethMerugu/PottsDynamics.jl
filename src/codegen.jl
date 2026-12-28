@@ -1852,7 +1852,10 @@ end
 # just after it. The MCS order lists them as `@schedule` places them, adjacent phases merged
 # into one tuple: the default order is `(before, SweepPhase(), after, LifecyclePhase(),
 # end)` with today's tuples, so a model without `@schedule` compiles to today's `step!`.
-function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
+function _phases_parts(
+        c::CompiledPottsSystem, T, values, spec::SolverSpec;
+        capacity::Int = _MEMBRANE_NOMINAL
+    )
     rn = getfield(c, :gather_names)
     cand = nothing
     reduces, folds = _integral_reduces(c, T)
@@ -1888,7 +1891,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     # population folds through slots)
     reads = Dict{Symbol, Vector{Int}}(n => Int[] for n in order)
     reads[:fields] = rd(
-        Any[eq.rhs for eq in _p(s, :equations) if pde(eq)]
+        Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
     reads[:components] = rd(
         Any[
@@ -2066,6 +2069,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     dt = Float64(_p(getfield(c, :sys), :sweep).mcs_duration)   # the run clock is Float64
     fsteps, clamps = _field_phases(c, T, spec)
     append!(groups[:fields], fsteps)
+    append!(groups[:fields], _membrane_phases(c, T, spec, capacity))
     # cell then model ODEs (model ODEs see the cells' new values; D-077 N3), one phase per
     # solver (`_ode_groups`; one group unless `solvers` sets a variable apart), after the
     # population folds their rates read. Several groups in a scope, or cell ODEs that read
@@ -3742,6 +3746,7 @@ function _cell_default_inits(c::CompiledPottsSystem, T)
     inits = Any[]
     for x in _p(getfield(c, :sys), :variables)
         i = info(x)
+        i.role === :membrane && push!(inits, _membrane_init(i, T, kenv))
         i.role === :cell || continue
         val = if get(i.options, :reference, false) === true
             :(Int32($(Int(i.default))))

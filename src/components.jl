@@ -137,6 +137,10 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
             )
         )
     end
+    function fm(m::MembraneSpec)
+        ins = Tuple{Symbol, Any, Type}[(k, _unwrap(f(ex)), E) for (k, ex, E) in m.inputs]
+        return keep(m, MembraneSpec(m.names, m.bins, m.source, m.eqs, m.dvs, m.ps, ins))
+    end
     fs = _p(sys, :sweep)
     sweep = SweepSpec(
         fs.law, f(fs.temperature), fs.combine, fs.offset, fs.mcs_duration, fs.attempts,
@@ -150,6 +154,7 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
         removals = map(fr, _p(sys, :removals)), creates = map(fk, _p(sys, :creates)),
         link_rules = map(fl, _p(sys, :link_rules)), observed = map(fo, _p(sys, :observed)),
         discrete = map(fb, _p(sys, :discrete)), converts = map(fcv, _p(sys, :converts)),
+        membranes = map(fm, _p(sys, :membranes)),
         sweep, sources = src,
     )
 end
@@ -401,7 +406,7 @@ function _bind_components(sys::PottsSystem)
         ],
         divisions = mapped.divisions, transitions = mapped.transitions,
         removals = mapped.removals, creates = mapped.creates,
-        converts = mapped.converts,
+        converts = mapped.converts, membranes = mapped.membranes,
         link_rules = mapped.link_rules, observed = mapped.observed,
         discrete = blocks, sweep = mapped.sweep,
         sources = merge(_p(sys, :sources), mapped.sources), components = Any[]

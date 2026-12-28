@@ -68,7 +68,7 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
   `parameters`, `variables`, `relations`, `energies`, `drives`, `constraints`, `updates`,
   `equations`, `initialization_eqs`, `divisions`, `transitions`, `removals`,
-  `creates`, `converts`, `relationships`, `link_rules`, `observed`, `components`,
+  `creates`, `converts`, `membranes`, `relationships`, `link_rules`, `observed`, `components`,
   `discrete`, `bcs`, `schedule`, `structural`, `sources`, `metadata` and `bindings`.
 
 See also [`PottsSystem`](@ref), [`PottsDynamics.part`](@ref).
@@ -99,6 +99,8 @@ Base.@kwdef struct PottsPart
     creates::Vector{CreateRule} = CreateRule[]
     # `@convert_sites` passes (R8, D-233), in declaration order
     converts::Vector{ConvertSpec} = ConvertSpec[]
+    # `@membrane` lines, in declaration order
+    membranes::Vector{MembraneSpec} = MembraneSpec[]
     relationships::Vector{RelationshipSpec} = RelationshipSpec[]
     link_rules::Vector{LinkRule} = LinkRule[]
     # `@observed name ~ expr`: the inner System's observed equations
@@ -1531,7 +1533,7 @@ end
 
 const _STATEMENT_FIELDS = (
     :energies, :drives, :constraints, :updates, :divisions, :transitions, :removals,
-    :creates, :converts, :relationships, :link_rules, :discrete,
+    :creates, :converts, :membranes, :relationships, :link_rules, :discrete,
 )
 
 # What a composed component (a `compose` component, or a subsystem built from a Potts
@@ -2334,6 +2336,16 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             io, "  convert ", v.name, " ", _domain_string(v.domain), ": ", v.from, " → ",
             v.to,
             v.fresh == 0 ? "" : " (fresh kind $(v.fresh))", ", at ", v.at, ", p = ", v.p
+        )
+    end
+    for m in _membranes(sys)
+        println(
+            io, "  membrane ", join(("$n[1:$(m.bins)]" for n in m.names), ", "), " = ",
+            nameof(m.source), isempty(m.inputs) ? "" :
+                " ($(join(("$k => $ex" for (k, ex, _) in m.inputs), ", ")))"
+        )
+        foreach(
+            e -> println(io, "    equation ", e), ModelingToolkitBase.get_eqs(m.source)
         )
     end
     for b in _p(sys, :bcs)

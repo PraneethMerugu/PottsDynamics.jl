@@ -7,6 +7,7 @@ argument, that says where it lives:
 |---|---|---|---|
 | `act(site) = 0.0` | site | lattice site | memory of protrusions, labels |
 | `c(..) = 0.0` in a `PDESystem` | field | lattice site, integrated by a PDE | chemicals (see [`@fields`](@ref manual-equations)) |
+| `m(..) = 0.0` in a `PDESystem` on an angle | membrane | angular bin of each cell | polarity (see [`@membrane`](@ref manual-membrane)) |
 | `V_target(cell) = 25.0` | cell | cell | target sizes, clocks, protein levels |
 | `g(model) = 0.0` | model | whole model | global signals, counters |
 | `rest(bond) = 6.0` | link of relationship `bond` | link | rest lengths of links |

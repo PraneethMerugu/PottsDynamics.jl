@@ -221,6 +221,7 @@ function lower(x, env::LowerEnv)
             )
         )
     end
+    (op === membrane_read || op === membrane_at) && return _lower_membrane(op, args, env)
     if _is_cell_reduction(op)
         haskey(env.bind, :__cell) ||
             throw(PottsCompileError("`$(_reduction_name(op))(x)` is per cell: use it in \
@@ -463,6 +464,12 @@ function _lower_named(x, i::Entity, env::LowerEnv)
                 cell updates, division conditions or observed quantities"))
         return :($(env.T)($(_cellread(env))(st.cell.$(i.name), $(env.bind[:__cell]))))
     end
+    r === :membrane && throw(
+        PottsCompileError(
+            "`$(i.name)` is a membrane quantity with $(i.options.bins) bins: write a bin \
+                `$(i.name)[k]`, or `$(i.name)[target]` in a drive"
+        )
+    )
     throw(PottsCompileError("cannot lower `$x` (role $r)"))
 end
 

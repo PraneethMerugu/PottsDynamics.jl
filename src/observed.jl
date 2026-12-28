@@ -39,7 +39,11 @@ function _observed_scope(x)
     # an integral is a cell quantity, whatever site expression it sums
     ints = _calls(_is_cell_reduction, x)
     x = _blank(x, ints)
-    scope = !isempty(ints) || _has_op(x, cell_centroid) ? :cell : :model
+    scope = if !isempty(ints) || _has_op(x, cell_centroid) || _has_op(x, membrane_read)
+        :cell
+    else
+        :model
+    end
     # a contact fold (D-150)
     (:contact_count in (r for (r, _) in _uses(x))) && (scope = :cell)
     for v in _bare_vars(x)
@@ -279,7 +283,9 @@ end
 
 # Declared state variables are SII variables (settable with `setu`/`integ[x] = v`);
 # built-ins and expressions are observed (read-only).
-const _STATE_SCOPE = (cell = :cell, site = :site, field = :site, model = :model)
+const _STATE_SCOPE = (
+    cell = :cell, site = :site, field = :site, model = :model, membrane = :cell,
+)
 _state_var(v) = (i = info(v); i !== nothing && haskey(_STATE_SCOPE, i.role))
 function _state_index(sys::PottsModelInfo, x)
     x = _localize(getfield(sys.csys, :sys), x)

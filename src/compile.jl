@@ -335,6 +335,8 @@ function _check_names(x, allowed, what; between_copies::Bool = false)
         )
     end
     x = _blank(x, ints)
+    # `m[target]` of a membrane quantity is lowered with the copy's `new`: refuse it by name
+    :new in allowed || _check_membrane_sites(x, what)
     # neighbor folds and `common_surface_area` (#172) read the contact table, exact between
     # sweeps
     between_copies || !_reads_neighbors(x) || throw(
@@ -926,6 +928,7 @@ function _compile_bound(
         _located(
             () -> (
                 _check_names(d.expr, _PROPOSAL_BUILTINS, "a drive");
+                _check_membrane_reads(d.expr, "a drive"; drive = true);
                 _check_ref_sources(d.expr, "drives")
             ),
             sys,
@@ -999,6 +1002,12 @@ function _compile_bound(
                 :proposal
             else
                 i = info(lhs)
+                i === nothing || i.role !== :membrane || throw(
+                    PottsCompileError(
+                        "`$(i.name)` is a membrane quantity; only its equation in \
+                            `@membrane` changes it, not an update"
+                    )
+                )
                 (i !== nothing && i.role in SCOPES) ||
                     throw(PottsCompileError("update target `$lhs` is not a declared \
                         variable"))
@@ -1148,6 +1157,13 @@ function _compile_bound(
                             "`kind => k` or an expression of one"
                     )
                 )
+                i = info(x)
+                i === nothing || i.role !== :membrane || throw(
+                    PottsCompileError(
+                        "@divide: `$(i.name)` is a membrane quantity; the daughter copies \
+                            the parent's bins, and no rule sets them"
+                    )
+                )
                 _is_ref_var(x) || continue
                 r isa Halve && throw(
                     PottsCompileError(
@@ -1230,7 +1246,8 @@ function _compile_bound(
     # an `interfaces` term reads the moments and keeps the contact-point sums about the
     # moment anchors
     needs_moments = !isempty(_p(sys, :divisions)) || !isempty(relationships) ||
-        !isempty(converts) || !isempty(interface_terms) || any(
+        !isempty(converts) || !isempty(interface_terms) || !isempty(_membranes(sys)) ||
+        any(
         geometric, Any[
             (e.expr for e in _p(sys, :energies))..., (
                 d.expr
@@ -1309,7 +1326,7 @@ function _compile_bound(
             o.rhs
                 for o in _p(sys, :observed)
         )...,
-        convert_exprs...,
+        convert_exprs..., _membrane_exprs(sys)...,
     ]
     for x in scanned, n in _ANGLE_ONLY
         _uses_builtin(x, n) && throw(_angle_only_error(n, "`$(Symbolics.wrap(x))`"))
@@ -1535,6 +1552,7 @@ function _compile_bound(
     discrete = DiscreteBlock[hoisted(b) for b in _p(sys, :discrete)]
 
     _dry_lower(sys, gather_names, fields, cell_odes)
+    _check_membranes(sys, gather_names)
     _check_algebraic_lowering(sys, gather_names)
     fieldsys, field_specs = _check_fields(sys, gather_names)
     isempty(_p(sys, :schedule)) || _placed_schedule(_p(sys, :schedule), _convert_names(sys))
@@ -3519,6 +3537,7 @@ end
 # `centroid(c, k)` and `separation` in copy scope: drives read them before the copy
 # (D-330); constraints, on-copy updates and the temperature do not
 function _check_copy_geometry(x, what)
+    _check_membrane_reads(x, what)
     for (op, name) in ((ref_centroid, "centroid(c, k)"), (ref_separation, "separation"))
         _has_op(x, op) && throw(
             PottsCompileError(
@@ -3534,6 +3553,7 @@ end
 # so the error names the helper: `centroid(c, k)` and `separation` (no ΔH, D-032 until R7)
 # and `integral(x; over = cluster)` (refreshed once per MCS, as `integral`)
 function _check_energy_geometry(E)
+    _check_membrane_reads(E, "energies (a copy moves the centroid, so it has no ΔH)")
     _has_op(E, ref_centroid) && throw(_energy_centroid_error("centroid"))
     _has_op(E, ref_separation) && throw(_energy_centroid_error("separation"))
     _has_op(E, cluster_integral_sum) && throw(

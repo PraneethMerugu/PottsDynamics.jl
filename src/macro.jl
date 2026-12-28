@@ -14,6 +14,7 @@ const SECTIONS = (
     Symbol("@relationship"), Symbol("@link"), Symbol("@unlink"), Symbol("@observed"),
     Symbol("@extend"), Symbol("@components"), Symbol("@schedule"),
     Symbol("@initialization_equations"), Symbol("@convert_sites"), Symbol("@fields"),
+    Symbol("@membrane"),
     Symbol("@description"), Symbol("@metadata"),
 )
 
@@ -441,7 +442,8 @@ function _potts_model(name::Symbol, body::Expr, mod)
     end
     # the parameters of `@fields` PDESystems are keywords too (`Model(; Dc = 1.0)`); their
     # names are known only when the constructor runs
-    _has_section(body, Symbol("@fields")) && push!(kws, Expr(:..., :__fields_kw))
+    rings = _has_section(body, Symbol("@membrane"))
+    (rings || _has_section(body, Symbol("@fields"))) && push!(kws, Expr(:..., :__fields_kw))
     P = :(PottsDynamics)
     # `@schedule` state only in models that use it (anywhere, conditionals included): a
     # model without it builds exactly as before (first-construction latency)
@@ -456,7 +458,8 @@ function _potts_model(name::Symbol, body::Expr, mod)
     creates = _has_section(body, Symbol("@create"))
     # likewise `@fields` (a plain PDESystem's fields; its conditions are stored, printed and
     # classified by the field compiler)
-    coupled = _has_section(body, Symbol("@fields"))
+    # (`@membrane` takes the keywords of its PDESystem's parameters the same way)
+    coupled = rings || _has_section(body, Symbol("@fields"))
     # likewise `@description` and `@metadata` (MTK's `@mtkmodel` sections: the inner
     # System's)
     described = _has_section(body, Symbol("@description")) ||
@@ -507,6 +510,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
         $(trans ? :(__transitions = $P.TransitionRule[]) : nothing)
         $(removes ? :(__removals = $P.RemoveRule[]) : nothing)
         $(creates ? :(__creates = $P.CreateRule[]) : nothing)
+        $(rings ? :(__membranes = $P.MembraneSpec[]) : nothing)
         $(described ? :(__description = nothing; __metadata = Pair{Any, Any}[]) : nothing)
         $(
             coupled ? :(
@@ -550,6 +554,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
             $((trans ? (Expr(:kw, :transitions, :__transitions),) : ())...),
             $((removes ? (Expr(:kw, :removals, :__removals),) : ())...),
             $((creates ? (Expr(:kw, :creates, :__creates),) : ())...),
+            $((rings ? (Expr(:kw, :membranes, :__membranes),) : ())...),
             $((coupled ? (Expr(:kw, :bcs, :__bcs),) : ())...),
             structural = $structural, metadata = $(
                 coupled ?
@@ -637,7 +642,7 @@ const _DECLARING = (
     Symbol("@variables"),
     Symbol("@extend"), Symbol("@neighborhoods"), Symbol("@observed"),
     Symbol("@components"), Symbol("@relationship"),
-    Symbol("@fields"), Symbol("@lattice"),
+    Symbol("@fields"), Symbol("@membrane"), Symbol("@lattice"),
 )
 function _check_fields_placement(body::Expr)
     args = body.args
@@ -1624,6 +1629,8 @@ function _section!(parts, sec, args, ln = nothing)
             ),
             [:($n = $P._fields_name($fc, $(QuoteNode(n)), $fs)) for n in names]...
         )
+    elseif sec === Symbol("@membrane")
+        _membrane_section!(parts, args)
     elseif sec === Symbol("@divide")
         domain = args[1]
         opts, rules = _options(args[2:end])
@@ -1756,6 +1763,73 @@ function _section!(parts, sec, args, ln = nothing)
         push!(code, :(__sweep = $(_copy_scope(rewrite(ex)))))
     end
     return parts
+end
+
+# `@membrane m[1:N], u[1:N] = pdesys (s => c, …)` (#217): the PDESystem's unknowns join the
+# model as membrane quantities, its parameters as model parameters, and each binding fills
+# an input of it with a site expression, as `@fields` writes them
+function _membrane_section!(parts, args)
+    P = :(PottsDynamics)
+    code = parts.code
+    usage = "@membrane takes the unknowns of a PDESystem with their bins, the PDESystem \
+        and its input bindings: `@membrane m[1:16] = polar (s => c)`"
+    length(args) in (1, 2) && args[1] isa Expr && args[1].head === :(=) ||
+        throw(ArgumentError(usage))
+    lhs, sysex = args[1].args
+    sysex isa Expr && sysex.head === :(=) && throw(ArgumentError(usage))
+    ls = lhs isa Expr && lhs.head === :tuple ? lhs.args : Any[lhs]
+    names, decls = Symbol[], Any[]
+    for l in ls
+        l isa Expr && l.head === :ref && length(l.args) == 2 && l.args[1] isa Symbol ||
+            throw(ArgumentError(usage))
+        push!(names, l.args[1])
+        push!(decls, :($(QuoteNode(l.args[1])) => $(l.args[2])))
+    end
+    bs = if length(args) == 1
+        Any[]
+    elseif args[2] isa Expr && args[2].head === :tuple
+        args[2].args
+    else
+        Any[args[2]]
+    end
+    pairs = map(bs) do b
+        b isa Expr && b.head === :call && b.args[1] === :(=>) && length(b.args) == 3 ||
+            throw(
+            ArgumentError(
+                "@membrane $(sysex): `$b` is not a binding; write `input => expression`, \
+                    e.g. `s => c`"
+            )
+        )
+        _no_membership_sugar(b.args[3], "@membrane $(sysex)", "a binding")
+        k = b.args[2]
+        :(
+            $(k isa Symbol ? :($P._NamedKey($(QuoteNode(k)), () -> $k)) : k) =>
+                $(rewrite(_checked_kind_names(b.args[3])))
+        )
+    end
+    foreach(n -> _declare!(parts, n, "membrane quantity"), names)
+    glob(ex) = foldl((e, n) -> _globalize(e, n, parts.mod), names; init = ex)
+    fs, fc = gensym(:membrane_sys), gensym(:membrane_content)
+    push!(
+        code, :($fs = $(glob(sysex))),
+        :(
+            $fc = $P._membrane_content(
+                name, __lattice, __kinds, __bases, __params, __vars, Any[$(decls...)],
+                $fs, Any[$(map(glob, pairs)...)], __field_values
+            )
+        ),
+        :(
+            foreach(
+                x -> __fields_brought[$P.info(x).name] =
+                    string("the PDESystem `", nameof($fs), "`"),
+                [$fc.parameters; $fc.variables]
+            )
+        ),
+        :(append!(__vars, $fc.variables)), :(append!(__params, $fc.parameters)),
+        :(push!(__membranes, $fc.spec)),
+        [:($n = $P._membrane_name($fc, $(QuoteNode(n)))) for n in names]...
+    )
+    return nothing
 end
 
 # `@convert_sites name domain begin … end` (R8, D-233): the block's keys `from`, `to`, `at`,

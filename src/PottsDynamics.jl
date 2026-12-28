@@ -137,6 +137,7 @@ include("neighbor_folds.jl")
 include("solvers.jl")
 include("fields.jl")
 include("field_components.jl")
+include("membrane.jl")
 include("field_vocabulary.jl")       # `using PottsDynamics.Fields`
 # names the docs teach, public and not exported (D-395): the field vocabulary, the time,
 # the time derivative and the name lookup of `@extend`

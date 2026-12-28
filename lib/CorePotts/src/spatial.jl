@@ -704,7 +704,8 @@ function _check_reduce_status!(stats, st, t, backend)
         "rescale the summed expression (this device has no Float64)"
     end
     @warn string(
-        "the cell sum `", name, "` (`integral`, `CellReduce`) exceeded floatmax(", T,
+        j == 0 ? "a sum of an input of `@membrane`" :
+            "the cell sum `$name` (`integral`, `CellReduce`)", " exceeded floatmax(", T,
         ") = ", floatmax(T),
         " by MCS ", t, " and is stored as ±Inf; ", route
     )

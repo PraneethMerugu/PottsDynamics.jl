@@ -135,6 +135,12 @@ function ModelingToolkitBase.extend(
         removals = [_p(base, :removals); _p(sys, :removals)],
         creates = [_p(base, :creates); _p(sys, :creates)],
         converts = _merged_converts(_p(base, :converts), _p(sys, :converts)),
+        membranes = [
+            filter(
+                m -> isdisjoint(m.names, _membrane_names(sys)), _p(base, :membranes)
+            );
+            _p(sys, :membranes)
+        ],
         relationships = unique(
             r -> r.name, [
                 _p(sys, :relationships);
