@@ -197,10 +197,10 @@ final = sol[:c][end]
 - **Bias.** `b_AB` is the weight of the flux that leaves A for B. At a
   membrane with no net flux, ``b_{ij} c_i = b_{ji} c_j``. This is the flux of CompuCell3D's
   `SimplePermInt` with `PermIntBias`.
-- **Signs.** `K` and `b` must not be negative. A diffusion coefficient that is negative
-  everywhere is refused. A coefficient that can be negative at some sites is refused only by
-  the automatic substep count of `ExplicitEuler`, which bounds `K` as each side reads it, or
-  with a bias the product ``K_f b_{ij}``. The implicit solvers do not refuse it.
+- **Signs.** `K` and `b` must not be negative. Both solver types refuse a table entry or
+  `ifelse` branch that makes `K` (or, with a bias, the product ``K_f b_{ij}``) negative. If
+  the sign depends on a coordinate or on a field's declared interval, `ExplicitEuler()` finds
+  no bound and asks for `substeps`, and the implicit solvers do not check it.
 - **Edges.** At a closed or fixed-value face of the lattice, `across(u)` reads the site's own
   input, and the bias has no effect: the face condition of `c` applies.
 - **Solvers.** `ExplicitEuler` keeps a closed membrane closed exactly. The implicit solvers

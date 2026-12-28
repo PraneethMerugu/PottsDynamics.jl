@@ -150,10 +150,10 @@ the side where `b` is evaluated. The flux into site `i` from its neighbor `j` is
 site enters the other, so the total is conserved for any `b`. With `b = 1` it is
 `DivKGrad(:face)(K, c)`. A face has no net flux when `b(i, j) c_i = b(j, i) c_j`.
 
-`K` and `b` must not be negative. The automatic substep count of `ExplicitEuler` refuses a
-coefficient that can be: `K` as read from each side, or with a bias the product
-`K_f b(i, j)`, `K_f` the mean of the two sides. The implicit solvers refuse only a
-coefficient that is negative everywhere.
+`K` and `b` must not be negative. Both solver types refuse a table entry or `ifelse` branch
+that makes `K` (or, with a bias, the product `K_f b(i, j)`) negative. If the sign depends on
+a coordinate or on a field's declared interval, `ExplicitEuler()` finds no bound and asks for
+`substeps`, and the implicit solvers do not check it.
 
 At a face of the box or of an irregular domain there is no other side: `across(u)` reads the
 site's own input, the bias cancels, and the face condition of `c` applies. `:face` is
