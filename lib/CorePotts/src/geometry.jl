@@ -800,8 +800,8 @@ end
 # The same with LLVM's flags `arcp`, `contract` and `afn`, which let a device use its
 # approximate instructions (a few units in the last place) instead of the correctly rounded
 # sequences. Unlike `Base.FastMath`, no flag assumes finite values: with `nnan` or `ninf`,
-# LLVM may drop the sweep's `isfinite` test of ΔH. Only for device code: on a CPU, LLVM
-# makes `1/√x` an approximate instruction (`rsqrtss`) or not, by the CPU it compiles for.
+# LLVM may drop the sweep's `isfinite` test of ΔH. Only for device code: on a CPU,
+# LLVM makes `1/√x` an approximate instruction, whose bits depend on the CPU.
 @inline _approx_div(a::Float32, b::Float32) = Base.llvmcall(
     (
         """
