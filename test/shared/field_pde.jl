@@ -9,7 +9,7 @@ using PottsDynamics: PottsDynamics
 using PottsDynamics.ModelingToolkitBase: PDESystem, Differential, Shift, @variables,
     @parameters
 using PottsDynamics.LatticePDE: laplacian, masked, lattice_domain, pdesystem, DivKGrad,
-    Advect, Upwind1, Coarse, step_index, ismember
+    across, Advect, Upwind1, Coarse, step_index, ismember
 const t = PottsDynamics.t
 const Dt = Differential(t)
 @parameters x y z
@@ -28,6 +28,6 @@ function pdesys(eqs, bcs, dims, dvs, ps = Any[]; spacing = 1, name = :fields)
 end
 
 export PDESystem, Differential, Shift, @variables, @parameters, laplacian, masked,
-    lattice_domain, pdesystem, DivKGrad, Advect, Upwind1,
+    lattice_domain, pdesystem, DivKGrad, across, Advect, Upwind1,
     Coarse, step_index, ismember, t, Dt, x, y, z, pdesys
 end

@@ -165,11 +165,13 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # and gives PottsDynamics's own symbolic operators their unit rules, so it reads
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
-    :random_uniform, :gather, :population,   # operators whose `get_unit` rules it defines
+    :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
+    :neighbor_weighted,   # operators whose `get_unit` rules it defines
     :_check_units,        # the unit-check hook `mtkcompile` calls, defined by the extension
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)
     :_split_noise_checked,  # a rate's drift and noise amplitudes, each with its own unit
+    :_jump_terms,           # the rate and the new value of each jump, for their units
     # --- PottsDynamicQuantitiesExt -> MTK
     :get_unit,            # MTK's unit-inference function the extension extends; not public
     # --- PottsDynamics -> CorePotts: the relation a proposal law draws from, which the

@@ -125,10 +125,12 @@ the field spreads beyond the source sites.
     of the `PDESystem`.
 
 **The operators of a PDESystem.** A field equation takes every operator of LatticePDE
-(`using PottsDynamics.Fields` brings `DivKGrad`, `Advect` and `Upwind1`):
+(`using PottsDynamics.Fields` brings `DivKGrad`, `across`, `Advect` and `Upwind1`):
 
 - `DivKGrad(:harmonic)(K, c)` and `DivKGrad(:arithmetic)(K, c)`: the conservative diffusion
   `∇⋅(K ∇c)`, with the face mean of `K`;
+- `DivKGrad(:face)(K, c)` and `DivKGrad(:face)(K, b, c)`: the same with a `K` that reads both
+  sides of a face, and a directional bias `b` ([Membranes between cells](@ref fields-membranes));
 - `Advect(Upwind1())([ux, uy], c)`: first-order upwind advection, with one velocity term per
   axis (parameters, fields or any lowered term);
 - a raw flux `Differential(x)(K * Differential(x)(c))`, the same as `DivKGrad` along `x`;
@@ -149,6 +151,83 @@ so the first sweep reads `expr`, not the declared value. Such a model takes no
 `ExplicitMap()` (the default for a map). Under `repeat(R, sweep(…), fields)`, a map steps in
 the first pass only, so it reads the CPM state after the first part of the sweep. A model
 has rate equations or maps, not both ([Limits](#Limits)).
+
+### [Membranes between cells](@id fields-membranes)
+
+In a coefficient of `DivKGrad(:face)`, `across(u)` is the input `u` on the other side of the
+face. A coefficient can so depend on the owners and the kinds of both sites:
+
+```@example membranes
+using PottsDynamics
+using PottsDynamics.Fields
+
+@variables c(..) = 0.0 own(..)::Int32 [input = true] k(..)::Int32 [input = true]
+@parameters D_c = 0.1 h = 1.0 P_AB = 0.05 b_AB = 2.0 b_BA = 0.5
+C, o, κ = c(t, x, y), own(t, x, y), k(t, x, y)        # kinds: 0 medium, 1 A, 2 B
+closed = (κ == 0) | (across(κ) == 0)                  # nothing enters the medium
+K = ifelse(o == across(o), D_c, ifelse(closed, 0.0, h * P_AB))
+b = ifelse((κ == 1) & (across(κ) == 2), b_AB, ifelse((κ == 2) & (across(κ) == 1), b_BA, 1.0))
+dye = PDESystem([Differential(t)(C) ~ DivKGrad(:face)(K, b, C)], [],
+    lattice_domain(t, (x, y), (20, 20)), [t, x, y], [C, o, κ],
+    [D_c, h, P_AB, b_AB, b_BA]; name = :dye)
+
+@potts_model Membranes begin
+    @kinds medium A B
+    @lattice Lattice((20, 20); neighborhood = Moore(1))
+    @energy Volume(A, B; target = 36.0, strength = 1.0)
+    @fields c = dye (own => owner, k => kind)
+    @sweep Metropolis(; temperature = 1.0e-6)
+end
+
+@named membranes = Membranes()
+σ = zeros(Int32, 20, 20); σ[5:10, 8:13] .= 1; σ[11:16, 8:13] .= 2      # two touching cells
+op = [ownership => σ, kind => [:A, :B], :c => Float64.(σ .== 1)]
+sol = solve(PottsProblem(membranes, op, (0, 200)), SequentialCPM(); save_everystep = false)
+final = sol[:c][end]
+(A = sum(final[σ .== 1]), B = sum(final[σ .== 2]), medium = sum(final[σ .== 0]))
+```
+
+- **The flux.** The flux into site ``i`` from its neighbor ``j`` is
+  ``K_f (b_{ji} c_j - b_{ij} c_i) / h``. ``K_f`` is the mean of `K` read from the two sides, and
+  ``b_{ij}`` is `b` read at ``i`` with `across` at ``j``. What leaves one site enters the
+  other, so the total of the field is conserved for any `K` and `b`.
+- **Permeability.** A permeability `P` is a length per time and `K` is a diffusion
+  coefficient, so write `K = h * P`, with `h` the grid spacing. `P = 0` closes the membrane.
+  `ifelse(own == across(own), D_c, 0)` keeps a field inside each cell.
+- **Bias.** `b_AB` is the weight of the flux that leaves A for B. At a
+  membrane with no net flux, ``b_{ij} c_i = b_{ji} c_j``. This is the flux of CompuCell3D's
+  `SimplePermInt` with `PermIntBias`.
+- **Signs.** `K` and `b` must not be negative. Both solver types refuse a table entry or
+  `ifelse` branch that makes `K` (or, with a bias, the product ``K_f b_{ij}``) negative. If
+  the sign depends on a coordinate or on a field's declared interval, `ExplicitEuler()` finds
+  no bound and asks for `substeps`, and the implicit solvers do not check it.
+- **Edges.** At a closed or fixed-value face of the lattice, `across(u)` reads the site's own
+  input, and the bias has no effect: the face condition of `c` applies.
+- **Solvers.** `ExplicitEuler` keeps a closed membrane closed exactly. The implicit solvers
+  solve a linear system to a tolerance, so a small amount can cross (in tests, below `1e-6` of
+  the total with `BackwardEuler()` in `Float64`). A biased term makes the matrix
+  nonsymmetric. The time steppers correct it by Newton iterations and can raise their
+  substep count for a strong bias. `QuasiSteady` solves such a field with GMRES. A strong
+  bias can use up its iterations: the run then warns that the linear solve reached its
+  budget, and the result can be far from the steady state. Give it more, for example
+  `QuasiSteady(; linsolve = LatticeGMRES(; maxiters = 2000, reltol = 1e-8))`.
+- **Tables.** A `PDESystem` of `@fields` cannot hold a table, so select the permeabilities
+  and biases of a model by kind, as above. A `PDESystem` that `LatticePDE.discretize` solves
+  on its own can read a pair table: `value_at(P, κ + 1, across(κ) + 1)`.
+  A bias written out for every pair of more than three cell kinds has no stability bound: give
+  `ExplicitEuler(; substeps = n)` first. An implicit solver is the second choice, because the
+  biased part of the flux limits its substeps too.
+- **Limits.** `:face` is refused on a hexagonal lattice and for a field on a `Coarse` grid.
+  A field on the boundary sites of each cell is
+  `K = D_m * rim * across(rim) * (own == across(own))`, with `rim` an input
+  declared as `rim(..)::Bool [input = true, bounds = (0, 1)]` (`ExplicitEuler()` needs the
+  bounds to choose its substeps). Bind `rim` to a comparison, such as `rim => onrim > 0` with
+  a site variable `onrim`, or
+  `rim => count(owner[n] != owner for n in VonNeumann(1)(site)) > 0`. An input bound to
+  another CPM expression, such as `any(…)`, loses its declared bounds, and `ExplicitEuler()`
+  then needs `substeps = n`. The paths of the field
+  follow the lattice axes, so the speed of diffusion along the rim depends on the
+  direction of the rim. A site that leaves the rim keeps its value.
 
 ## Cell and model ODEs are ModelingToolkit systems
 
@@ -231,6 +310,67 @@ solve(prob_z, SequentialCPM(); save_everystep = false)[:z][end]
 - A brownian has no value at a time. An update, an energy or an `@observed` quantity cannot read
   it.
 
+## Jumps: `JumpSystem`
+
+A component can be a ModelingToolkit `JumpSystem`: reactions between whole numbers of molecules, or
+a Boolean network in continuous time (as in MaBoSS). [`PottsDynamics.SSA`](@ref) simulates it
+exactly in every cell, with Gillespie's direct method:
+
+```@example equations
+using PottsDynamics.ModelingToolkitBase: JumpSystem, MassActionJump, ConstantRateJump, Pre,
+    @variables, @parameters
+@variables N(t) = 0.0 active(t) = 0.0
+@parameters k = 2.0 γ = 0.1
+@named gene = JumpSystem([
+    # a gene that switches on at the rate 0.2 and off at the rate 0.1
+    ConstantRateJump(ifelse(active > 0.5, 0.1, 0.2), [active ~ 1 - Pre(active)]),
+    MassActionJump(k * active, [0 => 1], [N => 1]; scale_rates = false),    # production
+    MassActionJump(γ, [N => 1], [N => -1]; scale_rates = false),            # decay
+], t, [N, active], [k, γ])
+
+@potts_model Expressing begin
+    @kinds medium cell
+    @components cells(cell) gene = gene
+    @lattice Lattice((30, 30))
+    @energy Volume(cell; target = 25.0, strength = 1.0)
+    @sweep Metropolis(; temperature = 5.0)
+end
+@named expressing = Expressing()
+op_n = layout(Tiling((5, 5); region = (11:20, 11:20), kinds = [:cell]), expressing)
+prob_n = PottsProblem(
+    expressing, op_n, (0, 50);
+    solvers = [expressing.gene => PottsDynamics.SSA(max_events = 500)]
+)
+solve(prob_n, SequentialCPM(); save_everystep = false)[expressing.gene.N][end]
+```
+
+- `SSA(; max_events = 1000)` is the default solver of a component with jumps, also when the model
+  has another `ode_solver`. A cell that needs more than `max_events` events in one MCS stops the run
+  with `ReturnCode.Failure`. Events are never dropped.
+- The state of a failed run holds the failure. A run that starts from its `sol.u[end]` fails too:
+  start again from the problem, or from a state that was saved before the failure.
+- The jumps are not equations, so `equations(mtkcompile(model))` can be empty. To see them, use
+  `ModelingToolkitBase.jumps(PottsDynamics.inner(model))`.
+- In a `MassActionJump`, changes of one unknown that is given twice are added. A reactant that is
+  given twice is an error: write `[N => 2]`.
+- Rates and affects are symbolic. A rate or an affect that is a Julia function is an error. In an
+  affect, `Pre(N)` is the value before the event.
+- A rate has the unit events per unit of time, and one MCS is `mcs_duration` units. In a
+  `MassActionJump` with `scale_rates = false`, the rate of `2N → …` is `k N (N - 1)`.
+- Give each jump a rate that is 0 when the event is impossible. A `MassActionJump` does this. A
+  `ConstantRateJump` that removes a molecule at a constant rate makes `N` negative.
+- What a rate reads outside its component (`volume`, a coupled parameter) is held over the MCS. A
+  rate cannot read the time `t`: couple a parameter to `time`.
+- A component has jumps or ODEs, not both. Make two components and couple them with `@equations`.
+- At a division both cells take the counts of the parent, as every cell variable does. A rule
+  `N => Halve()` can give a half: mass-action jumps then stop below one molecule, but the total is
+  not a whole number.
+- The counts are stored in the number type of the problem. `Float32` holds whole numbers up to
+  about 1.6 × 10⁷ exactly.
+- With `Float32`, rates down to about 10⁻⁹ events per MCS are simulated correctly. The choice between
+  the jumps has 23 bits: a jump that has less than about 10⁻⁷ of the sum of the rates can occur too
+  often, too rarely or never. Use `T = Float64` for such a model.
+
 ## Solvers are part of the problem
 
 The model states the equations; the problem states how to integrate them:
@@ -272,7 +412,7 @@ sol[:q][end], sol[:g][end]
 | Keyword | Takes | Default |
 |:---|:---|:---|
 | `field_solver` | one field solver for every field (below) | `ExplicitEuler()` |
-| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](#Noise:-@brownians) |
+| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `PottsDynamics.Rosenbrock23(; reltol, abstol)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](#Noise:-@brownians); `PottsDynamics.SSA()` for [jumps](#Jumps:-JumpSystem) |
 | `solvers` | `[x => solver, …]`, per variable or component | — |
 
 | Field solver | Steps |
@@ -303,6 +443,19 @@ those rules is one MCS times `mcs_duration`. These rules hold only in a Potts mo
   anonymous function there (`isoutofdomain = (u, p, t) -> …`) works, but its checkpoints
   load only in the same Julia session; use a named function or a callable struct to resume
   in a new session (see [Checkpoints](@ref)).
+- `PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)` is an
+  error-controlled solver for stiff cell and model ODEs. It runs where the model runs: on the CPU,
+  on a GPU and in an `EnsembleBatched` run, which refuses `Adaptive`. Its tolerances bound the error
+  of one step. The error of a trajectory can be larger: on a stiff system with six variables,
+  `reltol = 1e-4` gave an error of 3 × 10⁻³ and `reltol = 1e-5, abstol = 1e-7` an error of
+  5 × 10⁻⁴ after 200 MCS.
+  Keep the default `reltol` with `T = Float32`. When a stiff system with several variables needs a
+  smaller error, use `reltol = 1e-5` with `T = Float64`. Use the solver for up to about 8 coupled
+  unknowns.
+- `Float32` rounds the `time`: to 0.001 at the time 10⁴ and to 0.008 at 10⁵. A stiff rate that reads
+  `time` then sees a staircase, and `Rosenbrock23` can end the run with `ReturnCode.Failure`: a
+  variable that follows `cos(time)` at the rate 1000 did so at 10⁴ MCS. Use `T = Float64` for such a
+  model.
 - `remake(prob; ode_solver = …)` regenerates the code with the new solver and keeps the
   state, parameters and seed.
 - `field_solver = FieldGroups(u => ExplicitEuler(substeps = 4); default = ExplicitEuler())`

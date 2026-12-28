@@ -187,7 +187,9 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   substeps)` (the default, one step per MCS), `PottsDynamics.RK4(;
   substeps)` or `Adaptive(alg; reltol, …)`. Equations with noise (`@brownians`) take
   [`EulerMaruyama`](@ref)`(; substeps)` only, which is the default when the scope (cell or
-  model) has one;
+  model) has one. [`PottsDynamics.Rosenbrock23`](@ref)`(; reltol, abstol)` is for stiff ODEs
+  on a GPU and in a batch. The jumps of a component take [`PottsDynamics.SSA`](@ref)
+  whatever the `ode_solver` is;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
   `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
@@ -940,7 +942,8 @@ end
 
 # The ODE scratch slots `x__ode` a state needs for solvers `spec` (several solver groups in
 # a scope, or cell ODEs reading other cells' unknowns: `_ode_scratch`), each starting as a
-# copy of its variable; any others removed. The same state if its layout already fits.
+# copy of its variable; any others removed. The same for the status word, which a model or
+# one of its solvers may need. The same state if its layout already fits.
 function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec)
     slots = Set(
         _ode_scratch_name(info(x).name)
@@ -948,6 +951,9 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
                 (getfield(c, :cell_odes), getfield(c, :model_odes))
             )
     )
+    # the model's own status word is part of its initial state
+    own = _has_status_word(getfield(c, :sys))
+    own || push!(slots, CorePotts.MODEL_STATUS)
     scratchless(nt) = NamedTuple(k => v for (k, v) in pairs(nt) if !(k in slots))
     function add(nt, scope, odes)
         _ode_scratch(c, spec, scope) || return nt
@@ -961,6 +967,10 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
     end
     cell = add(scratchless(st.cell), :cell, getfield(c, :cell_odes))
     model = add(scratchless(st.model), :model, getfield(c, :model_odes))
+    if !own && _has_status_word(spec)
+        word = fill!(similar(st.cell.kind, UInt32, 1), 0)
+        model = merge(model, NamedTuple{(CorePotts.MODEL_STATUS,)}((word,)))
+    end
     keys(cell) == keys(st.cell) && keys(model) == keys(st.model) && return st
     return CorePotts.CPMState(st.ownership, cell, st.site, model, st.history)
 end
@@ -1767,8 +1777,9 @@ function _initial_state(
     # contact folds (D-150)
     append!(cell, _contact_count_columns(c, σ, kinds, lat, ncell))
     # the contact table of `neighbors` and `contact` (#172), filled at init
-    append!(cell, _neighbor_columns(sys, T, getfield(c, :contact_spec), lat, ncell))
+    append!(cell, _neighbor_columns(sys, T, _contact_relations(c, lat), lat, ncell))
     _has_status_word(sys) && push!(model, CorePotts.MODEL_STATUS => zeros(UInt32, 1))
+    isempty(_p(sys, :terminations)) || push!(model, CorePotts.TERMINATE => zeros(Int32, 1))
     if getfield(c, :needs_moments)
         moments = CorePotts.init_moments(σ, lat, ncell)
         append!(cell, pairs(moments))
@@ -1889,7 +1900,7 @@ function _initial_state(
         capacity
     end
     st = cap > ncell ? CorePotts.with_capacity(st, cap) : st
-    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)])
+    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)], T, lat)
     return _reduce_layout(_convert_layout(st, c), c)
 end
 
@@ -2069,19 +2080,25 @@ end
 
 # The rings of lagged cell quantities, built at full capacity (free slots hold zeros), with
 # one birth stamp and one fill stamp each: every slot's generation now
-# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`)
-function _cell_history(st::CorePotts.CPMState, depths)
+# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`). The ring of a moment descriptor also
+# has its source here, the descriptor of every slot (`_shape_ring`).
+function _cell_history(st::CorePotts.CPMState, depths, ::Type{T}, lat) where {T}
     isempty(depths) && return st
-    rings = (;
-        (
-            p for (n, d) in depths
-                for p in (
-                    n => CorePotts.history_buffer(getfield(st.cell, _history_source(n)), d),
-                    _history_births(n) => copy(st.cell.generation),
-                    _history_filled(n) => copy(st.cell.generation),
-                )
-        )...,
-    )
+    function arrays(n, d)
+        x = if _shape_ring(n)
+            f = getproperty(CorePotts, _history_source(n))
+            T[f(T, st.cell, lat, c) for c in eachindex(st.cell.volume)]
+        else
+            getfield(st.cell, _history_source(n))
+        end
+        return (
+            n => CorePotts.history_buffer(x, d),
+            _history_births(n) => copy(st.cell.generation),
+            _history_filled(n) => copy(st.cell.generation),
+            (_shape_ring(n) ? (_history_now(n) => x,) : ())...,
+        )
+    end
+    rings = (; (p for (n, d) in depths for p in arrays(n, d))...)
     return CorePotts.CPMState(
         st.ownership, st.cell, st.site, st.model, merge(st.history, rings)
     )

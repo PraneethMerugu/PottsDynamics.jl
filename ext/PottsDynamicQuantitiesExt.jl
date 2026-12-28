@@ -31,6 +31,20 @@ function MTK.get_unit(
     )
     return UNITLESS
 end                    # lattice units
+# contact measures and points are in lattice units too, as `surface` and `centroid` are
+MTK.get_unit(::typeof(PottsDynamics.cell_contact), args) = UNITLESS
+MTK.get_unit(::PottsDynamics.ContactRead, args) = UNITLESS
+MTK.get_unit(::typeof(PottsDynamics.neighbor_fold), args) = _fold_unit(args[1], args[3])
+# `mean(x …; weights = w, default = d)`: `d` has the unit of `x`, or is a literal zero
+function MTK.get_unit(::typeof(PottsDynamics.neighbor_weighted), args)
+    u = get_unit(args[1])
+    get_unit(args[2])
+    _iszeroconst(args[3]) || _same(get_unit(args[3]), u) || throw(
+        ValidationError(", the `default` of a mean has units [$(get_unit(args[3]))], \
+            expected [$u].")
+    )
+    return u
+end
 MTK.get_unit(::typeof(PottsDynamics.gather), args) = _fold_unit(args[1], args[3])
 MTK.get_unit(::typeof(PottsDynamics.population), args) = _fold_unit(args[1], args[2])
 
@@ -164,6 +178,19 @@ function PottsDynamics._check_units(sys::PottsSystem)
             return iszero(q) || q.time == p &&
                 all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
         end
+        # a jump: its rate is per unit of time (or a plain number), and it sets `x` to a
+        # value in the unit of `x`
+        jumps = PottsDynamics._jump_terms(eq.rhs)
+        for (j, rate, new) in jumps
+            q = DQ.dimension(_unit(label, rate))
+            iszero(q) || q.time == -1 &&
+                all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q))) ||
+                throw(PottsDynamics.PottsCompileError("units: in $label, the rate of `$j` \
+                    has units [$(_unit(label, rate))]; expected a number per unit of time"))
+            _literal_zero(new) ||
+                _require(label, _unit(label, new), _unit(label, x), "the value `$j` sets")
+        end
+        isempty(jumps) || continue
         f, noise = PottsDynamics._split_noise_checked(eq.rhs, label)
         _literal_zero(f) || per_time(f, -1) ||
             throw(PottsDynamics.PottsCompileError("units: in $label, the rate has units \
@@ -191,6 +218,10 @@ function PottsDynamics._check_units(sys::PottsSystem)
                 _require(label, _unit(label, r), _unit(label, x), "the rule \
                     for $(info(x).name)")
         end
+    end
+    for r in PottsDynamics._p(sys, :terminations)
+        label = PottsDynamics._describe(r)
+        _require(label, _unit(label, r.when), UNITLESS, "the condition")
     end
     for o in PottsDynamics._p(sys, :observed)
         _unit(PottsDynamics._describe(o), o.rhs)

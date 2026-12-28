@@ -2,7 +2,9 @@
 # `Exec._kernel_cart!`) without a GPU. A generated body that is not inlined takes its
 # arguments through the stack of each work item, so LatticeFieldsCUDAExt compiles these
 # kernels with `always_inline = true`. The kernels are those of a batch of Merks2008 on
-# 202², built on the host: the PDE step, the clamp of the masked sites and a site phase.
+# 202², built on the host: the PDE step, the clamp of the masked sites and a site phase. The
+# workgroup kernel (`Schedule._workgroups!`) has the same option; its bodies here are those
+# of the implicit solvers, conjugate gradients and multigrid.
 #
 # No test environment lists CUDA.jl (test/README.md), so the first item compiles the kernels
 # to the LLVM IR of their PTX with the GPUCompiler that KernelAbstractions loads. The other
@@ -25,6 +27,8 @@ const CP = CorePotts
 const KA = CP.KernelAbstractions
 const Exec = CP.Exec
 const LFP = CP.Problems
+const Schedule = CP.LatticeFields.Schedule
+const Solvers = CP.LatticeFields.Solvers
 const GPUCompiler = KA.POCL.GPUCompiler
 const CLArray = KA.POCL.CLDeviceArray
 
@@ -133,6 +137,34 @@ function kernel_types(k, args, dims)
     return k.f, KA.prepare_arguments(KA.backend(k), k.f, ctx, args)[2]
 end
 
+"""
+The workgroup launches `name => args` of `_workgroups!(args...)` in one solve of a masked
+128² field by `linsolve`, one for each body, with host arrays.
+"""
+function workgroup_launches(linsolve)
+    dims = (128, 128)
+    mask = [UInt8(sum(abs2, Tuple(c) .- 64.8) >= 51.2^2) for c in CartesianIndices(dims)]
+    op = Solvers.CellOperator(dims; shift = 0.022, mask = "in.mask", value = 1.0)
+    sv = Solvers.FieldSolver(KA.CPU(), op; T = Float32, linsolve)
+    copyto!(Solvers.field(sv, "in.mask"), vec(mask))
+    plans = (Solvers.rebuild_plan(sv), Solvers.lift_plan(sv), Solvers.solve_plan(sv, 1))
+    seen = Dict{Type, Pair{String, Any}}()
+    for sp in plans, seg in [sp.segments; sp.epilogue], l in seg
+        l.wg == 0 && continue
+        args = (
+            l.body, l.S, l.P, l.G, Int32(l.phases), eltype(l.lds), Val(max(l.ldslen, 1)),
+        )
+        get!(seen, typeof(args), string(l.key) => args)
+    end
+    return sort!(collect(values(seen)); by = first)
+end
+function workgroup_types(k, args)
+    nd, group, space, _ = KA.launch_config(k, 1024, nothing)
+    mode = KA.select_launch(k, group, space)
+    ctx = KA.mkcontext(k, nd, space, mode; subgroups = KA.kernel_subgroups(k))
+    return k.f, KA.prepare_arguments(KA.backend(k), k.f, ctx, args)[2]
+end
+
 # ---------------------------------------------------------------------------------------
 # Without CUDA.jl: PTX's LLVM IR with the device methods of PoCL (the index functions are
 # calls of undefined functions; on the host the arrays' reads only throw)
@@ -230,6 +262,7 @@ end
             inl = (; always_inline = true)
             @testset "$make" for make in (
                     Exec._kernel!, Exec._batched_kernel!, Exec._kernel_cart!,
+                    Schedule._workgroups!,
                 )
                 for (k, opts) in (
                         # a dynamic workgroup, a static one, and a static ndrange too
@@ -271,6 +304,33 @@ end
                 @test writes(ir)
                 @test slots(ir) == 0 skip = BOUNDS
                 @test !occursin("__local_depot", ptx) skip = BOUNDS
+            end
+        end
+    end
+end
+
+@testitem "LatticeFieldsCUDAExt: the stack of the solvers' workgroup kernels" setup = [
+    CudaInlineSetup,
+] tags = [:potts, :cuda_ir] begin
+    using PottsDynamics: LatticeMultigrid, LatticePCG
+    @testset "$(nameof(typeof(alg)))" for alg in (LatticePCG(), LatticeMultigrid())
+        launches = workgroup_launches(alg)
+        @test length(launches) >= 4
+        if !cuda_compiles()
+            @test_skip "CUDA.jl, or a CUDA compiler for it, is not in this environment"
+        else
+            k = Schedule._workgroups!(CUDA.CUDABackend(), 256)
+            depot = r"__local_depot\d+\[(\d+)\]"
+            stack(ptx) = sum(m -> parse(Int, m[1]), eachmatch(depot, ptx); init = 0)
+            @testset "$name" for (name, args) in launches
+                _, tt = workgroup_types(k, cuda_args(args))
+                _, ptx = cuda_ir(k, tt)
+                @test !occursin(".f64", ptx)
+                # (two bodies keep a stack of their own when they are inlined)
+                name in ("bottom", "finish.1") || @test stack(ptx) == 0 skip = BOUNDS
+                # the control: without the option its calls take arguments through the stack
+                _, called = cuda_ir(k, tt; options = (; maxthreads = 256))
+                @test stack(ptx) < stack(called) skip = BOUNDS
             end
         end
     end

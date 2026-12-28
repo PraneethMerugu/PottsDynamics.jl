@@ -228,7 +228,7 @@ const _ANGLE_ONLY = (:pivot, :angle, :curvature)
 # Whether `x` reads the moment trackers (`m1`, `m2`): a centroid or a shape descriptor
 function _reads_moments(x)
     return _has_op(x, cell_centroid) || any(n -> _uses_builtin(x, n), _SHAPE_NAMES) ||
-        _has_op(x, ref_centroid) || _has_op(x, ref_separation)
+        _has_op(x, ref_centroid) || _has_op(x, ref_separation) || _reads_points(x)
 end
 
 # `orientation` is the angle of a 2D cell's major axis: refused on a 3D lattice
@@ -688,7 +688,17 @@ function _fold_per_length(sys::PottsSystem)
     marker = _unwrap(PER_LENGTH_SURFACE)
     surface_scale = Ref{Union{Nothing, Float64}}(nothing)
     found = Ref(false)
+    # `common_surface_area(a, b; per_length = true)`: the measure over the scale of its
+    # neighborhood (#247)
+    contact_scales = Dict{Symbol, Float64}()
     function fold(x)
+        y = _fold_contact_lengths(x) do r
+            get!(contact_scales, r) do
+                scale(r, "common_surface_area(a, b; per_length = true)")
+            end
+        end
+        y === x || (found[] = true)
+        x = y
         (:per_length, :surface) in _uses(x) || return x
         found[] = true
         surface_scale[] === nothing &&
@@ -752,6 +762,7 @@ function _compile_bound(
     )
     _check_discrete_slots(sys)
     _check_brownians(sys)
+    sys = _expand_terminations(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -768,6 +779,7 @@ function _compile_bound(
             _check_energy_geometry(e.expr)
             d isa Union{
                 CellDomain, EdgeDomain, ContactDomain, AngleDomain, InterfaceDomain,
+                SiteDomain,
             } && _check_copy_reads(e.expr, d, copy_sites, copy_cells)
             _check_energy_refs(e.expr, d)
             if d isa CellDomain
@@ -837,12 +849,6 @@ function _compile_bound(
                 _check_shape_reads(e.expr, "a site term", "site", lattice_ndims)
                 _check_names(e.expr, _SITE_BUILTINS, "a site term")
                 _check_static(_strip_populations(e.expr)[1], "a site term")
-                isempty(_gathers(e.expr)) || throw(
-                    PottsCompileError(
-                        "site terms reading neighbors are not supported yet; use a \
-                            `contacts` term or snapshot in `@before_mcs`/`@after_mcs`"
-                    )
-                )
                 push!(site_terms, e.expr)
             else
                 throw(PottsCompileError("unknown energy domain `$d`; expected `cells(…)`, \
@@ -2234,12 +2240,13 @@ function _copy_read_error(s, bare, where)
     return PottsCompileError(
         "this energy reads `$s`$where, which a copy changes; ΔH evaluates the term only " *
             "where the copy acts (its two cells with their own `volume`, `surface`, …; " *
-            "their links; the pairs at the target), so the change would be missing from " *
-            "it.$hint A fold over a neighborhood, its anchor and any explicit site in a " *
-            "cell, link or contact energy may read static values only: a site variable " *
-            "no copy writes (a static field), a parameter, a constant, `id`, or the link \
-                ends `a`, `b` compared with static values. To respond to the ownership \
-                around a copy, use a `@drive` (it reads `owner`, `kind` at the copy)"
+            "their links; the pairs at the target; a site term's target), so the change " *
+            "would be missing from it.$hint A fold over a neighborhood, its anchor and " *
+            "any explicit site in a cell, link, contact or site energy may read static " *
+            "values only: a site variable no copy writes (a static field), a parameter, a \
+                constant, `id`, or the link ends `a`, `b` compared with static values. To \
+                respond to the ownership around a copy, use a `@drive` (it reads \
+                `owner`, `kind` at the copy)"
     )
 end
 
@@ -2248,13 +2255,15 @@ end
 function _check_copy_reads(E, d, sites, cells)
     # a lag reads its ring, which no copy changes (D-399); `_history_operand` checks it
     E = _strip_history(E)
-    # `kind[a]`, `kind[b]` of an `interfaces` pair read the cells' kind column, not σ
-    d isa InterfaceDomain && (E = _without_pair_kinds(E))
+    # `kind[a]` of a term's own cells reads the cell's kind column, which no copy changes,
+    # not σ (#233)
+    d isa Union{EdgeDomain, AngleDomain, InterfaceDomain} && (E = _without_own_kinds(E))
     # σ at an explicit site, anywhere in the term (cell and link terms have no site of
     # their own; a contact term's pair is the bare `owner`, `neighbor_owner`, `kind`,
-    # `neighbor_kind`), indexed copy-varying cell quantities in cell terms, and copy-written
-    # site variables at an explicit site, in every domain (a contact term's bare `x`, `x′`
-    # read the pair and stay allowed)
+    # `neighbor_kind`, and a site term's site the bare `owner`, `kind`), indexed
+    # copy-varying cell quantities in cell terms, and copy-written site variables at an
+    # explicit site, in every domain (a contact term's bare `x`, `x′` read the pair and stay
+    # allowed)
     # (an angle term evaluates `volume`, `surface` of its cells after the copy, D-398)
     r = _copy_varying_read(
         E, sites, d isa Union{CellDomain, AngleDomain, InterfaceDomain} ? cells : nothing;
@@ -2274,9 +2283,9 @@ function _check_copy_reads(E, d, sites, cells)
     return nothing
 end
 
-# `E` without its `kind[a]` and `kind[b]` (`_blank`)
-function _without_pair_kinds(E)
-    ends = (_unwrap(B.a), _unwrap(B.b))
+# `E` without its `kind[a]`, `kind[b]` and `kind[pivot]` (`_blank`)
+function _without_own_kinds(E)
+    ends = (_unwrap(B.a), _unwrap(B.b), _unwrap(B.pivot))
     kinds = Any[]
     _walk(_unwrap(E)) do y
         iscall(y) && operation(y) === value_at && length(arguments(y)) == 2 || return
@@ -2389,6 +2398,7 @@ function _check_event_rules(sys::PottsSystem)
         end
     end
     _check_create_rules(sys)
+    _check_terminations(sys)
     isempty(_p(sys, :transitions)) && return nothing
     # the columns that a transition writes: another cell's transition may write them while
     # this one runs (a division's rules and the new kinds are written in a later launch)
@@ -2496,6 +2506,68 @@ function _check_create_rules(sys::PottsSystem)
                 _is_ref_var(x) && _check_ref_value(i.name, v)
                 _check_names(v, _CELL_BUILTINS, "a creation value"; between_copies = true)
             end
+        end
+    end
+    return nothing
+end
+
+# The `@observed` names in the conditions of `@terminate`, as their definitions
+function _expand_terminations(sys::PottsSystem)
+    rules = _p(sys, :terminations)
+    (isempty(rules) || isempty(_p(sys, :observed))) && return sys
+    sources = copy(_p(sys, :sources))
+    terminations = map(rules) do r
+        new = TerminateRule(_expand_observed(sys, _unwrap(r.when)), r.check_every)
+        haskey(sources, r) && (sources[new] = sources[r])
+        new
+    end
+    return _replace(sys; terminations, sources)
+end
+
+function _reads_pre(x)
+    found = Ref(false)
+    _walk(_unwrap(x)) do y
+        iscall(y) && operation(y) isa ModelingToolkitBase.Pre && (found[] = true)
+    end
+    return found[]
+end
+
+# `@terminate`: a model-scope condition on the state at the MCS boundary. It draws nothing,
+# and it reads no ring (the boundary has pushed) and no contact table (refreshed after the
+# sweep, not after the lifecycle).
+function _check_terminations(sys::PottsSystem)
+    N = length(_p(sys, :lattice).dims)
+    for r in _p(sys, :terminations)
+        _located(sys, r) do
+            what = "a @terminate condition"
+            _check_names(r.when, (:mcs,), what; between_copies = true)
+            _check_geometry(r.when, N; hex = _is_hex(sys))
+            _check_integral_pre_outside(r.when)
+            _check_ref_sources(r.when, what)
+            (r.when isa Bool || SymbolicUtils.symtype(_unwrap(r.when)) <: Bool) || throw(
+                PottsCompileError(
+                    "@terminate: the condition `$(r.when)` is not a Boolean expression; \
+                        compare it, such as `count(true for c in cells) == 0`"
+                )
+            )
+            why = if _has_draw(r.when)
+                "draws a random number"
+            elseif _has_op(r.when, history_lag) || _has_op(r.when, history_window)
+                "reads a lag"
+            elseif _reads_pre(r.when)
+                "reads `Pre(…)`, the value before an update, and it has no update"
+            elseif _reads_neighbors(r.when)
+                "reads `neighbors(…)`, `common_surface_area(a, b)` or `contact_point(a, b)`"
+            else
+                return nothing
+            end
+            throw(
+                PottsCompileError(
+                    "@terminate: the condition $why; it is a function of the state at the \
+                        end of the MCS. Keep the value in a model variable updated \
+                        `@after_mcs` and read that"
+                )
+            )
         end
     end
     return nothing
@@ -3044,6 +3116,10 @@ function _describe_text(r::CreateRule, kinds = nothing)
     return "@create $(_kind_list((r.kind,), kinds))$(_cadence_string(r.every)) when = \
         $(r.when), at = Sphere(($(join(r.center, ", "))), $(r.radius))$fz"
 end
+function _describe_text(r::TerminateRule, kinds = nothing)
+    k = r.check_every == 1 ? "" : ", check_every = $(r.check_every)"
+    return "@terminate when = $(r.when)$k"
+end
 _cadence_string(n) = n == 1 ? "" : " Every($n)"
 _describe_text(x, ::Any) = _describe_text(x)
 function _describe_text(r::LinkRule)
@@ -3156,7 +3232,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             else
                 env = _model_env(T, rn; key = :key, extra = (:time => :tt,))
             end
-            foreach(y -> lower(y, env), _noise_parts(eq.rhs))
+            foreach(y -> lower(y, env), _rate_parts(eq.rhs))
         end
     end
     for d in _p(sys, :divisions)
@@ -3192,6 +3268,9 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             env = _cell_env(T, :d, rn; kind = :(Int32($k)), mcs = :mcs, key = :key)
             foreach(((_, v),) -> lower(v, env), r.rules)
         end
+    end
+    for r in _p(sys, :terminations)
+        _located(() -> lower(r.when, _model_env(T, rn)), sys, r)
     end
     for r in _p(sys, :link_rules)
         _located(

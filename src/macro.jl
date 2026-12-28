@@ -10,7 +10,7 @@ const SECTIONS = (
     Symbol("@variables"), Symbol("@lattice"), Symbol("@neighborhoods"), Symbol("@energy"),
     Symbol("@drive"), Symbol("@constraint"), Symbol("@on_copy"), Symbol("@after_mcs"),
     Symbol("@before_mcs"), Symbol("@equations"), Symbol("@divide"), Symbol("@transition"),
-    Symbol("@remove"), Symbol("@create"), Symbol("@sweep"),
+    Symbol("@remove"), Symbol("@create"), Symbol("@terminate"), Symbol("@sweep"),
     Symbol("@relationship"), Symbol("@link"), Symbol("@unlink"), Symbol("@observed"),
     Symbol("@extend"), Symbol("@components"), Symbol("@schedule"),
     Symbol("@initialization_equations"), Symbol("@convert_sites"), Symbol("@fields"),
@@ -208,7 +208,7 @@ end
 # one the calling module does not define meets this error at expansion (a module that
 # defines one reads its own, as Julia does)
 const _FIELD_BODY_NAMES = (
-    :laplacian, :Δ, :DivKGrad, :Advect, :Upwind1, :masked, :Differential, :Shift,
+    :laplacian, :Δ, :DivKGrad, :across, :Advect, :Upwind1, :masked, :Differential, :Shift,
 )
 function _check_field_body_names(name, body, parts)
     for s in _FIELD_BODY_NAMES
@@ -454,6 +454,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
     trans = _has_section(body, Symbol("@transition"))
     removes = _has_section(body, Symbol("@remove"))
     creates = _has_section(body, Symbol("@create"))
+    ends = _has_section(body, Symbol("@terminate"))
     # likewise `@fields` (a plain PDESystem's fields; its conditions are stored, printed and
     # classified by the field compiler)
     coupled = _has_section(body, Symbol("@fields"))
@@ -508,6 +509,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
         $(trans ? :(__transitions = $P.TransitionRule[]) : nothing)
         $(removes ? :(__removals = $P.RemoveRule[]) : nothing)
         $(creates ? :(__creates = $P.CreateRule[]) : nothing)
+        $(ends ? :(__terminations = $P.TerminateRule[]) : nothing)
         $(described ? :(__description = nothing; __metadata = Pair{Any, Any}[]) : nothing)
         $(
             coupled ? :(
@@ -552,6 +554,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
             $((trans ? (Expr(:kw, :transitions, :__transitions),) : ())...),
             $((removes ? (Expr(:kw, :removals, :__removals),) : ())...),
             $((creates ? (Expr(:kw, :creates, :__creates),) : ())...),
+            $((ends ? (Expr(:kw, :terminations, :__terminations),) : ())...),
             $((coupled ? (Expr(:kw, :bcs, :__bcs),) : ())...),
             $((noisy ? (Expr(:kw, :brownians, :__brownians),) : ())...),
             structural = $structural, metadata = $(
@@ -1699,6 +1702,15 @@ function _section!(parts, sec, args, ln = nothing)
                 ln
             )
         )
+    elseif sec === Symbol("@terminate")
+        opts, conds = _options(args)
+        kw = [Expr(:kw, k, rewrite(v)) for (k, v) in opts]
+        push!(
+            code,
+            _located_push(
+                :__terminations, :($P.terminate($(map(rewrite, conds)...); $(kw...))), ln
+            )
+        )
     elseif sec === Symbol("@schedule")
         # `@schedule fields, sweep`: the phases of one MCS in order (D-145), checked here
         names = if length(args) == 1 && args[1] isa Expr && args[1].head === :tuple
@@ -2412,10 +2424,27 @@ function _relation_call(e)
     return e isa Expr && e.head === :call && length(e.args) == 2 && !_isparams(e.args[2])
 end
 
+# A keyword of a fold. `weights = w(n)` is written in the scope of the generator's variable
+# (#248), so it becomes a function of it, called once when the model is built. (Another
+# function's own keyword `weights` is a plain value.)
+function _fold_keyword(a, gen, fold)
+    a isa Expr && a.head === :kw && a.args[1] === :weights && fold in _POPULATION_FOLDS ||
+        return rewrite(a)
+    spec = length(gen.args) == 2 ? gen.args[2] : nothing
+    spec isa Expr && spec.head === :filter && (spec = spec.args[end])
+    n = spec isa Expr && spec.head === :(=) ? spec.args[1] : nothing
+    n isa Symbol || return rewrite(a)
+    return Expr(:kw, :weights, :($n -> $(rewrite(a.args[2]))))
+end
+
 function _rewrite_gather(fold, gen, params = nothing)
     P = :(PottsDynamics)
     body = gen.args[1]
-    kws = params === nothing ? () : (Expr(:parameters, map(rewrite, params.args)...),)
+    kws = if params === nothing
+        ()
+    else
+        (Expr(:parameters, (_fold_keyword(a, gen, fold) for a in params.args)...),)
+    end
     plain = Expr(
         :call, :($P._plain_fold($fold)), kws...,
         Expr(:generator, map(rewrite, gen.args)...),
@@ -2449,10 +2478,7 @@ function _rewrite_gather(fold, gen, params = nothing)
     )
 end
 
-"""A named neighborhood declared in `@neighborhoods`."""
-struct RelationRef
-    name::Symbol
-end
+# a neighborhood by its name (`RelationRef`, vocabulary.jl) as a `contacts` domain
 ContactDomain(r::RelationRef) = ContactDomain(r.name)
 function (d::ContactDomain)(r::RelationRef; kws...)
     return ContactDomain(r.name, _per_length_kw("contacts", kws))

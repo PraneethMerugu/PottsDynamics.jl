@@ -7,7 +7,7 @@
 """
     RowOperator(key, faces, jloc, field, scaled, domain, local_only, exact, inexact,
                 iterate, switch, adv, cross, unseen, bounds, facemax, jmax, linear,
-                crossfaces, msign, sitefaces)
+                crossfaces, msign, sitefaces, skew)
 
 One row (state field `key`) of an implicit group's operator `J̃`, the part of the rate's
 Jacobian that the linear solve sees.
@@ -88,6 +88,10 @@ A front end builds it ([`operator_spec`](@ref)).
   any time (NaN when no interval bounds it, or `α/2 + β` may vanish). A negative part stays
   out of the operator per site (the row is a field row), so the operator is exact only where
   `d ≥ 0` at every site.
+- `skew::Bool`: a diffusion term of the row has a directional bias, whose matrix is not
+  symmetric: `J̃` keeps its symmetric part and `adv` bounds the rest. A steady solve of the
+  row takes the whole Jacobian (`coupled_solve`), because no time-step term makes
+  the correction contract.
 """
 struct RowOperator
     key::String
@@ -111,6 +115,7 @@ struct RowOperator
     crossfaces::Vector{Tuple{String, Vector{Vector{Coef}}}}
     msign::Vector{Tuple{Any, String, String}}
     sitefaces::Vector{Tuple{Int, Int, Any}}
+    skew::Bool
 end
 
 """

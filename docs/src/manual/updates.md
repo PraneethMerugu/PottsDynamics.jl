@@ -53,6 +53,74 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
 )
 ```
 
+## [Keep each cell's total while it moves](@id manual-conservation)
+
+A copy changes the owner of a site, so the total of a site variable or a field over a cell
+changes when the cell moves. This recipe keeps each total. It stores the total before the
+sweep, copies the value of the source site to the target, and rescales each cell after the
+sweep:
+
+```@example conservation
+using PottsDynamics
+using PottsDynamics.Layouts
+
+@potts_model Conserved begin
+    @kinds medium cell
+    @variables begin
+        c(site) = 1.0
+        ref(cell) = 0.0
+        cur(cell) = 0.0
+    end
+    @lattice Lattice((40, 40); neighborhood = Moore(1))
+    @energy begin
+        cells(cell) => (volume - 64.0)^2
+        contacts => 4.0 * (kind != neighbor_kind)
+    end
+    @before_mcs ref ~ integral(c)
+    @on_copy c[target] ~ ifelse(new != 0, c[source], 0.0)
+    @after_mcs begin
+        cur ~ integral(Pre(c))
+        c ~ ifelse((owner != 0) & (cur[owner] > 0), Pre(c) * ref[owner] / cur[owner], Pre(c))
+    end
+    @sweep Metropolis(; temperature = 10.0)
+end
+
+@named conserved = Conserved()
+op = layout(Tiling((8, 8); region = (9:32, 9:32), spacing = 0, kinds = [:cell]), conserved)
+sol = solve(PottsProblem(conserved, op, (0, 100); seed = 3), SequentialCPM(); saveat = 100)
+total(k) = [sum(sol[:c][k][sol.u[k].ownership .== a]) for a in 1:9]
+maximum(abs, total(2) ./ total(1) .- 1)
+```
+
+In this example the totals change by about `1e-15` of their value in 100 MCS (`Float64`), or about
+`1e-6` in `Float32`. Without the rescale, one cell's total changes by 9 %. The recipe is the
+same for a field of `@fields`: leave out the declaration of `c`. To stop the field from
+diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref fields-membranes)).
+
+!!! warning "Keep fields and the lifecycle out of the span from `before_mcs` to `after_mcs`"
+    Do not combine this recipe with `@schedule repeat(…)`, with `@schedule fields, sweep`, or
+    with a `@schedule` that runs `lifecycle` before `after_mcs`.
+
+    `ref` is taken once per MCS, in `before_mcs`. The rescale returns each total to `ref`, so
+    it also cancels every change made between the two: sources, decay and exchange. With
+    `@schedule fields, sweep` it cancels the whole field step. With
+    `@schedule repeat(n, sweep(…), fields)` it cancels the field steps of every pass but the
+    last.
+
+    A `@divide` rule copies `ref` to both daughters. With `@schedule sweep, lifecycle,
+    after_mcs` the rescale then gives each daughter the whole total of the parent, so a
+    division doubles the amount.
+
+    In the default order the fields and the lifecycle run after the rescale: nothing is
+    cancelled, and a division shares the total between the daughters by their sites.
+
+- The values must not be negative. A cell whose total `cur` is 0 after the sweep is not
+  rescaled: its amount is lost.
+- The recipe does not conserve the amount in the medium. A site that a cell loses to the medium
+  is set to 0.
+- The rescale is uniform over the cell. It changes concentrations by the ratio of the totals,
+  not only at the sites that moved. CompuCell3D's fluctuation compensator uses the same rule.
+
 ## Rules
 
 - **Compound assignments.** `x += e` means `x ~ Pre(x) + e`; also `-=`, `*=`, `/=`.
@@ -252,6 +320,26 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
   model with a `@remove … sites => ref` rule, division planes and `@transition` values
   refuse them as well: a cell that takes the sites and divides or changes kind in the same
   MCS does so in a second round, when its row still lists the removed cell.
+
+  **Another neighborhood.** `neighbors(r; relation = far)` and
+  `common_surface_area(a, b; relation = far)` read the neighborhood `far` of `@neighborhoods`
+  instead of the contact neighborhood. In the body of a fold over
+  `neighbors(id; relation = far)`, `common_surface_area(id, n)` reads `far` without the
+  keyword. `common_surface_area(a, b; per_length = true)` is a length (an area in 3D) in
+  lattice units, with the same constant as `surface(; per_length = true)`.
+
+  **Weighted mean.** `mean(x[n] for n in neighbors(id); weights = w, default = d)` is
+  `Σ w x / Σ w`. The weight `w` is an expression of the neighbor `n`. When the total weight is
+  0, for example without neighbors, the value is `d` (0 if `default` is absent), read in the
+  scope around the fold. `default` also applies to a `mean` without `weights`.
+
+  **Contact point.** `contact_point(a, b)` is the mean midpoint of the contact links of two
+  cells, as a vector, and `contact_point(a, b, k)` is its component `k`, in the coordinates
+  of `centroid(c, k)`. Each link counts once, also on a weighted neighborhood. On periodic
+  axes the mean is taken around cell `a` and wrapped into the lattice. `contact_point(a, 0)`
+  is the point of the interface with the medium. Cells that do not touch give 0 in every
+  component, so test `common_surface_area(a, b) > 0` first when a pair may be apart. A reference
+  of 0 is the medium: `contact_point(id, best)` with `best = 0` is the medium's point.
 
   ```@example updates
   @potts_model LateralSignal begin

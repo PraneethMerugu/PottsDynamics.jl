@@ -8,6 +8,7 @@
 #   CopyPhase(dst => src)                           publish a double-buffered result
 #   HistoryPush(:name => source)                    ring-buffer snapshot
 #   HistoryFill(:name => source; filled)            a new cell's value into its ring
+#   TerminatePhase(f; every)                        ends the run when f is true
 #
 # Bulk-synchronous semantics: a phase that reads neighbours of a quantity it also updates
 # writes to a scratch array and is followed by a `CopyPhase`; this is what generated code
@@ -169,6 +170,64 @@ function (ph::ModelPhase{F})(st, p, ctx, key, mcs, backend) where {F}
     Exec.launch!(backend, _model_phase_body!, 1, (ph.f!, st, p, ctx, key, mcs))
     return 1
 end
+
+"""
+    TERMINATE
+
+The `st.model` key of the result of a [`TerminatePhase`](@ref).
+
+The value is a one-element `Int32` vector: 1 when the condition was true at the last check,
+else 0. A state that a `TerminatePhase` runs on must have it.
+"""
+const TERMINATE = Symbol("#terminate")
+
+"""
+    TerminatePhase(f; every = 1)
+
+A phase that ends the run when `f(st, p, ctx, key, mcs)` is true.
+
+It runs at the MCS boundary, as the last entry of `end_mcs`, and evaluates `f` in one work
+item into the one-element `Int32` array `st.model.var"#terminate"`
+(`CorePotts.TERMINATE`), which the host then reads. When it is true, the run ends with that
+MCS: after the callbacks and the save of the MCS, the return code is
+`ReturnCode.Terminated`.
+
+On a device this is one host read, and one synchronization, at each check. A batch
+([`EnsembleBatched`](@ref)) reads the results of its trajectories together, and each
+trajectory ends on its own.
+
+# Arguments
+- `f`: the condition. `mcs` is the number of MCS completed before this one.
+
+# Keywords
+- `every = 1`: check only when the number of completed MCS, this one included, is a
+  multiple of `every`.
+
+See also [`ModelPhase`](@ref), [`Phases`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+struct TerminatePhase{F}
+    f::F
+    every::Int
+    function TerminatePhase(f::F; every::Integer = 1) where {F}
+        every >= 1 || throw(ArgumentError("TerminatePhase: `every` must be at least 1"))
+        return new{F}(f, every)
+    end
+end
+_checks(ph::TerminatePhase, mcs) = (mcs + 1) % ph.every == 0
+
+# bounds: the column has one entry
+@inline function _terminate_body!(_, f::F, st, p, ctx, key, mcs) where {F}
+    v = f(st, p, ctx, key, mcs) ? Int32(1) : Int32(0)
+    @inbounds getfield(st.model, TERMINATE)[1] = v
+    return nothing
+end
+(ph::TerminatePhase)(st, p, ctx, key, mcs, backend) =
+    run_phase(ph, st, p, ctx, key, mcs, backend, nothing)
 
 """
     Part((A, B))
@@ -772,6 +831,15 @@ See also [`run_phases`](@ref).
 """
 function run_phase(ph::P, st, p, ctx, key, mcs, backend, stats) where {P}
     return ph(st, p, ctx, key, mcs, backend)
+end
+# the condition's result goes to `stats.terminated`, which `_after_mcs!` takes
+function run_phase(ph::TerminatePhase, st, p, ctx, key, mcs, backend, stats)
+    _checks(ph, mcs) || return 0
+    Exec.launch!(backend, _terminate_body!, 1, (ph.f, st, p, ctx, key, mcs))
+    # `|=`: a model may have several, with their own cadences
+    stats === nothing ||
+        (stats.terminated |= _readback(stats, getfield(st.model, TERMINATE)) != 0)
+    return 1
 end
 # with the pass `part = (j, n)` of a sub-MCS `Repeat` (only a field phase reads it,
 # fields.jl)

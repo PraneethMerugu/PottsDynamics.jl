@@ -87,8 +87,8 @@ export fieldplot, fieldplot!
 # `LatticeMultigrid(; cycle = VCycle(ν₁, ν₂))` (not exported: a short name)
 public VCycle
 # the declared parameters and variables of a model (MTK's `parameters` lists the compiled
-# ones); `RK4` (OrdinaryDiffEq exports a different `RK4`)
-public declared_parameters, declared_variables, RK4
+# ones); `RK4` and `Rosenbrock23` (OrdinaryDiffEq exports others) and `SSA` (a short name)
+public declared_parameters, declared_variables, RK4, Rosenbrock23, SSA
 
 """
     PottsCompileError(msg)
@@ -136,6 +136,8 @@ include("sweep_spec.jl")
 include("contact_folds.jl")
 include("neighbor_folds.jl")
 include("solvers.jl")
+include("jumps.jl")
+include("rosenbrock.jl")
 include("fields.jl")
 include("field_components.jl")
 include("field_vocabulary.jl")       # `using PottsDynamics.Fields`
@@ -271,6 +273,8 @@ public updates, Every, count_contacts
 # the lifecycle rules of `@divide`, `@transition`, `@remove` and `@create`, for models built
 # without the macro
 public divide, transition, remove, create
+# the rule of `@terminate`, for models built without the macro
+public terminate
 
 # The session token (D-130, `_SESSION_TOKEN` in solvers.jl), made at every load: `__init__`
 # runs when PottsDynamics loads, never into the precompile image. It reads the clock and the
