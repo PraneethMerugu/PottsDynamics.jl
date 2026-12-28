@@ -119,6 +119,11 @@ least one minor release. Names marked experimental are exempt.
 - On an NVIDIA GPU, the kernels no longer pass arguments through the stack of each work item. On a
   T4, 64 trajectories in a batch ran 6 to 12 times as fast for the Merks models and 19 times for a
   model with divisions in every MCS. Not timed on another NVIDIA GPU (#386).
+- On an NVIDIA GPU, `FrameWritingCallback` pins its host buffers of 64 KiB or more. On a T4, large
+  arrays are copied 2 to 3 times as fast, and the copy of a pinned buffer does not block the run.
+  A batch copies its frames through one buffer. A single run copies each array by itself, so a
+  frame with an array under 64 KiB, such as a cell array of fewer than 16,384 cells, is still
+  expected to block. The effect on the time of a whole run is not measured (#387).
 
 ### Fixed
 

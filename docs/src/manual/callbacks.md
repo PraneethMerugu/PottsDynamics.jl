@@ -141,11 +141,13 @@ exact Julia types of any state and stays the default choice for your own runs.
 
 !!! details "How the writer works"
     At each frame time the callback starts a copy of the state into one of two reused host
-    buffers. On a GPU these buffers are pinned and the copy is asynchronous. A writer task
-    writes the other buffer to disk, so the next MCS does not wait for the disk. Start
-    Julia with 2 or more threads (`julia -t 2`), so that the writer task runs beside the
-    solve. On a 2016² lattice on ROCm, frames every 10 MCS cost about 7 % of the run time
-    over 20000 MCS (31.5 GiB written), and memory stays flat.
+    buffers. The buffers are pinned on ROCm and, for arrays of 64 KiB or more, on CUDA.
+    They are not pinned on Metal. The GPU package decides whether the solve waits for the
+    copy. A writer task writes the buffers to disk, so the solve waits for the disk only
+    when both buffers are still in use. Start Julia with 2 or more threads (`julia -t 2`),
+    so that the writer task runs beside the solve. On a 2016² lattice on ROCm, frames every
+    10 MCS cost about 7 % of the run time over 20000 MCS (31.5 GiB written), and memory
+    stays flat.
 
     A write error stops the run at the next frame or at the end of the solve, as a
     `FrameWriteError`. After a normal finish, an error or an interrupt, the last segment

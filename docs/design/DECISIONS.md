@@ -5807,6 +5807,8 @@ Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a second format, on `Z
 
 Amended by D-422 (2026-12-27 in PR #384): `FrameWritingCallback` has the keyword `region`, which writes some of the sites.
 
+Amended by D-425 (#387) (2026-12-28): the host buffers of 64 KiB or more are pinned on CUDA too. CUDA.jl releases these pins itself, so the CUDA extension has no `_unpin!`. The `copyto!` of a pinned buffer does not block the host on an NVIDIA T4. AMDGPU 2.13 still blocks.
+
 - **API** (CorePotts). `FrameWritingCallback(writer; saveat, save_everystep, save_start, save_end, save_idxs)` is an ordinary `DiscreteCallback` with `save_positions = (false, false)`; it does not change what the solution saves (R6). Writers subtype `AbstractFrameWriter` and add `open_frames!(w, u)`, `write_frame!(w, t, u)` and `close(w)`; a readable source adds `frame_times` and `read_frame`. `FrameFile(path; checkpoint = 10)` is the built-in writer: a directory of JLD2 segment files. `PottsFrames(path_or_source; prob)` reads lazily: `frames[i]`, `frames(t)`, `frames.t`, `frames.u`, iteration. MakiePotts `record_potts` and `explore_potts` read and render a `PottsFrames` one frame at a time; `renderframes` stays eager.
 - **Design.**
   - Two reused host buffers (double buffering). On ROCm they are pinned through `KernelAbstractions.pagelock!` (documented KA API) in the extension, next to the unpin (`AMDGPU.Mem.unpin`); core has `_pin!`/`_unpin!` hooks that do nothing on other backends. The copy is `copyto!(…; async = true)` on the task's stream, and a `HIPEvent` recorded after it is the token that the writer waits on. AMDGPU has no public API for events or unpin, so `HIP.HIPEvent`, `HIP.isdone` and `Mem.unpin` stay in the extension with a comment. On the CPU the leaves are copied into the buffers with `copyto!`. No device code is added.
@@ -8078,6 +8080,8 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
 
 ## D-421 `ZarrFrames`: the frames of a run in an OME-Zarr 0.5 group (2026-12-27; maintainer approval of 2026-12-27; #382; amends D-393 and D-300)
 
+Amended by D-425 (#387) (2026-12-28): `ZarrFrames` ran on an NVIDIA T4, for single runs and in a batch, and its frames equal the saves bit for bit.
+
 - **Scope (amends D-393).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
 - **API** (CorePotts, experimental, D-397). `ZarrFrames(path; chunks, compressor) <: AbstractFrameWriter` is a second built-in writer and reader beside `FrameFile`, which stays the default. `PottsFrames(path)` picks it when the directory holds a `zarr.json`. No new callback, sink or keyword of `solve`.
 - **Packaging.** The extension `CorePottsZarrExt` on `ZarrCore` (0.11.2) and `ZarrZstd` (0.11); `using Zarr` also loads it. CorePotts gains no hard dependency. D-300 rejected Zarr for its cloud stack; `ZarrCore` does not have it.
@@ -8115,6 +8119,8 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
 
 ## D-422 `region` of `FrameWritingCallback` writes some of the sites (2026-12-27; maintainer approval of 2026-12-27; #384; amends D-393 and D-300)
 
+Amended by D-425 (#387) (2026-12-28): the device test of `region` passes on an NVIDIA T4. Metal, and `ZarrFrames` with a `region` on a GPU, are still not run.
+
 - **Scope (amends D-393).** The maintainer approved this keyword as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
 - **`region`.** A tuple with one `:`, index or integer range per lattice axis. Each lattice-shaped leaf (`ownership`, site arrays, history rings of site arrays) is written as `a[region...]`, so an axis with a single index is dropped. Cell and model arrays, coarser site arrays and site arrays with an axis before the lattice's are written whole. `region = nothing` keeps the copy of D-300.
 - **Copy.** A region that is one run of a leaf's memory, such as `(:, :, k)`, is copied straight from the leaf, without a kernel or a device array. Any other region is gathered by a kernel into a device array of the region's size, and then copied. One such array per leaf serves both host buffers, because the run's task queues the gathers and copies in order. A slice of a history ring with a depth above 1 is gathered, because the ring has a depth axis after the lattice axes.
@@ -8130,6 +8136,8 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
 - **Pending.** Runs on CUDA and Metal. `ZarrFrames` with a `region` on a GPU. An A/B of the frame path. A docs build. Julia 1.12.
 
 ## D-423 `FrameWritingCallback` inside `EnsembleBatched` (2026-12-27; maintainer approval of 2026-12-27; #385; amends D-393 and D-416)
+
+Amended by D-425 (#387) (2026-12-28): frames in a batch ran on CUDA. On an NVIDIA T4 they equal those of single runs bit for bit, with `FrameFile` and with `ZarrFrames`. The slabs of 64 KiB or more are pinned there.
 
 - **Scope (amends D-393 and D-416).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`. D-416 refused every callback.
 - **Contract.** A batch accepts `FrameWritingCallback` (alone, or several in a `CallbackSet`) and refuses every other callback with an `ArgumentError`. It also refuses the keyword `region` (D-422), because a batch copies whole arrays: an explicit `EnsembleBatched()` throws an `ArgumentError` that names `EnsembleThreads()`, and the default ensemble runs `EnsembleThreads()`. User code is the same for `EnsembleSerial`, `EnsembleThreads`, `EnsembleBatched` and `devices`. The default ensemble may now batch a run whose only callback writes frames.
@@ -8169,6 +8177,8 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
 - **Pending, not tested.** CUDA; `region` in a batch (refused); Metal (its `_arena_offset` method was written without a Mac); two or more physical GPUs (one ROCm GPU ran two shards); the docs build; a full A/B (`ab.sh`); Julia 1.12; the full CPU suite (CI).
 
 ## D-424 CUDA kernels are compiled with every call inlined, and libNVVM compiles the solo phase kernel below `sm_86` (2026-12-28; maintainer approval of the combined PR; #386; amends D-416 and D-419)
+
+Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some of the pending items below. `cuda_codegen_tests.jl` with its fix passes on the GPU (8 of 8 checks). The GPU suites of LatticeFields (18 of 18 items, 219 checks) and LatticePDE (26 of 26 items, 180 checks) pass completely. Frames in a batch (D-423) ran on CUDA. Still pending: the L4 timing, and the 53 items of the root suite.
 
 - **Status.** Active. #386 combines three changes that were reviewed one by one: the per-site kernels of LatticeFields (A), the kernels of CorePotts (B) and the solo phase kernel (C). They were timed and tested together on an NVIDIA T4 (`sm_75`). **They were not run on an L4**, although B had named an L4 timing as its own condition for a merge. Measurements: `research/v05/ensemble-multiwg/CUDA_T4_RESULTS.md`.
 - **Cause.** CUDA.jl does not force inlining, and AMDGPU.jl does. A call that Julia leaves as a call passes its arguments and its result through the stack of each work item, in `_walk_regions!` up to 4,496 B in single runs and 6,504 to 14,864 B in batches. This confirms the stack hypothesis of D-419 for the field models.
@@ -8214,3 +8224,37 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
   - **An L4 timing.** Colab had none (HTTP 503 on 2026-12-27 and 2026-12-28). It must cover the 512-thread bound on `sm_89` and Zajac: on an L4, an older build with one more loop inlined cost 15 % there (D-416).
   - **The CUDA items that did not finish on this code:** 53 of the root suite, 16 of LatticeFields and 25 of LatticePDE.
 - **Pending, no date.** An A100: for `sm_80` the evidence is compile-only. CUDA in CI: no test environment has CUDA.jl, so CI skips the tests of the extension's options. The reduction kernel `Schedule._workgroups!`, which still has 48 to 160 B of stack.
+
+## D-425 CUDA pins the host buffers of `FrameWritingCallback` (2026-12-28; maintainer approval of 2026-12-28; #387; amends D-300, D-421, D-422, D-423 and D-424)
+
+- **Status.** Active. `CorePottsCUDAExt` adds `CorePotts._pin!(::CUDABackend, ::Array)` through `KernelAbstractions.pagelock!`, for the buffers of single runs and the slabs of `EnsembleBatched()`. No code in `src/` changes, and ROCm, Metal and the CPU keep their behavior.
+- **Scope (exception to D-393 and D-395).** On 2026-12-28 the maintainer approved the pins as a pull request of their own, split from #384, for v0.5.0. D-395 asks for a win in a paired A/B before a performance change lands in v0.5. That A/B was waived here in favor of the single-copy times on a T4 below, with an idle and a busy queue. The effect on the time of a whole run is not measured.
+- **Which buffers.** Those of at least 64 KiB (`PIN_MIN_BYTES`). Smaller arrays can share all of their pages with other small arrays. The device must report `DEVICE_ATTRIBUTE_HOST_REGISTER_SUPPORTED`. `_pin!` runs when a run or a batch makes its two buffers, never in a step.
+- **Failure.** When the device cannot pin, or when the query or the pin throws, the buffer stays pageable and the run continues. A warning says so, once per process for each of the two causes. An `InterruptException` is not caught. The choice and the fallback are in `ext/cuda_pin.jl` without CUDA.jl, so CI tests them.
+- **Release.** There is no `_unpin!`. `CUDACore.pin` (read in 6.5.0, 6.5.1 and 6.6.0) counts registrations, records one only after it succeeded, and keeps the array alive until it is unregistered. This replaces the reason of D-300 to pin on ROCm only.
+  - The buffers of a finished run therefore stay in host memory, locked, until CUDA.jl reclaims memory. `CUDA.reclaim()` does that. So does a device allocation that runs out of memory, because its retry goes through the same reclaim steps.
+  - A later pin also unregisters them, once more than 5 % of the system's memory waits. Only buffers that the garbage collector has already collected count toward these 5 %.
+  - A pin that itself runs out of memory is not retried. The warning therefore names `CUDA.reclaim()`.
+- **Tests on an NVIDIA T4** (`sm_75`; Julia 1.13.4, CUDA.jl 6.6.0, driver 580.82.07). The tree was #386 merged with this branch. Its code is the code of #387; only a test comment, a line break and documentation changed after it. No failure, no error, and no warning of a failed pin.
+  - The pinned buffers: 79 of 79 checks. They cover the size limit, `FrameFile` and `ZarrFrames` for single runs and in a batch against the saves bit for bit, 40 cycles of opening and closing without a leak, and a warm step of 0 bytes.
+  - Of these, 19 are copies into bytes next to a registered range with unaligned ends, on a shared page and across pages. They passed in 2 processes. A copy across the end of a range was not tested. No frame makes one.
+  - The frames of single runs, of a `region` and of a batch (#385): 218 of 218 checks in 3 items.
+- **Copy times on the T4.** Medians in µs of 30 copies, or of 10 from 64 MiB. "Return" is the time until `copyto!` returns, and "sync" the time until `synchronize` returns, from the same start. "Busy" has 20.0 ms of kernels in the queue before the copy.
+
+  | Size | Idle, pageable: return | sync | Idle, pinned: return | sync | Busy, pageable: return | sync | Busy, pinned: return | sync |
+  |---|---|---|---|---|---|---|---|---|
+  | 64 KiB | 25.7 | 28.4 | 2.4 | 13.8 | 15,496.5 | 15,519.8 | 22.1 | 15,393.5 |
+  | 256 KiB | 78.0 | 81.0 | 2.9 | 32.0 | 15,331.7 | 15,348.4 | 23.7 | 15,477.4 |
+  | 1 MiB | 288.2 | 292.0 | 4.5 | 101.4 | 15,563.1 | 15,583.0 | 22.9 | 15,448.7 |
+  | 4 MiB | 950.2 | 960.5 | 14.1 | 446.0 | 16,318.7 | 16,339.2 | 22.9 | 15,928.6 |
+  | 16 MiB | 3,472.9 | 3,500.4 | 15.1 | 1,561.3 | 18,834.6 | 18,860.4 | 25.1 | 17,119.4 |
+  | 64 MiB | 14,293.8 | 14,317.7 | 32.1 | 5,963.9 | 29,397.2 | 29,423.3 | 26.0 | 21,917.7 |
+  | 256 MiB | 55,721.0 | 55,747.3 | 37.7 | 22,282.1 | 75,182.5 | 75,208.8 | 31.8 | 41,136.4 |
+
+  - A pageable copy blocks the host until the queued kernels and the copy are done. A pinned copy returns after 2.4 to 38 µs. At 256 MiB with a busy queue this is 31.8 µs against 75,182.5 µs.
+  - The copy itself is 2.1 to 2.9 times as fast when pinned (idle queue, sync).
+- **Limits of the evidence.** One T4 only. The probe times single copies: the time saved in a whole simulation with frames was not measured. A refusal by the driver was tested only with stand-in functions on the host.
+  - In a single run, each array is copied by itself, and arrays under 64 KiB stay pageable. A frame that holds one, such as a cell array of a small model, is therefore expected to block the host still. This was not timed. A batch copies from one slab and does not have this limit when the slab is 64 KiB or more.
+  - An `Int32` or `Float32` cell array is under 64 KiB below 16,384 cells. The larger arrays of such a frame still gain the faster transfer. A single run whose saved arrays are all 64 KiB or more, such as `save_idxs = [:ownership]` on a large lattice, does not have the limit.
+- **More results of the same run, for D-424.** `cuda_codegen_tests.jl` 8 of 8 checks, LatticeFields 18 of 18 GPU items (219 checks), LatticePDE 26 of 26 GPU items (180 checks).
+- **Pending.** The L4 timing and the 53 root items of D-424, and the whole CorePotts GPU suite with pinned buffers. An A100. A device that cannot pin.

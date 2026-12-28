@@ -35,8 +35,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - On CUDA, the per-site kernels (field steps, clamps, copies, and the site phases of a batch) are
   compiled with every call inlined, so their arguments no longer go through the stack of each work
   item. On an NVIDIA T4, this change alone cut the time of a batch of the Merks models by 77 to
-  87 %. Implicit steps with PCG and with multigrid did not change. On this code, 2 of the 18 GPU
-  test items ran on the T4 (#386).
+  87 %. Implicit steps with PCG and with multigrid did not change. On this code, all 18 GPU test
+  items pass on the T4 (#386, #387).
 
 ### Fixed
 

@@ -93,6 +93,16 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   times as fast for a model with divisions in every MCS, 6 to 12 times for the Merks models, 3.7
   to 4.5 times for the OpenVT monolayer and 2.2 times for the Zajac model. Graner–Glazier 256²
   did not change. Not timed on an L4 (#386).
+- On CUDA, `FrameWritingCallback` pins its host buffers of 64 KiB or more, for single runs and in
+  `EnsembleBatched`. The copy of a pinned buffer does not block the run: on an NVIDIA T4 with
+  20 ms of queued kernels, a copy of 256 MiB returns after 32 µs instead of 75 ms. With an idle
+  queue, the copies are 2 to 3 times as fast. A batch copies its frames through one buffer. A
+  single run copies each array by itself, and one under 64 KiB, such as a cell array of fewer
+  than 16,384 cells, is not pinned. A frame with such an array is still expected to block the
+  run. To avoid it on a large lattice, save only large arrays, as with
+  `save_idxs = [:ownership]`. The effect on the time of a whole run is not measured. When a pin
+  fails, a warning says so and the copy blocks as before. The buffers of finished runs stay
+  pinned until CUDA.jl reclaims memory; `CUDA.reclaim()` releases them (#387).
 - `EnsembleThreads()` on a GPU runs at most 16 trajectories at once, and fewer on a large
   lattice. On an AMD Radeon 8060S, more at once took longer per trajectory. On an NVIDIA T4, the
   limit was the best at 128³ and 12 % slower than one trajectory at a time at 1024² (#379, #380).

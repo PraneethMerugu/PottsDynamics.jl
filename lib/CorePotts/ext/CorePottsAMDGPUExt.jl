@@ -1,7 +1,7 @@
 # ROCm: the pinning and release of the host buffers that frames use, and the site walk's
 # grid. Waits, copies and events go through KernelAbstractions on every backend (D-341).
 # KernelAbstractions has no release of a pinned buffer, and AMDGPU keeps its pins until
-# `Mem.unpin`, so frames pin only here, next to the release.
+# `Mem.unpin`, so the release is here, next to the pin. (CUDA.jl releases its pins itself.)
 module CorePottsAMDGPUExt
 
 using AMDGPU: AMDGPU, ROCBackend
