@@ -150,6 +150,32 @@ made with, and refuses a problem that differs:
 Two things are not checked: a neighborhood that nothing reads or that only `@observed` reads, and the
 `proposal` keyword of the algorithm.
 
+### [Continue an ensemble](@id manual-ensemble-checkpoints)
+
+`checkpoint(sol)` makes a checkpoint from a solution, at its last saved state. So
+`checkpoint.(ens_sol.u)` gives one per trajectory, and `prob_func` hands each trajectory its own:
+
+```@example problems
+short = remake(prob; tspan = (0, 40))
+first_part = solve(EnsembleProblem(short), SequentialCPM(); trajectories = 3,
+    save_everystep = false)
+cks = checkpoint.(first_part.u)
+
+ens = EnsembleProblem(prob;
+    prob_func = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))
+rest = solve(ens, SequentialCPM(); trajectories = 3, save_everystep = false)
+[sol.t for sol in rest.u]
+```
+
+- **Give each trajectory its own checkpoint.** A checkpoint holds the random stream of its run, so
+  several trajectories from one checkpoint would be copies, not replicates.
+  `solve(ens, alg; checkpoint = ck)` with more than one trajectory is therefore an error, and so is
+  an ensemble whose own problem holds a checkpoint.
+- **Save the end of the run.** `checkpoint(sol)` needs the whole final state, so it refuses a solution
+  made with `save_end = false` or `save_idxs`, and a run that failed.
+- **On a GPU**, `EnsembleBatched()` continues trajectories from checkpoints at the same MCS. For
+  different MCS, use `EnsembleThreads()`.
+
 !!! note "A solver with an anonymous function"
     A closure such as `Adaptive(Rodas5P(); isoutofdomain = (u, p, t) -> any(<(0), u))` has no name
     that outlives the Julia session. Its checkpoints load only in the session that made them. To

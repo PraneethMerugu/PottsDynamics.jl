@@ -87,6 +87,8 @@ ck = checkpoint(integ)
 integ2 = init(prob, alg; checkpoint = ck)   # continues from the same MCS
 ```
 
+A solution gives one too: `checkpoint(sol)`.
+
 See also [`save_checkpoint`](@ref), [`PottsCheckpoint`](@ref).
 """
 function checkpoint(integ::PottsIntegrator)
@@ -107,6 +109,85 @@ function checkpoint(integ::PottsIntegrator)
         prob.repeat, adapt_host(_stats(integ), integ.p), prob.f.fingerprint,
         deepcopy(_stats(integ)), log === nothing ? _LogRecord[] : copy(log)
     )
+end
+
+"""
+    checkpoint(sol::PottsSolution) -> PottsCheckpoint
+
+Take a checkpoint of a finished run from its solution, at its last saved state `sol.u[end]`.
+
+It continues the run as a checkpoint of the integrator at its end does. Use it where there
+is no integrator, as in an ensemble: `checkpoint.(ens_sol.u)` gives one checkpoint per
+trajectory. To run past the end of the first run, give the problem a longer `tspan`.
+
+An `ArgumentError` says why a solution has no checkpoint:
+- it does not hold the whole state at the end of the run (`save_end = false`,
+  `save_idxs`);
+- the run failed (its `retcode` is not a success, `Terminated` or `MaxIters`);
+- the run has derivative parts (Dual parameters);
+- the run started from the keyword `checkpoint` of `solve` and ended before the end of its
+  `tspan`: its solution does not tell whether the last save is the end. Give the
+  checkpoint to the problem (`remake(prob; checkpoint)`), or use the integrator.
+
+# Arguments
+- `sol::PottsSolution`: the solution.
+
+# Returns
+- `PottsCheckpoint`: a copy of the last state, with the key tuple, the parameters of
+  `sol.prob`, the statistics, the division records and the model fingerprint.
+
+# Examples
+Each trajectory of an ensemble continues from its own checkpoint, given by `prob_func`:
+```julia
+first_part = solve(EnsembleProblem(prob), alg; trajectories = 8, save_everystep = false)
+cks = checkpoint.(first_part.u)
+longer = remake(prob; tspan = (0, 2000))
+ens = EnsembleProblem(longer;
+    prob_func = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))
+rest = solve(ens, alg; trajectories = 8, save_everystep = false)
+```
+One checkpoint for several trajectories, `solve(ens, alg; checkpoint = ck, trajectories =
+8)`, is an `ArgumentError`: they would all be copies of one run.
+"""
+function checkpoint(sol::PottsSolution)
+    prob = sol.prob
+    refuse(why) = throw(ArgumentError("this solution has no checkpoint: $why"))
+    integrator = ", or take the checkpoint from an integrator (`integ = init(prob, alg)`, \
+        `solve!(integ)`, `checkpoint(integ)`)"
+    prob.tangent === nothing ||
+        refuse("its run has derivative parts (Dual parameters), which are not saved")
+    code = sol.retcode
+    (
+        SciMLBase.successful_retcode(code) || code == SciMLBase.ReturnCode.MaxIters ||
+            code == SciMLBase.ReturnCode.Default
+    ) || refuse("its run failed ($code), so its last state is not one to continue from")
+    isempty(sol.u) && refuse("it holds no state; solve with `save_end = true`$integrator")
+    u, t = last(sol.u), last(sol.t)
+    _whole_state(u, prob.u0) ||
+        refuse("it holds a part of the state; solve without `save_idxs`$integrator")
+    # The run's last MCS is not in the solution. A run to the end of `tspan` ended there.
+    # For any other, the count of its MCS tells, less those before its checkpoint.
+    from = get(prob.kwargs, :checkpoint, nothing)
+    before = from isa PottsCheckpoint ? from.stats.mcs : 0
+    t0, t1 = prob.tspan
+    t == t1 || sol.stats.mcs - before == t - t0 ||
+        refuse("its last save, at MCS $t, may not be the end of the run; solve with \
+            `save_end = true`$integrator")
+    log = _LogRecord[
+        (; kind = _LOG_DIVISION, r.mcs, r.parent, r.daughter)
+            for r in something(sol.divisions, ())
+    ]
+    return PottsCheckpoint(
+        deepcopy(u), t, prob.seed, prob.replica, prob.repeat, prob.p, prob.f.fingerprint,
+        deepcopy(sol.stats), log
+    )
+end
+# whether the saved state `u` holds every array of a state like `u0` (not with `save_idxs`)
+_whole_state(u, u0) = false
+function _whole_state(u::CPMState, u0::CPMState)
+    return u.ownership !== nothing && all((:cell, :site, :model, :history)) do f
+        keys(getfield(u0, f)) ⊆ keys(getfield(u, f))
+    end
 end
 
 """

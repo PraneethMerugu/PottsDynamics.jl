@@ -322,14 +322,17 @@ A batch needs:
 - no `callback` other than a [`FrameWritingCallback`](@ref), and no phase that runs on the
   host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
-  parameter values, not the capacity or the parameter types.
+  parameter values, not the capacity or the parameter types. It may also give each
+  trajectory its own [`checkpoint`](@ref), when all of them are at the same MCS.
 
 Each trajectory is the run that `EnsembleThreads()` makes, with its own random stream. A
 model whose copies read cells that other work items write is not repeatable on a device,
 so such a trajectory can differ from a solo run of it in individual copies.
 
 A phase without a batched form runs once per trajectory, one after another. Such a model can
-run slower in a batch than with `EnsembleThreads()`.
+run slower in a batch than with `EnsembleThreads()`. The implicit and steady field solvers
+(`BackwardEuler`, `CrankNicolson`, `BDF2`, `QuasiSteady`) have no batched form, and a batch
+with one of them says so once per Julia session.
 
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
 the whole MCS order batches, on ROCm (Metal is untested, and on an NVIDIA T4 the limits
@@ -481,8 +484,6 @@ end
 
 # the reason the solve keywords `kw` (a NamedTuple) prevent a batch, or `nothing`
 function _batch_kwargs_refusal(kw::NamedTuple)
-    get(kw, :checkpoint, nothing) === nothing ||
-        return "a run from a `checkpoint` does not batch"
     return _batch_callback_refusal(get(kw, :callback, nothing))
 end
 
@@ -716,6 +717,7 @@ function _batch_builds(
         _BatchIneligible("the phases run once per trajectory (their context holds arrays \
             outside the arena)")
     )
+    first(first(Bs).integs).opts.verbose && _unbatched_field_notice(prob1.f.phases)
     return Bs
 end
 
@@ -1628,6 +1630,34 @@ function _trajectory_kwargs(mode, rng, seed, ctx, kw)
     name = get(kw, :progress_name, "Ensemble")
     i = ctx.sim_id
     return merge(r, (; progress_name = "$name #$i", progress_id = Symbol("SciMLBase_$i")))
+end
+
+# A checkpoint holds its run's random stream (seed, replica, repeat), so trajectories that
+# share one are copies of one run, not replicates: `solve` refuses it before any of them
+# runs. It comes as a keyword of `solve` or with the ensemble's own problem (`remake(prob;
+# checkpoint)`). A `prob_func` that gives a checkpoint chooses it for its trajectory.
+function SciMLBase.solve(
+        ens::SciMLBase.EnsembleProblem{<:PottsProblem}, args...; kwargs...
+    )
+    _refuse_shared_checkpoint(ens.prob, NamedTuple(kwargs))
+    return invoke(
+        SciMLBase.solve, Tuple{SciMLBase.EnsembleProblem, Vararg{Any}}, ens, args...;
+        kwargs...
+    )
+end
+function _refuse_shared_checkpoint(prob::PottsProblem, kw::NamedTuple)
+    n = get(kw, :trajectories, 1)
+    n > 1 || return nothing
+    get(_merge_kwargs(prob.kwargs, kw), :checkpoint, nothing) === nothing && return nothing
+    throw(
+        ArgumentError(
+            "one `checkpoint` for $n trajectories: a checkpoint continues its own random \
+                stream, so the trajectories would be copies of one run, not replicates. \
+                Give each trajectory its own checkpoint: `EnsembleProblem(prob; prob_func \
+                = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))`, with `prob` \
+                without a checkpoint"
+        )
+    )
 end
 
 _rng_snapshot(rng) = applicable(copy, rng) ? copy(rng) : rng

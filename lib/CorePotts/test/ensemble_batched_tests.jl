@@ -103,11 +103,11 @@ function host_batch(probs, alg; run = (;), kw...)
     return CorePotts._batch_check(integs, arena, S, cpu; callbacks, kw...)
 end
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
-function stub_field_phase()
+function stub_field_phase(alg = nothing)
     return CorePotts.FieldPhase{
-        :stub, Nothing, Nothing, Tuple{}, Nothing, Nothing, Nothing,
+        :stub, Nothing, typeof(alg), Tuple{}, Nothing, Nothing, Nothing,
     }(
-        nothing, nothing, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
+        nothing, alg, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
         nothing, 1.0, 1.0, false, false, false, Pair{String, Symbol}[], nothing, Float32
     )
 end
@@ -251,7 +251,8 @@ end
             why = CP._batch_kwargs_refusal((; callback = bad))
             @test occursin("FrameWritingCallback", why)
         end
-        @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
+        # a checkpoint batches (`solve` refuses one for several trajectories)
+        @test CP._batch_kwargs_refusal((; checkpoint = 1)) === nothing
         # also with a `region`
         rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
         for ok in (rcb, CallbackSet(fcb, rcb))

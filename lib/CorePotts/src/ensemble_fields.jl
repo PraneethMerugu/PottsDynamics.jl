@@ -24,6 +24,25 @@ function _batch_phase(ph::FieldPhase, ros)
     end
 end
 
+# A batch runs an implicit or steady field solve once per trajectory, one after another: a
+# notice, once per session. Returns whether the model has such a phase.
+function _unbatched_field_notice(phases::Phases)
+    _has_implicit_field_phase(phases) || return false
+    names = unique!(
+        [
+            string(nameof(typeof(ph.alg))) for ph in _field_phases(phases)
+                if ph.alg isa Problems.AbstractImplicitFieldAlgorithm
+        ]
+    )
+    @info string(
+        "EnsembleBatched: the field solver ", join(("`$n`" for n in names), ", "),
+        " has no batched form, so it runs once per trajectory, one after another. \
+            `EnsembleThreads()` runs whole trajectories at once and can be faster for \
+            this model: `solve(ens, alg, EnsembleThreads(); …)`"
+    ) maxlog = 1
+    return true
+end
+
 function _brun_phase!(B::_EnsembleBatch, c::BatchedFieldCache, part)
     # a trajectory that ended leaves the batch: `running` only shrinks
     b = c.batch
