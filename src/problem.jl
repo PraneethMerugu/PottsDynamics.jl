@@ -1767,6 +1767,7 @@ function _initial_state(
     # the contact table of `neighbors` and `contact` (#172), filled at init
     append!(cell, _neighbor_columns(sys, T, getfield(c, :contact_spec), lat, ncell))
     _has_status_word(sys) && push!(model, CorePotts.MODEL_STATUS => zeros(UInt32, 1))
+    isempty(_p(sys, :terminations)) || push!(model, CorePotts.TERMINATE => zeros(Int32, 1))
     if getfield(c, :needs_moments)
         moments = CorePotts.init_moments(σ, lat, ncell)
         append!(cell, pairs(moments))

@@ -10,7 +10,7 @@ const SECTIONS = (
     Symbol("@variables"), Symbol("@lattice"), Symbol("@neighborhoods"), Symbol("@energy"),
     Symbol("@drive"), Symbol("@constraint"), Symbol("@on_copy"), Symbol("@after_mcs"),
     Symbol("@before_mcs"), Symbol("@equations"), Symbol("@divide"), Symbol("@transition"),
-    Symbol("@remove"), Symbol("@create"), Symbol("@sweep"),
+    Symbol("@remove"), Symbol("@create"), Symbol("@terminate"), Symbol("@sweep"),
     Symbol("@relationship"), Symbol("@link"), Symbol("@unlink"), Symbol("@observed"),
     Symbol("@extend"), Symbol("@components"), Symbol("@schedule"),
     Symbol("@initialization_equations"), Symbol("@convert_sites"), Symbol("@fields"),
@@ -454,6 +454,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
     trans = _has_section(body, Symbol("@transition"))
     removes = _has_section(body, Symbol("@remove"))
     creates = _has_section(body, Symbol("@create"))
+    ends = _has_section(body, Symbol("@terminate"))
     # likewise `@fields` (a plain PDESystem's fields; its conditions are stored, printed and
     # classified by the field compiler)
     coupled = _has_section(body, Symbol("@fields"))
@@ -507,6 +508,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
         $(trans ? :(__transitions = $P.TransitionRule[]) : nothing)
         $(removes ? :(__removals = $P.RemoveRule[]) : nothing)
         $(creates ? :(__creates = $P.CreateRule[]) : nothing)
+        $(ends ? :(__terminations = $P.TerminateRule[]) : nothing)
         $(described ? :(__description = nothing; __metadata = Pair{Any, Any}[]) : nothing)
         $(
             coupled ? :(
@@ -550,6 +552,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
             $((trans ? (Expr(:kw, :transitions, :__transitions),) : ())...),
             $((removes ? (Expr(:kw, :removals, :__removals),) : ())...),
             $((creates ? (Expr(:kw, :creates, :__creates),) : ())...),
+            $((ends ? (Expr(:kw, :terminations, :__terminations),) : ())...),
             $((coupled ? (Expr(:kw, :bcs, :__bcs),) : ())...),
             structural = $structural, metadata = $(
                 coupled ?
@@ -1682,6 +1685,15 @@ function _section!(parts, sec, args, ln = nothing)
             _located_push(
                 :__creates, :($P.create($(args[1]), $(map(rewrite, rules)...); $(kw...))),
                 ln
+            )
+        )
+    elseif sec === Symbol("@terminate")
+        opts, conds = _options(args)
+        kw = [Expr(:kw, k, rewrite(v)) for (k, v) in opts]
+        push!(
+            code,
+            _located_push(
+                :__terminations, :($P.terminate($(map(rewrite, conds)...); $(kw...))), ln
             )
         )
     elseif sec === Symbol("@schedule")

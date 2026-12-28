@@ -368,7 +368,38 @@ function lower(x, env::LowerEnv)
     if (op === (+) || op === (*)) && length(args) > 2
         return foldl((a, b) -> Expr(:call, op, a, b), map(a -> lower(a, env), args))
     end
+    # a count is an `Int32`, which Base compares with a `Float32` in Float64
+    if any(f -> op === f, (==, !=, <, <=, >, >=)) && any(_has_count, args) &&
+            !any(_is_integer_literal, args)
+        a, b = lower(args[1], env), lower(args[2], env)
+        return :(PottsDynamics._compare($op, $(env.T), $a, $b))
+    end
     return Expr(:call, op, map(a -> lower(a, env), args)...)
+end
+function _has_count(x)
+    found = Ref(false)
+    _walk(_unwrap(x)) do y
+        iscall(y) && operation(y) in (gather, population, neighbor_fold) || return
+        get(info(arguments(y)[1]).options, :op, nothing) === :count && (found[] = true)
+    end
+    return found[]
+end
+function _is_integer_literal(x)
+    y = _unwrap(x)
+    y isa SymbolicUtils.BasicSymbolic && SymbolicUtils.isconst(y) &&
+        (y = SymbolicUtils.unwrap_const(y))
+    return y isa Integer
+end
+"""
+`op(a, b)` of a comparison, with an integer beside a float converted to `T`, the model's
+float type, so that no comparison runs in Float64 on a device.
+"""
+@inline _compare(op::F, ::Type{T}, a, b) where {F, T} = op(a, b)
+@inline function _compare(op::F, ::Type{T}, a::Integer, b::AbstractFloat) where {F, T}
+    return op(T(a), b)
+end
+@inline function _compare(op::F, ::Type{T}, a::AbstractFloat, b::Integer) where {F, T}
+    return op(a, T(b))
 end
 
 function _literal(v, env)

@@ -3328,6 +3328,67 @@ function create(
     )
 end
 
+"""
+    @terminate when = cond, check_every = 1
+    @terminate cond
+
+End the run when the model-scope condition `cond` is true. The condition is checked at the
+MCS boundary, after the lifecycle, and reads the state that a save of that MCS holds: `mcs`
+is the number of completed MCS, `sol.t[end]` of a run that ends there. The run ends with
+that MCS and the return code `ReturnCode.Terminated`. A model with several `@terminate`
+rules ends when one of them holds, and `@extend` keeps the rules of the base.
+"""
+struct TerminateRule
+    when::Any
+    check_every::Int
+end
+
+"""
+    PottsDynamics.terminate(cond; check_every = 1)
+    PottsDynamics.terminate(; when, check_every = 1)
+
+The rule of `@terminate`, for models built without the macro.
+
+# Arguments
+- `cond` or `when`: the condition, a model-scope expression: parameters, model variables,
+  `@observed` quantities, `mcs` (the number of completed MCS) and folds over `cells` and
+  `sites`.
+
+# Keywords
+- `check_every = 1`: check only when the number of completed MCS is a multiple of
+  `check_every`. On a device each check is one host read. The run then ends at the first
+  checked MCS at which the condition holds, with that MCS's state.
+
+# Returns
+- A `TerminateRule`, for the `terminations` of a [`PottsSystem`](@ref).
+
+See also [`PottsDynamics.remove`](@ref), [`PottsDynamics.create`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function terminate(conds...; when = nothing, check_every = 1)
+    length(conds) + (when !== nothing) == 1 || throw(
+        ArgumentError(
+            "@terminate takes one condition, such as \
+                `@terminate when = count(true for c in cells(tumor)) == 0`"
+        )
+    )
+    cond = when === nothing ? only(conds) : when
+    cond isa Union{Bool, Num, SymbolicUtils.BasicSymbolic} || throw(
+        ArgumentError("@terminate: the condition is a Boolean expression; got `$cond`")
+    )
+    (check_every isa Integer && !(check_every isa Bool) && check_every >= 1) || throw(
+        ArgumentError(
+            "@terminate: `check_every` is a number of MCS, an integer of at least 1; got \
+                `$check_every`"
+        )
+    )
+    return TerminateRule(cond, Int(check_every))
+end
+
 # the expressions of a creation rule: its condition, its ball and its values
 _create_exprs(r::CreateRule) = Any[r.when; r.center; r.radius; [v for (_, v) in r.rules]]
 

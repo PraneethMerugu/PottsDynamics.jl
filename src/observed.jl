@@ -9,12 +9,10 @@
 const SII = SymbolicIndexingInterface
 
 """Definitions of `@observed` names, substituted (recursively) into observed expressions."""
-function _expand_observed(csys::CompiledPottsSystem, x)
-    isempty(_p(getfield(csys, :sys), :observed)) && return x
-    sub = Dict{Any, Any}(
-        _unwrap(o.lhs) => _unwrap(o.rhs)
-            for o in _p(getfield(csys, :sys), :observed)
-    )
+_expand_observed(csys::CompiledPottsSystem, x) = _expand_observed(getfield(csys, :sys), x)
+function _expand_observed(sys::PottsSystem, x)
+    isempty(_p(sys, :observed)) && return x
+    sub = Dict{Any, Any}(_unwrap(o.lhs) => _unwrap(o.rhs) for o in _p(sys, :observed))
     for _ in 1:(length(sub) + 1)
         y = Symbolics.substitute(x, sub; fold = Val(false))
         isequal(y, x) && return y

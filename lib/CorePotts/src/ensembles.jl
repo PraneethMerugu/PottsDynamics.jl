@@ -1220,6 +1220,45 @@ function _brun_phase!(B::_EnsembleBatch, ph::HistoryFill, part)
     _count_launches!(B, _history_fill!(ph, _batch_st(B), B))
     return nothing
 end
+# The terminate condition of every running replica in one launch, and one host read of the
+# results `flags` (one `Int32` per replica); `_after_mcs!` ends the replicas that it names
+struct BatchedTerminate{F, A, K, L}
+    phase::TerminatePhase{F}
+    flags::A
+    kflags::K               # `flags` in kernel form
+    launch!::L
+end
+_batch_trait(ph::Union{TerminatePhase, BatchedTerminate}) = _BatchTrait(ph, :batched)
+function _batch_phase(ph::TerminatePhase, ros)
+    flags = KernelAbstractions.zeros(ros.backend, Int32, length(ros.integs))
+    return BatchedTerminate(
+        ph, flags, _argconvert(ros.kernel, flags), batch_terminate_kernel!(ros.backend)
+    )
+end
+@kernel function batch_terminate_kernel!(f, a, flags)
+    r = _run_slot(a.slots, @index(Global, Linear))
+    if r != 0
+        st = _rs(a.st, r, a.m)
+        _terminate_body!(
+            1, f, st, _rp(a.ps, a.p, r), _rs_ctx(a.ctx, r, a.m), _rk(a.keys, r), a.mcs
+        )
+        # bounds: r ≤ R = length(flags); the column has one entry
+        @inbounds flags[r] = getfield(st.model, TERMINATE)[1]
+    end
+end
+function _brun_phase!(B::_EnsembleBatch, ph::BatchedTerminate, part)
+    mcs = _batch_mcs(B)
+    _checks(ph.phase, mcs) || return nothing
+    ig = first(B.integs)
+    a = _with_round(ig.cache.args, (; ig.p, mcs, B.m, B.kargs...))
+    ph.launch!(ph.phase.f, a, ph.kflags; ndrange = _nrunning(B))
+    _count_launches!(B, 1)
+    flags = Array(ph.flags)
+    for r in B.running
+        _stats(B.integs[r]).terminated |= flags[r] != 0
+    end
+    return nothing
+end
 function _brun_phase!(B::_EnsembleBatch, ph::CopyPhase, part)
     st = _batch_st(B)
     _device_copy!(B, ph.dst(st), ph.src(st))

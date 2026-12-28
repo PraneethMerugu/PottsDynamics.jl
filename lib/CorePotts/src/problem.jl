@@ -573,6 +573,8 @@ Base.@kwdef mutable struct PottsStats
     # `skip_interior`, and without a window); under `CheckerboardCPM` brought up to date at
     # the host read points
     connectivity_deferred::Union{Nothing, Int} = nothing
+    # a `TerminatePhase` found its condition true in this MCS; `_after_mcs!` takes it
+    terminated::Bool = false
 end
 
 """
@@ -1674,6 +1676,12 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int)
     _drop_reached!(integ.opts.tstops, integ.t)
     isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
+    # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
+    if _stats(integ).terminated
+        _stats(integ).terminated = false
+        integ.retcode == SciMLBase.ReturnCode.Default &&
+            (integ.retcode = SciMLBase.ReturnCode.Terminated)
+    end
     _past_maxiters(integ) && _maxiters!(integ)
     integ.opts.progress && integ.iter % integ.opts.progress_steps == 0 && _progress!(integ)
     return integ

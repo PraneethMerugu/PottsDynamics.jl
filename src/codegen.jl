@@ -1898,7 +1898,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
                 (d.when for d in _p(s, :divisions))...,
                 (r for d in _p(s, :divisions) for (_, r) in d.rules if !(r isa Halve))...,
                 (x for d in _p(s, :divisions) for x in _along_exprs(d))...,
-                _event_rule_exprs(s)...,
+                _event_rule_exprs(s; terminations = false)...,
             ]
         )
     )
@@ -2111,6 +2111,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     # the clock that energies read their lags at, after the pushes (D-399)
     clock = _energy_lags(getfield(c, :sys)) ? Any[_clock_phase(1)] : Any[]
     append!(finish, clock)
+    append!(finish, _terminate_phases(c, T))
     # each phase that makes cells fills the new cells' rings (D-399)
     fills = _history_fills(getfield(c, :sys), T)
     lifefills = isempty(_p(s, :divisions)) && isempty(_p(s, :creates)) ? Any[] : fills
@@ -2214,6 +2215,19 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
         at_init = (clamps..., boundary..., snapshots..., start...), mcs = Tuple(mcs)
     )
     return phases, cand
+end
+
+# The `@terminate` conditions, one phase per cadence, at the end of the MCS: `mcs` is the
+# number of completed MCS there, as in an `@observed` quantity of the saved state
+function _terminate_phases(c::CompiledPottsSystem, T)
+    rules = _p(getfield(c, :sys), :terminations)
+    env = _model_env(T, getfield(c, :gather_names); mcs = :ˍn)
+    return map(sort!(unique(r.check_every for r in rules))) do every
+        codes = [lower(r.when, env) for r in rules if r.check_every == every]
+        cond = foldl((a, b) -> :($a || $b), codes)
+        body = :(ˍn = mcs + 1; $cond)
+        CorePotts.TerminatePhase(_rgf(:((st, p, ctx, key, mcs) -> $body)); every)
+    end
 end
 
 # The MCS clock of energy lags (D-399): `st.history.#clock` set to `mcs + shift`. At the

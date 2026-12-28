@@ -771,6 +771,7 @@ function _compile_bound(
         initialization
     )
     _check_discrete_slots(sys)
+    sys = _expand_terminations(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -2406,6 +2407,7 @@ function _check_event_rules(sys::PottsSystem)
         end
     end
     _check_create_rules(sys)
+    _check_terminations(sys)
     isempty(_p(sys, :transitions)) && return nothing
     # the columns that a transition writes: another cell's transition may write them while
     # this one runs (a division's rules and the new kinds are written in a later launch)
@@ -2513,6 +2515,58 @@ function _check_create_rules(sys::PottsSystem)
                 _is_ref_var(x) && _check_ref_value(i.name, v)
                 _check_names(v, _CELL_BUILTINS, "a creation value"; between_copies = true)
             end
+        end
+    end
+    return nothing
+end
+
+# The `@observed` names in the conditions of `@terminate`, as their definitions
+function _expand_terminations(sys::PottsSystem)
+    rules = _p(sys, :terminations)
+    (isempty(rules) || isempty(_p(sys, :observed))) && return sys
+    sources = copy(_p(sys, :sources))
+    terminations = map(rules) do r
+        new = TerminateRule(_expand_observed(sys, _unwrap(r.when)), r.check_every)
+        haskey(sources, r) && (sources[new] = sources[r])
+        new
+    end
+    return _replace(sys; terminations, sources)
+end
+
+# `@terminate`: a model-scope condition on the state at the MCS boundary. It draws nothing,
+# and it reads no ring (the boundary has pushed) and no contact table (refreshed after the
+# sweep, not after the lifecycle).
+function _check_terminations(sys::PottsSystem)
+    N = length(_p(sys, :lattice).dims)
+    for r in _p(sys, :terminations)
+        _located(sys, r) do
+            what = "a @terminate condition"
+            _check_names(r.when, (:mcs,), what; between_copies = true)
+            _check_geometry(r.when, N; hex = _is_hex(sys))
+            _check_integral_pre_outside(r.when)
+            _check_ref_sources(r.when, what)
+            (r.when isa Bool || SymbolicUtils.symtype(_unwrap(r.when)) <: Bool) || throw(
+                PottsCompileError(
+                    "@terminate: the condition `$(r.when)` is not a Boolean expression; \
+                        compare it, such as `count(true for c in cells) == 0`"
+                )
+            )
+            why = if _has_draw(r.when)
+                "draws a random number"
+            elseif _has_op(r.when, history_lag) || _has_op(r.when, history_window)
+                "reads a lag"
+            elseif _reads_neighbors(r.when)
+                "reads `neighbors(…)` or `common_surface_area(a, b)`"
+            else
+                return nothing
+            end
+            throw(
+                PottsCompileError(
+                    "@terminate: the condition $why; it is a function of the state at the \
+                        end of the MCS. Keep the value in a model variable updated \
+                        `@after_mcs` and read that"
+                )
+            )
         end
     end
     return nothing
@@ -3054,6 +3108,10 @@ function _describe_text(r::CreateRule, kinds = nothing)
     return "@create $(_kind_list((r.kind,), kinds))$(_cadence_string(r.every)) when = \
         $(r.when), at = Sphere(($(join(r.center, ", "))), $(r.radius))$fz"
 end
+function _describe_text(r::TerminateRule, kinds = nothing)
+    k = r.check_every == 1 ? "" : ", check_every = $(r.check_every)"
+    return "@terminate when = $(r.when)$k"
+end
 _cadence_string(n) = n == 1 ? "" : " Every($n)"
 _describe_text(x, ::Any) = _describe_text(x)
 function _describe_text(r::LinkRule)
@@ -3203,6 +3261,9 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             env = _cell_env(T, :d, rn; kind = :(Int32($k)), mcs = :mcs, key = :key)
             foreach(((_, v),) -> lower(v, env), r.rules)
         end
+    end
+    for r in _p(sys, :terminations)
+        _located(() -> lower(r.when, _model_env(T, rn)), sys, r)
     end
     for r in _p(sys, :link_rules)
         _located(

@@ -70,6 +70,7 @@ inner System). Everything the macro does is also available as the plain construc
 | `@initialization_equations` | conditions on initial cell and model values (`Vt ~ 2volume`, `D(x) ~ 0`), solved per cell before the first MCS (D-170) | `initialization_eqs` |
 | `@before_mcs`, `@after_mcs`, `@on_copy` | discrete updates as equations with `Pre` | discrete events |
 | `@divide`, `@remove`, `@create`, `@transition` | lifecycle rules | — |
+| `@terminate` | the end of the run: `@terminate when = cond, check_every = k` | — |
 | `@convert_sites` | a site conversion pass: single sites move from one cell to another, each with a probability (D-233) | — |
 | `@relationship`, `@link`, `@unlink` | cell–cell links | — |
 | `@components` | MTK subsystems (ODE, or discrete-time clocked `Shift` systems such as Boolean networks) coupled to the model | same |

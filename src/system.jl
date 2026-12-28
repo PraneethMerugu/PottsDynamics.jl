@@ -68,8 +68,9 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
   `parameters`, `variables`, `relations`, `energies`, `drives`, `constraints`, `updates`,
   `equations`, `initialization_eqs`, `divisions`, `transitions`, `removals`,
-  `creates`, `converts`, `relationships`, `link_rules`, `observed`, `components`,
-  `discrete`, `bcs`, `schedule`, `structural`, `sources`, `metadata` and `bindings`.
+  `creates`, `terminations`, `converts`, `relationships`, `link_rules`, `observed`,
+  `components`, `discrete`, `bcs`, `schedule`, `structural`, `sources`, `metadata` and
+  `bindings`.
 
 See also [`PottsSystem`](@ref), [`PottsDynamics.part`](@ref).
 """
@@ -97,6 +98,8 @@ Base.@kwdef struct PottsPart
     removals::Vector{RemoveRule} = RemoveRule[]
     # `@create` rules (D-345), in declaration order
     creates::Vector{CreateRule} = CreateRule[]
+    # `@terminate` rules, in declaration order: the run ends when one of them holds
+    terminations::Vector{TerminateRule} = TerminateRule[]
     # `@convert_sites` passes (R8, D-233), in declaration order
     converts::Vector{ConvertSpec} = ConvertSpec[]
     relationships::Vector{RelationshipSpec} = RelationshipSpec[]
@@ -221,13 +224,15 @@ _p(sys::PottsSystem, f::Symbol) = getfield(getfield(sys, :part), f)
 
 # The expressions of the `@transition`, `@remove` and `@create` rules: their conditions,
 # the values of their state rules, and a creation's ball (read wherever the division
-# expressions are read)
-function _event_rule_exprs(sys)
+# expressions are read); and the conditions of `@terminate`, which are no lifecycle rules
+function _event_rule_exprs(sys; terminations::Bool = true)
+    ends = terminations ? _p(sys, :terminations) : TerminateRule[]
     return Any[
         (r.when for r in _p(sys, :transitions))...,
         (v for r in _p(sys, :transitions) for (_, v) in r.rules)...,
         (x for r in _p(sys, :removals) for x in _retire_exprs(r))...,
         (x for r in _p(sys, :creates) for x in _create_exprs(r))...,
+        (r.when for r in ends)...,
     ]
 end
 # whether the model has a lifecycle rule (`@divide`, `@transition`, `@remove`, `@create`)
@@ -1531,7 +1536,7 @@ end
 
 const _STATEMENT_FIELDS = (
     :energies, :drives, :constraints, :updates, :divisions, :transitions, :removals,
-    :creates, :converts, :relationships, :link_rules, :discrete,
+    :creates, :terminations, :converts, :relationships, :link_rules, :discrete,
 )
 
 # What a composed component (a `compose` component, or a subsystem built from a Potts
@@ -2328,6 +2333,9 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             join(r.center, ", "), "), ", r.radius, ")",
             join(", $x => $v" for (x, v) in r.rules)
         )
+    end
+    for r in _p(sys, :terminations)
+        println(io, "  terminate", _cadence_string(r.check_every), " when ", r.when)
     end
     for v in _p(sys, :converts)
         println(
