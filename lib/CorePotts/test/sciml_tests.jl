@@ -524,12 +524,15 @@ end
             CPMFunction((st, p, prop, ctx) -> NaN; temperature = gg_temperature),
             initial_state(σ, kinds), Lattice((20, 20)), (0, 4), gg_params()
         )
-        integ = init(bad, SequentialCPM())
-        step!(integ)
-        @test integ.retcode == ReturnCode.Unstable &&
-            SciMLBase.check_error(integ) == ReturnCode.Unstable
-        # a finished run
-        @test_throws ArgumentError step!(integ)
+        # (without a save: the step itself finds it, #375)
+        for alg in (SequentialCPM(), CheckerboardCPM())
+            integ = init(bad, alg; save_everystep = false)
+            step!(integ)
+            @test integ.retcode == ReturnCode.Unstable &&
+                SciMLBase.check_error(integ) == ReturnCode.Unstable
+            # a finished run
+            @test_throws ArgumentError step!(integ)
+        end
     end
 end
 

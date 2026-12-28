@@ -504,26 +504,17 @@ end
     @testset "a full row fails the run: $(nameof(typeof(alg)))" for alg in (
             SequentialCPM(), CheckerboardCPM(),
         )
-        # cells one site apart touch no cell; the medium costs more than a cell contact,
-        # so the gaps fill and a cell soon touches two cells within one MCS
-        lat = Lattice((30, 30))
-        σ, kinds = blocks((30, 30), 5; gap = 1)
-        n = length(kinds)
-        m = init_moments(σ, lat, n)
-        s = contact_pair_state(σ, lat, Moore(1), n; degree = 1, anchor = m.anchor)
-        @test all(==(0), s.cell.pair_cell)
-        st = initial_state(σ, kinds; cell = merge(m, s.cell), model = s.model)
-        prob = cp_problem(st, lat, Moore(1); tmax = 30)
+        prob = cp_overflow_problem(1)
+        @test all(==(0), prob.u0.cell.pair_cell)
+        n = length(prob.u0.cell.volume)
         sol = @test_logs (:warn, r"degree") match_mode = :any solve(prob, alg)
         @test sol.retcode == ReturnCode.Failure
         @test sol.u[end].model[CorePotts.PAIR_STATUS][1] in 1:n
         # control: a row as long as the relation never fills
-        s = contact_pair_state(σ, lat, Moore(1), n; degree = 16, anchor = m.anchor)
-        st = initial_state(σ, kinds; cell = merge(m, s.cell), model = s.model)
-        @test solve(cp_problem(st, lat, Moore(1); tmax = 30), alg).retcode ==
+        @test solve(cp_overflow_problem(16), alg).retcode ==
             ReturnCode.Success
     end
-    @testset "a full row fails only a run without a code" begin
+    @testset "a full row keeps the code of an earlier failure" begin
         st, lat = cp_state((30, 24), 5, Moore(1); degree = 16)
         prob = cp_problem(st, lat, Moore(1); tmax = 2)
         # an earlier failure keeps its code, without the warning
@@ -537,6 +528,72 @@ end
         integ.state.model[CorePotts.PAIR_STATUS][1] = 4
         @test_logs (:warn, r"degree") CorePotts._check_pair_status!(integ)
         @test integ.retcode == ReturnCode.Failure
+    end
+end
+
+# #375: a loop of `step!` reports a full row. On the CPU the MCS that filled the row ends the
+# run; the store is wrong from there on.
+@testitem "contact pairs: a full row ends a run of step!" setup = [
+    CP_contact_pairs,
+] tags = [:corepotts, :contact_pairs] begin
+    using SciMLBase: DiscreteCallback, terminate!, check_error
+    using CorePotts: PAIR_STATUS
+    word(integ) = integ.state.model[PAIR_STATUS][1]
+    quiet = (; save_start = false, save_everystep = false)
+    @testset "$(nameof(typeof(alg))) $(alg isa SequentialCPM ? alg.skip_interior : "")" for
+        alg in (
+            SequentialCPM(), SequentialCPM(; skip_interior = true), CheckerboardCPM(),
+        )
+        prob = cp_overflow_problem(7)
+        integ = init(prob, alg; quiet...)
+        # one warning, in the MCS of the first full row
+        logs, _ = Test.collect_test_logs() do
+            while integ.t < 30 && integ.retcode == ReturnCode.Default
+                @test word(integ) == 0
+                step!(integ)
+            end
+        end
+        @test count(l -> occursin("degree", l.message), logs) == 1
+        @test word(integ) != 0 && 1 < integ.t < 30
+        @test integ.retcode == check_error(integ) == ReturnCode.Failure
+        @test_throws ArgumentError step!(integ)
+        t = integ.t
+        # `solve!` after it, and the host reads, add no second warning
+        @test_logs (current_state(integ); integ.stats; integ.sol; solve!(integ))
+        @test integ.retcode == ReturnCode.Failure && integ.t == t
+        # `step!(integ, n)` and `solve!` stop at the same MCS
+        integ = init(prob, alg; quiet...)
+        @test_logs (:warn, r"degree") step!(integ, 30)
+        @test integ.t == t && integ.retcode == ReturnCode.Failure
+        sol = @test_logs (:warn, r"degree") solve(prob, alg; quiet...)
+        @test sol.t == [t] && sol.retcode == ReturnCode.Failure
+        # `reinit!` starts a healthy run
+        reinit!(integ)
+        @test integ.retcode == ReturnCode.Default && word(integ) == 0
+        @test_logs step!(integ)
+        # control: rows that never fill
+        integ = init(cp_overflow_problem(16), alg; quiet...)
+        @test_logs step!(integ, 30)
+        @test integ.t == 30 && integ.retcode == ReturnCode.Default
+    end
+    # an end that is no failure does not hide a full row
+    @testset "$code does not hide a full row" for code in (
+            ReturnCode.Terminated, ReturnCode.MaxIters,
+        )
+        integ = init(cp_overflow_problem(16), SequentialCPM(); quiet...)
+        integ.state.model[PAIR_STATUS][1] = 4
+        integ.retcode = code
+        @test_logs (:warn, r"degree") CorePotts._check_status!(integ)
+        @test integ.retcode == ReturnCode.Failure
+    end
+    @testset "a callback that ends the run in the MCS of the full row" begin
+        cb = DiscreteCallback(
+            (u, t, i) -> i.retcode == ReturnCode.Failure, terminate!;
+            save_positions = (false, false)
+        )
+        integ = init(cp_overflow_problem(7), CheckerboardCPM(); callback = cb, quiet...)
+        Test.collect_test_logs(() -> step!(integ, 30))
+        @test word(integ) != 0 && integ.retcode == ReturnCode.Failure
     end
 end
 
@@ -675,6 +732,77 @@ end
             @test us[end].ownership != Array(st.ownership)
             @test all(u -> cp_matches(u, lat, relation(Moore(1), lat)), us)
             @test all(u -> cp_rows_ok(u.cell), us)
+        end
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
+# #375 on a device: `step!` makes no transfer, so a full row fails the run at the next host
+# read point.
+@testitem "contact pairs: a full row on the device fails at a host read" setup = [
+    CP_contact_pairs,
+] tags = [:corepotts, :contact_pairs, :gpu, :device, :gpu_only] begin
+    using SciMLBase: DiscreteCallback, terminate!, check_error
+    if PottsDevices.on_device()
+        backend = PottsDevices.device_backend()
+        alg = CheckerboardCPM(; region = 1)
+        quiet = (; backend, save_start = false, save_everystep = false)
+        prob = cp_overflow_problem(7; T = Float32)
+        word(integ) = Array(integ.state.model[CorePotts.PAIR_STATUS])[1]
+        counts(integ) = (s = CorePotts._stats(integ); (s.syncs, s.transfers))
+        function overflowed()
+            integ = init(prob, alg; quiet...)
+            c0 = counts(integ)
+            @test_logs step!(integ, 20)
+            # no transfer in the steps, and the run is not known to have failed
+            @test counts(integ) == c0
+            @test integ.t == 20 && check_error(integ) == ReturnCode.Success
+            @test word(integ) != 0
+            return integ
+        end
+        @testset "$name" for (name, read) in (
+                "current_state" => current_state, "stats" => (i -> i.stats),
+                "sol" => (i -> i.sol), "checkpoint" => checkpoint, "solve!" => solve!,
+            )
+            integ = overflowed()
+            @test_logs (:warn, r"degree") match_mode = :any read(integ)
+            @test integ.retcode == check_error(integ) == ReturnCode.Failure
+            @test_logs current_state(integ)
+            name == "sol" && @test integ.sol.retcode == ReturnCode.Failure
+            @test_throws ArgumentError step!(integ)
+            reinit!(integ)
+            @test word(integ) == 0 && integ.retcode == ReturnCode.Default
+        end
+        @testset "a save of a callback" begin
+            cb = DiscreteCallback((u, t, i) -> t == 20, i -> nothing)
+            integ = init(prob, alg; quiet..., callback = cb)
+            @test_logs (:warn, r"degree") match_mode = :any step!(integ, 30)
+            @test integ.t == 20 && integ.retcode == ReturnCode.Failure
+        end
+        @testset "a run that ends by `terminate!` or `maxiters`" begin
+            cb = DiscreteCallback(
+                (u, t, i) -> t == 20, terminate!; save_positions = (false, false)
+            )
+            for kw in ((; callback = cb), (; maxiters = 20))
+                sol = @test_logs (:warn, r"degree") match_mode = :any solve(
+                    prob, alg; quiet..., kw...
+                )
+                @test sol.t == [20] && sol.retcode == ReturnCode.Failure
+            end
+        end
+        @testset "EnsembleBatched" begin
+            sol = @test_logs (:warn, r"degree") match_mode = :any solve(
+                SciMLBase.EnsembleProblem(prob), alg, EnsembleBatched();
+                trajectories = 2, quiet...
+            )
+            @test all(s -> s.retcode == ReturnCode.Failure, sol.u)
+        end
+        @testset "control: rows that never fill" begin
+            integ = init(cp_overflow_problem(16; T = Float32), alg; quiet...)
+            step!(integ, 20)
+            @test_logs current_state(integ)
+            @test integ.retcode == ReturnCode.Default
         end
     else
         @test_skip "device (POTTS_GPU=metal|rocm)"
