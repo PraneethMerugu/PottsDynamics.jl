@@ -1097,7 +1097,7 @@ end
 
 struct NsKey end
 
-using PottsDynamics.ModelingToolkitBase: Setfield as NsSetfield
+using PottsDynamics.ConstructionBase: setproperties as ns_setproperties
 
 # D-188: the copy scope reads `direction[k]`, `position[s][k]` and `mcs`.
 # The acceptance file pins the values on the host hook and the kernel path; here: the

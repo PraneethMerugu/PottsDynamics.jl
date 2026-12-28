@@ -8294,3 +8294,106 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - CUDA and Metal, for the `region` of a batch and for the image writers.
   - The image writers on ROCm: their tests run on the CPU.
 - **Not built.** A gather over the whole batch, with the trajectory as one more axis, into one device array and one copy per frame. It would replace the copies per array. Its gain was not measured.
+
+### D-427 Failures in a loop of `step!`: after each MCS on the CPU, at the host read points on a device (#375, #389; amends D-150 and D-383)
+
+- **CPU.** `_after_mcs!` reads the words that fail a run after every MCS: `PAIR_STATUS`, `MODEL_STATUS` (every bit) and the sweep's word (`STATUS_NONFINITE`). They are host memory, so this is at most three loads and no allocation. The read comes before the callbacks. `terminate!` keeps the code of a failure, so a callback that stops the run in the same MCS does not hide it.
+- **Device.** A read is a synchronization, so `step!` makes none (D-101, D-233). The host read points check the words: a save (now also a callback's), `current_state`, `checkpoint`, symbolic reads, `integ.stats`, `integ.sol` and the end of a run. `check_error` stays a read of a host field, as documented. Frames of `FrameWritingCallback` do not check.
+- **`EnsembleBatched`.** It refuses the CPU, so a user's batch always follows the device rule. The `check = false` that it passes to `_after_mcs!` matters for the tests' batches on the CPU: one launch runs several MCS, and a check per MCS would name the first of them.
+- **Return, not throw.** The failing `step!` warns and sets `retcode`. A non-finite energy change under `SequentialCPM` set `retcode` before, without a warning; it now warns too. The next `step!` throws the existing `ArgumentError`.
+- **Codes.** An earlier failure keeps its code against a full row or a field failure. `Terminated` and `MaxIters` are no failures, so these now replace them. In the same MCS:
+  - The model's word and the word of the `CheckerboardCPM` sweep are read as one. A run with bits in both warns once, with every reason, and keeps one code.
+  - A full row is a word of its own. Under `CheckerboardCPM`, a full row and a non-finite energy change in one MCS warn twice, and `Unstable` replaces `Failure`. Under `SequentialCPM` the sweep reports the energy change first, so the run keeps `Unstable` and the full row does not warn.
+  - Under `SequentialCPM`, a bit of the model's word in the MCS of a non-finite energy change warns second, and `Failure` replaces `Unstable`. The order of these two codes is as before.
+- **Not a failure.** `REDUCE_STATUS` (a cell sum stored as ±Inf) keeps its contract: a warning at a host read point. A check per MCS would repeat the warning at every MCS.
+- **Cost on a device.** A step costs nothing. `current_state` (with `checkpoint` and symbolic reads), `integ.sol`, and callback saves (on by default, `save_positions = (true, true)`) now check every status word: one 4-byte transfer per active word (`STATUS_NONFINITE`, `MODEL_STATUS`, `PAIR_STATUS`, `REDUCE_STATUS`, counted in `integ.stats`), plus `Problems.check_status!` (`Array(w)` per implicit field group) and `Problems.check_declared!` (`mapreduce` over each field with declared bounds until a field leaves its bounds). `integ.stats` already read the field words and now reads the other words too.
+- **No new public name.** `integ.stats` is the check without a copy of the state.
+- **Tested** on `rocm-pc` (rebased onto `2beb9096e`, pass / broken): CorePotts CPU 14,146 / 3, CorePotts QA 42, root CPU 222, CorePotts ROCm 1,961, root ROCm 92 / 1 (known), PottsModels ROCm 43 (exact transfer counts: `current_state` +1 transfer of 4 B, `step!` unchanged). Independently rerun in review: CorePotts QA 42/42, CorePotts ROCm 173/173, exact transfer counts on ROCm 28/28. Not run: CPU A/B, full suites, CUDA, Metal.
+
+### D-428 One checkpoint per trajectory, `checkpoint(sol)`, implicit-field batch notice, and the plain-data rule (#390)
+
+- **The bug.** A checkpoint holds its run's seed, replica and repeat. Passing one `checkpoint` to an ensemble ran identical copies under `EnsembleSerial` and `EnsembleThreads` without warning; `EnsembleBatched` refused the keyword but not a checkpoint held by `ens.prob`.
+- **Refusal.** `solve(ens, …; checkpoint = ck)` with more than one trajectory throws an `ArgumentError` before `prob_func` runs, across every ensemble algorithm. A checkpoint held by `ens.prob` is refused only with the default `prob_func`, so a custom `prob_func` parameter scan can branch from one burn-in checkpoint (and `checkpoint = nothing` drops a held checkpoint). `trajectories = 1` works, including in `EnsembleBatched`.
+- **Seeds next to a checkpoint.** A `prob_func` that sets a `checkpoint` alongside a different `seed` or `replica` now throws an `ArgumentError` in `_ReplicaProbFunc` instead of silently overwriting the new stream with the checkpoint's stream.
+- **Independent replicates from one state.** `remake(prob; u0 = ck.state, tspan = (ck.t, tend))` starts fresh independent replicates (field clamps and steady starts run again, and statistics/division logs restart).
+- **`checkpoint(sol)`.** New method of the exported `checkpoint` (no new export, `D-394`–`D-397` unchanged). Continues from `sol.u[end]` and refuses failed runs, incomplete final states (`save_end = false`, `save_idxs`), and runs with derivative parts.
+- **Notice for unbatched implicit fields.** `EnsembleBatched` emits one `@info` per session (`maxlog = 1`, silenced by `verbose = false`, skipped for `trajectories = 1`) naming the implicit or `QuasiSteady` solver and `EnsembleThreads()`. Batched implicit solvers remain deferred.
+- **Plain-data rule.** New experiment options must have a plain-data form (numbers, names, arrays, or a struct of them); a Julia function may be an additional route, never the only one.
+- **Limits.** `CrankNicolson` and `BDF2` do not resume bit-for-bit (`BDF2`'s previous field is not in the checkpoint); a callback write after the final save is absent from `sol.u[end]`; mixed-start-MCS refusal in `EnsembleBatched` is per batch.
+- **Tested** on `rocm-pc`: CPU (`-t 4 --check-bounds=yes`) 2,780/2,780 checks, CorePotts QA 43/43, ROCm batched resume 31/31, ROCm `QuasiSteady` notice and exact resume 26/26 (0 field difference across all 56 MCS after checkpoint in 3 trajectories), existing ROCm batch items 96/96, plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA, Metal, `devices` with checkpoints.
+
+### D-429 Float32 population folds are double-single (#391)
+
+- **Problem.** A population `sum` or `mean` (`for s in sites`, `for c in cells`, `members`) in `Float32` was a plain left-to-right sum. For nearly equal values its rounding error is a bias: the mean of a constant `0.1` was −1.7 % at 128³ and +15.3 % at 256³. An energy term that multiplies such a mean had the same relative error in ΔH.
+- **Rule.** For `T` `Float32` or `Float16`, `_lower_population` accumulates in double-single `Float32` (TwoSum, then renormalization) with no `Float64`. A plain sum beside it gives the result when the double-single sum is not finite (`Inf`, `NaN`), so those cases read as before. `Dual` values take the plain sum.
+- **`Float64` is unchanged:** same generated code and same fingerprint as the base commit.
+- **Fingerprints** of `Float32` and `Float16` problems with a population `sum` or `mean` change. A checkpoint of such a problem from an earlier commit does not load.
+- **Cost.** The fold phase takes **7.3–7.5×** as long on the CPU and **1.6–1.7×** as long on ROCm (`gfx1151`). Median time of the fold phase per MCS (7 repeats, old and new code in one process, shared host):
+
+  | Lattice | CPU, plain | CPU, double-single | ROCm, plain | ROCm, double-single |
+  |---|---:|---:|---:|---:|
+  | 128³ | 0.98 ms | 7.35 ms | 46.7 ms | 72.8 ms |
+  | 256³ | 7.3 ms | 53.4 ms | 458 ms | 773 ms |
+
+  Only models with such a fold in `Float32` pay this. The serial work item dominates on ROCm; a parallel model-scope reduction could reduce both costs.
+- **Not covered.** `var` over a population (Welford, in `T`): the same recurrence in plain `Float32` was 0.9 % low (`0.1` and `0.3` alternating) and 2.8 % low (half `0`, half `1`) on 2²⁴ values. Folds over a neighborhood. The sum is still one serial work item on a device.
+
+### D-430 `PersistentMotion` is a base model and `extend` checks vector-axis dimension (#216, #391; amends D-393)
+
+- **Freeze exception** (amends `D-393`): the new `PottsModels` export `PersistentMotion` enters v0.5 (maintainer-approved 2026-12-28).
+- `PottsModels.PersistentMotion(; lattice, persistence_strength, persistence_memory)`, used with `@extend`. No new vocabulary and no `CorePotts` code. State: `polarity`, `centroid_before`, `centroid_known`.
+- The parameter names are long because `@extend` merges the base into one namespace, and a redeclared name silently overrides the base's.
+- `centroid_known` replaces the test `mcs == 0`: `mcs` counts from MCS 0, so a `tspan` that starts later would otherwise read the difference to a centroid of zero.
+- A division rule adds `centroid_known => 0.0`; without it the split enters the polarity.
+- The base keeps a placeholder `@lattice` and `@sweep`, because a model needs both.
+- **`extend` refuses a base of another dimension.** A vector form (`centroid()`, `displacement(c)`, `separation(a, b)`, `DirectedMotion`, `ExternalPotential`) is written out over the axes of the base's own lattice, so a 2D base on a 3D lattice silently ignored the third axis. The constructor now records the number of axes in PottsDynamics' build record (not in code or fingerprints), and `extend` throws an `ArgumentError` when the final lattice has another number. Bases without a vector form extend across dimensions as before.
+- A change of a cell's sites by `@remove … sites => ref` or `@create` counts as motion and enters the polarity of the cell that gains or loses them.
+- Amends `AUTHORING.md` §12.2, which listed `PersistentMotion(; memory, strength)` as a library term.
+
+### D-431 Noise in cell and model ODEs with `@brownians`, and three component fixes (2026-12-28; maintainer approval of 2026-12-28; #392, refs #175; amends D-393)
+
+- **Scope (exception to `D-393`).** Maintainer-approved on 2026-12-28 as an exception to the v0.5.0 feature freeze (first part of #175; jumps/SSA and device Rosenbrock follow separately). No package gets a new dependency.
+- **Language.** A brownian is ModelingToolkit's own `@brownians` symbol, declared in a component's `System` or in the `@brownians` section of `@potts_model`. `D(x) ~ f + g * W` is `dx = f dt + g dW` in the Itô sense. A flat, continuous `SDESystem` is also accepted as a component. No opaque closures or noise callbacks.
+- **Where a brownian may stand.** Only in the rate of a cell or model variable, and only linearly. Reading one in an update, energy, algebraic equation or observed quantity is an error, and one brownian cannot be shared across cell and model equations.
+- **Compilation.** `g * W` stays in the right-hand side through every pass; codegen splits drift and one amplitude per brownian.
+- **Solver.** `EulerMaruyama(; substeps = 1)` steps `y + h f + √h Σ g ξ` with `f` and `g` evaluated at the start of each substep, and is the default `ode_solver` for cell/model equations that have noise (`ode_solver` defaults to `nothing` so `remake` preserves the choice). `ExplicitEuler`, `RK4` and `Adaptive` throw `ArgumentError` for noisy equations; equations sharing a brownian must use one solver.
+- **Draws.** One standard normal per brownian, cell and substep, addressed by `(seed, replica)`, MCS, cell + generation (`0` for model), stream `Potts.brownian.<name>`, and substep — independent of thread count and backend. Daughter cells get fresh noise; changing `substeps` changes the path.
+- **Kinds.** Under `@components cells(k)`, drift and amplitudes are `0` for other kinds (dormant state, `D-348`).
+- **Units.** With DynamicQuantities, drift and amplitudes are checked separately (`0` drift has every unit, including under kind conditions; amplitude has unit of `x / √t` or `x`).
+- **Shared brownians in MTKBase 1.84.0.** `mtkcompile` can collapse correlated noise into a vector form; PottsDynamics extracts amplitudes from the simplified equations directly and `ode_system` returns the matrix form.
+- **Fix: component parameters by symbol.** `setp(integ, h.ou.θ)`, `prob.ps[h.ou.θ]` and `remake(prob; p = [h.ou.θ => v])` now work.
+- **Fix: units of kind-scoped components.** `@components cells(k)` compiles with DynamicQuantities loaded (condition-parenthesizing pass preserves `Bool` condition type).
+- **Fix: `Float64` in normal draws on CUDA.** `CorePotts.gaussian` uses `cospi(2u)` instead of `cos(2πu)` (CUDA `Float32` `cos` promoted argument reduction to `Float64`). Models using `randn()` or bounded normal draws (`OpenVTReferenceMonolayer` in PottsModels) change in last digits; no benchmark case draws normals.
+- **CPU and GPU.** Draws match, while floating-point rounding can separate trajectories if an energy reads a noisy variable (most likely in `Float32`); compare runs statistically. A step can take `x` negative (`sqrt(max(x, 0))` advised).
+- **Not built.** `SDESystem` with subsystems, jumps/Poisson processes, noise in fields, and `@brownians` inside composed Potts components.
+- **Tested** on `rocm-pc` (`-t 4 --check-bounds=yes`): 5,868 checks across 19 root files (and 213 checks in `noise_tests.jl` + 24/282/307/45/112 across units/lifecycle/`@create`/components/compose + 10,175 CorePotts `ensemble_batched_tests.jl` checks after review), 67 OpenVT normal-draw checks, CorePotts QA 43/43, PottsDynamics QA 331/331, ROCm `gfx1151` noise + lifecycle solo & batch-of-4 21/21 checks with IR scan 91/91 (0 `double` across 42 kernels), host CUDA PTX 0 `.f64` across 8 kernels, plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA/Metal hardware, full suites, timings.
+
+### D-432 The lifecycle and `@convert_sites` keep the per-pair contact store by exact deltas in the site walk (2026-12-28; maintainer approval of Option A; #393, refs #215; amends D-383, D-393 and D-395)
+
+- **Status.** Active. A model with an `interfaces(…)` term, or a CorePotts problem with a `ContactPairs`, can have `@divide`, `@transition`, `@remove` (also `sites => ref`), `@create` and `@convert_sites`. Removes the refusal of a store with a `Lifecycle` or a `ConvertPass` (`D-383`, "Refusals"); other refusals stay.
+- **Ruling (Option A here, C2 deferred).** The maintainer approved the in-walk update ("Option A") for `ContactPairs`. Dirty-tile C2 (`#214`) remains deferred to 0.6 for trackers that do not split into links.
+- **Milestone and freeze.** `D-395` moved `#215` to 0.6. The maintainer approved it for v0.5.0 on 2026-12-28 as an exception to the `D-393` freeze. `#214` stays in 0.6.
+- **Update.** Pass 1 of the site walk updates links of each touched site (rows of old and new owner, and untouched neighbor's owner) via 32-bit atomic adds and CAS slot claims, with no rebuild from σ, no host read, and no `Float64` in kernels.
+- **Anchors & daughters.** Fold and join pass store columns to `_recenter!` so contact-point sums shift with moments. `:pair_cell`, `:pair_count` and `:pair_sum` join `_LIFECYCLE_OWNED` so the fold never overwrites a daughter's row with its parent's.
+- **Compaction.** One gated launch per event MCS (`_pair_compact!`) drops count-0 slots after the second `RemoveTo` round and after creations (and at the end of a `ConvertPass`), keeping saved states valid for `init` and `reinit!`.
+- **Margin.** In an event round a row holds partners from before and after events, so choose `max_neighbors` with extra margin; overflow is reported via `PAIR_STATUS` (`D-427`, `#389`).
+- **Half-axis limit.** Unchanged and documented in `lifecycle.md`: if a join moves a target past half a periodic axis from its anchor, moments and contact-point sums are wrong (even if the cell later divides or shrinks), while contact counts stay exact.
+- **Verification (`dfadabdef`, rebased/merged cleanly onto `origin/main`):** CPU (`-t 4 --check-bounds=yes`) 3,932/3,932 root + 3,298/3,298 CorePotts + 2,554/2,554 4-thread + CorePotts QA 42/42 + docs build pass + 27/27 GitHub CI checks; ROCm `gfx1151` `interfaces under the lifecycle on the device` 52/52 (10 solo + 42 batched with quiet replicas), `lifecycle oracle on the device` 1,035/1,035, CorePotts store items 58/58, device IR scan 361/361 (0 `double`, 0 runtime calls, `_pair_compact!` included); 5 negative controls all fail as expected; models without a store produce identical ROCm/PTX kernels. Not run: CUDA hardware (compile-only), Metal, event-MCS wall timing.
+
+
+### D-433 Two-sided face coefficients with a directional bias (`DivKGrad(:face)`), and per-cell conservation as a recipe (2026-12-28; maintainer approval of 2026-12-28; #394, refs #219 item 1, #177; amends D-388 and D-393)
+
+- **Scope (freeze exception, amends `D-393`).** Maintainer-approved on 2026-12-28 for `v0.5.0`. Covers `DivKGrad(:face)` with `across(u)`, its directional bias, and the documented per-cell conservation recipe.
+- **Form.** `DivKGrad(:face)(K, c)` and `DivKGrad(:face)(K, b, c)` in a `PDESystem`. `across(u)` reads `u` on the far side of the face. Everything stays statically symbolic in the IR (parameters, inputs, units visible; no Julia closures).
+- **Flux.** `F(j → i) = K_f (b(j, i) c_j - b(i, j) c_i) / h`, with `K_f = (K(i, j) + K(j, i)) / 2`. Antisymmetric, conserving the total for any `K` and `b`. `b` is evaluated on the side the flux leaves (matches CC3D's `permeableSurfaceFlux`; `K = h P` for permeability `P`).
+- **Edges.** At domain/box faces the far bias falls back to the near bias so zero-flux boundaries remain zero-flux. On periodic axes a coordinate read across the seam reads the neighbor's coordinate.
+- **Explicit bound.** `4 max(K_f b) Σ 1/h²` (columns are balanced). Negative `K` or `b` in table entries or `ifelse` branches is refused as negative diffusion.
+- **Implicit solvers.** Operator retains the symmetric part `K_f (b(i, j) + b(j, i)) / 2` so PCG and multigrid remain valid; skew part enters as a defect correction (`adv`) in `BackwardEuler`, `CrankNicolson`, and `BDF2`. In `QuasiSteady`, any biased row takes coupled GMRES (`RowOperator.skew` added in `LatticeFields`), even as a single row.
+- **Refused by name.** `across` outside `:face` or nested; bias with another face mean; `:face` on hexagonal or `Coarse` grids.
+- **Limits.**
+  - Implicit solvers close a membrane only to linear-solver tolerance; strong bias in `QuasiSteady` (e.g. `1e4`) may require raised `LatticeGMRES(; maxiters = 2000, reltol = 1e-8)`.
+  - Above 6 distinct comparisons in a coefficient, the bound evaluator enumerates only mutually feasible assignments up to 64 evaluations (covers all pairs of up to 3 cell kinds; 4+ kinds require explicit `substeps`).
+  - Declared bounds of a `Bool` input are lost through `any(...)` over neighbors (use `onrim > 0` or `count(...) > 0` to retain automatic substeps); `!rim` as an arithmetic factor has no static explicit bound.
+  - Units: `across(u)` has the unit of `u`, and `DivKGrad(mean)` has that of `K * laplacian(c)` (times bias).
+- **#177 (amends `D-388`).** U5 is no longer deferred as a whole: per-cell conservation ships as a documented DSL recipe (`@before_mcs`, `@on_copy`, `@after_mcs`, multiplicative `FluctuationCompensator` rule; incompatible with `@schedule repeat(...)`, `@schedule fields, sweep`, and `lifecycle` between `before_mcs` and `after_mcs`, all documented and tested), and intracellular/rim-restricted diffusion uses `DivKGrad(:face)` with owner/rim gating. Sugar and `#217` membrane polarity remain separate.
+- **Tested** on `rocm-pc` (`-t 4 --check-bounds=yes`): LatticePDE 626 + 162 + 48 + 373 checks, LatticePDE QA 22/22, LatticeFields 76 + QA 37/39 (2 known broken), Root conservation/fields/units 113 + QA 30/30, ROCm faces & batched replicas 33/33 + conservation recipe on device 3/3 + `EnsembleBatched` biased field 19/19 + IR scan (0 `double`), plus 28/28 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA, Metal, whole suites.

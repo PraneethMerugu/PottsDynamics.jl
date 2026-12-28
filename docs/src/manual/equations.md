@@ -125,10 +125,12 @@ the field spreads beyond the source sites.
     of the `PDESystem`.
 
 **The operators of a PDESystem.** A field equation takes every operator of LatticePDE
-(`using PottsDynamics.Fields` brings `DivKGrad`, `Advect` and `Upwind1`):
+(`using PottsDynamics.Fields` brings `DivKGrad`, `across`, `Advect` and `Upwind1`):
 
 - `DivKGrad(:harmonic)(K, c)` and `DivKGrad(:arithmetic)(K, c)`: the conservative diffusion
   `∇⋅(K ∇c)`, with the face mean of `K`;
+- `DivKGrad(:face)(K, c)` and `DivKGrad(:face)(K, b, c)`: the same with a `K` that reads both
+  sides of a face, and a directional bias `b` ([Membranes between cells](@ref fields-membranes));
 - `Advect(Upwind1())([ux, uy], c)`: first-order upwind advection, with one velocity term per
   axis (parameters, fields or any lowered term);
 - a raw flux `Differential(x)(K * Differential(x)(c))`, the same as `DivKGrad` along `x`;
@@ -149,6 +151,83 @@ so the first sweep reads `expr`, not the declared value. Such a model takes no
 `ExplicitMap()` (the default for a map). Under `repeat(R, sweep(…), fields)`, a map steps in
 the first pass only, so it reads the CPM state after the first part of the sweep. A model
 has rate equations or maps, not both ([Limits](#Limits)).
+
+### [Membranes between cells](@id fields-membranes)
+
+In a coefficient of `DivKGrad(:face)`, `across(u)` is the input `u` on the other side of the
+face. A coefficient can so depend on the owners and the kinds of both sites:
+
+```@example membranes
+using PottsDynamics
+using PottsDynamics.Fields
+
+@variables c(..) = 0.0 own(..)::Int32 [input = true] k(..)::Int32 [input = true]
+@parameters D_c = 0.1 h = 1.0 P_AB = 0.05 b_AB = 2.0 b_BA = 0.5
+C, o, κ = c(t, x, y), own(t, x, y), k(t, x, y)        # kinds: 0 medium, 1 A, 2 B
+closed = (κ == 0) | (across(κ) == 0)                  # nothing enters the medium
+K = ifelse(o == across(o), D_c, ifelse(closed, 0.0, h * P_AB))
+b = ifelse((κ == 1) & (across(κ) == 2), b_AB, ifelse((κ == 2) & (across(κ) == 1), b_BA, 1.0))
+dye = PDESystem([Differential(t)(C) ~ DivKGrad(:face)(K, b, C)], [],
+    lattice_domain(t, (x, y), (20, 20)), [t, x, y], [C, o, κ],
+    [D_c, h, P_AB, b_AB, b_BA]; name = :dye)
+
+@potts_model Membranes begin
+    @kinds medium A B
+    @lattice Lattice((20, 20); neighborhood = Moore(1))
+    @energy Volume(A, B; target = 36.0, strength = 1.0)
+    @fields c = dye (own => owner, k => kind)
+    @sweep Metropolis(; temperature = 1.0e-6)
+end
+
+@named membranes = Membranes()
+σ = zeros(Int32, 20, 20); σ[5:10, 8:13] .= 1; σ[11:16, 8:13] .= 2      # two touching cells
+op = [ownership => σ, kind => [:A, :B], :c => Float64.(σ .== 1)]
+sol = solve(PottsProblem(membranes, op, (0, 200)), SequentialCPM(); save_everystep = false)
+final = sol[:c][end]
+(A = sum(final[σ .== 1]), B = sum(final[σ .== 2]), medium = sum(final[σ .== 0]))
+```
+
+- **The flux.** The flux into site ``i`` from its neighbor ``j`` is
+  ``K_f (b_{ji} c_j - b_{ij} c_i) / h``. ``K_f`` is the mean of `K` read from the two sides, and
+  ``b_{ij}`` is `b` read at ``i`` with `across` at ``j``. What leaves one site enters the
+  other, so the total of the field is conserved for any `K` and `b`.
+- **Permeability.** A permeability `P` is a length per time and `K` is a diffusion
+  coefficient, so write `K = h * P`, with `h` the grid spacing. `P = 0` closes the membrane.
+  `ifelse(own == across(own), D_c, 0)` keeps a field inside each cell.
+- **Bias.** `b_AB` is the weight of the flux that leaves A for B. At a
+  membrane with no net flux, ``b_{ij} c_i = b_{ji} c_j``. This is the flux of CompuCell3D's
+  `SimplePermInt` with `PermIntBias`.
+- **Signs.** `K` and `b` must not be negative. Both solver types refuse a table entry or
+  `ifelse` branch that makes `K` (or, with a bias, the product ``K_f b_{ij}``) negative. If
+  the sign depends on a coordinate or on a field's declared interval, `ExplicitEuler()` finds
+  no bound and asks for `substeps`, and the implicit solvers do not check it.
+- **Edges.** At a closed or fixed-value face of the lattice, `across(u)` reads the site's own
+  input, and the bias has no effect: the face condition of `c` applies.
+- **Solvers.** `ExplicitEuler` keeps a closed membrane closed exactly. The implicit solvers
+  solve a linear system to a tolerance, so a small amount can cross (in tests, below `1e-6` of
+  the total with `BackwardEuler()` in `Float64`). A biased term makes the matrix
+  nonsymmetric. The time steppers correct it by Newton iterations and can raise their
+  substep count for a strong bias. `QuasiSteady` solves such a field with GMRES. A strong
+  bias can use up its iterations: the run then warns that the linear solve reached its
+  budget, and the result can be far from the steady state. Give it more, for example
+  `QuasiSteady(; linsolve = LatticeGMRES(; maxiters = 2000, reltol = 1e-8))`.
+- **Tables.** A `PDESystem` of `@fields` cannot hold a table, so select the permeabilities
+  and biases of a model by kind, as above. A `PDESystem` that `LatticePDE.discretize` solves
+  on its own can read a pair table: `value_at(P, κ + 1, across(κ) + 1)`.
+  A bias written out for every pair of more than three cell kinds has no stability bound: give
+  `ExplicitEuler(; substeps = n)` first. An implicit solver is the second choice, because the
+  biased part of the flux limits its substeps too.
+- **Limits.** `:face` is refused on a hexagonal lattice and for a field on a `Coarse` grid.
+  A field on the boundary sites of each cell is
+  `K = D_m * rim * across(rim) * (own == across(own))`, with `rim` an input
+  declared as `rim(..)::Bool [input = true, bounds = (0, 1)]` (`ExplicitEuler()` needs the
+  bounds to choose its substeps). Bind `rim` to a comparison, such as `rim => onrim > 0` with
+  a site variable `onrim`, or
+  `rim => count(owner[n] != owner for n in VonNeumann(1)(site)) > 0`. An input bound to
+  another CPM expression, such as `any(…)`, loses its declared bounds, and `ExplicitEuler()`
+  then needs `substeps = n`. The paths of the field
+  follow the lattice axes, so the speed of diffusion along the rim depends on the
+  direction of the rim. A site that leaves the rim keeps its value.
 
 ## Cell and model ODEs are ModelingToolkit systems
 
@@ -183,6 +262,53 @@ end
 ```
 
 [Limits](#Limits) lists what a definition cannot do.
+
+### Noise: `@brownians`
+
+`@brownians W` declares a brownian, as in ModelingToolkit. A rate `D(x) ~ f + g * W` is then
+the stochastic differential equation `dx = f dt + g dW` in the Itô sense. `f` and `g` read what
+a rate reads, but no brownian.
+
+```@example equations
+@potts_model Polarity begin
+    @kinds medium cell
+    @parameters begin
+        τ = 5.0
+        s = 0.2
+    end
+    @variables z(cell) = 0.0
+    @brownians W
+    @equations D(z) ~ -z / τ + s * W
+    @lattice Lattice((30, 30))
+    @energy Volume(cell; target = 25.0, strength = 1.0)
+    @sweep Metropolis(; temperature = 5.0)
+end
+@named polarity = Polarity()
+op_z = layout(Tiling((5, 5); region = (11:20, 11:20), kinds = [:cell]), polarity)
+prob_z = PottsProblem(polarity, op_z, (0, 50); ode_solver = EulerMaruyama(substeps = 4))
+solve(prob_z, SequentialCPM(); save_everystep = false)[:z][end]
+```
+
+- In cell equations, each cell has its own `W`. In model equations, `W` is one process. One
+  brownian cannot be in both.
+- Equations of one cell that read the same `W` get the same noise. Use one brownian per
+  independent source.
+- `EulerMaruyama(; substeps)` integrates the noise. It is the default solver of the cell (or
+  model) equations when one of them has noise. `ExplicitEuler`, `PottsDynamics.RK4` and
+  `Adaptive` throw an `ArgumentError` for an equation with noise.
+- A run with the same seed and `substeps` gets the same noise in every algorithm and backend.
+  Another `substeps` is another noise path.
+- The states can still differ slightly between the CPU and a GPU, because their floating-point
+  operations round differently. If an energy reads a variable with noise, such a difference can
+  change whether a copy is accepted, and from there the two trajectories separate. This is most
+  likely with `Float32`. Compare such runs by their statistics.
+- A step can make `x` negative, also where the exact solution stays positive. Write an amplitude
+  with a square root as `sqrt(max(x, 0))`. On the CPU, `sqrt(x)` of a negative `x` throws a
+  `DomainError`. More `substeps` make a negative value less likely, but do not exclude it.
+- `rand()` and `randn()` in a rate are not white noise: each is one number that is held over the
+  MCS, so its effect depends on `mcs_duration`.
+- A brownian has no value at a time. An update, an energy or an `@observed` quantity cannot read
+  it.
 
 ## Solvers are part of the problem
 
@@ -225,7 +351,7 @@ sol[:q][end], sol[:g][end]
 | Keyword | Takes | Default |
 |:---|:---|:---|
 | `field_solver` | one field solver for every field (below) | `ExplicitEuler()` |
-| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `Adaptive(alg; kwargs...)` | `ExplicitEuler()`, one step per MCS |
+| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](#Noise:-@brownians) |
 | `solvers` | `[x => solver, …]`, per variable or component | — |
 
 | Field solver | Steps |
@@ -373,7 +499,12 @@ The system's unknowns become cell (or model) variables named `name₊x`, read in
 `name.x`. A coupling `@equations name.p ~ expression` replaces the parameter `p` by an
 expression of the cell; the other parameters become model parameters `name₊p`, which
 `remake` can change. Division rules can read and set component variables
-(`when = name.x >= 1`, `name.x => 0.0`).
+(`when = name.x >= 1`, `name.x => 0.0`). The component's own symbols name its quantities
+everywhere: `sol[model.name.x]`, `remake(prob; p = [model.name.p => 0.5])`.
+
+A system with `@brownians`, or a flat `SDESystem`, is a component with
+[noise](#Noise:-@brownians). In a cell of a kind without the component, its state does not
+change. Jumps (`JumpSystem`, `@poissonians`) are not supported.
 
 Discrete-time systems with a `ShiftIndex` clock (Boolean or discrete networks) tick once
 per MCS, or every `n` MCS with `ShiftIndex(Clock(n))`; continuous and discrete components

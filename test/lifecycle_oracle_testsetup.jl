@@ -129,10 +129,70 @@ function cp_problem(lat; T = Float64, V = T, seed = 1, store = false, lifecycle 
     return CorePotts.PottsProblem(f, st, lat, (0, 6), p; relations)
 end
 
+# `RemoveTo` and `CreateCells` with the per-pair contact store, in 2D and 3D (the DSL
+# refuses `interfaces` in 3D): cells 2 and 3 go into cell 1, which divides in the held
+# round (MCS 1); a new cell takes sites of cells 1, 4, 5 and the medium (MCS 2); at MCS 3
+# cell 5 goes into 4, cell 7 divides and a second cell is created
+function mv_commit!(st, p, prop, ctx)
+    CorePotts.commit_volume!(st, p, prop, ctx)
+    δ = CorePotts.surface_change(st.ownership, ctx, prop; T = eltype(st.cell.surface))
+    CorePotts.commit_surface!(st.cell.surface, prop, δ)
+    CorePotts.commit_moments!(st.cell, ctx, prop)
+    CorePotts.commit_contact_pairs!(st, ctx, prop)
+    return nothing
+end
+function mv_trigger(st, p, ctx, key, mcs, c)
+    c > 8 && return CorePotts.EVENT_NONE
+    mcs == p.times[c] || return CorePotts.EVENT_NONE
+    return p.events[c] == 1 ? CorePotts.EVENT_DIVIDE : CorePotts.EVENT_REMOVE
+end
+mv_to(st, p, ctx, key, mcs, c, rule) = Int32(p.to[c])
+function mv_ball(st, p, ctx, key, mcs, j)
+    return (mcs == p.at[j], p.centers[j], p.radius)
+end
+function cp_moves_problem(lat::CorePotts.Lattice{N}; T = Float64) where {N}
+    dims = Tuple(lat.dims)
+    σ = tile_blocks(dims, 8; w = 4, h = 4)
+    n = 8
+    rel = CorePotts.relation(Moore(1), lat)
+    mom = CorePotts.init_moments(σ, lat, n)
+    pairs = CorePotts.contact_pair_state(σ, lat, rel, n; degree = 16, anchor = mom.anchor)
+    surface = CorePotts.recompute_surface(σ, lat, rel, n; T)
+    st = CorePotts.with_capacity(
+        CorePotts.initial_state(
+            σ, fill(Int32(1), n); cell = merge(mom, (; surface), pairs.cell), pairs.model
+        ), 16
+    )
+    lc = CorePotts.Lifecycle(
+        mv_trigger; normal = CorePotts.AlongMinorAxis{T}(),
+        remove = CorePotts.RemoveTo(mv_to),
+        create = CorePotts.CreateCells(mv_ball; kinds = (2, 2), commit! = mv_commit!)
+    )
+    f = CorePotts.CPMFunction(
+        cp_energy; commit! = mv_commit!, temperature = cp_temperature,
+        constraint = cp_frozen, lifecycle = lc
+    )
+    # the ball centers in embedded coordinates; in 3D on the layer 2
+    at(x) = map(T, CorePotts.embed(lat, map(T, N == 2 ? x : (x..., 2))))
+    p = (;
+        # an event 0 has the time -1: never
+        T = T(1), events = (1, 2, 2, 0, 2, 0, 1, 0), times = (1, 1, 1, -1, 3, -1, 3, -1),
+        to = (0, 1, 1, 0, 4, 0, 0, 0), at = (2, 3), centers = (at((6, 5)), at((12, 11))),
+        radius = T(2.5),
+    )
+    relations = (; surface = Moore(1), contact_pairs = CorePotts.ContactPairs(Moore(1)))
+    return CorePotts.PottsProblem(f, st, lat, (0, 5), p; relations)
+end
+
 # ---------------------------------------------------------------------------------------
 # The fixtures of the matrix and the check
 
 const DSL_TRACKERS = (:volume, :moments, :contacts, :surface, :euler, :euler_full)
+
+# the fixtures with a variant that keeps the per-pair contact store
+const STORE_FIXTURES = (
+    :life, :retire, :cluster, :convert, :chain, :create, :declared, :moves,
+)
 
 # the partner kind sets of each model's contact counts, written out (0 the medium)
 const KINDS_B_MEDIUM = ((2,), (0,))   # OLife: B, medium; the CorePotts fixture: 2, 0
@@ -145,8 +205,8 @@ The fixture `name` on the lattice `(lname, kw)` of `LATTICES`: `prob`, the MCSs 
 `n`, the stages `stages` (`event => stage index`; stage `k` follows MCS `k - 2`), the steps
 that may move σ `moves` (step `k` runs MCS `k - 1`), the trackers that every stage must
 hold, the oracle's keywords, and `happened(res)`: whether the events ran. With `store =
-true`, the model with the per-pair contact store (`:life`, `:create`, `:convert` and the
-CorePotts `:declared`), and the oracle checks it.
+true`, the model with the per-pair contact store (`STORE_FIXTURES`), and the oracle checks
+it.
 """
 function fixture(name::Symbol, lattice; T = Float64, store = false)
     lname, kw = lattice
@@ -156,7 +216,7 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
     drop(ts) = hex ? Tuple(k for k in ts if !(k in (:euler_full, :pieces_full))) : ts
     st = s -> s.stats
     vol(r, k) = r.cells[k].volume
-    store && !(name in (:life, :create, :convert, :declared)) &&
+    store && !(name in STORE_FIXTURES) &&
         throw(ArgumentError("no store variant of fixture $name"))
     if name === :life
         prob = life_problem((store ? OLifeStore : OLife)(; name, kw...), dims; T)
@@ -188,12 +248,13 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
                 vol(r, 5)[2] < vol(r, 2)[2] && vol(r, 5)[3] > 0,
         )
     elseif name === :retire
-        prob = retire_problem(ORetire(; name, kw...), dims; T)
+        prob = retire_problem((store ? ORetireStore : ORetire)(; name, kw...), dims; T)
         stages = (
             "retirement into a cell (chain, cycle, held round)" => 4, "quiet MCS" => 5,
         )
         return (;
-            prob, n = 4, stages, moves = (3,), oracle = (; contacts = KINDS_B),
+            prob, n = 4, stages, moves = (3,),
+            oracle = (; contacts = KINDS_B, pairs = store),
             trackers = drop(DSL_TRACKERS),
             happened = r -> (
                 st(r).divisions, st(r).removals, st(r).transitions,
@@ -201,13 +262,14 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
             ) == (1, 9, 1, 2),
         )
     elseif name === :cluster
-        prob = cluster_problem(OCluster(; name, kw...), dims; T)
+        prob = cluster_problem((store ? OClusterStore : OCluster)(; name, kw...), dims; T)
         stages = (
             "cluster division" => 3, "root removal (re-rooting)" => 4,
             "kind-masked transition" => 5, "quiet MCS" => 6,
         )
         return (;
-            prob, n = 5, stages, moves = (2, 3, 4), oracle = (; contacts = KINDS_X),
+            prob, n = 5, stages, moves = (2, 3, 4),
+            oracle = (; contacts = KINDS_X, pairs = store),
             trackers = drop((DSL_TRACKERS..., :pieces, :clusters)),
             happened = r -> begin
                 # the daughters of 1 and 2 (the new slots) form one new cluster, rooted at
@@ -238,7 +300,7 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
             end,
         )
     elseif name === :chain
-        prob = chain_problem(OChain(; name, kw...), dims; T)
+        prob = chain_problem((store ? OChainStore : OChain)(; name, kw...), dims; T)
         stages = (
             "@convert_sites: a chain, a cycle, a target of another kind" => 4, "quiet MCS" => 5,
         )
@@ -247,7 +309,8 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
         k = 3 * (length(dims) == 3 ? 3 : 1)
         moved(σ) = all(c -> all(==(CHAIN_OWNER[c]), σ[chain_sub(dims, c)]), 1:8)
         return (;
-            prob, n = 4, stages, moves = (3,), oracle = (; contacts = KINDS_B),
+            prob, n = 4, stages, moves = (3,),
+            oracle = (; contacts = KINDS_B, pairs = store),
             trackers = drop(DSL_TRACKERS),
             happened = r -> vol(r, 4)[1:8] ==
                 vol(r, 3)[1:8] .+ k .* [-1, 0, 1, 0, 0, -1, 1, 0] && moved(r.sigma[4]),
@@ -283,6 +346,19 @@ function fixture(name::Symbol, lattice; T = Float64, store = false)
             trackers = drop((DSL_TRACKERS..., :pieces, :pieces_full, :sums, :mins)),
             happened = r -> (st(r).divisions, st(r).removals, st(r).transitions) ==
                 (4, 2, 1) && r.cells[end].kind[4] == 2 && r.cells[end].kind[5] == 3,
+        )
+    end
+    if name === :moves
+        prob = cp_moves_problem(cp_lattice(kw); T)
+        stages = (
+            "removal into a cell, a held division" => 3, "creation from donors" => 4,
+            "removal, creation and division at once" => 5, "quiet MCS" => 6,
+        )
+        return (;
+            prob, n = 5, stages, moves = (2, 3, 4), oracle = (; pairs = true),
+            trackers = (:volume, :moments, :surface),
+            happened = r -> (st(r).removals, st(r).divisions, st(r).creations) ==
+                (3, 2, 2) && vol(r, 4)[1] < vol(r, 3)[1],
         )
     end
     throw(ArgumentError("no fixture $name"))
@@ -384,31 +460,25 @@ function store_defects(cell, N)
     ]
 end
 
-# the refusal of the store under the lifecycle or a conversion pass (#215 lifts it): the
-# DSL's `PottsCompileError`, CorePotts' `ArgumentError`; both name the store "not rebuilt"
-function store_refused(e)
-    return (e isa PottsDynamics.PottsCompileError || e isa ArgumentError) &&
-        occursin("not rebuilt", sprint(showerror, e))
-end
-
 """
-The store oracle of fixture `name` (`:life`, `:create`, `:convert` on a 2D lattice,
-`:declared` on any) with the store, by `alg`: `true` when σ moves only in the event MCSs,
-the events ran, and at every stage the store equals the store of σ (`same_store`) and
-every tracker of the fixture its recount; `:refused` while the problem is refused for the
-store ("not rebuilt"); `false` otherwise. Any other error is thrown.
+The store oracle of fixture `name` (`STORE_FIXTURES`; the DSL's on a 2D lattice, `:declared`
+and `:moves` on any) with the store, by `alg`, as a test set: σ moves only in the event
+MCSs, the events ran, and at every stage the store equals the store of σ (`same_store`),
+no slot has count 0, every tracker of the fixture equals its recount, and the state is
+one that `init` accepts (`store_accepted`).
 """
-function pair_store_oracle(name, lattice, alg; backend = nothing, T = Float64)
-    # the DSL refuses when it builds the problem, CorePotts at `init`
-    fx, res = try
-        fx = fixture(name, lattice; T, store = true)
-        fx, oracle_run(fx.prob, alg, fx.n; backend, fx.oracle...)
-    catch e
-        store_refused(e) || rethrow()
-        return :refused
+function check_pair_store(name, lattice, alg; backend = nothing, T = Float64)
+    fx = fixture(name, lattice; T, store = true)
+    res = oracle_run(fx.prob, alg, fx.n; backend, fx.oracle...)
+    @test null_sweep(res, fx.moves)
+    @test fx.happened(res)
+    for (s, stage) in enumerate(res.stages)
+        @test stage.pairs === true
+        @test empty_slots(res.cells[s]) == 0
+        @test store_accepted(fx.prob, res.sigma[s], res.cells[s])
+        @test all(k -> stage[k] === true, fx.trackers)
     end
-    ok = all(s -> all(k -> s[k] === true, (fx.trackers..., :pairs)), res.stages)
-    return ok && null_sweep(res, fx.moves) && fx.happened(res)
+    return res
 end
 
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))

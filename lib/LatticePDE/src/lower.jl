@@ -57,6 +57,31 @@ struct Env{N, B, L}
     # fold is a blending field's: the free support intersects the in-domain children. The
     # mask is a per-site modelling choice, the domain is where the equation is defined.
     domfree::Any
+    # in a coefficient of `DivKGrad(:face)`: the environment of the other side of the face
+    # (`across(u)` lowers `u` there), and the field whose periodicity a coordinate at a
+    # neighbor follows (0: coordinates do not wrap)
+    across::Any
+    wrap::Int32
+end
+function Env(
+        kb, fields, params, tables, spacing, t, xs, lo::NTuple{N}, h,
+        map, offset, policy, leaf, hex, domain, ghosted, level, flev,
+        dims, child, free, domfree
+    ) where {N}
+    return Env(
+        kb, fields, params, tables, spacing, t, xs, lo, h, map, offset,
+        policy, leaf, hex, domain, ghosted, level, flev, dims,
+        child, free, domfree, nothing, Int32(0)
+    )
+end
+# the environment `e` with the other side of the face `across`, in an operator of field
+# `wrap`
+function _sided(e::Env, across, wrap)
+    return Env(
+        e.kb, e.fields, e.params, e.tables, e.spacing, e.t, e.xs, e.lo, e.h,
+        e.map, e.offset, e.policy, e.leaf, e.hex, e.domain, e.ghosted, e.level,
+        e.flev, e.dims, e.child, e.free, e.domfree, across, wrap
+    )
 end
 function Env(
         kb, fields, params, tables, spacing, t, xs, lo::NTuple{N},
@@ -481,8 +506,47 @@ function _fieldarg(e::Env, u)
     end
 end
 
-"""Per-axis flux-form second difference `(1/h²) Σ± K_face (c± − c)` (K = nothing: K ≡ 1)."""
-function _secdiff(e::Env, d, K, c, mean)
+# whether the neighbor at offset `o` of a site of field `f` is a site of the grid (always on
+# a periodic axis)
+function _inside(e::Env{N}, f, o) where {N}
+    return node!(
+        e.kb, INSIDE_OP, BOOL, Int32[],
+        access!(
+            e.kb, Access{N}(
+                f, Int8(0), Sel(Int16(1)), Sel(NTuple{N, Int16}(o)), Int8(0), INSIDE
+            )
+        )
+    )
+end
+"""
+The coefficients of a `DivKGrad(:face)` term of field `f` at the face to offset `o`:
+`(face, bi, bn)`, the face value `(K(i, j) + K(j, i)) / 2`, and the bias on the site's side
+and on the neighbor's (`nothing` with no bias). `K` and `b` are lowered once from each side,
+each side reading the other with `across`. The sum has the same two operands from either
+site, so both sites compute the same face value. Where there is no neighbor (a face of the
+box or of the domain) `bn` is `bi`: the flux is then the face condition's.
+"""
+function _face_coefs(e::Env{N}, f, K, b, o) where {N}
+    far = _sided(_shift(e, o; face = true), nothing, f)
+    here, there = _sided(e, far, f), _sided(far, e, f)
+    side(x) = (_real(e, lower(x, here)), _real(e, lower(x, there)))
+    face = _op(e, MUL, constant!(e.kb, 0.5), _op(e, ADD, side(K)...))
+    b === nothing && return face, nothing, nothing
+    bi, bn = side(b)
+    ok = _inside(e, f, o)
+    if e.domain != 0
+        z = ntuple(_ -> 0, N)
+        dom = (_indomain(e.kb, e.domain, N, o), _indomain(e.kb, e.domain, N, z))
+        ok = node!(e.kb, AND, BOOL, Int32[ok, dom...])
+    end
+    return face, bi, select!(e.kb, ok, bn, bi)
+end
+
+"""
+Per-axis flux-form second difference `(1/h²) Σ± K_face (c± − c)` (K = nothing: K ≡ 1), or
+`(1/h²) Σ± K_face (b± c± − b c)` with the bias `b` of a `DivKGrad(:face)` term.
+"""
+function _secdiff(e::Env, d, K, c, mean, b = nothing)
     any(!iszero, e.offset) && _lerr(c, "a spatial operator inside an operator coefficient")
     u, comp = _fieldarg(e, c)
     e.fields[operation(u)][2] in (U8, I32, U32) &&
@@ -491,6 +555,16 @@ function _secdiff(e::Env, d, K, c, mean)
     ids, lane = e.fields[operation(u)]
     ld(o) = load!(e.kb, ids[max(comp, 1)], lane; offset = o, policy = RESOLVE)
     c0 = ld(e.offset)
+    if mean === :face
+        terms = map((-1, 1)) do s
+            o = _unit(e, d, s)
+            face, bi, bn = _face_coefs(e, ids[max(comp, 1)], K, b, o)
+            cn, ci = ld(o), c0
+            b === nothing || ((cn, ci) = (_op(e, MUL, bn, cn), _op(e, MUL, bi, ci)))
+            return _op(e, MUL, face, _op(e, ADD, cn, arith!(e.kb, NEG, ci)))
+        end
+        return _op(e, MUL, constant!(e.kb, 1 / e.h[d]^2), _op(e, ADD, terms...))
+    end
     Kc = K === nothing ? nothing : _real(e, lower(K, e))
     terms = map((-1, 1)) do s
         o = _unit(e, d, s)
@@ -750,7 +824,7 @@ IR. It is the one
 allowlist across callers: any caller that converts its own terms (`PottsDynamics`) asks it,
 so a call lowers consistently everywhere.
 The operators (`laplacian`, `DivKGrad`, `Advect`, `Differential`), the reads (`value_at`,
-`ismember`) and the field reads are terms of their own, not calls in this sense.
+`ismember`, `across`) and the field reads are terms of their own, not calls in this sense.
 
 # Arguments
 - `f`: a function.
@@ -796,7 +870,21 @@ function lower(x, e::Env{N}) where {N}
         d = findfirst(v -> isequal(v, u), e.xs)
         d === nothing &&
             _lerr(u, "not a declared parameter (`ps`), dependent or independent variable")
-        i = _real(e, _op(e, ADD, coord!(e.kb, d), constant!(e.kb, e.offset[d], I32)))
+        j = _op(e, ADD, coord!(e.kb, d), constant!(e.kb, e.offset[d], I32))
+        # a face coefficient past the end of a periodic axis: the neighbor's own coordinate,
+        # so both sites of the face read the same two values
+        if e.wrap != 0 && e.offset[d] != 0
+            n = e.dims[d]
+            past = if e.offset[d] > 0
+                _cmp(e, LT, constant!(e.kb, n, I32), j)
+            else
+                _cmp(e, LT, j, constant!(e.kb, 1, I32))
+            end
+            by = constant!(e.kb, e.offset[d] > 0 ? -n : n, I32)
+            past = node!(e.kb, AND, BOOL, Int32[past, _inside(e, e.wrap, e.offset)])
+            j = select!(e.kb, past, _op(e, ADD, j, by), j)
+        end
+        i = _real(e, j)
         return _op(
             e, ADD, constant!(e.kb, e.lo[d] - e.h[d] / 2),
             _op(e, MUL, constant!(e.kb, e.h[d]), i)
@@ -824,8 +912,24 @@ function lower(x, e::Env{N}) where {N}
     f === laplacian && e.hex && return _hexlap(e, a[1])
     f === laplacian &&
         return _op(e, ADD, (_secdiff(e, d, nothing, a[1], :harmonic) for d in 1:N)...)
-    f isa DivKGrad &&
-        return _op(e, ADD, (_secdiff(e, d, a[1], a[2], f.mean) for d in 1:N)...)
+    if f isa DivKGrad
+        b = length(a) == 3 ? a[2] : nothing
+        b === nothing || f.mean === :face ||
+            _lerr(u, "a bias `b` needs the face value `:face`: `DivKGrad(:face)(K, b, c)`")
+        f.mean === :face && e.level > 0 && _lerr(
+            u, "`DivKGrad(:face)` of a field on a `Coarse` grid: a coarse node spans sites \
+                of several owners, so its faces have no one coefficient; keep the field on \
+                the fine grid"
+        )
+        return _op(e, ADD, (_secdiff(e, d, a[1], a[end], f.mean, b) for d in 1:N)...)
+    end
+    if f === across
+        e.across === nothing && _lerr(
+            u, "`across` reads the other side of a face, only in a coefficient of \
+                `DivKGrad(:face)`, and it does not nest"
+        )
+        return lower(a[1], e.across)
+    end
     if f isa Differential
         r = _raw_flux(u)
         r === nothing && _lerr(u, "a raw derivative that is not a flux form; $RAW_HINT")

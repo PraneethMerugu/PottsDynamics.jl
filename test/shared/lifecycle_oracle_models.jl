@@ -472,8 +472,39 @@ function store_problem(sys, dims; T = Float64)
     )
 end
 
-# The models of `OLife`, `OCreate` and `OConvert` with the store: refused under the
-# lifecycle and conversion passes today (#215 lifts it)
+# The models of the fixtures with the store (#215). `ORetire`, `OCluster` and `OChain` are
+# extended by the `interfaces` term alone; a row holds the partners of before and after the
+# round, so their packed tiles take 24 slots.
+@potts_model ORetireStore begin
+    @structural_parameters begin
+        dims = (24, 24)
+        geometry = Square()
+        boundary = Periodic()
+    end
+    @extend A = base = ORetire(; dims, geometry, boundary)
+    @energy interfaces(A, A; max_neighbors = 24) => -1.0e-3 * common_surface_area
+end
+
+@potts_model OClusterStore begin
+    @structural_parameters begin
+        dims = (24, 24)
+        geometry = Square()
+        boundary = Periodic()
+    end
+    @extend C = base = OCluster(; dims, geometry, boundary)
+    @energy interfaces(C, C; max_neighbors = 24) => -1.0e-3 * common_surface_area
+end
+
+@potts_model OChainStore begin
+    @structural_parameters begin
+        dims = (24, 24)
+        geometry = Square()
+        boundary = Periodic()
+    end
+    @extend A = base = OChain(; dims, geometry, boundary)
+    @energy interfaces(A, A; max_neighbors = 24) => -1.0e-3 * common_surface_area
+end
+
 @potts_model OLifeStore begin
     @structural_parameters begin
         dims = (24, 24)

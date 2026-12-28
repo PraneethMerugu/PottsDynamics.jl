@@ -25,9 +25,9 @@ changes a cell's kind, and `@create` makes a cell from the sites of a ball (see
 
 ## Motility
 
-The copy-scope names `normal` and `velocity[c]`, and the library term `PersistentMotion`.
-Today persistent motion is written with `displacement(c)`, `centroid(k)` and
-`DirectedMotion` (see [Drives](@ref manual-drive)).
+The copy-scope names `normal` and `velocity[c]`. Today a velocity is written with
+`centroid(k)` in an `@after_mcs` update, as `PottsModels.PersistentMotion` does (see
+[Drives](@ref manual-drive)).
 
 ## Fields
 
@@ -35,7 +35,7 @@ Secretion and uptake helpers (`secrete`, `uptake`, at rims, contacts or centroid
 
 ## Intracellular models
 
-Stochastic per-cell components: noise (`@brownians`) and jumps (`JumpSystem`).
+Stochastic per-cell components: jumps (`JumpSystem`).
 
 ## Initial states and I/O
 
