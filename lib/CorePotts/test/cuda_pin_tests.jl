@@ -107,9 +107,10 @@ end
             @test length(core.__pinned_memory) == n0
         end
 
-        # Registration works on whole pages, so the end of a pinned buffer can share its
-        # page with an array that is not pinned. A copy into that array must be correct. (A
-        # copy across the end of a registration is an error of CUDA, and no frame makes one.)
+        # The end of a pinned buffer can share its page with an array that is not pinned.
+        # Unaligned copies into the bytes next to a registered range are correct on an
+        # NVIDIA T4 (CUDA.jl 6.6.0). A copy across the end of a range is not tested: no
+        # frame makes one, and CUDA's documentation does not support it.
         @testset "bytes next to a registered range" begin
             page = 4096
             host = fill(0xee, 64 * page)
@@ -125,7 +126,10 @@ end
                             ("after the end, to the end of its page", hi, page - 1234),
                             ("after the end, into the next pages", hi, 3 * page),
                             ("before the start, in its page", lo - 100, 100),
-                            ("before the start, from earlier pages", lo - 3 * page, 3 * page),
+                            (
+                                "before the start, from earlier pages", lo - 3 * page,
+                                3 * page,
+                            ),
                             ("control: all registered", lo, hi - lo),
                         )
                         @testset "$what" begin

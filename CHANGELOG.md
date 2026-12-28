@@ -119,6 +119,9 @@ least one minor release. Names marked experimental are exempt.
 - On an NVIDIA GPU, the kernels no longer pass arguments through the stack of each work item. On a
   T4, 64 trajectories in a batch ran 6 to 12 times as fast for the Merks models and 19 times for a
   model with divisions in every MCS. Not timed on another NVIDIA GPU (#386).
+- On an NVIDIA GPU, the copies of `FrameWritingCallback` no longer block the run, because their
+  host buffers are pinned. Tested on a T4; the effect on the time of a whole run is not measured
+  (#387).
 
 ### Fixed
 
