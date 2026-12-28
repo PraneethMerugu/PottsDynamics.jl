@@ -136,7 +136,9 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     **Numbers from a batch.** An explicit batch can compute a number per replicate on the GPU, such as
     the count of living cells, and end each replicate by its own rule. See
     [`CorePotts.BatchObservable`](@ref) and the keywords `observe`, `every` and `stop` of
-    `EnsembleBatched`.
+    `EnsembleBatched`. `sol.observables` is a table that
+    [`table_reduction`](@ref scans-tables) can write to disk during a large ensemble. For it, set
+    `batch_size` to a multiple of the replicates in one round.
 
     **Several GPUs (experimental).** The keyword `devices` splits the replicates over the GPUs with
     these numbers, counted from 1:

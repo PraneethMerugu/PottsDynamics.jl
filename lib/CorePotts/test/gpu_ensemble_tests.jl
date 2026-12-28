@@ -509,6 +509,30 @@ end
             @test o.t == 1:7 && length(o.medium) == 7 && all(>(0), o.medium)
             @test code == ReturnCode.Terminated
         end
+        # the observables of every trajectory, written as tables in batches
+        observed(sol, ctx) = ((; obs = sol.observables), false)
+        mktempdir() do dir
+            files = Pair{String, Any}[]
+            red = table_reduction(dir; ext = "bin") do path, table
+                push!(files, basename(path) => table)
+                write(path, "x")
+            end
+            ob = EnsembleBatched(; observe = (; medium), every = 5)
+            tkw = (; backend, trajectories = 5)
+            sol = solve(
+                EnsembleProblem(free; output_func = observed, reduction = red), alg, ob;
+                tkw..., batch_size = 2
+            )
+            o = solve(EnsembleProblem(free; output_func = observed), alg, ob; tkw...).u
+            @test isempty(sol.u)
+            @test first.(files) == [".part-00000000$i.bin" for i in (1, 3, 5)]
+            for ((_, t), I) in zip(files, (1:2, 3:4, 5:5))
+                @test t.trajectory == repeat(I; inner = 4)
+                @test t.t == repeat(5:5:20, length(I))
+                @test t.medium == reduce(vcat, [o[i].obs.medium for i in I])
+                @test t.medium isa Vector{Int32}
+            end
+        end
         # a capacity that a prob_func changes for one trajectory: the default falls back
         n = length(kinds)
         widen(q, ctx) = ctx.sim_id == 2 ?

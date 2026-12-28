@@ -58,6 +58,7 @@ export PottsCheckpoint, checkpoint, save_checkpoint, load_checkpoint, reinit!
 export read_piff, write_piff
 export FrameWritingCallback, FrameFile, PottsFrames, AbstractFrameWriter, FrameWriteError,
     open_frames!, write_frame!, frame_times, read_frame
+export table_reduction
 # the plots: their methods are in the Makie extension (plotting.jl)
 export pottsplot, pottsplot!, pottsboundaries, pottsboundaries!, contactmap, contactmap!
 # Public but not exported (D-397, audit row N28): the tracker commit, recompute and delta
@@ -169,6 +170,7 @@ include("ensembles.jl")
 include("ensemble_fields.jl")
 include("checkpoint.jl")
 include("frames.jl")
+include("tables.jl")
 include("plotting.jl")
 include("precompile.jl")
 

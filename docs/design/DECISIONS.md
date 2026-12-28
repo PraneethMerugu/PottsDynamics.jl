@@ -7454,6 +7454,8 @@ Amended by D-412 (2026-12-24): `EnsembleBatched` (D-408) is a freeze exception.
 
 Amended by D-418 (2026-12-27): the `solve` keyword `devices` is a freeze exception.
 
+Amended by D-420 (2026-12-27 in PR #381): `table_reduction` is a freeze exception.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -8042,3 +8044,18 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
   - The merged code on an L4 and an A100. A default rule for CUDA. CUDA in CI. Two or more physical GPUs.
   - The cause of the batch losses on the T4 for Merks2006, Merks2008 and 128³.
   - `total_energy` of a `Float32` problem on large lattices: it read 7.5 % low at 128³ and 79 % low at 256³ against an independent recount, probably from rounding in the running sum. The sweep does not use it. Not changed here (`LARGE_3D_RESULTS.md`).
+
+## D-420 Tables of an ensemble go to disk through SciML's `reduction` (`table_reduction`), one file per batch (2026-12-27; maintainer approval of 2026-12-27; #381; amends D-393)
+
+- **Scope (amends D-393).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **Gap.** An ensemble keeps every output of `output_func` until it ends, so observables and division logs of a large ensemble must fit in host memory. `FrameWritingCallback` (D-300) writes states, not tables.
+- **Rule.** `table_reduction(write, dir; ext)` (CorePotts, exported, experimental per D-397) makes the `reduction` of an `EnsembleProblem`. `output_func` returns a `NamedTuple` of tables: `NamedTuple`s of vectors (`sol.observables`) or vectors of row `NamedTuple`s (`division_log(sol)`). For each batch of `batch_size` trajectories and each table, it joins the tables, adds the column `trajectory`, and calls `write(path, table)`.
+  - The files are `dir/<table>/part-<first trajectory, 9 digits>.<ext>`. `write` gets the hidden name `.part-<n>.<ext>`, which is renamed when `write` returns, so a killed process keeps every finished file. A failed write removes the hidden file and stops the ensemble with its error. The tables of that batch written before it stay, so a batch is complete only when every table has its part.
+  - The accumulator stays empty, so host memory does not grow with the number of trajectories. The peak is the outputs of one batch and a joined copy of one table, or two copies of a table of rows (about two or three times the batch when one table holds most of it). `EnsembleBatched` also holds the solutions of a round until it ends.
+  - Table and column names are checked within each batch, not across batches.
+  - A table without rows adds none. A batch without rows still writes its file, with typed columns when the element type names them.
+  - A directory with part files is refused by the constructor and at the first batch of each `solve`. So a second `solve` with one reducer fails only after its first batch ran, which is the whole run at the default `batch_size`.
+- **`batch_size` stays SciMLBase's.** Its default is `trajectories`, which writes only at the end. A batch of more than 4096 trajectories warns once per reducer. The default is documented, not changed.
+- **No dependency.** The caller passes `Arrow.write`, `CSV.write` or a function of their own. SciMLBase calls a reduction on the calling task, so no lock is needed.
+- **Tested.** The repository tests cover `EnsembleSerial()`, `EnsembleThreads()` and the CPU fallback of `EnsembleBatched()`, and a ROCm item covers a batch with `observe`. They write with JLD2 and with plain functions. `Arrow.write` (3.0.0) and `CSV.write` (1.3.0) were tested once in a scratch environment, not in the repository's test suite. No test kills a process. CUDA, Metal, two or more physical GPUs and distributed ensembles were not run.
+- **Rejected.** A `sink` keyword of `solve` (it repeats `reduction`, and each ensemble algorithm would need it), an Arrow extension or writer type (one format, one dependency), and one open file for the whole run (a killed process can lose all of it).
