@@ -70,6 +70,15 @@ struct Shot{U <: CPMState, L <: Lattice, N}
     lattice::L
     spacing::NTuple{N, Float64}
 end
+function _check_lattice_size(prob::PottsProblem, u::CPMState)
+    size(ownership(u)) == prob.lattice.dims || throw(
+        ArgumentError(
+            "the state has size $(size(ownership(u))) and the problem's lattice " *
+                "$(prob.lattice.dims); read frames of a `region` without `prob`"
+        )
+    )
+    return nothing
+end
 function _shot(source, index = nothing)
     u, t = _state(source, _save_number(index))
     ownership(u) === nothing && throw(
@@ -78,6 +87,7 @@ function _shot(source, index = nothing)
         )
     )
     prob = _problem(source)
+    prob === nothing || _check_lattice_size(prob, u)
     lattice = prob === nothing ? Lattice(size(ownership(u)); boundary = Closed()) :
         prob.lattice
     h = prob === nothing ? nothing : prob.spacing
@@ -1129,12 +1139,7 @@ Makie.convert_arguments(::Type{<:LatticePlot}, source::Source) = (source,)
 Makie.convert_arguments(::Type{<:LatticePlot}, source::PottsSolution) = (source,)
 Makie.convert_arguments(::Type{<:LatticePlot}, source::PottsIntegrator) = (source,)
 function Makie.convert_arguments(::Type{<:LatticePlot}, prob::PottsProblem, u::CPMState)
-    size(ownership(u)) == prob.lattice.dims || throw(
-        ArgumentError(
-            "the state has size $(size(ownership(u))) and the problem's lattice " *
-                "$(prob.lattice.dims)"
-        )
-    )
+    _check_lattice_size(prob, u)
     return (StateOf(prob, u),)
 end
 Makie.used_attributes(::Type{<:LatticePlot}, ::PottsSolution) = ()
