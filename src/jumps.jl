@@ -41,10 +41,8 @@ end
 _has_jumps(sys) =
     !isempty(ModelingToolkitBase.jumps(sys)) || !isempty(_all_poissonians(sys))
 
-const _MassAction = ModelingToolkitBase.MassActionJump
-const _RateJump = Union{
-    ModelingToolkitBase.ConstantRateJump, ModelingToolkitBase.VariableRateJump,
-}
+const _MassAction = JumpProcesses.MassActionJump
+const _RateJump = Union{JumpProcesses.ConstantRateJump, JumpProcesses.VariableRateJump}
 
 _symbolic_part(x) = x isa Union{Number, SymbolicUtils.BasicSymbolic}
 
