@@ -925,13 +925,14 @@ end
             end
         end
 
-        @testset "a warm fused step allocates nothing" begin
+        @testset "a warm step allocates nothing, fused and per phase" begin
             wprob = PottsProblem(gg, initial_state(σ, kinds), lat, (0, 100), pf(1.0f0))
-            integ = dinit(wprob)
-            @test integ.cache.group > 0
             stepped(integ) = @allocated step!(integ)
-            foreach(_ -> stepped(integ), 1:3)
-            @test stepped(integ) == 0
+            for (integ, fused) in ((dinit(wprob), true), (unfused(wprob), false))
+                @test (integ.cache.group > 0) == fused
+                foreach(_ -> stepped(integ), 1:3)
+                @test stepped(integ) == 0
+            end
         end
     end
 end

@@ -333,7 +333,7 @@ run slower in a batch than with `EnsembleThreads()`.
 
 `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when
 the whole MCS order batches, on ROCm (Metal is untested, and on an NVIDIA T4 the limits
-below select cases where a batch is slower, such as models with explicit fields, so both
+below select cases where a batch is slower, such as a 128³ lattice, so both
 need an explicit `EnsembleBatched()`), without a callback other than a
 `FrameWritingCallback` that writes whole arrays, and within these limits (the lattice sizes
 are those of the default `region` and `parts`):

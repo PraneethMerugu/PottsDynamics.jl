@@ -7978,6 +7978,8 @@ Amended by D-419 (2026-12-27 in PR #380): the merged code ran on an NVIDIA T4. T
 
 Amended by D-423 (2026-12-27 in PR #385): a batch, also the default one on ROCm, accepts `FrameWritingCallback` without a `region`. Every other callback is still refused.
 
+Amended by D-424 (#386) (2026-12-28): on CUDA, the sweep, lifecycle, conversion and per-site field kernels are compiled with `always_inline = true`. On an NVIDIA T4, batches of field models take 9 to 15 % of the earlier time and are faster than `EnsembleThreads()`. The batched whole-MCS kernel has at most 512 threads.
+
 ## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
 
 - **Gap.** D-253 widened the site lists and counters. These places still held a site index or a count of sites in 32 bits:
@@ -8056,6 +8058,8 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
   - The merged code on an L4 and an A100. A default rule for CUDA. CUDA in CI. Two or more physical GPUs.
   - The cause of the batch losses on the T4 for Merks2006, Merks2008 and 128³.
   - `total_energy` of a `Float32` problem on large lattices: it read 7.5 % low at 128³ and 79 % low at 256³ against an independent recount, probably from rounding in the running sum. The sweep does not use it. Not changed here (`LARGE_3D_RESULTS.md`).
+
+Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zajac model has a workaround (`codegen = :nvvm` below `sm_86`), and its 4 testsets pass on a T4. The batch losses of Merks2006 and Merks2008 are gone there. Zajac 384² and Graner–Glazier 128³ still lose. CUDA stays without a default batch.
 
 ## D-420 Tables of an ensemble go to disk through SciML's `reduction` (`table_reduction`), one file per batch (2026-12-27; maintainer approval of 2026-12-27; #381; amends D-393)
 
@@ -8163,3 +8167,50 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
 - **When it was measured.** The gate, the copy times, the cost, the open files and the instruction comparison are from before the rebase onto #380 to #384. They were not repeated.
 - **Tested.** On the CPU, with 4 threads and `--check-bounds=yes`: 12 items (10465 checks) on batches, ensemble scheduling and mock devices, and 27 items (554 checks) on frames, `region` and `ZarrFrames`. Most of the 10465 are checks of the batch plan and the ensemble schedule that were there before, not checks of frames. This is not the full CorePotts suite. On ROCm, one item (55 checks) compares the frames of `EnsembleThreads`, a batch, rounds, `devices = [1]` and two shards on one GPU with `EnsembleSerial`, bit for bit, with divisions and removals. `ZarrFrames` in a batch was run on the CPU only.
 - **Pending, not tested.** CUDA; `region` in a batch (refused); Metal (its `_arena_offset` method was written without a Mac); two or more physical GPUs (one ROCm GPU ran two shards); the docs build; a full A/B (`ab.sh`); Julia 1.12; the full CPU suite (CI).
+
+## D-424 CUDA kernels are compiled with every call inlined, and libNVVM compiles the solo phase kernel below `sm_86` (2026-12-28; maintainer approval of the combined PR; #386; amends D-416 and D-419)
+
+- **Status.** Active. #386 combines three changes that were reviewed one by one: the per-site kernels of LatticeFields (A), the kernels of CorePotts (B) and the solo phase kernel (C). They were timed and tested together on an NVIDIA T4 (`sm_75`). **They were not run on an L4**, although B had named an L4 timing as its own condition for a merge. Measurements: `research/v05/ensemble-multiwg/CUDA_T4_RESULTS.md`.
+- **Cause.** CUDA.jl does not force inlining, and AMDGPU.jl does. A call that Julia leaves as a call passes its arguments and its result through the stack of each work item, in `_walk_regions!` up to 4,496 B in single runs and 6,504 to 14,864 B in batches. This confirms the stack hypothesis of D-419 for the field models.
+- **A. `LatticeFieldsCUDAExt`.** `always_inline = true` for `Exec._kernel!`, `Exec._batched_kernel!` and `Exec._kernel_cart!`. CUDA.jl's `maxthreads` of a static workgroup stays.
+- **B. `CorePottsCUDAExt`.** `always_inline = true` for 32 kernels, through one `compiler_options` method.
+  - Exempt: `block_kernel!` (its PTX is the same with it), `recenter_kernel!`, `_groupsize_probe!` and `handoff_kernel!`. A host test fails for a new `@kernel` that is neither inlined nor exempt with a reason.
+  - `maxthreads = 512` stays on the batched phase kernel and is new on the batched whole-MCS kernel. Without this bound, Merks2006 256² holds 384 threads per workgroup, needs 3 passes in place of 2, and takes 12 % longer (0.1621 against 0.1452 ms).
+  - `_concurrent_groups` compiles its kernel with the options of its launches, those of the backend included.
+- **C. The code generator of `gpu_block_kernel!`.** `codegen = :nvvm` (NVIDIA's libNVVM, **experimental in CUDA.jl 6.6**) below `sm_86` with a CUDA compiler of 13.5 or later, else CUDA.jl's default. It applies to every model on those GPUs. A `codegen` preference of CUDACore that the user set, `"nvptx"` too, always holds. The batched and fused kernels keep the default generator. CorePotts requires CUDA.jl 6.6 (was 6.5).
+- **Times on the T4.** ms per trajectory and MCS, medians of 8 windows, arms interleaved in the order A B B A. 64 trajectories, or 16 for Zajac and 128³. "Gain" is `main` over #386.
+
+  | Case | Form | `main` | #386 | Gain |
+  |---|---|---|---|---|
+  | Merks2008 202² | batch | 0.7478 | 0.0638 | 11.7 |
+  | Merks2008 202² | threads | 0.1284 | 0.1042 | 1.23 |
+  | Merks2006 256² | batch | 1.1987 | 0.1468 | 8.2 |
+  | Merks2006 100² | batch | 0.1908 | 0.0294 | 6.5 |
+  | Zajac 384² | batch | 3.7273 | 1.7119 | 2.18 |
+  | Zajac 384² | threads | 1.6545 | 1.2095 | 1.37 |
+  | Divisions in every MCS, 128² | batch | 0.7549 | 0.0397 | 19 |
+  | OpenVT 256² | batch, whole MCS and per phase | 0.0679, 0.1338 | 0.0182, 0.0299 | 3.7, 4.5 |
+  | Akeeb 99×60 | batch, fastest 4 windows and median | 0.0279, 0.0375 | 0.0114, 0.0127 | 2.4, 3.0 |
+  | Graner–Glazier 128³ | batch | 1.7075 | 1.6104 | 1.06 |
+  | Graner–Glazier 256² | batch | 0.0337 | 0.0339 | 0.99 (no change) |
+  | Merks 200², `BackwardEuler` with PCG | threads (8 trajectories) | 1.0131 | 0.9957 | 1.02 (no change) |
+  | Merks 200², `BackwardEuler` with multigrid | threads (8 trajectories) | 0.9380 | 0.9399 | 1.00 (no change) |
+
+  - Akeeb with threads is not resolved: its noise is above 5 % in every arm. Graner–Glazier 256² with threads is 5 % slower by its paired ratio, inside a spread of 0.98 to 1.15 between visits.
+  - The software power cap was active in 34 % of the samples, in all arms.
+- **Cost of `:nvvm`.** Against `:nvptx` within one run, solo and per phase: 1 to 5 % slower in the first 1000 MCS of OpenVT, about 2 % slower on Graner–Glazier 128³, and 2 % faster on Merks2006 256². Zajac 384² is 10 % faster. Accepted, because the alternative on these GPUs is a crash.
+- **Tests on the T4.**
+  - CorePotts: 66 of 66 GPU items pass.
+  - The 4 testsets of the periodic Zajac model that crashed `ptxas` pass, with multiply-add contraction off and on (494 checks each).
+  - Solo runs (`:nvvm`) equal batched runs (`:nvptx`) bit for bit over 10 MCS at `region = 3`, with contraction off and on: Zajac 672² and 288², and Graner–Glazier 288². At the default `region` this was not checked, because a run there depends on the order of the work items (D-370).
+  - A warm step with one launch per phase allocates 0 bytes.
+  - Root suite: 29 of 82 items finished, with 3 failed checks. All 3 are the failures of D-419 (`gpu_interfaces_tests.jl:185`, and `launch_fusion_tests.jl:369` twice).
+  - One new test failed, `cuda_codegen_tests.jl:63`: it measured its own lookup through a global that is not constant (48 and 16 bytes). It is fixed here and passes on a host with mock devices. The fixed file has not run on a GPU.
+- **Tests of this tree, without an NVIDIA GPU.** With CUDA.jl 6.6 on a host, the option, code generator and PTX items pass (435 checks in CorePotts, 60 in the root suite), and so do the device options on mock devices of capability 7.5, 8.0, 8.6 and 8.9. On ROCm, a warm step allocates 0 bytes, fused and per phase.
+- **What the T4 ran.** A tree with the same CUDA code on `main` at `d1a918009`. #385 (D-423), frames in a batch, was merged later and has not run on CUDA.
+- **`_auto_batched_supported(::CUDABackend)` stays off (confirms D-419).** Batches now beat threads on the T4 except for Zajac 384² (0.71) and Graner–Glazier 128³ (0.73). A default rule needs another GPU.
+- **Rejected.** `@inline` in the shared source: it leaves 64 to 144 B of stack in some field kernels, and it would change ROCm. `always_inline` as the fix of the crash: `ptxas` still crashes. No bound on the batched whole-MCS kernel (above).
+- **Pending, before the tag of v0.5.0.**
+  - **An L4 timing.** Colab had none (HTTP 503 on 2026-12-27 and 2026-12-28). It must cover the 512-thread bound on `sm_89` and Zajac: on an L4, an older build with one more loop inlined cost 15 % there (D-416).
+  - **The CUDA items that did not finish on this code:** 53 of the root suite, 16 of LatticeFields and 25 of LatticePDE.
+- **Pending, no date.** An A100: for `sm_80` the evidence is compile-only. CUDA in CI: no test environment has CUDA.jl, so CI skips the tests of the extension's options. The reduction kernel `Schedule._workgroups!`, which still has 48 to 160 B of stack.

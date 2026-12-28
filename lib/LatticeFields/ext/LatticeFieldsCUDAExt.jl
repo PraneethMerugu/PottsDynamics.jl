@@ -1,8 +1,11 @@
-# The kernel-argument budget of CUDA (4 KiB), which bounds kernel fusion, and the replica
-# slice of a batch. Tested on an NVIDIA L4 (2026-12-26), not in CI.
+# The kernel-argument budget of CUDA (4 KiB), which bounds kernel fusion, the replica slice
+# of a batch, and the compiler options of the per-site kernels. Tested on an NVIDIA L4
+# (2026-12-26), not in CI; the compiler options are newer and ran on a T4 (2026-12-27,
+# D-424).
 module LatticeFieldsCUDAExt
 
 using CUDA: CUDABackend, CuDeviceArray
+using KernelAbstractions: KernelAbstractions
 using LatticeFields: Exec
 
 # CUDA documents 4096 bytes for a kernel's parameters before CUDA 12.1; 12.1 and later
@@ -15,6 +18,25 @@ Exec.kernel_argument_bytes(::CUDABackend) = 4096
 Exec.supports_replicas(::CUDABackend) = true
 @inline function Exec.replica_array(a::CuDeviceArray{T, N, A}, off::Int) where {T, N, A}
     return CuDeviceArray{T, N, A}(a.ptr + off, a.dims, a.maxsize - off)
+end
+
+# The per-site kernels with every call inlined, as AMDGPU.jl compiles each kernel. CUDA.jl
+# leaves the calls of a generated body and of a batch's item, whose arguments then go
+# through the stack of each work item (144 to 488 bytes in the batched kernels of
+# Merks2008; 0 inlined). CUDA.jl's own options stay (`maxthreads` for a static workgroup).
+# (`<:_Size` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
+const SiteKernel = KernelAbstractions.Kernel{
+    CUDABackend, <:KernelAbstractions.NDIteration._Size,
+    <:KernelAbstractions.NDIteration._Size,
+    <:Union{
+        typeof(Exec.gpu__kernel!), typeof(Exec.gpu__batched_kernel!),
+        typeof(Exec.gpu__kernel_cart!),
+    },
+}
+function KernelAbstractions.compiler_options(k::SiteKernel)
+    general = Tuple{KernelAbstractions.Kernel{CUDABackend}}
+    options = invoke(KernelAbstractions.compiler_options, general, k)
+    return (; options..., always_inline = true)
 end
 
 end

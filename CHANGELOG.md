@@ -91,11 +91,13 @@ least one minor release. Names marked experimental are exempt.
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
   device and stop each trajectory by its own rule. On an NVIDIA GPU, pass `EnsembleBatched()`
-  yourself: on a T4 it was faster for many trajectories of small models without fields, and
-  slower with fields (experimental) (#330, #350, #380).
+  yourself: on a T4 it was faster for many trajectories of most models, also with fields, and
+  slower for the `interfaces` model at 384² and for a 128³ lattice (experimental) (#330, #350,
+  #380, #386).
 - NVIDIA GPUs were tested by hand: a T4 and, with earlier code, an L4. CUDA is not in CI. On the
-  T4, the GPU tests of PottsDynamics gave 6460 passes, 3 failures and 4 errors. See the known
-  issues below (#380).
+  T4, the GPU tests of PottsDynamics gave 6460 passes, 3 failures and 4 errors. The 4 errors
+  are fixed by #386. On that code, 29 of the 82 test items ran again. See the known issues below
+  (#380, #386).
 - The keyword `devices` of `solve`, from CorePotts: an ensemble runs on several GPUs
   (experimental, not yet tested on two or more physical GPUs) (#379).
 - `table_reduction`, from CorePotts: a large ensemble writes its observables and division logs to
@@ -114,6 +116,9 @@ least one minor release. Names marked experimental are exempt.
 - A full lifecycle names the `capacity` that the run needs (#282).
 - Precompilation covers more of a first session, including the CPU checkerboard, `remake` and
   `EnsembleThreads` (#334).
+- On an NVIDIA GPU, the kernels no longer pass arguments through the stack of each work item. On a
+  T4, 64 trajectories in a batch ran 6 to 12 times as fast for the Merks models and 19 times for a
+  model with divisions in every MCS. Not timed on another NVIDIA GPU (#386).
 
 ### Fixed
 
@@ -133,10 +138,14 @@ least one minor release. Names marked experimental are exempt.
 
 ### Known issues
 
-- On an NVIDIA T4, the test model with an `interfaces` term does not run on periodic lattices
-  of 288² and 672², because NVIDIA's compiler `ptxas` 13.5 crashes on its kernel. It ends with
-  an error, not with a wrong result. It ran at 48², and a similar model ran on a closed 384²
-  lattice. The A100 is probably affected too, and was not tested (#380).
+- NVIDIA's compiler `ptxas` 13.5 crashes on the kernel of the test model with an `interfaces`
+  term on periodic lattices of 288² and 672², for GPUs older than `sm_86` such as the T4.
+  CorePotts now works around it there with CUDA.jl's code generator `:nvvm`, which CUDA.jl 6.6
+  calls experimental. The model runs on a T4. For the A100 (`sm_80`) the kernel was only
+  compiled, not run. If you set CUDACore's preference `codegen` to `"nvptx"`, the crash returns
+  (#380, #386).
+- The sweep and field kernels of this version were not timed on an L4, and 53 of the 82 GPU test
+  items of PottsDynamics did not run again on a T4 after #386 (#386).
 - Three checks failed on the T4. The energy bookkeeping of the `interfaces` term was 1.3 to
   2.7 % off on a 36 × 30 lattice at the default `region`, above the limit of 1 % (at 256² with
   `region = 3` it passes). Two timing checks failed while other tests used the same GPU, and

@@ -42,10 +42,10 @@ end
 function cu(a::CP._LaunchArgs)
     return CP._LaunchArgs(map(f -> Adapt.adapt(ToCu(), getfield(a, f)), (:once, :round))...)
 end
-function emit(name, k, L, a)
+function emit(name, k, L, a; opts = KA.compiler_options(k))
     b = CUDA.CUDABackend()
     _, tt = KA.prepare_arguments(b, k.f, CP._launch_context(k, L), (cu(a),))
-    cfg = CC._compiler_config(nothing; arch = v"8.9", KA.compiler_options(k)...)
+    cfg = CC._compiler_config(nothing; arch = v"8.9", opts...)
     job = GC_.CompilerJob(GC_.methodinstance(typeof(k.f), tt), cfg)
     asm, ir = GC_.JuliaContext() do _
         asm, meta = GC_.compile(:asm, job)
@@ -90,7 +90,10 @@ function go()
     batch = CP._with_round(c1.args, (; p = p1, q1..., kN, B.m, B.kargs...))
     solo_mcs = CP._with_round(c.args, CP._fused_round(c, ig.p, 0, 1, phs))
     batch_mcs = CP._batch_args(c1, p1, 0, (1, 1), 1, B.m, B.kargs)
-    emit("solo_phase", CP.block_kernel!(b), 256, solo)
+    # `compiler_options` of this kernel asks the device, so the options that it
+    # gives for `sm_89` are written here
+    solo_opts = (; maxthreads = 512, codegen = :nvptx)
+    emit("solo_phase", CP.block_kernel!(b), 256, solo; opts = solo_opts)
     emit("batch_phase", CP.batched_phase_kernel!(b), (256, 1), batch)
     emit("solo_mcs", CP.fused_mcs_kernel!(b), 256, solo_mcs)
     emit("batch_mcs", CP.batched_mcs_kernel!(b), 256, batch_mcs)

@@ -30,6 +30,14 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `Exec.launch_limit`, the most work items of a launch along one axis on a backend
   (experimental) (#378).
 
+### Changed
+
+- On CUDA, the per-site kernels (field steps, clamps, copies, and the site phases of a batch) are
+  compiled with every call inlined, so their arguments no longer go through the stack of each work
+  item. On an NVIDIA T4, this change alone cut the time of a batch of the Merks models by 77 to
+  87 %. Implicit steps with PCG and with multigrid did not change. On this code, 2 of the 18 GPU
+  test items ran on the T4 (#386).
+
 ### Fixed
 
 - The CUDA extension sets a limit for the size of a launch's kernel arguments (#284).

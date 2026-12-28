@@ -21,10 +21,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - The `Lifecycle` keyword `retire` is now `remove`, `CorePotts.RetireTo` is now
   `CorePotts.RemoveTo`, and the count `sol.stats.lifecycle.retire_unresolved` is now
   `remove_unresolved` (#263).
-- KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.5 or
+- KernelAbstractions 0.10 is required. The GPU extensions require AMDGPU 2.13, CUDA 6.6 or
   Metal 1.12.1. CUDA 6.6 was tested by hand on an NVIDIA T4 and, with earlier code, on an L4.
   The CorePotts tests passed on both. CUDA is not in CI, and Metal is not tested. See the known
-  issue below (#316, #350, #380).
+  issue below (#316, #350, #380, #386).
 - `DeviceTimeoutError` is removed: a wait for a device has no timeout (#316).
 - The copy-time read layer and `CPMFunction.reads` are removed. `CheckerboardCPM` always
   reads the live state (#206).
@@ -39,10 +39,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   all trajectories of a batch. Lattices of any size, explicit fields, conversions, lifecycles
   and whole-cell connectivity batch. It is the default on AMD GPUs when the whole MCS can be
   batched and enough trajectories run. Every other device ensemble uses `EnsembleThreads()`.
-  On CUDA it is an explicit choice. On an NVIDIA T4 with 64 trajectories, it was 1.6 to 5.6
-  times as fast as `EnsembleThreads()` for small models without fields, and slower for models
-  with fields, for the Zajac model and on a 128³ lattice. On Metal it is an explicit choice and
-  not tested (#330, #350, #380).
+  On CUDA it is an explicit choice. On an NVIDIA T4 with 64 trajectories, it was 1.4 to 6.8
+  times as fast as `EnsembleThreads()` for models of up to 256², also with fields. With 16
+  trajectories it was slower for the Zajac model at 384² (0.71) and on a 128³ lattice (0.73).
+  On Metal it is an explicit choice and not tested (#330, #350, #380, #386).
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
@@ -87,6 +87,12 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   longer copy them to the stack of each work item. On an NVIDIA T4, the Graner–Glazier
   kernels use no stack. The effect on the time is not measured. Results do not change
   (#377, #380).
+- On CUDA, the kernels of the sweep, the lifecycle, the conversions and the batch observables are
+  compiled with every call inlined, so their arguments no longer go through the stack of each
+  work item. On an NVIDIA T4, together with the same change in LatticeFields, a batch ran 19
+  times as fast for a model with divisions in every MCS, 6 to 12 times for the Merks models, 3.7
+  to 4.5 times for the OpenVT monolayer and 2.2 times for the Zajac model. Graner–Glazier 256²
+  did not change. Not timed on an L4 (#386).
 - `EnsembleThreads()` on a GPU runs at most 16 trajectories at once, and fewer on a large
   lattice. On an AMD Radeon 8060S, more at once took longer per trajectory. On an NVIDIA T4, the
   limit was the best at 128³ and 12 % slower than one trajectory at a time at 1024² (#379, #380).
@@ -106,9 +112,12 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 ### Known issues
 
 - NVIDIA's compiler `ptxas` 13.5, which CUDA 6.6 installs, crashes on the checkerboard kernel
-  of one large model on a T4. The test model of PottsDynamics with an `interfaces` term does
-  not run there on periodic lattices of 288² and 672². It ends with an error, not with a wrong
-  result. It ran at 48², and a similar model ran on a closed 384² lattice. The A100 is
-  probably affected too, and was not tested (#380).
+  of one large model for GPUs older than `sm_86`: the test model of PottsDynamics with an
+  `interfaces` term on periodic lattices of 288² and 672². CorePotts works around it: with a CUDA
+  compiler of 13.5 or later, it compiles the phase kernel of a single run on those GPUs with
+  `codegen = :nvvm`, which CUDA.jl 6.6 calls experimental. The model runs on a T4, and a single
+  run and a batch agree bit for bit at `region = 3`. For the A100 (`sm_80`) the kernel was only
+  compiled, not run. The workaround costs up to 5 % on some other models. A `codegen` preference
+  of CUDACore that you set always holds, and with `"nvptx"` the crash returns (#380, #386).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

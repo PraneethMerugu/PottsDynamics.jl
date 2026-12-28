@@ -4,18 +4,23 @@ module CorePottsCUDAExt
 
 using CorePotts: CorePotts
 using CUDA: CUDA, CUDABackend
-using KernelAbstractions: KernelAbstractions
+using KernelAbstractions: KernelAbstractions, KernelInterface
+
+include("cuda_codegen.jl")      # `_phase_codegen`
 
 """
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: CUDA's
 resident blocks per multiprocessor for the kernel's registers and shared memory
 (`cuOccupancyMaxActiveBlocksPerMultiprocessor`, no dynamic shared memory) times the
-device's multiprocessors.
+device's multiprocessors. The kernel is compiled as its launches compile it (`_max_group`
+does the same), with the options of the kernel and of the backend: with others, its
+registers are not those of the kernel that runs.
 """
-function CorePotts._concurrent_groups(::CUDABackend, obj, L, args...)
-    ctx = CorePotts._launch_context(obj, L)
-    k = CUDA.@cuda launch = false obj.f(ctx, args...)
-    n = CUDA.active_blocks(k.fun, L; shmem = 0)
+function CorePotts._concurrent_groups(b::CUDABackend, obj, L, args...)
+    KA = KernelAbstractions
+    _, tt = KA.prepare_arguments(b, obj.f, CorePotts._launch_context(obj, L), args)
+    k = KernelInterface.kernel_function(b, obj.f, tt; KA.compiler_options(obj)...)
+    n = CUDA.active_blocks(k.kern.kernel.fun, L; shmem = 0)
     units = CUDA.attribute(CUDA.device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)
     return Int(n) * Int(units)
 end
@@ -29,20 +34,94 @@ function CorePotts._scan_lanes(b::CUDABackend, tile)
     return CorePotts._lanes_at_least(b, min(tile, 256))
 end
 
-# The sweep's phase kernels run blocks of 256 threads (`BLOCK_GROUP`). Declared as at most
-# 512 threads, `ptxas` gives them at most 128 registers per thread instead of 255. Without
-# the bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the phase
-# kernel of a large model (an `interfaces` term on a periodic 288² lattice) for an L4. For a
-# T4 (`sm_75`) it crashes on that model also with the bound (CUDA_T4_RESULTS.md).
-# (`DynamicSize` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
+# The solo phase kernel runs blocks of 256 threads (`BLOCK_GROUP`). Declared as at most 512
+# threads, `ptxas` gives it at most 128 registers per thread instead of 255. Without the
+# bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the kernel of a
+# large model (an `interfaces` term on a periodic 288² lattice) for an L4. Below `sm_86` (a
+# T4 is `sm_75`) it crashes on that kernel also with the bound, on the PTX of LLVM's
+# back-end; it compiles the PTX of NVIDIA's libNVVM (`_phase_codegen`, D-424).
+# Its calls are all inlined without `always_inline`: the PTX is the same with it.
 const PhaseKernel = KernelAbstractions.Kernel{
     CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
-    KernelAbstractions.NDIteration.DynamicSize,
-    <:Union{
-        typeof(CorePotts.gpu_block_kernel!), typeof(CorePotts.gpu_batched_phase_kernel!),
-    },
+    KernelAbstractions.NDIteration.DynamicSize, typeof(CorePotts.gpu_block_kernel!),
 }
-KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
+
+# CUDA.jl's default code generator, and whether the user chose it (CUDACore's `codegen`
+# preference, "nvptx" too). CUDACore reads the preference when it is precompiled, so a
+# change of it precompiles CUDACore and this module again. Neither name is public in
+# CUDACore, hence the fallbacks.
+const DEFAULT_CODEGEN = if isdefined(CUDA.CUDACore, :default_codegen)
+    CUDA.CUDACore.default_codegen::Symbol
+else
+    :nvptx
+end
+const CODEGEN_CHOSEN = isdefined(CUDA.CUDACore, :Preferences) &&
+    CUDA.CUDACore.Preferences.has_preference(CUDA.CUDACore, "codegen")::Bool
+
+# This runs at every launch: the code generator is a value, so the options have one type,
+# and CUDA.jl caches the device's capability and the compiler's version.
+function KernelAbstractions.compiler_options(::PhaseKernel)
+    codegen = _phase_codegen(
+        CUDA.capability(CUDA.device()), CUDA.compiler_version(), DEFAULT_CODEGEN,
+        CODEGEN_CHOSEN
+    )
+    return (; maxthreads = 512, codegen)
+end
+
+# CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result
+# go through the stack of each thread (in `_walk_regions!`, up to 4,496 B in solo runs and
+# 6,504 to 14,864 B in batches). `always_inline` inlines the calls of the kernels below, as
+# AMDGPU.jl does for every kernel. A new kernel goes here or, with its reason, into the
+# exempt ones of cuda_options_tests.jl.
+const InlinedFunction = Union{
+    # the sweep
+    typeof(CorePotts.gpu_fused_mcs_kernel!), typeof(CorePotts.gpu_batched_mcs_kernel!),
+    typeof(CorePotts.gpu_batched_phase_kernel!), typeof(CorePotts.gpu_serial_kernel!),
+    typeof(CorePotts.gpu_batched_serial_kernel!),
+    typeof(CorePotts.gpu_batched_recenter_kernel!),
+    # the allocation scan
+    typeof(CorePotts.gpu__alloc_count!), typeof(CorePotts.gpu__alloc_spine!),
+    typeof(CorePotts.gpu__alloc_compact!),
+    # the site walk
+    typeof(CorePotts.gpu__walk_regions!), typeof(CorePotts.gpu__walk_boxes!),
+    typeof(CorePotts.gpu__walk_pass1!), typeof(CorePotts.gpu__walk_pass2!),
+    typeof(CorePotts.gpu__walk_fold!), typeof(CorePotts.gpu__walk_join!),
+    typeof(CorePotts.gpu__walk_label!),
+    # the lifecycle
+    typeof(CorePotts.gpu__lc_cells!), typeof(CorePotts.gpu__lc_rules!),
+    typeof(CorePotts.gpu__lc_slots!), typeof(CorePotts.gpu__lc_before!),
+    typeof(CorePotts.gpu__lcc_stage!), typeof(CorePotts.gpu__replica_probe!),
+    # the conversion passes
+    typeof(CorePotts.gpu__cv_prepare!), typeof(CorePotts.gpu__cv_middle!),
+    typeof(CorePotts.gpu__cv_pre!), typeof(CorePotts.gpu__cv_wpart!),
+    typeof(CorePotts.gpu__cv_cells!), typeof(CorePotts.gpu__cv_mark!),
+    typeof(CorePotts.gpu__cv_root!), typeof(CorePotts.gpu__cv_tail!),
+    # the observables and the stop rule of a batch
+    typeof(CorePotts.gpu_observe_kernel!), typeof(CorePotts.gpu_batch_stop_kernel!),
+}
+# (The bounds `<:_Size` are those of `Kernel`: with `<:Any`, CUDA.jl's own method for every
+# kernel is chosen.)
+const InlinedKernel = KernelAbstractions.Kernel{
+    CUDABackend, <:KernelAbstractions.NDIteration._Size,
+    <:KernelAbstractions.NDIteration._Size, <:InlinedFunction,
+}
+
+# The batched whole-MCS kernel strides over the blocks of its replica in the largest
+# workgroup that it holds. At most 512 threads, so at most 128 registers per thread, let it
+# hold 512 for every model (it may then spill): with `(;)`, a large model has more registers
+# and a smaller workgroup, so more passes over the blocks.
+const BATCHED_MCS_LIMIT = (; maxthreads = 512)
+_limit(f) = (;)
+_limit(::typeof(CorePotts.gpu_batched_mcs_kernel!)) = BATCHED_MCS_LIMIT
+# the bound of the solo phase kernel, for the same reason
+_limit(::typeof(CorePotts.gpu_batched_phase_kernel!)) = (; maxthreads = 512)
+
+# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `_limit`
+function KernelAbstractions.compiler_options(k::InlinedKernel)
+    KA = KernelAbstractions
+    own = invoke(KA.compiler_options, Tuple{KA.Kernel{CUDABackend}}, k)
+    return (; _limit(k.f)..., own..., always_inline = true)
+end
 
 # ---------------------------------------------------------------------------------------
 # Batched ensembles (`EnsembleBatched`): the arena
@@ -51,9 +130,10 @@ KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
 # MCS: a wrong slice is a refusal, not a wrong run.
 # A CUDA ensemble batches only with an explicit `EnsembleBatched()` (no
 # `_auto_batched_supported` method, D-419): the rule of `_auto_replicas` is that of ROCm.
-# On a T4 it would select cases where a batch is slower than `EnsembleThreads()`: field
-# models (up to 6.5 times), Graner-Glazier 128³ (1.5 times) and the Zajac model at 384²
-# (2 times). On an L4, older code also lost on field models of 200² and more. The limits of
+# On a T4 it would select cases where a batch is slower than `EnsembleThreads()`:
+# Graner-Glazier 128³ and the Zajac model at 384² (both about 1.4 times). With the inlined
+# kernels, field models are faster in a batch there (D-424). On an L4, older code lost on
+# field models of 200² and more, and the inlined kernels were not timed. The limits of
 # blocks at once are the shared ones: on the T4, 2^17 was within 14 % of the best. The
 # measurements are in docs/design/research/v05/ensemble-multiwg (CUDA_T4_RESULTS.md,
 # CUDA_L4_RESULTS.md).
