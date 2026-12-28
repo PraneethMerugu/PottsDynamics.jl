@@ -54,8 +54,16 @@ function _split_noise_checked(x, what, ws = _brownians_in(x))
     return s
 end
 
-"""The expressions of a right side without its brownians: the drift and each amplitude."""
-_noise_parts(x) = ((f, gs) = _split_noise_checked(x, "an equation"); Any[f; last.(gs)])
+"""
+The expressions of a right side without its brownians and jumps: the drift and each
+amplitude, or the rate and the new value of each jump.
+"""
+function _rate_parts(x)
+    terms = _jump_terms(x)
+    isempty(terms) || return Any[y for e in terms for y in (e.rate, e.new)]
+    f, gs = _split_noise_checked(x, "an equation")
+    return Any[f; last.(gs)]
+end
 
 """
     _compile_noisy(sys) -> (compiled, names)
@@ -226,11 +234,27 @@ function _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
     end
 end
 
-# The steps of the ODEs `odes` of one fixed-step solver on locals `ys`, each rate and noise
-# amplitude lowered by `low`
-function _fixed_steps(solver, T, dt, ys, odes, low::F, draw) where {F}
-    solver isa EulerMaruyama ||
+# The steps of the ODEs or jumps `odes` of one solver on locals `ys`, in the kernel: each
+# rate, noise amplitude and new value is put on the locals (`on_locals`) and lowered (`low`)
+function _kernel_steps(
+        solver, T, dt, ys, odes, vs, on_locals::G, lower_::H, draw
+    ) where {G, H}
+    low(x) = lower_(on_locals(x))
+    status = :(st.model.$(CorePotts.MODEL_STATUS))
+    if solver isa SSA
+        channels = map(_jump_channels(odes)) do (rate, news)
+            (low(rate), Pair{Int, Any}[i => low(new) for (i, new) in news])
+        end
+        stream = _jump_stream(_jump_component(last(first(odes))))
+        return _ssa_steps(solver, T, dt, ys, channels, stream, draw, status)
+    elseif solver isa Rosenbrock23
+        return _rosenbrock_steps(
+            solver, T, dt, ys, [info(x).name for (x, _) in odes],
+            Any[_unwrap(on_locals(rate)) for (_, rate) in odes], vs, lower_, status
+        )
+    elseif !(solver isa EulerMaruyama)
         return _ode_steps(solver, T, dt, ys, [low(rate) for (_, rate) in odes])
+    end
     drifts = Any[]
     noise = Tuple{Int, Symbol, Any}[]
     for (i, (x, rate)) in enumerate(odes)

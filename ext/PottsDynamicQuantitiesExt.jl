@@ -164,6 +164,19 @@ function PottsDynamics._check_units(sys::PottsSystem)
             return iszero(q) || q.time == p &&
                 all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
         end
+        # a jump: its rate is per unit of time (or a plain number), and it sets `x` to a
+        # value in the unit of `x`
+        jumps = PottsDynamics._jump_terms(eq.rhs)
+        for (j, rate, new) in jumps
+            q = DQ.dimension(_unit(label, rate))
+            iszero(q) || q.time == -1 &&
+                all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q))) ||
+                throw(PottsDynamics.PottsCompileError("units: in $label, the rate of `$j` \
+                    has units [$(_unit(label, rate))]; expected a number per unit of time"))
+            _literal_zero(new) ||
+                _require(label, _unit(label, new), _unit(label, x), "the value `$j` sets")
+        end
+        isempty(jumps) || continue
         f, noise = PottsDynamics._split_noise_checked(eq.rhs, label)
         _literal_zero(f) || per_time(f, -1) ||
             throw(PottsDynamics.PottsCompileError("units: in $label, the rate has units \

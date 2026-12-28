@@ -500,10 +500,10 @@ end
                 end
             ), "`B`", "a cell equation and in a model equation"
         )
-        # jumps and clocked noise are still refused
+        # jumps beside noise in one system, and clocked noise
         @poissonians P(1.0)
         @test says(
-            () -> comp(System([N.D(N.x) ~ P], N.t; name = :ou)), "poissonians"
+            () -> comp(System([N.D(N.x) ~ P + N.W], N.t; name = :ou)), "two components"
         )
         k = N.ShiftIndex(N.t)
         ticks = System([N.x(k) ~ N.x(k - 1) + N.W], N.t; name = :ou)

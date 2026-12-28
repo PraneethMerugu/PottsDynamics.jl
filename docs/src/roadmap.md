@@ -35,7 +35,7 @@ Secretion and uptake helpers (`secrete`, `uptake`, at rims, contacts or centroid
 
 ## Intracellular models
 
-Stochastic per-cell components: jumps (`JumpSystem`).
+Stochastic per-cell components: tau-leaping for high counts, and a binomial split of counts at a division.
 
 ## Initial states and I/O
 

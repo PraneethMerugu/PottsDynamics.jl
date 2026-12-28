@@ -118,6 +118,7 @@ const MODEL_COMPILER_INTERFACE = (
     :derived, :snapshot, :run_phase, :sync!, :counted_copy!, :adapt_host, :host_leaves,
     :host_buffer, :adjacency_name, :always, :is_symmetric, :has_origin,
     :MODEL_STATUS, :STATUS_FOLD_SIZE, :STATUS_CONTACT_OVERFLOW, :contact_scratch,
+    :STATUS_ODE_STEPS, :STATUS_JUMP_EVENTS, :STATUS_JUMP_RATE, :raise_status!,
     :fold_failed!, :bump!,
     :atomic_add!, :cv_write!, :convert_slots_needed, :capacity_advice,
     :to_host, :report_run, :no_bias, :no_divide_rule, :no_transition_rule, :keep_kind,

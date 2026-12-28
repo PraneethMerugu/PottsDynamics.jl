@@ -347,6 +347,20 @@ Status bit: a cell touched more cells than its row of the contact table holds
 """
 const STATUS_CONTACT_OVERFLOW = UInt32(16)
 """
+Status bit: an error-controlled ODE step of a phase did not reach the end of the MCS within
+its number of attempts, or its step size became too small to advance the time (a rate that
+is not finite does this).
+"""
+const STATUS_ODE_STEPS = UInt32(32)
+"""
+Status bit: a stochastic simulation reached its largest number of events in one MCS.
+"""
+const STATUS_JUMP_EVENTS = UInt32(64)
+"""
+Status bit: the rate of a jump was negative or not finite.
+"""
+const STATUS_JUMP_RATE = UInt32(128)
+"""
 Name of a model's optional status word in `st.model`, the `Symbol` `Symbol("#status")`.
 
 The status word is a 1-element `UInt32` array. A model's generated code sets bits in it,
@@ -430,6 +444,31 @@ several, or an `argmax` fold finds none.
 - `nothing`.
 """
 @inline fold_failed!(status) = _set_status!(status, STATUS_FOLD_SIZE)
+"""
+    raise_status!(status, bit::UInt32) -> nothing
+
+Set the bits `bit` in the model status word `status` (a 1-element `UInt32` array,
+[`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS)), atomically, on the host or a device.
+
+Generated solver code calls it instead of throwing. The run then ends with
+`ReturnCode.Failure` at the next host read point, and a warning names the reason.
+
+# Arguments
+- `status`: the status word.
+- `bit::UInt32`: [`STATUS_ODE_STEPS`](@ref CorePotts.STATUS_ODE_STEPS),
+  [`STATUS_JUMP_EVENTS`](@ref CorePotts.STATUS_JUMP_EVENTS) or
+  [`STATUS_JUMP_RATE`](@ref CorePotts.STATUS_JUMP_RATE).
+
+# Returns
+- `nothing`.
+
+See also [`fold_failed!`](@ref).
+"""
+@inline function raise_status!(status, bit::UInt32)
+    # bounds: a status word has 1 entry (`@inbounds`: no throw in a kernel)
+    @inbounds Atomix.@atomic status[1] |= bit
+    return nothing
+end
 """
     bump!(cnt, j) -> nothing
 

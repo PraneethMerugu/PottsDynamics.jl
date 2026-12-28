@@ -3176,7 +3176,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             else
                 env = _model_env(T, rn; key = :key, extra = (:time => :tt,))
             end
-            foreach(y -> lower(y, env), _noise_parts(eq.rhs))
+            foreach(y -> lower(y, env), _rate_parts(eq.rhs))
         end
     end
     for d in _p(sys, :divisions)
