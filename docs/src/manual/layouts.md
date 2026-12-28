@@ -306,6 +306,15 @@ labels = label_components(Gray.(image) .> 0.5)     # one number per connected pi
 tissue = FromImage(labels; kinds = [:cell])
 ```
 
+The images of `TiffFrames` are different: their first row is `y = 1`, not the top of the
+plot. Turn a loaded one with `permutedims`, because `rotr90` would flip `y`. The frame reader has
+done it already:
+
+```julia
+labels = PottsFrames("run_tiff")[end].ownership    # indexed as the lattice
+tissue = FromImage(labels; kinds = [:cell])
+```
+
 An image of colors works too: name the color of the medium with `medium`, and give `kinds` as a
 dictionary `color => kind`. Each color is then one cell.
 

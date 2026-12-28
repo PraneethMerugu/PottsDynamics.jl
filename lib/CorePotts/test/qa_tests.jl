@@ -82,11 +82,12 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     :_PartFloat, :_nparts, :_part_type, :_get_part, :_set_part,
     # CorePotts' own claim of a frame writer's directory (frames.jl), shared by the
     # extensions of the writers; internal, not part of the writer interface
-    :_claim_frames!, :_release_frames!,
+    :_claim_frames!, :_release_frames!, :_refuse_files, :_segment_number,
     # and what the VTK and TIFF extensions share (frames_images.jl): the images of a frame,
     # and the writer's index of committed frames
-    :_image_grid, :_image_plan, :_site_image, :_image_number, :_image_index,
-    :_open_images!, :_commit_images!, :_write_renamed,
+    :_image_grid, :_image_sites, :_image_plan, :_site_image, :_image_folder,
+    :_image_file, :_image_index, :_open_frames!, :_open_images!, :_commit_images!,
+    :_write_renamed,
     # TiffImages' documented functions; it exports neither and declares no public API
     :load, :save,
     # `?PottsProblem` lists a symbolic layer's method first (#265 F20): the docsystem's

@@ -84,6 +84,11 @@ function open_frames!(w, u)
     return _no_frame_method(:open_frames!, w)
 end
 
+# `open_frames!` of a run: the frames `u` hold arrays of `state`, on a region of the size
+# `grid`. The writers of images (frames_images.jl) add a method, because the frame alone
+# does not tell which of its site arrays were on the lattice.
+_open_frames!(w, u, state, grid) = open_frames!(w, u)
+
 """
     write_frame!(writer, t, u) -> nothing
 
@@ -174,8 +179,49 @@ _frame_dir(path) = dirname(joinpath(abspath(path), ""))
 const _OPEN_FRAMES = IdDict{AbstractFrameWriter, String}()
 const _OPEN_FRAMES_LOCK = ReentrantLock()
 
-# Claim `w` and its directory (created here) for one run, or throw. `_release_frames!` gives
-# the directory back.
+# the number of a segment file of a `FrameFile`, or `nothing` for another file
+function _segment_number(name::AbstractString)
+    m = match(r"^frames-(\d{6,})\.jld2$", name)
+    return m === nothing ? nothing : parse(Int, m.captures[1])
+end
+
+# The built-in writer whose format the directory `path` holds, and the file that shows it:
+# `(nothing, nothing)` without such a file, and `(nothing, file)` for an index of no known
+# format
+function _frames_format(path)
+    isfile(joinpath(path, "zarr.json")) && return ZarrFrames, "zarr.json"
+    index = joinpath(path, _IMAGE_INDEX)
+    if isfile(index)
+        head = readline(index)
+        for W in (VTKFrames, TiffFrames)
+            startswith(head, _image_format(W)) && return W, _IMAGE_INDEX
+        end
+        return nothing, _IMAGE_INDEX
+    end
+    names = isdir(path) ? readdir(path) : String[]
+    k = findfirst(n -> _segment_number(n) !== nothing, names)
+    return k === nothing ? (nothing, nothing) : (FrameFile, names[k])
+end
+
+# the reader of the frames at `path`, for `PottsFrames(path)`
+function _frame_source(path)
+    W, _ = _frames_format(path)
+    return W === nothing ? FrameFile(path) : W(path)
+end
+
+# refuse the directory of `w`, for the files `others` in it
+function _refuse_files(w, others)
+    name = nameof(typeof(w))
+    throw(
+        ArgumentError(
+            "$name replaces only a run that a $name wrote, and $(repr(w.path)) holds \
+                other files ($(join(first(others, 3), ", "))); give a new path"
+        )
+    )
+end
+
+# Claim `w` and its directory (created here) for one run, or throw, also when the directory
+# holds the format of another writer. `_release_frames!` gives the directory back.
 function _claim_frames!(w)
     name = nameof(typeof(w))
     ispath(w.path) && !isdir(w.path) && throw(
@@ -197,6 +243,8 @@ function _claim_frames!(w)
                         own path"
                 )
             )
+            W, file = _frames_format(dir)
+            file === nothing || (W !== nothing && w isa W) || _refuse_files(w, [file])
             _OPEN_FRAMES[w] = dir
         end
     catch
@@ -231,7 +279,8 @@ A `FrameFile` holds one run. A second start (another `solve` with the same callb
 `reinit!`, another trajectory of an ensemble) is refused: give each run its own
 `FrameFile`. In one Julia process, a second `FrameFile` or [`ZarrFrames`](@ref) at a path
 that is being written is also refused; give each trajectory its own path. A new `FrameFile`
-at the path of an earlier, finished run replaces that run's segments.
+at the path of an earlier, finished run replaces that run's segments. A directory that holds
+the frames of another built-in writer is refused.
 
 To share frames with other programs or to read parts of a frame, write
 [`ZarrFrames`](@ref).
@@ -550,6 +599,9 @@ function _region_on(axes::Vector{_AxisCut}, dims::Dims{N}) where {N}
         return a
     end
 end
+
+# the size of a region of the lattice
+_cut_grid(axes::Tuple) = Tuple(x.len for x in axes if !x.drop)
 
 # The region of one leaf with `M` axes: element `i` of the output is the leaf's element
 # `first + Σ kᵈ strides[d]`, with `k` the 0-based output index over `lens`. `stage` is the
@@ -896,19 +948,21 @@ function _start_frames!(fw::_FrameWriting, integ)
     fw.leaves = _saved_leaves(integ.prob, fw.save_idxs)
     src = _select(integ.state, fw.leaves)
     b = _PinnedBuffer(integ.backend)
+    dims = size(integ.state.ownership)
+    grid = dims
     if fw.region === nothing
         buffers = (Adapt.adapt(b, src), Adapt.adapt(b, src))
         cuts = nothing
     else
-        dims = size(integ.state.ownership)
         axes = _region_on(fw.region, dims)
+        grid = _cut_grid(axes)
         # (the device arrays first: a failed allocation leaves no pinned buffer)
         cuts = _region_cuts(integ.backend, src, axes, dims)
         buffers = ntuple(_ -> _region_buffer(b, src, axes, dims), Val(2))
     end
     try
         _warn_frames(fw, integ, buffers[1])
-        open_frames!(fw.writer, buffers[1])
+        _open_frames!(fw.writer, buffers[1], integ.state, grid)
     catch err
         _unpin_buffers!(integ.backend, buffers)
         rethrow()

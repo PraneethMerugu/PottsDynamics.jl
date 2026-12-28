@@ -5,6 +5,10 @@
 
 @testsetup module CP_images
 using Test, CorePotts, Random, TiffImages, WriteVTK
+# (the extensions of the other two writers)
+using JLD2: JLD2
+using ZarrCore: ZarrCore
+using ZarrZstd: ZarrZstd
 using WriteVTK: LightXML
 using SciMLBase: SciMLBase, ReturnCode
 include("shared/gg_model.jl")
@@ -23,6 +27,18 @@ function image_problem(dims; side = 6, tf = 20, F = Float32)
     p = gg_params()
     length(dims) == 3 && (p = merge(p, (; J = p.J / 8, V0 = Float64(side^3), λ = 0.1)))
     return PottsProblem(GG, st, Lattice(dims), (0, tf), p; contact = Moore(1), seed = 3)
+end
+
+# a 16×16 lattice with a coarse array of 4×4
+function coarse_problem()
+    σ, kinds = blocks((16, 16), 4)
+    rng = MersenneTwister(1)
+    st = initial_state(
+        σ, kinds; shapes = (; coarse = (4, 4)),
+        site = (; c = rand(rng, Float32, 16, 16), coarse = rand(rng, Float32, 4, 4))
+    )
+    p = merge(gg_params(), (; λ = 0.0))
+    return PottsProblem(GG, st, Lattice((16, 16)), (0, 4), p; contact = Moore(1), seed = 3)
 end
 
 # the value of the owner of each site, by a loop
@@ -88,6 +104,15 @@ function write_frames(w, frames)
     return w
 end
 const WRITERS = (VTKFrames, TiffFrames)
+# every file and directory at `path`, with the contents of the files
+function tree(path)
+    out = Dict{String, Vector{UInt8}}()
+    for (d, ds, fs) in walkdir(path)
+        foreach(x -> out[relpath(joinpath(d, x), path) * "/"] = UInt8[], ds)
+        foreach(x -> out[relpath(joinpath(d, x), path)] = read(joinpath(d, x)), fs)
+    end
+    return out
+end
 
 include("shared/export_all.jl")
 end
@@ -311,25 +336,21 @@ end
             @test count(!isempty, [f for (_, _, f) in walkdir(at("fail"))]) ==
                 (W === VTKFrames ? 1 : 4)       # the index and the folders of images
             # a kill while it removed the earlier run: the rest is still replaced
-            write(
-                joinpath(at("fail"), "frames.csv"),
-                "$(CorePotts._image_format(w)), size \nframe,mcs\n"
-            )
+            index = joinpath(at("fail"), "frames.csv")
+            folders = CorePotts._read_index(w).folders
+            CorePotts._write_index(w, (9, 8), folders; removing = 1)
             @test isempty(PottsFrames(at("fail")).t)
+            @test occursin("# removing 1\nframe,mcs\n", read(index, String))
+            W === VTKFrames || rm(joinpath(at("fail"), "cell"); recursive = true)
             @test frame_times(write_frames(W(at("fail")), [6 => st])) == [6]
             # any other file is kept, and the directory refused
             keep = joinpath(at("fail"), "notes.txt")
             write(keep, "mine")
-            for V in (WRITERS..., FrameFile)
-                V === FrameFile && continue
+            for V in (WRITERS..., FrameFile, ZarrFrames)
                 @test_throws "other files" open_frames!(V(at("fail")), st)
             end
             @test read(keep, String) == "mine" && PottsFrames(at("fail")).t == [6]
             rm(keep)
-            # the run of the other format too
-            other = only(filter(!=(W), WRITERS))
-            @test_throws "other files" open_frames!(other(at("fail")), st)
-            @test PottsFrames(at("fail")).t == [6]
             # a directory with files that only look like ours
             mkpath(joinpath(at("look"), "ownership"))
             write(joinpath(at("look"), first_image(W)), "x")
@@ -369,8 +390,18 @@ end
             @test frame_times(w) == [0]
             u = CPMState(σ, (;); site = (; c, coarse = rand(3, 3)))
             w = W(joinpath(dir, "$(W)coarse"))
-            @test_logs (:warn, r"coarse are not on the grid") write_frames(w, [0 => u])
+            msg = (:warn, r"coarse are not on the lattice's grid")
+            @test_logs msg write_frames(w, [0 => u])
             W === TiffFrames && @test keys(read_frame(w, 1).site) == (:c,)
+            # each run warns, not only the first
+            w = W(joinpath(dir, "$(W)coarse"))
+            @test_logs msg open_frames!(w, u)
+            close(w)
+            # a name that is no folder's
+            bad = CPMState(σ, (;); site = NamedTuple{(Symbol("a/b"),)}((c,)))
+            W === TiffFrames && refused("no valid folder name", W(joinpath(dir, "n")), bad)
+            bad = CPMState(σ, (;); site = NamedTuple{(Symbol("a\n"),)}((c,)))
+            W === TiffFrames && refused("no valid folder name", W(joinpath(dir, "n")), bad)
             file = joinpath(dir, "$(W)file")
             write(file, "x")
             @test_throws "is a file" open_frames!(W(file), u)
@@ -389,6 +420,222 @@ end
         @test occursin("spacing = 0.5", repr(VTKFrames("a"; spacing = 0.5)))
         for (w, hint) in ((VTKFrames("a"), "WriteVTK"), (TiffFrames("a"), "TiffImages"))
             @test_throws hint CorePotts._no_frame_method(:open_frames!, w)
+        end
+    end
+end
+
+@testitem "image frames: a directory of one format refuses the others" setup = [
+    CP_images,
+] tags = [:corepotts] begin
+    st = plain_state((9, 8))
+    all4 = (FrameFile, ZarrFrames, VTKFrames, TiffFrames)
+    mktempdir() do dir
+        for W in all4
+            path = joinpath(dir, "$W")
+            write_frames(W(path), [4 => st])
+            before = tree(path)
+            @test CorePotts._frames_format(path)[1] === W
+            for V in all4
+                V === W && continue
+                v = V(path)
+                msg = "$(nameof(V)) replaces only a run that a $(nameof(V)) wrote"
+                @test_throws msg open_frames!(v, st)
+                @test_throws "other files" open_frames!(v, st)      # (not left claimed)
+                @test tree(path) == before
+            end
+            @test PottsFrames(path).source isa W && PottsFrames(path).t == [4]
+            # negative control: the same format replaces it
+            @test frame_times(write_frames(W(path), [5 => st])) == [5]
+        end
+        # an index that no writer wrote
+        path = joinpath(dir, "mine")
+        mkpath(path)
+        write(joinpath(path, "frames.csv"), "a,b\n1,2\n")
+        for V in all4
+            @test_throws "other files (frames.csv" open_frames!(V(path), st)
+        end
+        @test read(joinpath(path, "frames.csv"), String) == "a,b\n1,2\n"
+    end
+end
+
+@testitem "image frames: only the files of the earlier run are removed" setup = [
+    CP_images,
+] tags = [:corepotts] begin
+    st = plain_state((9, 8))
+    mktempdir() do dir
+        for W in WRITERS
+            path = joinpath(dir, "$W")
+            write_frames(W(path), [1 => st, 2 => st])
+            image(n) = W === VTKFrames ? "frame_$n.vti" : "site/c/$n.tif"
+            # files and folders of the user's: each blocks the run, which changes nothing
+            mine = [
+                "site/my_masks/000123.tif", "site/my_masks/000001.tif", "cell/w/000001.tif",
+                "site/mine/", "mine/", "site/c/mine/", "ownership/mine/", "notes.txt",
+                image("000004"), image("000000"), image("0000001"), "." * image("9"),
+                "site/000001.tif", ".frames.csv",
+            ]
+            run = tree(path)
+            for name in mine
+                new = joinpath(path, name)
+                mkpath(endswith(name, '/') ? new : dirname(new))
+                endswith(name, '/') || write(new, "mine")
+                before = tree(path)
+                @test_throws "other files" open_frames!(W(path), st)
+                @test tree(path) == before
+                # (away again, a folder after what it holds)
+                extra = sort!(collect(setdiff(keys(tree(path)), keys(run))); rev = true)
+                foreach(x -> rm(rstrip(joinpath(path, x), '/')), extra)
+                @test tree(path) == run
+            end
+            # a link is the user's, whatever its name and its target
+            target = joinpath(dir, "target$W")
+            mkpath(target)
+            write(joinpath(target, "a"), "mine")
+            for (name, to) in ((image("000003"), joinpath(target, "a")), ("link", target))
+                symlink(to, joinpath(path, name))
+                @test_throws "other files" open_frames!(W(path), st)
+                @test read(joinpath(target, "a"), String) == "mine"
+                rm(joinpath(path, name))
+            end
+            @test frame_times(W(path)) == [1, 2]
+            # negative control: what a kill leaves of the frame after the last one, and of
+            # the index, is the writer's
+            write(joinpath(path, image("000003")), "x")
+            inner, file = splitdir(image("000003"))
+            write(joinpath(path, inner, "." * file), "x")
+            write(joinpath(path, ".frames.csv"), "# PottsDyn")
+            write_frames(W(path), [7 => st])
+            @test frame_times(W(path)) == [7]
+            clean = write_frames(W(joinpath(dir, "clean$W")), [7 => st])
+            @test tree(path) == tree(clean.path)
+            # a first index that a kill cut
+            for text in ("", "# PottsDyn", read(joinpath(path, "frames.csv"), String))
+                new = mkpath(joinpath(dir, "first$W"))
+                write(joinpath(new, ".frames.csv"), text)
+                write_frames(W(new), [7 => st])
+                @test tree(new) == tree(clean.path)
+                rm(new; recursive = true)
+            end
+            # a removal that a kill cut after some files: the next run finishes it
+            w = W(path)
+            write_frames(w, [t => st for t in 1:3])
+            folders = CorePotts._read_index(w).folders
+            CorePotts._write_index(w, (9, 8), folders; removing = 3)
+            rm(joinpath(path, image("000001")))
+            @test isempty(frame_times(w))
+            write_frames(W(path), [7 => st])
+            @test tree(path) == tree(clean.path)
+        end
+    end
+end
+
+@testitem "image frames: a coarse array of the size of the region" setup = [
+    CP_batched, CP_images,
+] tags = [:corepotts, :sciml] begin
+    base = coarse_problem()
+    alg = CheckerboardCPM()
+    images(W, path) = W === TiffFrames ? readdir(joinpath(path, "site")) :
+        filter(
+            n -> haskey(read_vti(joinpath(path, "frame_000001.vti")).arrays, n),
+            ["c", "coarse"]
+        )
+    mktempdir() do dir
+        for W in WRITERS, (k, region) in enumerate(((1:4, 1:4), nothing))
+            writer(path) = W === VTKFrames ? VTKFrames(path; compress = 0) : W(path)
+            runs(name; kw...) = map(1:2) do r
+                w = writer(joinpath(dir, "$W$k$name$r"))
+                cb = FrameWritingCallback(w; saveat = 2, region, kw...)
+                return remake(base; replica = UInt32(r), callback = cb)
+            end
+            msg = (:warn, r"the site arrays coarse are not on the lattice's grid")
+            for q in runs("solo")
+                @test_logs msg match_mode = :any solve(q, alg; save_everystep = false)
+            end
+            B = host_batch(runs("batch"), alg; group = 64, fuse = 4)
+            @test_logs msg msg match_mode = :any CorePotts._batch_solve!(B)
+            for r in 1:2
+                solo, batch = joinpath(dir, "$W$(k)solo$r"), joinpath(dir, "$W$(k)batch$r")
+                @test images(W, solo) == ["c"] == images(W, batch)
+                @test tree(solo) == tree(batch)
+                W === TiffFrames || continue
+                ref = solve(remake(base; replica = UInt32(r)), alg; saveat = 2)
+                at = something(region, (:, :))
+                frames = PottsFrames(batch)
+                @test all(i -> frames[i].site.c == ref[i].site.c[at...], 1:3)
+            end
+            # the coarse array alone has no image, also without `ownership`
+            q = first(runs("alone"; save_idxs = [:coarse]))
+            @test_throws "no site array on the lattice's grid" solve(q, alg)
+        end
+        # negative control: the writer of whole states keeps the coarse array
+        path = joinpath(dir, "jld2")
+        cb = FrameWritingCallback(FrameFile(path); saveat = 2, region = (1:4, 1:4))
+        solve(remake(base; callback = cb), alg; save_everystep = false)
+        @test PottsFrames(path)[1].site.coarse == base.u0.site.coarse
+        # a vector's array is not cut by a region, also when it has the region's size
+        u = CPMState(ones(Int32, 4, 4), (;); site = (; v = rand(Float32, 2, 4, 4)))
+        whole = CPMState(ones(Int32, 16, 16), (;); site = u.site)
+        @test CorePotts._image_sites(VTKFrames("a"), u, whole, (4, 4)) == Symbol[]
+        @test CorePotts._image_sites(VTKFrames("a"), u, u, (4, 4)) == [:v]
+    end
+end
+
+@testitem "image frames: the orientation of a TIFF image" setup = [CP_images] tags = [
+    :corepotts,
+] begin
+    raw(file) = reinterpret(UInt16, collect(TiffImages.load(file; verbose = false)))
+    mktempdir() do dir
+        # site (x, y) has the number 10x + y
+        σ = Int32[10x + y for x in 1:4, y in 1:3]
+        w = write_frames(TiffFrames(joinpath(dir, "2")), [0 => CPMState(σ, (;))])
+        image = raw(joinpath(w.path, "ownership", "000001.tif"))
+        @test image == [10x + y for y in 1:3, x in 1:4]     # row y from the top, column x
+        @test permutedims(image) == σ == read_frame(w, 1).ownership
+        @test rotr90(image) == reverse(σ; dims = 2) != σ    # negative control: `y` flipped
+        σ = Int32[100x + 10y + z for x in 1:4, y in 1:3, z in 1:2]
+        w = write_frames(TiffFrames(joinpath(dir, "3")), [0 => CPMState(σ, (;))])
+        stack = raw(joinpath(w.path, "ownership", "000001.tif"))
+        @test permutedims(stack, (2, 1, 3)) == σ == read_frame(w, 1).ownership
+    end
+end
+
+@testitem "image frames: a warning for cell numbers above the image's" setup = [
+    CP_images,
+] tags = [:corepotts] begin
+    σ = ones(Int32, 4, 4)
+    state(n) = CPMState(σ, (; kind = ones(Int32, n), pair = ones(Float32, 2, n)))
+    mktempdir() do dir
+        k = Ref(0)
+        open_new(u; kw...) = begin
+            w = TiffFrames(joinpath(dir, string(k[] += 1)); kw...)
+            open_frames!(w, u)
+            close(w)
+        end
+        msg = (:warn, r"room for 65536 cells.*`labels = Int32`"s)
+        @test_logs msg open_new(state(65536))
+        @test_logs msg open_new(state(65536))           # each run
+        # negative controls: a number less, wider labels, and frames without cell numbers
+        @test_logs open_new(state(65535))
+        @test_logs open_new(state(65536); labels = Int32)
+        @test_logs open_new(state(65536); labels = Float32)
+        u = CPMState(nothing, state(65536).cell; site = (; c = rand(4, 4)))
+        @test_logs open_new(u; cells = Symbol[])
+        # a run whose frames hold only `ownership`: from the cells of the state
+        p = image_problem((12, 12); side = 6, tf = 2)
+        for (max_cells, logs) in ((70_000, 1), (100, 0))
+            w = TiffFrames(joinpath(dir, "run$logs"))
+            cb = FrameWritingCallback(w; saveat = 1, save_idxs = [:ownership])
+            q = remake(p; callback = cb)
+            st = initial_state(
+                p.u0.ownership, ones(Int, max_cells); site = p.u0.site, model = p.u0.model,
+                cell = (; w = zeros(Float32, max_cells))
+            )
+            logger = Test.TestLogger()
+            Base.CoreLogging.with_logger(logger) do
+                solve(remake(q; u0 = st), SequentialCPM(); save_everystep = false)
+            end
+            hit = count(l -> occursin("cannot hold every cell", l.message), logger.logs)
+            @test hit == logs
         end
     end
 end

@@ -16,20 +16,11 @@ using JLD2: JLD2
 const FORMAT = "Potts.jl frames 1"
 
 segment_name(n::Integer) = string("frames-", lpad(n, 6, '0'), ".jld2")
-function segment_number(name::AbstractString)
-    m = match(r"^frames-(\d{6,})\.jld2$", name)
-    return m === nothing ? nothing : parse(Int, m.captures[1])
-end
+const segment_number = CorePotts._segment_number
 
 function CorePotts.open_frames!(w::FrameFile, u)
     CorePotts._claim_frames!(w)
     try
-        # `PottsFrames(path)` would read the Zarr group, not the segments
-        isfile(joinpath(w.path, "zarr.json")) && throw(
-            ArgumentError(
-                "$(repr(w.path)) holds a Zarr group; give the FrameFile a new path"
-            )
-        )
         close_reader!(w)
         # a new run replaces the segments of an earlier one, the highest-numbered first, so
         # that a kill during the cleanup leaves a prefix of the old run

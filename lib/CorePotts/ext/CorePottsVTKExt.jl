@@ -48,8 +48,10 @@ end
 axis_points(::VTKFrames, ::Dims{0}) = (range(0.5; step = 1.0, length = 2),)
 
 function CorePotts.open_frames!(w::VTKFrames, u)
-    plan = CorePotts._image_plan(w, u)
-    grid = CorePotts._image_grid(w, u)
+    return CorePotts._open_frames!(w, u, u, CorePotts._image_grid(w, u))
+end
+function CorePotts._open_frames!(w::VTKFrames, u, state, grid)
+    plan = CorePotts._image_plan(w, u, CorePotts._image_sites(w, u, state, grid))
     length(grid) <= 3 && axis_points(w, grid)
     names = [name for (_, name, _) in plan]
     allunique(names) || throw(
@@ -66,7 +68,7 @@ function CorePotts.open_frames!(w::VTKFrames, u)
             )
         )
     end
-    CorePotts._open_images!(w, u)
+    CorePotts._open_images!(w, u, state, grid)
     try
         write(joinpath(w.path, PVD), PVD_HEAD, PVD_TAIL)
     catch
@@ -76,16 +78,15 @@ function CorePotts.open_frames!(w::VTKFrames, u)
     return nothing
 end
 
-vti_name(n) = "frame_$(CorePotts._image_number(n)).vti"
-
 function CorePotts.write_frame!(w::VTKFrames, t::Integer, u)
     pvd = joinpath(w.path, PVD)
-    files(n) = (joinpath(w.path, vti_name(n)),)
+    files(n) = (joinpath(w.path, CorePotts._image_file(w, n)),)
     size0 = filesize(pvd)
     try
         CorePotts._commit_images!(files, w, t) do n
             CorePotts._write_renamed(tmp -> write_vti(w, tmp, t, u), only(files(n)))
-            entry = "    <DataSet timestep=\"$t\" part=\"0\" file=\"$(vti_name(n))\"/>\n"
+            file = CorePotts._image_file(w, n)
+            entry = "    <DataSet timestep=\"$t\" part=\"0\" file=\"$file\"/>\n"
             end_pvd(pvd, size0, entry * PVD_TAIL)
         end
     catch

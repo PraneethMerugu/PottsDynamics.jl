@@ -213,17 +213,13 @@ end
 # Remove an earlier run at the path, if it is all there is. `mcs` goes first and the group's
 # metadata last, so that a kill in between leaves a run with no frames, which the next run
 # can replace.
-function remove_old!(path)
+function remove_old!(w::ZarrFrames)
+    path = w.path
     names = readdir(path)
     isempty(names) && return nothing
     potts = potts_metadata(path)
     foreign = potts === nothing ? names : foreign_files(path, potts)
-    isempty(foreign) || throw(
-        ArgumentError(
-            "ZarrFrames replaces only a run that a ZarrFrames wrote, and $(repr(path)) \
-                holds other files ($(join(first(foreign, 3), ", "))); give a new path"
-        )
-    )
+    isempty(foreign) || CorePotts._refuse_files(w, foreign)
     for name in ["mcs"; setdiff(names, ("mcs", "zarr.json")); "zarr.json"]
         rm(joinpath(path, name); recursive = true, force = true)
     end
@@ -237,7 +233,7 @@ function CorePotts.open_frames!(w::ZarrFrames, u)
     CorePotts._claim_frames!(w)
     try
         w.reader = nothing
-        remove_old!(w.path)
+        remove_old!(w)
         store = DirectoryStore(w.path)
         zgroup(store, "", 3; attrs = group_attributes(u))
         mcs = zcreate(

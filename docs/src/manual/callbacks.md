@@ -171,9 +171,12 @@ cb = FrameWritingCallback(TiffFrames("run_tiff"); saveat = 10)
   Model arrays, the history and the other cell arrays are left out without one. Such frames
   cannot restart a run. To keep the whole state too, put two callbacks in a `CallbackSet`.
 - **Cell numbers in TIFF.** `TiffFrames` writes them as 16-bit numbers and stops with an error
-  above 65535. Then pass `labels = Int32`.
+  above 65535. A run with room for more cells warns at its start. Then pass `labels = Int32`.
 - **`y` in TIFF.** Image programs draw `y` downward, so an image is the plot of the state upside
-  down.
+  down. `permutedims` turns a loaded image into an array `[x, y]`, as `PottsFrames` does.
+- **One directory per format.** Every built-in writer refuses a directory that holds the frames of
+  another one. A new run of `VTKFrames` or `TiffFrames` at the path of an earlier run removes only
+  that run's files.
 - **Killed runs.** Both keep every frame that `frames.csv` in the directory lists, with its MCS.
 
 !!! details "How the writer works"

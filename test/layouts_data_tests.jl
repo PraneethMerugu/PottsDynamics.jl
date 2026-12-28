@@ -147,6 +147,54 @@ end
         [CartesianIndex(5, 6)]
 end
 
+@testitem "layouts: FromTable takes the nearest site" setup = [LayoutsSetup] tags = [
+    :potts,
+    :layouts,
+] begin
+    using PottsDynamics.Layouts
+    using Random: MersenneTwister
+    n = 12
+    site(p, lat) = findall(
+        >(0),
+        _op(layout(FromTable((; x = [p[1]], y = [p[2]]); kinds = [:a]), lat), ownership)
+    )
+    # brute force over the lattice, and over its images through periodic edges
+    embedding = Dict(
+        Hexagonal => (q, r) -> (q + r / 2, r * sqrt(3) / 2), Square => (q, r) -> (q, r),
+    )
+    function nearest(p, G, images)
+        dist(i, a, b) =
+            hypot((embedding[G](i[1] + n * a, i[2] + n * b) .- p)...)
+        return argmin(CartesianIndices((n, n))) do i
+            minimum(dist(i, a, b) for a in images, b in images)
+        end
+    end
+    rounded(q, r) = CartesianIndex(round(Int, q), round(Int, r))
+    rng = MersenneTwister(1)
+    for G in (Hexagonal, Square), periodic in (false, true)
+        edge = periodic ? Periodic() : Closed()
+        lat = PottsDynamics.Lattice((n, n); geometry = G(), boundary = (edge, edge))
+        images = periodic ? (-1:1) : (0:0)
+        differs = 0
+        for _ in 1:150
+            # (off center; on the closed lattice, away from the edges)
+            q, r = periodic ? 0.5 .+ n .* rand(rng, 2) : 2 .+ (n - 3) .* rand(rng, 2)
+            p = embedding[G](q, r)
+            i = nearest(p, G, images)
+            @test site(p, lat) == [i]
+            differs += rounded(q, r) != i && !periodic
+        end
+        # negative control: rounding the indices is wrong for some points, on this lattice
+        periodic || @test (differs > 0) == (G === Hexagonal)
+    end
+    # a point by hand: at the index (5.4, 5.4) the rounded site (5, 5) is 0.69 away, and
+    # (6, 5) and (5, 6) are 0.53 away: the first index wins
+    hexl = PottsDynamics.Lattice((n, n); geometry = Hexagonal())
+    @test site(embedding[Hexagonal](5.4, 5.4), hexl) == [CartesianIndex(6, 5)]
+    @test site(embedding[Hexagonal](5.45, 5.35), hexl) == [CartesianIndex(6, 5)]
+    @test site(embedding[Hexagonal](5.35, 5.45), hexl) == [CartesianIndex(5, 6)]
+end
+
 @testitem "layouts: FromTable passes columns to a problem" setup = [LayoutsSetup] tags = [
     :potts,
     :layouts,

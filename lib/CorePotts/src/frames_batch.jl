@@ -233,8 +233,11 @@ function _start_batch_frames!(bf::_BatchFrames)
             push!(slabs, s)
         end
         for (e, u) in zip(bf.entries, slabs[1].frames)
-            _warn_frames(e.fw, bf.integs[e.r], u)
-            open_frames!(e.fw.writer, u)
+            ig = bf.integs[e.r]
+            _warn_frames(e.fw, ig, u)
+            grid = e.cuts === nothing ? size(ig.state.ownership) :
+                _cut_grid(first(_entry_region(bf, e)))
+            _open_frames!(e.fw.writer, u, ig.state, grid)
             push!(opened, e.fw.writer)
         end
         s = _FrameSession(

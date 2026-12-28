@@ -3,7 +3,8 @@
 # dependency: the caller loads the file with a package of their choice.
 #
 # An array is indexed as the lattice is, `labels[x, y]` or `labels[x, y, z]`. An image that
-# an image package loads is a matrix of rows from the top; `rotr90` turns it.
+# an image package loads is a matrix of rows from the top; `rotr90` turns it. (An image of
+# `TiffFrames` has its first row at `y = 1`, and `permutedims` turns it.)
 
 # ------------------------------------------------------------------------------------------
 # Images
@@ -306,10 +307,8 @@ julia> last(op[1])
  0  0  2  2  2
  0  0  0  2  0
 
-julia> op[2:3]
-2-element Vector{Pair}:
-     kind => [:dark, :light]
- :V_target => [5.0, 9.0]
+julia> last(op[2]), last(op[3])        # the kinds, and the values of `V_target`
+([:dark, :light], [5.0, 9.0])
 ```
 
 See also [`Objects`](@ref), [`FromImage`](@ref), [`layout`](@ref).
@@ -406,9 +405,19 @@ end
 # closed edge or the domain
 function _nearest_site(p::Point{N}, lat::LatticeSpec{N}) where {N}
     y = only(_index_points([p], lat, "FromTable"))
-    per, dims = _periodic(lat), size(lat)
-    x = CartesianIndex(
-        ntuple(d -> (i = round(Int, y[d]); per[d] ? mod1(i, dims[d]) : i), Val(N))
-    )
+    clat, per, dims = core_lattice(lat), _periodic(lat), size(lat)
+    # The axes of a hexagonal lattice are not orthogonal, so rounding each index can miss the
+    # nearest site. That one is at most 1 away from the rounded one on each axis: it lies
+    # within 1/√3 of `p`, so its index is within 2/3 of `y`, and the rounded one within 1/2.
+    # (On a square lattice the rounded site is a nearest one.) Among equally near sites, up
+    # to the rounding of floats, the first index wins.
+    corner = CartesianIndex(map(i -> round(Int, i), y))
+    near, best = corner, Inf
+    for o in CartesianIndices(ntuple(_ -> -1:1, Val(N)))
+        i = corner + o
+        d = sum(abs2, _cart(clat, Tuple(i)) - p)
+        d < best * (1 - 1.0e-12) && ((near, best) = (i, d))
+    end
+    x = CartesianIndex(ntuple(d -> per[d] ? mod1(near[d], dims[d]) : near[d], Val(N)))
     return indomain(lat, x) ? ([x], 0) : (CartesianIndex{N}[], 1)
 end

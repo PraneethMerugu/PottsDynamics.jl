@@ -35,13 +35,16 @@ holds(::Type{S}, v::Integer) where {S <: AbstractFloat} = abs(v) <= maxintfloat(
 holds(::Type{S}, v::AbstractFloat) where {S <: AbstractFloat} =
     isfinite(S(v)) || !isfinite(v)
 
-folder(w::TiffFrames, part, name) =
-    part === :ownership ? joinpath(w.path, "ownership") :
-    joinpath(w.path, String(part), String(name))
-tif_name(n) = "$(CorePotts._image_number(n)).tif"
+function image_path(w::TiffFrames, part, name, n)
+    folder = CorePotts._image_folder(w, part, name)
+    return joinpath(w.path, folder, CorePotts._image_file(w, n))
+end
 
 function CorePotts.open_frames!(w::TiffFrames, u)
-    plan = CorePotts._image_plan(w, u)
+    return CorePotts._open_frames!(w, u, u, CorePotts._image_grid(w, u))
+end
+function CorePotts._open_frames!(w::TiffFrames, u, state, grid)
+    plan = CorePotts._image_plan(w, u, CorePotts._image_sites(w, u, state, grid))
     for (part, name, T) in plan
         image_type(w, part, T) === nothing && throw(
             ArgumentError(
@@ -50,19 +53,19 @@ function CorePotts.open_frames!(w::TiffFrames, u)
             )
         )
     end
-    CorePotts._open_images!(w, u)
-    try
-        foreach(((part, name, _),) -> mkpath(folder(w, part, name)), plan)
-    catch
-        CorePotts._release_frames!(w, 0)
-        rethrow()
-    end
+    CorePotts._open_images!(w, u, state, grid)
+    # (the last axis of a cell array counts the cells, with the free slots)
+    n = maximum(a -> size(a, ndims(a)), values(state.cell); init = 0)
+    u.ownership === nothing || holds(w.labels, n) ||
+        @warn "TiffFrames: the state has room for $n cells, and an image of $(w.labels) \
+            numbers cannot hold every cell number up to it; a frame with a larger number \
+            stops the run. Give `labels = Int32`"
     return nothing
 end
 
 function CorePotts.write_frame!(w::TiffFrames, t::Integer, u)
     plan = CorePotts._image_plan(w, u)
-    files(n) = [joinpath(folder(w, part, name), tif_name(n)) for (part, name, _) in plan]
+    files(n) = [image_path(w, part, name, n) for (part, name, _) in plan]
     CorePotts._commit_images!(files, w, t) do n
         for ((part, name, T), file) in zip(plan, files(n))
             a = CorePotts._site_image(u, part, name)
@@ -89,13 +92,13 @@ function tiff_image(::Type{S}, a::AbstractArray, name) where {S}
 end
 
 function CorePotts.read_frame(w::TiffFrames, i::Integer)
-    grid, t = CorePotts._image_index(w)
-    checkbounds(Bool, t, i) || throw(BoundsError(w, i))
-    image(part, name) = read_image(joinpath(folder(w, part, name), tif_name(i)), grid)
-    ownership = isdir(folder(w, :ownership, :ownership)) ?
+    index = CorePotts._image_index(w)
+    checkbounds(Bool, index.t, i) || throw(BoundsError(w, i))
+    image(part, name) = read_image(image_path(w, part, name, i), index.grid)
+    ownership = "ownership" in index.folders ?
         map(Int32, image(:ownership, :ownership)) : nothing
-    sites = joinpath(w.path, "site")
-    names = isdir(sites) ? Tuple(Symbol.(readdir(sites))) : ()
+    sites = filter(startswith("site/"), index.folders)
+    names = Tuple(Symbol.(chopprefix.(sites, "site/")))
     return CPMState(
         ownership, (;); site = NamedTuple{names}(map(n -> image(:site, n), names))
     )
