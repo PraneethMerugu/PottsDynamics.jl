@@ -396,8 +396,8 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
       @kinds medium cell
       @lattice Lattice((20, 20); boundary = Periodic(), neighborhood = Moore(1))
       @energy Volume(cell; target = 12.0, strength = 1.0)
-      @observed width(cell) ~ maximum(minimum_image(position[1] - centroid(1), 1)) -
-          minimum(minimum_image(position[1] - centroid(1), 1)) + 1
+      @observed width(cell) ~ maximum(minimum_image(position[1] - centroid(owner, 1), 1)) -
+          minimum(minimum_image(position[1] - centroid(owner, 1), 1)) + 1
       @sweep Metropolis(; temperature = 1.0)
   end
 
