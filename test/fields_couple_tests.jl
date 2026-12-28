@@ -695,8 +695,8 @@ end
     @testset "a name of a field's PDESystem in a model body points to using \
         PottsDynamics.Fields" begin
         for s in (
-                :laplacian, :Δ, :DivKGrad, :Advect, :Upwind1, :masked, :Differential,
-                :Shift,
+                :laplacian, :Δ, :DivKGrad, :across, :Advect, :Upwind1, :masked,
+                :Differential, :Shift,
             )
             e = cp_fresh_err(cp_a_model(:(@observed q ~ $s(1.0))))
             @test occursin("`$s` is not defined in the model body", e) &&

@@ -745,26 +745,31 @@ end
             @sweep Metropolis(; temperature = 6.0)
         end
         @test occursin("weighted", refusal_text(() -> build(IW)))
-        # cell division: the store is not rebuilt
-        @potts_model IDiv begin
-            @kinds medium cell
-            @lattice Lattice((36, 30))
-            @energy interfaces(cell, cell) => common_surface_area
-            @divide cells(cell) when = volume > 40
-            @sweep Metropolis(; temperature = 6.0)
-        end
-        msg = refusal_text(() -> build(IDiv))
-        @test occursin("@divide", msg) && occursin("not rebuilt", msg)
-        # a kind change by `@transition` (a lifecycle phase too; #215 lifts this)
-        @potts_model ITr begin
+        # control: events and conversion passes are accepted (#215)
+        @potts_model IEvents begin
             @kinds medium cell other
             @lattice Lattice((36, 30))
             @energy interfaces(cell, cell) => common_surface_area
+            @divide cells(cell) when = volume > 40
             @transition cells(cell) => other when = mcs == 2
+            @remove cells(other) when = mcs == 4
+            @create cell when = mcs == 3, at = Sphere((8.0, 8.0), 2.0)
             @sweep Metropolis(; temperature = 6.0)
         end
-        msg = refusal_text(() -> build(ITr))
-        @test occursin("@transition", msg) && occursin("not rebuilt", msg)
+        @test build(IEvents) isa PottsProblem
+        @potts_model IConvert begin
+            @kinds medium cell
+            @variables core(cell)::CellRef
+            @lattice Lattice((36, 30))
+            @energy interfaces(cell, cell) => common_surface_area
+            @convert_sites hand cells(cell) begin
+                to = core
+                at = true
+                p = 0.0
+            end
+            @sweep Metropolis(; temperature = 6.0)
+        end
+        @test build(IConvert) isa PottsProblem
         # `interface_links` indexed or in arithmetic: the same refusal
         @potts_model ILinksIdx begin
             @kinds medium cell

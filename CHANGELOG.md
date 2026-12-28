@@ -90,6 +90,20 @@ least one minor release. Names marked experimental are exempt.
 - Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
   in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
   integrates it and is the default solver for equations with noise (#392, refs #175).
+- A component can be a `JumpSystem` with symbolic rates and affects (reactions between counts,
+  or a continuous-time Boolean network); `PottsDynamics.SSA(; max_events)` simulates it
+  exactly in every cell on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
+- `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)`: an error-controlled stiff ODE
+  solver in the cell/model kernel on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
+- Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
+  with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
+  transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
+  #394).
+- A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
+  and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
+  count together against `max_neighbors` (experimental) (#215, #393).
+- The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
+  which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
@@ -130,6 +144,14 @@ least one minor release. Names marked experimental are exempt.
 - On an NVIDIA GPU, the kernels no longer pass arguments through the stack of each work item. On a
   T4, 64 trajectories in a batch ran 6 to 12 times as fast for the Merks models and 19 times for a
   model with divisions in every MCS. Not timed on another NVIDIA GPU (#386).
+- On an NVIDIA T4, the Zajac `interfaces` model at 384² takes `0.333` of the time in a batch,
+  `0.599` with threads, and `0.702` in a single run, and `BackwardEuler` field solves at 200²
+  take `0.736`–`0.786` of the time (`Schedule._workgroups!` inlined on CUDA). Kernels keep fewer
+  values in registers and shape helpers use faster division/square root on CUDA and ROCm. **The
+  last digits of eccentricity, cell axis and contact points change, so trajectories of models
+  that use them can differ from earlier versions.** Below `sm_86` with CUDA compiler ≥ 13.5,
+  `codegen = :nvvm` compiles all sweep kernels (an explicit `"codegen"` preference still wins).
+  A lattice axis of `2^30` sites or more is an `ArgumentError` (#395).
 - On an NVIDIA GPU, `FrameWritingCallback` pins its host buffers of 64 KiB or more. On a T4, large
   arrays are copied 2 to 3 times as fast, and the copy of a pinned buffer does not block the run.
   A batch copies its frames through one buffer. A single run copies each array by itself, so a
@@ -187,12 +209,14 @@ least one minor release. Names marked experimental are exempt.
 
 - NVIDIA's compiler `ptxas` 13.5 crashes on the kernel of the test model with an `interfaces`
   term on periodic lattices of 288² and 672², for GPUs older than `sm_86` such as the T4.
-  CorePotts now works around it there with CUDA.jl's code generator `:nvvm`, which CUDA.jl 6.6
-  calls experimental. The model runs on a T4. For the A100 (`sm_80`) the kernel was only
-  compiled, not run. If you set CUDACore's preference `codegen` to `"nvptx"`, the crash returns
-  (#380, #386).
-- The sweep and field kernels of this version were not timed on an L4, and 53 of the 82 GPU test
-  items of PottsDynamics did not run again on a T4 after #386 (#386).
+  CorePotts now works around it there by compiling all sweep kernels with CUDA.jl's code
+  generator `:nvvm`, which CUDA.jl 6.6 calls experimental. The model runs on a T4. For the A100
+  (`sm_80`) the kernels were only compiled, not run. If you set CUDACore's preference `codegen`
+  to `"nvptx"`, the crash returns (#380, #386, #395).
+- The sweep and field kernels of this version were not timed on an L4. On a T4, all 68 GPU test
+  items of CorePotts, all 18 of LatticeFields, all 26 of LatticePDE, and all 82 of PottsDynamics
+  pass (with the one known `interfaces` default-`region` check below `sm_86` marked broken)
+  (#386, #387, #395).
 - Three checks failed on the T4. The energy bookkeeping of the `interfaces` term was 1.3 to
   2.7 % off on a 36 × 30 lattice at the default `region`, above the limit of 1 % (at 256² with
   `region = 3` it passes). Two timing checks failed while other tests used the same GPU, and

@@ -87,8 +87,8 @@ public embed_covariance, centroid_position, AllMobile, MaskMobility, is_mobile, 
 # and generated code, and the frozen-kinds hook a model system extends (ExplicitImports
 # checks qualified accesses against this list).
 public Part, BindingScratch, coordinates, shift, interior, neighbor_index, fold_neighbors,
-    linear_index, draw, cell_entity, uniform, gaussian, bounded_gaussian, radius, weight,
-    RNGKey,
+    linear_index, draw, cell_entity, uniform, exponential, gaussian, bounded_gaussian,
+    radius, weight, RNGKey,
     frozen_kinds, DivisionNormalError, isfatal,
     TrackEnergyChange, track_eltype, phase_contexts, field_clamp, shell_offsets,
     shell_pieces, local_rule, arc_or_pair, simple_point, read_shell, check_shell_lattice,
@@ -118,6 +118,7 @@ const MODEL_COMPILER_INTERFACE = (
     :derived, :snapshot, :run_phase, :sync!, :counted_copy!, :adapt_host, :host_leaves,
     :host_buffer, :adjacency_name, :always, :is_symmetric, :has_origin,
     :MODEL_STATUS, :STATUS_FOLD_SIZE, :STATUS_CONTACT_OVERFLOW, :contact_scratch,
+    :STATUS_ODE_STEPS, :STATUS_JUMP_EVENTS, :STATUS_JUMP_RATE, :raise_status!,
     :fold_failed!, :bump!,
     :atomic_add!, :cv_write!, :convert_slots_needed, :capacity_advice,
     :to_host, :report_run, :no_bias, :no_divide_rule, :no_transition_rule, :keep_kind,

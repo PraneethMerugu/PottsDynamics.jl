@@ -173,8 +173,8 @@ end
         # names that clash with a package loaded beside PottsDynamics are public, not
         # exported
         for n in (
-                :declared_parameters, :declared_variables, :RK4, :wrap_system, :anneal,
-                :Layouts,
+                :declared_parameters, :declared_variables, :RK4, :Rosenbrock23, :SSA,
+                :wrap_system, :anneal, :Layouts,
             )
             @test Base.ispublic(PottsDynamics, n) && !Base.isexported(PottsDynamics, n)
         end

@@ -41,7 +41,7 @@ end
         @test issetequal(
             ex, [
                 :PDESystem, :Differential, Symbol("@variables"), Symbol("@parameters"),
-                :Interval, :laplacian, :Δ, :DivKGrad,
+                :Interval, :laplacian, :Δ, :DivKGrad, :across,
                 :Advect, :Upwind1, :value_at, :ismember, :masked, :step_index,
                 :lattice_domain, :pdesystem, :t, :x, :y, :z,
             ]
@@ -69,7 +69,7 @@ end
         @test all(
             n -> getfield(PottsDynamics.Fields, n) === getfield(LP, n),
             (
-                :Interval, :laplacian, :Δ, :DivKGrad, :Advect, :Upwind1, :value_at,
+                :Interval, :laplacian, :Δ, :DivKGrad, :across, :Advect, :Upwind1, :value_at,
                 :ismember, :masked, :step_index, :lattice_domain, :pdesystem,
             )
         )

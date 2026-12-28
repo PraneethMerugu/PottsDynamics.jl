@@ -125,6 +125,15 @@ sol_adaptive = solve(prob_adaptive, SequentialCPM(); save_everystep = false)
 count(>(0), sol_adaptive[:volume][end])
 ```
 
+`Adaptive` runs on the CPU. For stiff chemistry on a GPU or in an `EnsembleBatched` run, use
+`PottsDynamics.Rosenbrock23(; reltol, abstol)`, which needs no other package:
+
+```@example odes
+prob_stiff = remake(prob; ode_solver = PottsDynamics.Rosenbrock23(reltol = 1e-5))
+sol_stiff = solve(prob_stiff, SequentialCPM(); save_everystep = false)
+count(>(0), sol_stiff[:volume][end])
+```
+
 `solvers = [p => PottsDynamics.RK4(substeps = 4)]` gives one variable (or one component, `cycle`)
 its own solver. The rest use `ode_solver`.
 

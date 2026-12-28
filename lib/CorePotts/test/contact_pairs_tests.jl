@@ -174,23 +174,12 @@ end
         )
         err = @test_throws ArgumentError init(nostore, SequentialCPM())
         @test occursin("ContactPairs", err.value.msg)
-        # a lifecycle and a conversion pass do not rebuild the store yet
+        # a lifecycle keeps the store (#215)
         lc = Lifecycle((st, p, ctx, key, mcs, c) -> EVENT_NONE)
         f = CPMFunction(
             gg_delta_H; commit! = cp_commit!, temperature = gg_temperature, lifecycle = lc
         )
-        err = @test_throws ArgumentError init(remake(prob; f), SequentialCPM())
-        @test occursin("Lifecycle", err.value.msg)
-        pass = CorePotts.ConvertPass(
-            (st, p, ctx, key, mcs, i) -> Int32(0), (args...) -> false;
-            init! = (args...) -> nothing
-        )
-        f = CPMFunction(
-            gg_delta_H; commit! = cp_commit!, temperature = gg_temperature,
-            phases = Phases(; after_mcs = (pass,))
-        )
-        err = @test_throws ArgumentError init(remake(prob; f), CheckerboardCPM())
-        @test occursin("ConvertPass", err.value.msg)
+        @test init(remake(prob; f), SequentialCPM()) isa SciMLBase.DEIntegrator
         # a store typed for a lattice without a periodic axis on one with a periodic axis
         # (the problem resolves its store again, so only a store built by hand gets here)
         @test any(lat.periodic)

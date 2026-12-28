@@ -3,7 +3,8 @@
 # right-hand side gets one class with respect to the equation's own field `c`:
 #
 #   Diffusion     laplacian(c), DivKGrad(K, c), raw Dx(Dx(c)), Dx(K * Dx(c)), times a
-#                 constant or parameter
+#                 constant or parameter; `DivKGrad(:face)(K, b, c)` too, whose bias part the
+#                 operator and the bound take apart
 #   SiteDiffusion the same times a multiplier `m` that reads inputs only through table reads
 #                 (`value_at(T, k)`, `T[k]`, `value_at`) and indicators (kind sets,
 #                 comparisons): `value_at(Dk, k) * laplacian(c)`, `ifelse(k == 2, Da, Db) *
@@ -109,6 +110,68 @@ function _raw_flux(u)
     k === nothing && return nothing
     K = length(fs) == 1 ? 1 : prod(fs[setdiff(eachindex(fs), k)])
     return (K, only(arguments(fs[k])))
+end
+
+# A coefficient of `DivKGrad(:face)` seen from one side of the face, for the bounds:
+# `across` stands on the reads only (`across(o == 1)` is `across(o) == 1`), so every bound
+# rule sees plain expressions of reads. `side = :near` is the coefficient as written, `:far`
+# the same from the other site (`u` and `across(u)` exchanged), `:own` both sides at one
+# site (`across(u)` is `u`). `o == across(o)` keeps one order from both sides.
+function _face_side(x, xs, side::Symbol, far::Bool = false)
+    u = unwrap(x)
+    isread = iscall(u) && (
+        operation(u) isa SymbolicUtils.BasicSymbolic ||
+            (
+            operation(u) === getindex && iscall(unwrap(arguments(u)[1])) &&
+                operation(unwrap(arguments(u)[1])) isa SymbolicUtils.BasicSymbolic
+        )
+    )
+    if isread || any(v -> isequal(v, u), xs)
+        other = side !== :own && far != (side === :far)
+        return other ? unwrap(across(Symbolics.wrap(u))) : u
+    end
+    iscall(u) || return u
+    f, a0 = operation(u), arguments(u)
+    f === across && return _face_side(a0[1], xs, side, true)
+    a = Any[_face_side(y, xs, side, far) for y in a0]
+    if (f === (==) || f === (!=)) && _is_across(a[1]) && isequal(arguments(a[1])[1], a[2])
+        reverse!(a)
+    end
+    all(i -> isequal(a[i], unwrap(a0[i])), eachindex(a)) && return u
+    return TermInterface.maketerm(typeof(u), f, a, TermInterface.metadata(u))
+end
+_is_across(u) = iscall(u) && operation(u) === across
+# the coefficient `K` and the bias (`nothing`: none) of a `DivKGrad` call
+_divkgrad_args(u) = (a = arguments(u); (a[1], length(a) == 3 ? a[2] : nothing))
+# The coefficient whose bound limits a `DivKGrad` call: `K`, and with a bias `K_f b`, `K_f`
+# the mean of the two sides (a flux out of a site is `K_f b c`)
+function _bound_coefficient(u, xs)
+    K, b = _divkgrad_args(u)
+    operation(u).mean === :face || return K
+    near = Symbolics.wrap(_face_side(K, xs, :near))
+    b === nothing && return near
+    return _face_mean(K, xs) * Symbolics.wrap(_face_side(b, xs, :near))
+end
+function _face_mean(K, xs)
+    near, far = _face_side(K, xs, :near), _face_side(K, xs, :far)
+    isequal(near, far) && return Symbolics.wrap(near)
+    return 0.5 * (Symbolics.wrap(near) + Symbolics.wrap(far))
+end
+# The part of a biased face that is not a diffusion, `K_f (b(j, i) - b(i, j))`, or `nothing`
+# with no bias or one that is the same from both sides
+function _bias_coefficient(K, b, xs)
+    b === nothing && return nothing
+    near, far = _face_side(b, xs, :near), _face_side(b, xs, :far)
+    isequal(near, far) && return nothing
+    return _face_mean(K, xs) * (Symbolics.wrap(far) - Symbolics.wrap(near))
+end
+# The bound of `_bias_coefficient` by `bound`. When the difference has none (it reads the
+# comparisons of both sides, up to twice as many), the bound of `K_f b`: with `b ≥ 0` (a
+# negative one is refused), `K_f |b(j, i) - b(i, j)| ≤ max(K_f b)`. `nothing` with neither
+function _skew_bound(skew, K, b, xs, bound::F) where {F}
+    c = bound(skew)
+    c === nothing || return c
+    return bound(_face_mean(K, xs) * Symbolics.wrap(_face_side(b, xs, :near)))
 end
 
 function _linclass(u, op, S, I)

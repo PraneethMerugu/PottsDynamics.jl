@@ -437,6 +437,21 @@ function same_store(cell, σ, g::Geo{N}) where {N}
     end
 end
 
+"""The slots of the store `cell` with a partner and count 0."""
+function empty_slots(cell)
+    P, C = cell.pair_cell, cell.pair_count
+    return count(j -> P[j] != 0 && C[j] == 0, eachindex(P, C))
+end
+
+"""Whether the check of `init` and `reinit!` accepts the store of the host columns `cell`
+of ownership `σ` in `prob` (CorePotts' `_check_pair_store`, which throws on a stale store
+and on an empty slot; the oracle of the rows is `same_store`)."""
+function store_accepted(prob, σ, cell)
+    u = (; ownership = σ, cell, model = (; CorePotts.PAIR_STATUS => zeros(UInt32, 1)))
+    cp = CorePotts._contact_pairs(prob.relations)
+    return CorePotts._check_pair_store(u, prob.lattice, cp) === nothing
+end
+
 """Whether σ changed only in the MCSs `events` of `res` (the sweep is null)."""
 function null_sweep(res, events)
     n = length(res.sigma) - 1

@@ -17,8 +17,8 @@
 # code.
 #
 # Known failures on `main` are `@test_broken` (`known_broken`; none since the #252 fix).
-# Pending: the per-pair contact store under the lifecycle and the conversion passes
-# (refused until #215).
+# The per-pair contact store under a live sweep, large joins, the overflow of a row and the
+# batches are in interfaces_lifecycle_tests.jl.
 
 @testitem "lifecycle oracle: the recount detects a wrong tracker" setup = [
     LifecycleOracleSetup,
@@ -199,26 +199,47 @@ end
     end
 end
 
-@testitem "lifecycle oracle: the per-pair store with events (pending #215)" setup = [
+@testitem "lifecycle oracle: the per-pair store with cell events" setup = [
     LifecycleOracleSetup,
 ] tags = [:potts, :lifecycle_oracle] begin
     using PottsDynamics
-    # The store is refused under the lifecycle and the conversion passes today ("not
-    # rebuilt"): `pair_store_oracle` returns `:refused`, and any other error fails. Once
-    # #215 lifts the refusal it runs the fixtures' events with the store and compares the
-    # store rows with the rows of σ (`same_store`), with every other tracker; then turn
-    # `@test_broken` into `@test`. The DSL refuses `interfaces` off 2D lattices
-    # (src/compile.jl `_check_interface_term`): the 3D case is the CorePotts fixture, in
-    # Float32 (since the #252 fix its Float64 site minima are exact too).
+    # The fixtures' events with the store (#215): its rows equal the rows of σ
+    # (`same_store`), with every other tracker, and no slot is left empty. The DSL refuses
+    # `interfaces` off 2D lattices (src/compile.jl `_check_interface_term`): the 3D cases
+    # are the CorePotts fixtures.
     L2 = LATTICES[1:2]
     @testset "$name, $(lat[1]), $(nameof(typeof(alg)))" for (name, lats, T) in (
-                (:life, L2, Float64), (:create, L2, Float64), (:convert, L2, Float64),
-                (:declared, LATTICES, Float32),
+                (:life, L2, Float64), (:retire, L2, Float64), (:cluster, L2, Float64),
             ),
             lat in lats, alg in (SequentialCPM(), CheckerboardCPM(; proposal = Moore(1)))
 
-        r = pair_store_oracle(name, lat, alg; T)
-        @test r === true || r === :refused
-        @test_broken r === true
+        check_pair_store(name, lat, alg; T)
+    end
+end
+
+@testitem "lifecycle oracle: the per-pair store with @create and @convert_sites" setup = [
+    LifecycleOracleSetup,
+] tags = [:potts, :lifecycle_oracle] begin
+    using PottsDynamics
+    L2 = LATTICES[1:2]
+    @testset "$name, $(lat[1]), $(nameof(typeof(alg)))" for (name, lats, T) in (
+                (:create, L2, Float64), (:convert, L2, Float64), (:chain, L2, Float64),
+            ),
+            lat in lats, alg in (SequentialCPM(), CheckerboardCPM(; proposal = Moore(1)))
+
+        check_pair_store(name, lat, alg; T)
+    end
+end
+
+@testitem "lifecycle oracle: the per-pair store with the CorePotts fixtures" setup = [
+    LifecycleOracleSetup,
+] tags = [:potts, :lifecycle_oracle] begin
+    using PottsDynamics
+    @testset "$name, $(lat[1]), $(nameof(typeof(alg)))" for (name, lats, T) in (
+                (:declared, LATTICES, Float32), (:moves, LATTICES, Float64),
+            ),
+            lat in lats, alg in (SequentialCPM(), CheckerboardCPM(; proposal = Moore(1)))
+
+        check_pair_store(name, lat, alg; T)
     end
 end

@@ -187,7 +187,9 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   substeps)` (the default, one step per MCS), `PottsDynamics.RK4(;
   substeps)` or `Adaptive(alg; reltol, …)`. Equations with noise (`@brownians`) take
   [`EulerMaruyama`](@ref)`(; substeps)` only, which is the default when the scope (cell or
-  model) has one;
+  model) has one. [`PottsDynamics.Rosenbrock23`](@ref)`(; reltol, abstol)` is for stiff ODEs
+  on a GPU and in a batch. The jumps of a component take [`PottsDynamics.SSA`](@ref)
+  whatever the `ode_solver` is;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
   `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
@@ -940,7 +942,8 @@ end
 
 # The ODE scratch slots `x__ode` a state needs for solvers `spec` (several solver groups in
 # a scope, or cell ODEs reading other cells' unknowns: `_ode_scratch`), each starting as a
-# copy of its variable; any others removed. The same state if its layout already fits.
+# copy of its variable; any others removed. The same for the status word, which a model or
+# one of its solvers may need. The same state if its layout already fits.
 function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec)
     slots = Set(
         _ode_scratch_name(info(x).name)
@@ -948,6 +951,9 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
                 (getfield(c, :cell_odes), getfield(c, :model_odes))
             )
     )
+    # the model's own status word is part of its initial state
+    own = _has_status_word(getfield(c, :sys))
+    own || push!(slots, CorePotts.MODEL_STATUS)
     scratchless(nt) = NamedTuple(k => v for (k, v) in pairs(nt) if !(k in slots))
     function add(nt, scope, odes)
         _ode_scratch(c, spec, scope) || return nt
@@ -961,6 +967,10 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
     end
     cell = add(scratchless(st.cell), :cell, getfield(c, :cell_odes))
     model = add(scratchless(st.model), :model, getfield(c, :model_odes))
+    if !own && _has_status_word(spec)
+        word = fill!(similar(st.cell.kind, UInt32, 1), 0)
+        model = merge(model, NamedTuple{(CorePotts.MODEL_STATUS,)}((word,)))
+    end
     keys(cell) == keys(st.cell) && keys(model) == keys(st.model) && return st
     return CorePotts.CPMState(st.ownership, cell, st.site, model, st.history)
 end
