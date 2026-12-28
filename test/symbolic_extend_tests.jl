@@ -597,3 +597,57 @@ end
         @test M.getmetadata(PottsDynamics.inner(sys), NsKey, nothing) === nothing
     end
 end
+
+@testitem "extend: a base's vectors keep the dimension of its lattice" setup = [
+    SymbolicSetup,
+] tags = [:potts, :symbolic] begin
+    @potts_model AxesVector begin
+        @structural_parameters lattice = (8, 8)
+        @kinds medium A
+        @variables p(cell)[1:length(lattice)] = zeros(length(lattice))
+        @lattice Lattice(lattice)
+        @drive copy => -dot(p[new], displacement(new))
+        @sweep Metropolis(; temperature = 1.0)
+    end
+    # one axis by number: the same term in 2D and 3D
+    @potts_model AxesScalar begin
+        @kinds medium A
+        @lattice Lattice((8, 8))
+        @drive copy => -displacement(new, 1)
+        @sweep Metropolis(; temperature = 1.0)
+    end
+    @potts_model AxesVectorOn begin
+        @structural_parameters dims = (8, 8, 8)
+        @extend base = AxesVector()
+        @lattice Lattice(dims)
+    end
+    @potts_model AxesScalarOn begin
+        @extend base = AxesScalar()
+        @lattice Lattice((8, 8, 8))
+    end
+    # an extension that writes no vector passes the record of its base on
+    @potts_model AxesMiddle begin
+        @extend A = base = AxesVector()
+        @energy cells(A) => volume
+    end
+    @potts_model AxesTwice begin
+        @extend middle = AxesMiddle()
+        @lattice Lattice((8, 8, 8))
+    end
+    # the base's vectors are not the extension's: a 3D vector in a 3D extension
+    @potts_model AxesOwn begin
+        @extend base = AxesScalar()
+        @lattice Lattice((8, 8, 8))
+        @drive ExternalPotential((1.0, 0.0, 0.0))
+    end
+    compiles(s) = mtkcompile(s) isa PottsDynamics.CompiledPottsSystem
+    for F in (AxesVectorOn, AxesTwice)
+        @test_throws "has a 3D lattice" F(; name = :x)
+    end
+    @test_throws "2 components" extend(
+        AxesVector(; name = :x, lattice = (8, 8, 8)), AxesVector(; name = :b)
+    )
+    @test compiles(AxesVectorOn(; name = :x, dims = (12, 12)))
+    @test compiles(AxesScalarOn(; name = :x))
+    @test compiles(AxesOwn(; name = :x))
+end

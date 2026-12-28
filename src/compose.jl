@@ -26,8 +26,11 @@ variable keeps its relationship too: a link variable of `sys` that re-declares o
 and one scoped to another relationship is an `ArgumentError` naming the variable and both
 relationships. Components (`@components`, and the components of a `compose` result) are
 merged by name: a component of `sys` replaces the base's component of the same name as a
-whole. MTK's other `extend` keywords (`description`, `gui_metadata`) are an `ArgumentError`
-that names them.
+whole. A base that writes out a vector over the lattice axes (`centroid()`,
+`displacement(c)`, `separation(a, b)`, `DirectedMotion`, `ExternalPotential`) has one
+component per axis of its own lattice, so a lattice of `sys` with another number of axes is
+an `ArgumentError`. MTK's other `extend` keywords (`description`, `gui_metadata`) are an
+`ArgumentError` that names them.
 """
 function ModelingToolkitBase.extend(
         sys::PottsSystem, base::PottsSystem;
@@ -47,6 +50,7 @@ function ModelingToolkitBase.extend(
         _p(sys, :kinds)[1:length(_p(base, :kinds))] == _p(base, :kinds) ||
         throw(ArgumentError("extend: the kinds of $(nameof(base)) $(_p(base, :kinds)) \
             must come first in $(nameof(sys)) $(_p(sys, :kinds))"))
+    _check_vector_axes(sys, base)
     sys = _renumber_draws(sys, base)
     for u in _p(sys, :updates), b in _p(base, :updates)
         _target_key(u) == _target_key(b) && u.every != b.every &&
@@ -157,6 +161,24 @@ function ModelingToolkitBase.extend(
             _p(sys, :bindings)
         ],
         metadata = _merged_metadata(base, sys)
+    )
+end
+
+# The vectors that the base wrote out (`_VectorAxes`) have one component per axis of its
+# lattice: on a lattice with more axes, the terms would silently ignore the others
+function _check_vector_axes(sys, base)
+    n = get(_p(base, :metadata), _VectorAxes, nothing)
+    m = length(_p(sys, :lattice).dims)
+    (n === nothing || n == m) && return nothing
+    which = nameof(base) === :__base ? "the base" : "the base `$(nameof(base))`"
+    throw(
+        ArgumentError(
+            "extend: $(nameof(sys)) has a $(m)D lattice, but $which writes out vectors \
+                with $n components, one per axis of its own lattice (`centroid()`, \
+                `displacement(c)`, `separation(a, b)`, `DirectedMotion` or \
+                `ExternalPotential`). Build the base on a $(m)D lattice, e.g. \
+                `Base(; lattice = $(ntuple(_ -> 8, m)))` if it has that keyword"
+        )
     )
 end
 

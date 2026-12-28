@@ -8321,3 +8321,31 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Plain-data rule.** New experiment options must have a plain-data form (numbers, names, arrays, or a struct of them); a Julia function may be an additional route, never the only one.
 - **Limits.** `CrankNicolson` and `BDF2` do not resume bit-for-bit (`BDF2`'s previous field is not in the checkpoint); a callback write after the final save is absent from `sol.u[end]`; mixed-start-MCS refusal in `EnsembleBatched` is per batch.
 - **Tested** on `rocm-pc`: CPU (`-t 4 --check-bounds=yes`) 2,780/2,780 checks, CorePotts QA 43/43, ROCm batched resume 31/31, ROCm `QuasiSteady` notice and exact resume 26/26 (0 field difference across all 56 MCS after checkpoint in 3 trajectories), existing ROCm batch items 96/96, plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA, Metal, `devices` with checkpoints.
+
+### D-429 Float32 population folds are double-single (#391)
+
+- **Problem.** A population `sum` or `mean` (`for s in sites`, `for c in cells`, `members`) in `Float32` was a plain left-to-right sum. For nearly equal values its rounding error is a bias: the mean of a constant `0.1` was −1.7 % at 128³ and +15.3 % at 256³. An energy term that multiplies such a mean had the same relative error in ΔH.
+- **Rule.** For `T` `Float32` or `Float16`, `_lower_population` accumulates in double-single `Float32` (TwoSum, then renormalization) with no `Float64`. A plain sum beside it gives the result when the double-single sum is not finite (`Inf`, `NaN`), so those cases read as before. `Dual` values take the plain sum.
+- **`Float64` is unchanged:** same generated code and same fingerprint as the base commit.
+- **Fingerprints** of `Float32` and `Float16` problems with a population `sum` or `mean` change. A checkpoint of such a problem from an earlier commit does not load.
+- **Cost.** The fold phase takes **7.3–7.5×** as long on the CPU and **1.6–1.7×** as long on ROCm (`gfx1151`). Median time of the fold phase per MCS (7 repeats, old and new code in one process, shared host):
+
+  | Lattice | CPU, plain | CPU, double-single | ROCm, plain | ROCm, double-single |
+  |---|---:|---:|---:|---:|
+  | 128³ | 0.98 ms | 7.35 ms | 46.7 ms | 72.8 ms |
+  | 256³ | 7.3 ms | 53.4 ms | 458 ms | 773 ms |
+
+  Only models with such a fold in `Float32` pay this. The serial work item dominates on ROCm; a parallel model-scope reduction could reduce both costs.
+- **Not covered.** `var` over a population (Welford, in `T`): the same recurrence in plain `Float32` was 0.9 % low (`0.1` and `0.3` alternating) and 2.8 % low (half `0`, half `1`) on 2²⁴ values. Folds over a neighborhood. The sum is still one serial work item on a device.
+
+### D-430 `PersistentMotion` is a base model and `extend` checks vector-axis dimension (#216, #391; amends D-393)
+
+- **Freeze exception** (amends `D-393`): the new `PottsModels` export `PersistentMotion` enters v0.5 (maintainer-approved 2026-12-28).
+- `PottsModels.PersistentMotion(; lattice, persistence_strength, persistence_memory)`, used with `@extend`. No new vocabulary and no `CorePotts` code. State: `polarity`, `centroid_before`, `centroid_known`.
+- The parameter names are long because `@extend` merges the base into one namespace, and a redeclared name silently overrides the base's.
+- `centroid_known` replaces the test `mcs == 0`: `mcs` counts from MCS 0, so a `tspan` that starts later would otherwise read the difference to a centroid of zero.
+- A division rule adds `centroid_known => 0.0`; without it the split enters the polarity.
+- The base keeps a placeholder `@lattice` and `@sweep`, because a model needs both.
+- **`extend` refuses a base of another dimension.** A vector form (`centroid()`, `displacement(c)`, `separation(a, b)`, `DirectedMotion`, `ExternalPotential`) is written out over the axes of the base's own lattice, so a 2D base on a 3D lattice silently ignored the third axis. The constructor now records the number of axes in PottsDynamics' build record (not in code or fingerprints), and `extend` throws an `ArgumentError` when the final lattice has another number. Bases without a vector form extend across dimensions as before.
+- A change of a cell's sites by `@remove … sites => ref` or `@create` counts as motion and enters the polarity of the cell that gains or loses them.
+- Amends `AUTHORING.md` §12.2, which listed `PersistentMotion(; memory, strength)` as a library term.

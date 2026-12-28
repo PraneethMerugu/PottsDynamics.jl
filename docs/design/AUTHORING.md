@@ -1099,8 +1099,8 @@ end
 ```
 
 (On periodic axes use a wrapped difference for the velocity.) `displacement(c)` without an
-axis is the vector of the shifts (the table's `δcentroid[c]`). `normal`, `velocity[c]`
-and `PersistentMotion` are still to come.
+axis is the vector of the shifts (the table's `δcentroid[c]`). `normal` and
+`velocity[c]` are still to come.
 
 Library: `DirectedMotion(d; strength, update_direction, kinds)` (**implemented**, #216,
 Morpheus's `directed_motion.cpp`: `copy => Σ_{c ∈ new, old, c ≠ 0} -μ[c] · u(c) ·
@@ -1113,9 +1113,9 @@ cell variable, or a built-in such as `kind` or `volume`) is read at each cell, s
 `strength = μ[kind]` is per kind; `θ[new]` and `kind[new]` there are refused. Morpheus's `protrusion`, `retraction`, `mode = "oriented"` and
 `surface-normal` are not built. The raw law
 `copy => -μ * Σ_c dot(d[c], displacement(c))` stays a hand-written line),
-`PersistentMotion(; memory, strength)` (not built: it
-needs per-cell state and an `@after_mcs` rule, so it is not one term; write the memory
-update and use `DirectedMotion(p; …)`),
+`PersistentMotion(; persistence_memory, persistence_strength)` (**implemented**, #216, as a
+base model of `PottsModels` for `@extend`, not as a term: it needs per-cell state and an
+`@after_mcs` rule. A `@divide` rule adds `centroid_known => 0.0`),
 `Chemotaxis(c; law = Linear() | Saturating(s) | MichaelisMenten(K) | LogScaled(),
 mode = Extension() | Retraction() | Reciprocal() | Interface(filter))`.
 
