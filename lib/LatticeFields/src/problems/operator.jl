@@ -90,7 +90,7 @@ A front end builds it ([`operator_spec`](@ref)).
   `d ≥ 0` at every site.
 - `skew::Bool`: a diffusion term of the row has a directional bias, whose matrix is not
   symmetric: `J̃` keeps its symmetric part and `adv` bounds the rest. A steady solve of the
-  row takes the whole Jacobian ([`coupled_solve`](@ref)), because no time-step term makes
+  row takes the whole Jacobian (`coupled_solve`), because no time-step term makes
   the correction contract.
 """
 struct RowOperator
