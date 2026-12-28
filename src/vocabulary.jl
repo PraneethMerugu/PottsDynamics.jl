@@ -2388,9 +2388,10 @@ the mean of the two orders.
 The model keeps a per-pair contact store of `max_neighbors` slots per cell (default 16;
 a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must touch
 at most that many cells within one MCS: a full row fails the run with a message that
-names `max_neighbors`. 2D lattices only. A model with an `interfaces` term cannot
-have `@divide`, `@transition`, `@create`, `@remove` or `@convert_sites` yet. The energy
-change of a copy is exact on `SequentialCPM`, and on `CheckerboardCPM` on one thread or for
+names `max_neighbors`. `@divide`, `@remove`, `@create` and `@convert_sites` keep the store
+exact. In their round a row holds the neighbors of its cell from before and after the
+events together, so leave a margin over the number of neighbors at one time. 2D lattices
+only. The energy change of a copy is exact on `SequentialCPM`, and on `CheckerboardCPM` on one thread or for
 a phase of at most 256 blocks (D-370). With more threads or on a device, concurrent work
 items read other cells live. On a device at the default `region`, work items about one cell
 apart read the moments of neighboring cells while those cells change, so the energy change

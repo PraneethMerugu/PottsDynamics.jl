@@ -406,9 +406,13 @@ Copy the value into a variable first (`@after_mcs y_seen ~ y[partner]`), and rea
 | `@transition` | `Halve()` |
 | `@remove … sites => ref` | a `ref` read at another cell (`core[core]`) or drawn at random; two updates of one variable |
 | `@create` | the medium or a kind class as `k`; a state rule for `kind`; two rules for one variable; a model with compartment clusters |
-| `@convert_sites` | `rand()` and `randn()`; a pass named like a phase or another pass; a model with an `interfaces` term |
+| `@convert_sites` | `rand()` and `randn()`; a pass named like a phase or another pass |
 | `from` and `to` of `@convert_sites`, in a model with frozen kinds | anything but `sibling(k)` of a kind that is not frozen |
 | `@convert_sites`, a transfer or write | reading a variable that the pass changes |
 
 A model that reads cell-scope `pieces` or `largest_piece` cannot use `sites => ref`, `@create` or
 `@convert_sites`.
+
+A model with an `interfaces` term can use every rule of this page. While the events of an MCS run, a cell
+counts its neighbors from before and after them against `max_neighbors`, so leave a margin (see the
+[limits of energies](@ref energy-limits)).

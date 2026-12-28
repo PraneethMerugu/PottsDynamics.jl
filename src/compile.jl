@@ -544,29 +544,9 @@ function _walk_bare_centroid(x, ic, found::Ref{Bool})
 end
 
 # A model with an `interfaces` term keeps a per-pair contact store (CorePotts
-# `ContactPairs`) over its `contact` relation, which no lifecycle event or conversion pass
-# rebuilds yet, and whose columns and relation take reserved names. The store counts each
-# link once, so the relation must be unweighted.
-function _check_interface_model(sys::PottsSystem, contact_spec, converts)
-    # every source of a lifecycle phase (`_has_lifecycle_rules`, the test that builds
-    # `prob.f.lifecycle`) and `@convert_sites`; #215 lifts this
-    if _has_lifecycle_rules(sys) || !isempty(converts)
-        what = [
-            isempty(_p(sys, :divisions)) ? nothing : "@divide",
-            isempty(_p(sys, :transitions)) ? nothing : "@transition",
-            isempty(_p(sys, :creates)) ? nothing : "@create",
-            isempty(_p(sys, :removals)) ? nothing : "@remove",
-            isempty(converts) ? nothing : "@convert_sites",
-        ]
-        filter!(!isnothing, what)
-        throw(
-            PottsCompileError(
-                "a model with an `interfaces(…)` term cannot have $(join(what, ", ")) \
-                    yet: the per-pair contact store it reads is not rebuilt when cells \
-                    are divided, created, removed or change their kind"
-            )
-        )
-    end
+# `ContactPairs`) over its `contact` relation, whose columns and relation take reserved
+# names. The store counts each link once, so the relation must be unweighted.
+function _check_interface_model(sys::PottsSystem, contact_spec)
     haskey(_p(sys, :relations), :contact_pairs) && throw(
         PottsCompileError(
             "the neighborhood name `contact_pairs` is reserved for the per-pair contact \
@@ -1255,7 +1235,7 @@ function _compile_bound(
 
     # relations: contact (ctx.contact), surface, named, gathers
     contact_spec = get(_p(sys, :relations), :contact, _p(sys, :lattice).neighborhood)
-    isempty(interface_terms) || _check_interface_model(sys, contact_spec, converts)
+    isempty(interface_terms) || _check_interface_model(sys, contact_spec)
     proposal_spec = _proposal_spec(sys)
     relations = Dict{Symbol, Any}()
     for (k, v) in _p(sys, :relations)

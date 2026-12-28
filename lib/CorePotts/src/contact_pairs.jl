@@ -31,8 +31,10 @@
 # row with no free slot drops the link and records the cell in the status word
 # `PAIR_STATUS`; the integrator fails the run at its next host read point.
 #
-# Lifecycle events and conversion passes rewrite σ outside the copy commit, and neither
-# rebuilds the store yet: a problem with both is refused (`_check_contact_pairs`).
+# Lifecycle events and conversion passes rewrite σ outside the copy commit: their site walk
+# moves the links of each touched site (`site_walk.jl`, "Contact pairs"; a creation goes
+# through the commit), and one launch per event round then compacts the rows
+# (`_pair_compact!`). Inside the round a row holds the partners of before and after it.
 # `init` also refuses a state whose store is not the store of its σ (`_check_pair_store`).
 
 """
@@ -62,9 +64,11 @@ ignored: each link counts once. Build the state's columns with
 [`commit_contact_pairs!`](@ref) in the model's `commit!`. The model reads the store with
 [`pair_slot`](@ref), [`pair_contacts`](@ref) and [`pair_point`](@ref).
 
-A problem with a `Lifecycle` or a conversion pass and a store is refused: neither rebuilds
-the store yet. `init` refuses a state whose store does not match its `σ`, for example
-after a host edit of `σ`: call [`rebuild_trackers!`](@ref) on the state first.
+A `Lifecycle` and a `ConvertPass` keep the store exact. In an MCS with events a row holds
+the partners of its cell before and after them, so allow a margin in `degree`. The
+`commit!` of a `CreateCells` must call [`commit_contact_pairs!`](@ref) too. `init` refuses
+a state whose store does not match its `σ`, for example after a host edit of `σ`: call
+[`rebuild_trackers!`](@ref) on the state first.
 
 The problem resolves the store against its lattice (`relation(store, lattice)`). The
 resolved store is a `ContactPairs{R, C}`, with `C = true` for a lattice without a periodic
@@ -158,7 +162,8 @@ state, and give the problem a [`ContactPairs`](@ref) over the same relation.
 
 # Keywords
 - `degree::Integer`: the slots per cell. A row holds every partner the cell touched in one
-  MCS, so allow a margin over the number of neighbors.
+  MCS, in the sweep or in one event round (division, removal, creation, conversion), so
+  allow a margin over the number of neighbors.
 - `anchor = nothing`: the moment anchors (`init_moments(σ, lattice, ncell).anchor`); with
   them the store keeps the contact-point sums. The run must then keep the moment trackers.
 
@@ -508,6 +513,26 @@ function _compact_rows!(cell)
         _compact_pairs!(cell, c)
     end
     return nothing
+end
+
+# The rows after an event round of the lifecycle or a conversion pass, one work item per
+# cell: `on(a)` is whether the round may have moved a site (`_all_rows`: the host has
+# decided). `reps`: the replicas of a batched launch, or `nothing`.
+@kernel function _pair_compact!(a0, on, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
+    # bounds: launched over 1:capacity, the columns of the store
+    on(a) && _compact_pairs!(a.st.cell, c)
+end
+@inline _all_rows(a) = true
+"""Enqueue the compaction of the contact pair store of state `st` (`_pair_compact!`) with
+the stage arguments `a` over `cap` cells per replica. Returns the number of launches (0
+without a store)."""
+function _pair_compact_launch!(st, a, cap, backend, on::F, reps) where {F}
+    _has_pairs(st.cell) || return 0
+    _pair_compact!(backend)(
+        a, on, cap, _per_replica(reps, cap); ndrange = _launch_size(reps, cap)
+    )
+    return 1
 end
 
 """
@@ -1177,20 +1202,6 @@ function _check_contact_pairs(prob, cp::ContactPairs)
                 lattice"
         )
     )
-    prob.f.lifecycle === nothing || throw(
-        ArgumentError(
-            "the contact pair store is not rebuilt by the lifecycle yet: a model with a \
-                `Lifecycle` cannot keep a store (`relations.contact_pairs`); drop one of \
-                the two"
-        )
-    )
-    _has_convert(prob.f.phases) && throw(
-        ArgumentError(
-            "the contact pair store is not rebuilt by a conversion pass (`ConvertPass`) \
-                yet: a model with one cannot keep a store (`relations.contact_pairs`); \
-                drop one of the two"
-        )
-    )
     _check_pair_store(prob.u0, prob.lattice, cp)
     return nothing
 end
@@ -1261,14 +1272,6 @@ function _pair_row(ids, cnt, S, N, c, js)
 end
 _slot_sums(::Nothing, N, j, c) = Int32[]
 _slot_sums(S, N, j, c) = S[((j - 1) * N + 1):(j * N), c]
-
-# whether the MCS order has a conversion pass
-function _has_convert(phases::Phases)
-    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple && any(ph -> ph isa ConvertPass, t) && return true
-    end
-    return false
-end
 
 # The status word at a host read point (`_check_status!`): a full row fails the run
 _check_pair_status!(integ) = _check_pair_status!(integ, integ.state.model)

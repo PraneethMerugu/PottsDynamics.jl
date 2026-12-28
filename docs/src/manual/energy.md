@@ -188,12 +188,12 @@ interfaces(cell, cell) => -common_surface_area *
 On a GPU, the energy change of this term is not exact by default. See
 [Known issues](@ref known-issues) for the size of the error and the setting that avoids it.
 
-## Limits
+## [Limits](@id energy-limits)
 
 | Not allowed in an energy | Do this |
 |:---|:---|
 | `centroid`, `integral`, `rand()` | use a drive with `displacement(c, k)` for motility that depends on the centroid |
-| a shape name in a contact or site term, such as `eccentricity[owner]` | read `lag(eccentricity[owner], 1)`, or a fold over the cells |
+| a shape name in a contact or site term, such as `eccentricity[owner]` | read `lag(eccentricity[owner], 1)` (in 3D, see the tip below), or a fold over the cells |
 | in a link or angle term, a cell variable that an `@on_copy` update writes | write it in `@after_mcs` |
 | `lag` of another cell (`volume[partner]`, `volume[3]`), of `integral(…)`, `kind` or `centroid(…)` | store the value in a cell variable |
 | a fold over a neighborhood that reads what a copy changes: `owner[n]`, `kind[n]`, `volume[owner[n]]` | use a `@drive` to react to the cells around a copy |
@@ -204,6 +204,24 @@ On a GPU, the energy change of this term is not exact by default. See
   such limit.
 - **`window_mean`** includes the current value, so it follows the rules of that value: a contact term
   refuses `window_mean(volume[owner], 2)` as it refuses `volume[owner]`.
-- **`interfaces`** needs an unweighted `contact` neighborhood. The model cannot have `@divide`,
-  `@transition`, `@create`, `@remove` or `@convert_sites`. A cell that touches more than `max_neighbors`
-  cells stops the run with a message that names the keyword.
+- **`interfaces`** needs an unweighted `contact` neighborhood. A cell that touches more than
+  `max_neighbors` cells in one MCS stops the run with a message that names the keyword. The count
+  includes every cell that it touched during the MCS. In a round of events (`@divide`, `@remove`,
+  `@create`, `@convert_sites`), it includes the neighbors from before and after the events. So choose
+  `max_neighbors` larger than the number of neighbors at one time, with more margin in a tissue that
+  divides or loses cells.
+
+!!! tip "3D: store a shape once per MCS"
+    In 3D, `lag(eccentricity[owner], 1)` in a contact or site term computes the eigenvalues of a 3×3
+    matrix at each read, for every neighbor of every copy attempt. If one value per MCS is enough, store
+    it in a cell variable. The term then only reads a number, which is much faster:
+
+    ```julia
+    @variables ecc(cell) = 0.0
+    @after_mcs ecc ~ eccentricity
+    @energy contacts => J[kind, neighbor_kind] - κ * ecc[owner] * ecc[neighbor_owner]
+    ```
+
+    The first MCS reads the start value, so set `ecc` in the problem if it matters. By default the
+    lifecycle rules run after `@after_mcs`: in the next MCS a daughter reads its mother's value, and a
+    cell that gained or lost sites in an event reads its value from before the event.

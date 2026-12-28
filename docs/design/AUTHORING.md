@@ -1321,11 +1321,11 @@ reached 11 % of the total. The workaround is `CheckerboardCPM(; region = 3)`, wh
 the work items 21 sites apart: the error falls to Float32 rounding, and a run takes about
 10 times as long on that lattice (2.1 s against 0.2 s for 20 MCS).
 
-The limits are enforced: a model with an `interfaces` term cannot have `@divide`,
-`@transition`, `@create`, `@remove` or `@convert_sites` yet; a cell that touches more than
-`max_neighbors` cells within one MCS fails the run; a weighted `contact` neighborhood is
-refused; and a term that is not symmetric in `a` and `b` takes the mean of its two orders
-when a pair matches the filter in both orders.
+The lifecycle rules and `@convert_sites` keep the store exact (#215). The limits are
+enforced: a cell that touches more than `max_neighbors` cells within one MCS fails the run
+(in a round of events its neighbors from before and after them count together); a weighted
+`contact` neighborhood is refused; and a term that is not symmetric in `a` and `b` takes the
+mean of its two orders when a pair matches the filter in both orders.
 
 ### 12.5 Fields
 
