@@ -4183,7 +4183,11 @@ function _total_energy_expr(c::CompiledPottsSystem, T)
     # a lag in an energy reads the state's MCS clock (D-399)
     _ENERGY_CLOCK[] || return _with_energy_clock(() -> _total_energy_expr(c, T))
     rn = getfield(c, :gather_names)
-    body = Any[:(H = zero($T))]
+    # Each term is evaluated in `T`, but they are summed in at least `Float64` (host code
+    # only): a `Float32` running sum drops every term below half its spacing, so it stops
+    # growing on a large lattice.
+    W = promote_type(T, Float64)
+    body = Any[:(H = zero($W))]
     for (kinds, E) in _cell_term_groups(c)
         env = _cell_env(T, :c, rn; kind = :k)
         push!(
@@ -4295,7 +4299,7 @@ function _total_energy_expr(c::CompiledPottsSystem, T)
             )
         )
     end
-    push!(body, :(return H))
+    push!(body, W === T ? :(return H) : :(return $T(H)))
     _bind_clock!(body)
     return :((st, p, ctx) -> $(Expr(:block, body...)))
 end

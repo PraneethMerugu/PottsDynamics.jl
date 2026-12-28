@@ -2336,7 +2336,9 @@ credit: the killing copy's ΔH removes `o`'s links at their energy before the co
 - `u = prob.u0`: a host state.
 
 # Returns
-- The energy, in the problem's scalar type.
+- The energy, in the problem's scalar type. The terms are summed in `Float64`, so a
+  `Float32` problem loses no terms on a large lattice. The returned `Float32` value is still
+  rounded to `Float32` precision (about `eps(H)`).
 
 # Examples
 ```julia
