@@ -1493,7 +1493,7 @@ function Base.getproperty(integ::PottsIntegrator, name::Symbol)
     name === :u && return getfield(integ, :state)
     name === :ps && return SymbolicIndexingInterface.ParameterIndexingProxy(integ)
     name === :tdir && return 1
-    name === :sol && return (_check_status!(integ); invokelatest(PottsSolution, integ))
+    name === :sol && return invokelatest(_checked_solution, integ)
     # a read of `integ.stats` is a host read point on every backend: the status words are
     # read first (on a device the field groups' too, so `integ.stats.fields` counts every
     # window so far, as `field_stats` does); then every count kept on the device or in
@@ -1502,11 +1502,15 @@ function Base.getproperty(integ::PottsIntegrator, name::Symbol)
     name === :stats && _read_stats!(integ)
     return getfield(integ, name)
 end
+# (the status check reads `integ`'s properties, so `getproperty` calls it past an inference
+# barrier: in an inference cycle of the two, the type of `integ.backend` is lost, and `step!`
+# on the CPU keeps the device's dynamic loop over the field groups)
 function _read_stats!(integ)
-    _check_status!(integ, nothing)
+    invokelatest(_check_status!, integ, nothing)
     _fold_all!(integ, nothing)
     return nothing
 end
+_checked_solution(integ) = (_check_status!(integ); PottsSolution(integ))
 # the host read point of the counts: a synchronization, then the lifecycle and conversion
 # statistics with the frozen-mask counts, the accepted energy change, the deferred
 # refusals and the copy counts folded into `integ.stats`. `count_stats` is the stats
