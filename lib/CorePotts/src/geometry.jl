@@ -791,38 +791,41 @@ end
     a, b, d = S
     return T(2 * (a + b) - d), sqrt(T(3)) * T(2 * b + d), 2 * T(a + b + d)
 end
-# Division and square root for the shape of a cell in the sweep. The flags let a device use
-# its approximate instructions (a few units in the last place) instead of the correctly
-# rounded sequences. On a CPU a single operation keeps its rounding. Unlike
-# `Base.FastMath`, no flag assumes finite values: with `nnan` or `ninf`, LLVM may drop the
-# sweep's `isfinite` test of ΔH. Number types without LLVM operations (`Dual`, `BigFloat`)
-# use the ordinary ones.
+# Division and square root for the shape of a cell in the sweep. These are the ordinary
+# operations: a CPU run has the same bits on every CPU. The extensions of CUDA and ROCm
+# override the `Float32` methods in device code by `_approx_div` and `_approx_sqrt`.
 @inline _fast_div(a, b) = a / b
 @inline _fast_sqrt(x) = sqrt(x)
 @inline _fast_inv(x) = _fast_div(one(x), x)
-for (T, t, s) in ((:Float32, "float", "f32"), (:Float64, "double", "f64"))
-    div_ir = """
-    define $t @entry($t %a, $t %b) #0 {
-      %r = fdiv arcp contract afn $t %a, %b
-      ret $t %r
-    }
-    attributes #0 = { alwaysinline }
-    """
-    sqrt_ir = """
-    declare $t @llvm.sqrt.$s($t)
-    define $t @entry($t %x) #0 {
-      %r = call contract afn $t @llvm.sqrt.$s($t %x)
-      ret $t %r
-    }
-    attributes #0 = { alwaysinline }
-    """
-    @eval begin
-        @inline _fast_div(a::$T, b::$T) =
-            Base.llvmcall(($div_ir, "entry"), $T, Tuple{$T, $T}, a, b)
-        # x ≥ 0 (a negative x gives NaN, not a throw)
-        @inline _fast_sqrt(x::$T) = Base.llvmcall(($sqrt_ir, "entry"), $T, Tuple{$T}, x)
-    end
-end
+# The same with LLVM's flags `arcp`, `contract` and `afn`, which let a device use its
+# approximate instructions (a few units in the last place) instead of the correctly rounded
+# sequences. Unlike `Base.FastMath`, no flag assumes finite values: with `nnan` or `ninf`,
+# LLVM may drop the sweep's `isfinite` test of ΔH. Only for device code: on a CPU, LLVM
+# makes `1/√x` an approximate instruction (`rsqrtss`) or not, by the CPU it compiles for.
+@inline _approx_div(a::Float32, b::Float32) = Base.llvmcall(
+    (
+        """
+        define float @entry(float %a, float %b) #0 {
+          %r = fdiv arcp contract afn float %a, %b
+          ret float %r
+        }
+        attributes #0 = { alwaysinline }
+        """, "entry",
+    ), Float32, Tuple{Float32, Float32}, a, b
+)
+# x ≥ 0 (a negative x gives NaN, not a throw)
+@inline _approx_sqrt(x::Float32) = Base.llvmcall(
+    (
+        """
+        declare float @llvm.sqrt.f32(float)
+        define float @entry(float %x) #0 {
+          %r = call contract afn float @llvm.sqrt.f32(float %x)
+          ret float %r
+        }
+        attributes #0 = { alwaysinline }
+        """, "entry",
+    ), Float32, Tuple{Float32}, x
+)
 
 # R = √(P² + Q²) without `hypot`, which widens Float32 to Float64 (no doubles on a device).
 # Within the cell-size bounds the terms stay below 2^63, so P² + Q² < 2^127 and cannot

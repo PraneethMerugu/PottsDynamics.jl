@@ -70,7 +70,8 @@ outside the lattice, so contacts, surfaces, gathers, proposals and field stencil
 flux) all stop there.
 
 # Arguments
-- `dims::NTuple{N, Integer}`: the number of sites along each axis, all positive.
+- `dims::NTuple{N, Integer}`: the number of sites along each axis, all positive and below
+  2^30.
 
 # Keywords
 - `boundary = Periodic()`: one [`AbstractBoundary`](@ref) for all axes, or a tuple with

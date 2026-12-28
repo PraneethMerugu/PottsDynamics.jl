@@ -38,7 +38,7 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # and the signed ones (`_fld`, `_mod1`: the moments' re-centering, by a divisor ≥ 1)
     :sdiv_int, :srem_int,
     # Base.llvmcall (documented, not declared public): the division and the square root of
-    # the shape math with LLVM's `arcp` and `afn` flags (`_fast_div`, `_fast_sqrt`).
+    # the shape math in device code, with LLVM's `arcp` and `afn` flags (`_approx_div`).
     # `Base.FastMath` also assumes no NaN, which the test of a finite ΔH must not
     :llvmcall,
     # Base.structdiff: a `NamedTuple` without some keys, inferred from the types (the

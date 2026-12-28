@@ -275,3 +275,37 @@ end
         @test (ndiff > 0) == moved
     end
 end
+
+@testitem "contact pairs: a periodic axis of twice an offset's length" setup = [
+    CP_grouped,
+] tags = [:corepotts, :contact_pairs, :interfaces] begin
+    # On 4 sites the offsets 2 and -2 have one image, 2. The images of (2, 1) and (-2, -1),
+    # (2, 1) and (2, -1), are not each other's negations, but both ends of a link see it.
+    lat = Lattice((4, 30))
+    spec = Stencil([(2, 1), (-2, -1)])
+    cp = relation(ContactPairs(spec), lat)
+    @test Set(cp.relation.offsets) == Set([(2, 1), (2, -1)])
+    n = 6
+    σ = zeros(Int32, size(lat))
+    for c in 1:n
+        σ[2:3, (4c):(4c + 3)] .= c
+    end
+    m = init_moments(σ, lat, n)
+    s = contact_pair_state(σ, lat, spec, n; degree = n, anchor = m.anchor)
+    st = initial_state(σ, fill(1, n); cell = merge(m, s.cell), model = s.model)
+    p = gg_params()
+    prob(spec) = PottsProblem(
+        GG, st, lat, (0, 5), p; relations = (; contact_pairs = ContactPairs(spec))
+    )
+    @test init(prob(spec), SequentialCPM(); save_start = false) isa Any
+    # the commit against link by link: every column, the sums included
+    nbad, ncopy, _ = gp_compare(deepcopy(st), lat, spec, Val(false))
+    @test nbad == 0 && ncopy > 50
+    # control: a relation that one end of a link does not see is refused, on this axis too
+    for one_way in (Stencil([(2, 1)]), Stencil([(1, 0)]), Stencil([(2, 1), (-1, -1)]))
+        @test_throws "not symmetric" contact_pair_state(σ, lat, one_way, n; degree = n)
+        @test_throws "not symmetric" init(
+            prob(one_way), SequentialCPM(); save_start = false
+        )
+    end
+end

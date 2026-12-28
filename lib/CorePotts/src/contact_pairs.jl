@@ -111,7 +111,8 @@ function relation(c::ContactPairs, l::Lattice)
 end
 # The offset o as `min_image` gives it between a site and its neighbor at o: the same
 # neighbor, and on a periodic axis of n ≤ 2|o| sites the shorter way round. The kernels
-# then read a link's offset from the store (`_links_to`, `_copy_links`).
+# then read a link's offset from the store (`_links_to`, `_copy_links`). On an axis of
+# n = 2|o| sites both o and -o have the image n/2 (`_check_pair_relation`).
 _offset_image(l::Lattice{N}, o) where {N} =
     map(Int32, min_image(l, map(Int, o), ntuple(_ -> 0, Val(N))))
 # whether the store was resolved against a lattice without a periodic axis (type-level)
@@ -201,7 +202,7 @@ function contact_pair_state(
     degree >= 1 ||
         throw(ArgumentError("contact_pair_state: `degree = $degree`; use at least 1"))
     rel = _pairs(relation(r, lat))
-    _check_pair_relation(rel)
+    _check_pair_relation(rel, lat)
     cell = (;
         pair_cell = zeros(Int32, degree, ncell), pair_count = zeros(Int32, degree, ncell),
     )
@@ -212,14 +213,19 @@ function contact_pair_state(
     return (; cell, model = NamedTuple{(PAIR_STATUS,)}((zeros(UInt32, 1),)))
 end
 
-function _check_pair_relation(rel)
+# The relation, resolved or not, has no origin and is symmetric on the lattice: the
+# negation of each offset has the minimum image of an offset. The offsets of a resolved
+# store need not be each other's negations: on a periodic axis of 4 sites, those of (2, 1)
+# and (-2, -1) are (2, 1) and (2, -1).
+function _check_pair_relation(rel, lat)
     has_origin(rel) && throw(
         ArgumentError(
             "the relation of the contact pair store includes the origin: pass a \
                 neighbor relation without offset zero (such as `Moore(1)`)"
         )
     )
-    is_symmetric(rel) || throw(
+    images = map(o -> _offset_image(lat, o), rel.offsets)
+    all(o -> _offset_image(lat, map(-, o)) in images, rel.offsets) || throw(
         ArgumentError(
             "the relation of the contact pair store is not symmetric (each offset needs \
                 its negation): both cells of a link must see it"
@@ -1175,7 +1181,7 @@ function _check_contact_pairs(prob, cp::ContactPairs)
                 or build the store without `anchor`"
         )
     )
-    _check_pair_relation(cp.relation)
+    _check_pair_relation(cp.relation, prob.lattice)
     # a store resolved for a lattice without a periodic axis derives the partner's sums
     # from the anchors (`_partner_slot`), which a periodic axis breaks
     _closed_pairs(cp) && any(prob.lattice.periodic) && throw(

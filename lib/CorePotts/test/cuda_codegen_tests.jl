@@ -9,21 +9,31 @@
     codegen = Codegen._sweep_codegen
     # any `default` comes back unchanged
     for default in (:nvptx, :nvvm, :other)
-        # a compiler of 13.5 or later (`ptxas` reports a patch version)
-        for ver in (v"13.5", v"13.5.79", v"14.0")
-            @test codegen(ver, default, false) === :nvvm
+        # below `sm_86` with a compiler of 13.5 or later (`ptxas` reports a patch version)
+        for cap in (v"5.0", v"7.0", v"7.5", v"8.0"), ver in (v"13.5", v"13.5.79", v"14.0")
+            @test codegen(cap, ver, default, false) === :nvvm
             # the user's `codegen` preference holds here too
-            @test codegen(ver, default, true) === default
+            @test codegen(cap, ver, default, true) === default
+        end
+        # `sm_86` and later: CUDA.jl's default
+        for cap in (v"8.6", v"8.7", v"8.9", v"9.0", v"10.0", v"12.0"),
+                ver in (v"12.9", v"13.4.92", v"13.5.79", v"14.0"), chosen in (false, true)
+
+            @test codegen(cap, ver, default, chosen) === default
         end
         # an older compiler: CUDA.jl's `:nvvm` would throw
-        for ver in (v"11.8", v"12.9", v"13.0", v"13.4.92"), chosen in (false, true)
-            @test codegen(ver, default, chosen) === default
+        for cap in (v"7.5", v"8.0"), ver in (v"11.8", v"12.9", v"13.0", v"13.4.92"),
+                chosen in (false, true)
+
+            @test codegen(cap, ver, default, chosen) === default
         end
     end
-    @test @inferred(codegen(v"13.5.79", :nvptx, false)) === :nvvm
-    n(ver, default) = @allocated codegen(ver, default, false)
-    n(v"13.5.79", :nvptx)
-    @test n(v"13.5.79", :nvptx) == 0
+    @test @inferred(codegen(v"7.5", v"13.5.79", :nvptx, false)) === :nvvm
+    n(cap, ver, default) = @allocated codegen(cap, ver, default, false)
+    for cap in (v"7.5", v"8.9")
+        n(cap, v"13.5.79", :nvptx)
+        @test n(cap, v"13.5.79", :nvptx) == 0
+    end
 end
 
 @testitem "CUDA: the compiler options of the phase kernels" setup = [CP_gpu] tags = [
@@ -39,7 +49,8 @@ end
         opts = @inferred KA.compiler_options(solo)      # one type on every device
         @test typeof(opts) === @NamedTuple{maxthreads::Int, codegen::Symbol}
         @test opts.maxthreads == 512
-        codegen = if CUDA.compiler_version() >= v"13.5" && !ext.CODEGEN_CHOSEN
+        old_device = CUDA.capability(CUDA.device()) < v"8.6"
+        codegen = if old_device && CUDA.compiler_version() >= v"13.5" && !ext.CODEGEN_CHOSEN
             :nvvm
         else
             CUDA.CUDACore.default_codegen

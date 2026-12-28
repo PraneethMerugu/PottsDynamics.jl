@@ -24,7 +24,8 @@ end
 # (`Schedule._workgroups!`), with every call inlined, as AMDGPU.jl compiles each kernel.
 # CUDA.jl leaves the calls of a generated body and of a batch's item, whose arguments then
 # go through the stack of each work item (144 to 488 bytes in the batched kernels of
-# Merks2008, 48 to 160 in the solvers' workgroup kernels; inlined, 0 and 0 to 80). CUDA.jl's own options stay (`maxthreads` for a static workgroup).
+# Merks2008, 48 to 160 in the solvers' workgroup kernels; inlined, 0 and 0 to 80). CUDA.jl's
+# own options stay (`maxthreads` for a static workgroup).
 # (`<:_Size` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
 const InlinedKernel = KernelAbstractions.Kernel{
     CUDABackend, <:KernelAbstractions.NDIteration._Size,

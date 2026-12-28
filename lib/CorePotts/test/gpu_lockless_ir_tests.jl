@@ -1057,7 +1057,7 @@ end
     end
 end
 
-@testitem "device IR: the minimum image divides by no lattice length" setup = [
+@testitem "device IR: the minimum image and the shape's divisions" setup = [
     CP_gpu,
 ] tags = [
     :corepotts, :gpu, :device, :gpu_only,
@@ -1087,6 +1087,22 @@ end
             @test ndiv(device_ir(min_image, TT)) == 0
             @test ndiv(device_ir(floor_wrap, TT)) >= N
         end
+        # the shape's division and square root: approximate in device code (the override of
+        # the extension), and no flag assumes a finite value. Control: `/`.
+        # (Each in a caller: the job's own function is not looked up in the overrides.)
+        F = Float32
+        quotient(a, b) = CorePotts._fast_div(a, b)
+        inverse(x) = CorePotts._fast_inv(x)
+        root(x) = CorePotts._fast_sqrt(x)
+        for (f, TT, op) in (
+                (quotient, (F, F), r"fdiv [a-z ]*\bafn\b"),
+                (inverse, (F,), r"fdiv [a-z ]*\bafn\b"),
+                (root, (F,), r"call [a-z ]*\bafn\b[^\n]*@llvm\.sqrt"),
+            )
+            ir = device_ir(f, TT)
+            @test occursin(op, ir) && !occursin(r"\b(nnan|ninf|fast)\b", ir)
+        end
+        @test !occursin(r"fdiv [a-z ]*\bafn\b", device_ir(/, (F, F)))
     else
         @test_skip "the device LLVM scan runs on ROCm and CUDA"
     end
