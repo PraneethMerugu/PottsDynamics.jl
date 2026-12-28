@@ -114,6 +114,9 @@ least one minor release. Names marked experimental are exempt.
 - The layers `FromImage`, `FromMask` and `FromTable` of `PottsDynamics.Layouts`: a start from a
   label image, a mask or a table of cells. They take plain arrays and tables, so load the file
   with a package of your choice (experimental) (#218, #388).
+- `checkpoint(sol)`, from CorePotts: makes a checkpoint from a solution so
+  `checkpoint.(ens_sol.u)` gives one per trajectory of an ensemble, resumable via `prob_func`
+  and `remake(p; checkpoint = cks[ctx.sim_id])`, including in `EnsembleBatched` (#390).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed
@@ -131,6 +134,8 @@ least one minor release. Names marked experimental are exempt.
   expected to block. The effect on the time of a whole run is not measured (#387).
 - A non-finite energy change under `SequentialCPM` now warns, as under `CheckerboardCPM`
   (#375, #389).
+- `EnsembleBatched` now logs once per session when an implicit or `QuasiSteady` field falls back
+  to per-trajectory execution, naming `EnsembleThreads()` (#390).
 
 ### Fixed
 
@@ -159,6 +164,9 @@ least one minor release. Names marked experimental are exempt.
 - A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
   solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
   (#375, #389).
+- An ensemble with one shared `checkpoint` for several trajectories previously ran identical
+  copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
+  `checkpoint` alongside a different `seed` or `replica` (#390).
 
 ### Known issues
 

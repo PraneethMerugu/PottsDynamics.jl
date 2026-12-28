@@ -2767,7 +2767,7 @@ struct _ReplicaProbFunc{F}
 end
 function (r::_ReplicaProbFunc)(prob, ctx)
     q = r.f(prob, ctx)
-    (q.seed == prob.seed && q.replica == prob.replica) || return q
+    (q.seed == prob.seed && q.replica == prob.replica) || return _check_stream(q, prob)
     return remake(
         q; replica = prob.replica + UInt32(ctx.sim_id), repeat = UInt32(
             ctx.repeat -

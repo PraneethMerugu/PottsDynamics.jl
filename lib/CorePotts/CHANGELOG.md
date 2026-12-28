@@ -75,6 +75,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `plot(sol; idxs)` through SciMLBase's plot recipe (#352).
 - Lattice-exact cell descriptors: `minor_length`, `eccentricity`, `orientation` and
   `polar_moment` (experimental) (#193).
+- `checkpoint(sol)` makes a checkpoint from a solution so `checkpoint.(ens_sol.u)` gives one per
+  trajectory of an ensemble, resumable with `prob_func` and `remake`, including in
+  `EnsembleBatched` (#390).
 
 ### Changed
 
@@ -113,6 +116,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   limit was the best at 128³ and 12 % slower than one trajectory at a time at 1024² (#379, #380).
 - A non-finite energy change under `SequentialCPM` now warns, as under `CheckerboardCPM`
   (#375, #389).
+- `EnsembleBatched` logs once per session when an implicit or `QuasiSteady` field runs once per
+  trajectory, naming `EnsembleThreads()` (#390).
 
 ### Fixed
 
@@ -131,6 +136,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   callback saves now report fatal status failures while `step!` stays sync-free (#375, #389).
 - `terminate!` and `maxiters` no longer mask a full contact row, a failed field solve, or a
   same-MCS failure such as a non-finite energy change under `SequentialCPM` (#375, #389).
+- An ensemble with one shared `checkpoint` for several trajectories previously ran identical
+  copies without warning. It is now an `ArgumentError`, as is a `prob_func` that gives a
+  `checkpoint` with another `seed` or `replica` (#390).
 
 ### Known issues
 
