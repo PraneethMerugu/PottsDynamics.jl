@@ -208,7 +208,7 @@ end
 # one the calling module does not define meets this error at expansion (a module that
 # defines one reads its own, as Julia does)
 const _FIELD_BODY_NAMES = (
-    :laplacian, :Δ, :DivKGrad, :Advect, :Upwind1, :masked, :Differential, :Shift,
+    :laplacian, :Δ, :DivKGrad, :across, :Advect, :Upwind1, :masked, :Differential, :Shift,
 )
 function _check_field_body_names(name, body, parts)
     for s in _FIELD_BODY_NAMES

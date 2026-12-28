@@ -169,6 +169,75 @@ end
     @test LatticePDE._assignments(Any[inds; unwrap(h_ < 1)]) === nothing
 end
 
+# `across` of a `Bool` input is a `Bool` term: a condition, and the argument of `!` and `&`
+@testitem "face coefficients: across of a Bool input" setup = [LP_face] tags = [
+    :latticepde,
+] begin
+    @parameters Ds = 0.05
+    dims, h = (12, 10), 0.5
+    u0, r = rough(dims), rim(t, x, y)
+    on = [isodd(s[1] + s[2] ÷ 3) for s in CartesianIndices(dims)]
+    type(u) = LatticePDE.SymbolicUtils.symtype(unwrap(u))
+    @test type(across(r)) === Bool && type(across(!r)) === Bool
+    @test type(across(own(t, x, y))) === Int32 && type(across(c(t, x, y))) === Real
+    sel(q, a, b) = q ? a : b
+    far(a, b) = (i, j) -> sel(on[j], a, b)
+    both(i, j) = sel(on[i] && on[j], 0.1, 0.0)
+    forms = [
+        "ifelse(across(rim), …)" => (ifelse(across(r), Dc, Ds), far(0.1, 0.05)),
+        "across(ifelse(rim, …))" => (across(ifelse(r, Dc, Ds)), far(0.1, 0.05)),
+        "across(!rim)" => (ifelse(across(!r), Dc, Ds), far(0.05, 0.1)),
+        "rim & across(rim)" => (ifelse(r & across(r), Dc, 0.0), both),
+        "rim * across(rim)" => (Dc * r * across(r), both),
+        "rim == across(rim)" =>
+            (ifelse(r == across(r), Dc, 0.0), (i, j) -> sel(on[i] == on[j], 0.1, 0.0)),
+    ]
+    b(i, j) = on[j] ? 2.0 : 0.5
+    @testset "$name, biased = $biased" for (name, (K, Kij)) in forms,
+            biased in (false, true)
+
+        w = ifelse(across(r), 2.0, 0.5)
+        sys = facesystem(dims, h, [Dc, Ds]; extra = [r]) do c, o, κ
+            biased ? DivKGrad(:face)(K, w, c) : DivKGrad(:face)(K, c)
+        end
+        A = facematrix(dims, true, h, Kij, biased ? b : (i, j) -> 1.0)
+        prob = faceproblem(sys, dims; more = [r => on])
+        ue = final(solve(prob, ExplicitEuler(); dt = 0.05), dims)
+        @test vec(ue) ≈ euler(A, u0, 0.05, 20) rtol = 1.0e-13
+        ub = final(solve(prob, BackwardEuler(; substeps = 1); dt = 0.05), dims)
+        @test vec(ub) ≈ backward(A, u0, 0.05, 20) rtol = 1.0e-5
+    end
+end
+
+# a table that is not symmetric: the face takes the mean of its two entries
+@testitem "face coefficients: an asymmetric K" setup = [LP_face] tags = [
+    :latticepde,
+] begin
+    PA = [0.0 0.01 0.0; 0.06 0.05 0.09; 0.0 0.01 0.04]
+    h = 0.5
+    @testset "$dims, biased = $biased" for dims in ((12, 10), (6, 6, 4)),
+            biased in (false, true)
+
+        o, u0 = cells(dims), rough(dims)
+        sys = facesystem(dims, h, biased ? [Dc, h_, P, B] : [Dc, h_, P]) do c, o, κ
+            biased ? DivKGrad(:face)(gate(o, κ), bias(o, κ), c) :
+                DivKGrad(:face)(gate(o, κ), c)
+        end
+        K = siteK(o, 0.1, h, PA)
+        @test any(K(i, j) != K(j, i) for i in eachindex(o), j in eachindex(o))
+        A = facematrix(dims, true, h, K, biased ? siteb(o, BM) : (i, j) -> 1.0)
+        prob = faceproblem(sys, dims; vals = biased ? [P => PA, B => BM] : [P => PA])
+        ue = final(solve(prob, ExplicitEuler(); dt = 0.05), dims)
+        @test vec(ue) ≈ euler(A, u0, 0.05, 20) rtol = 1.0e-13
+        @test sum(ue) ≈ sum(u0) rtol = 1.0e-13
+        ub = final(solve(prob, BackwardEuler(; substeps = 1); dt = 0.05), dims)
+        @test vec(ub) ≈ backward(A, u0, 0.05, 20) rtol = 1.0e-5
+        @test sum(ub) ≈ sum(u0) rtol = 1.0e-9
+        ρ = facebound(sys, dims, biased ? ["P" => PA, "B" => BM] : ["P" => PA])
+        @test maximum(abs, eigvals(A)) <= ρ
+    end
+end
+
 @testitem "face coefficients: implicit permeability and steady states" setup = [
     LP_face,
 ] tags = [:latticepde] begin

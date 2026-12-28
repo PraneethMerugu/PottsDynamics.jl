@@ -148,8 +148,12 @@ term conserves the total of `c` for any `K`.
 the side where `b` is evaluated. The flux into site `i` from its neighbor `j` is
 `K_f (b(j, i) c_j - b(i, j) c_i) / h`, with `K_f` the face value of `K`. What leaves one
 site enters the other, so the total is conserved for any `b`. With `b = 1` it is
-`DivKGrad(:face)(K, c)`. A face has no net flux when `b(i, j) c_i = b(j, i) c_j`. `K` and
-`b` must not be negative.
+`DivKGrad(:face)(K, c)`. A face has no net flux when `b(i, j) c_i = b(j, i) c_j`.
+
+`K` and `b` must not be negative. The automatic substep count of `ExplicitEuler` refuses a
+coefficient that can be: `K` as read from each side, or with a bias the product
+`K_f b(i, j)`, `K_f` the mean of the two sides. The implicit solvers refuse only a
+coefficient that is negative everywhere.
 
 At a face of the box or of an irregular domain there is no other side: `across(u)` reads the
 site's own input, the bias cancels, and the face condition of `c` applies. `:face` is
@@ -219,14 +223,30 @@ does not nest. It is symbolic-only: a numeric call throws an `ArgumentError`.
 - `u`: a symbolic expression, such as an input `own(t, x, y)`.
 
 # Returns
-- The symbolic term `across(u)`, lowered by `discretize`. It has the unit of `u`.
+- The symbolic term `across(u)`, lowered by `discretize`. It has the type and the unit of
+  `u`: with a `Bool` input `rim`, `across(rim)` is a condition, `ifelse(across(rim), a, b)`.
 """
 function across end
 function across(u)
     throw(ArgumentError("`across` is symbolic-only: it reads the other side of a face in a \
         coefficient of `DivKGrad(:face)`"))
 end
-@register_symbolic across(u)
+# (not `@register_symbolic`, whose term is `Real` for any argument: the other side of a
+# `Bool` input is a condition too, `ifelse(across(rim), a, b)`, so the term has the type of
+# `u`)
+function across(u::SymbolicUtils.BasicSymbolic)
+    T = SymbolicUtils.symtype(u)
+    T <: Real || throw(ArgumentError("`across(u)` takes one real or `Bool` value (a \
+        component `u[i]` of an array); got a term of type $T"))
+    return SymbolicUtils.term(across, u; type = T)
+end
+across(u::Num) = Symbolics.wrap(across(Symbolics.unwrap(u)))
+SymbolicUtils.promote_symtype(::typeof(across), ::Type{T}) where {T} = T
+function SymbolicUtils.promote_shape(
+        ::typeof(across), @nospecialize(args::SymbolicUtils.ShapeT...)
+    )
+    return SymbolicUtils.ShapeVecT()
+end
 
 """
     AbstractAdvectionScheme
@@ -368,10 +388,16 @@ function value_at(
     return value_at(T, Num(k), Num(kp))
 end
 
-# unit inference (MTK `get_unit`): a read has the unit of what it reads, `laplacian(c)` that
-# of `c`
-function ModelingToolkitBase.get_unit(::Union{typeof(value_at), typeof(laplacian)}, args)
+# unit inference (MTK `get_unit`): a read has the unit of what it reads (`across(u)` that of
+# `u`), `laplacian(c)` that of `c`, and `DivKGrad(mean)(K, c)` that of `K * laplacian(c)`
+# (times the unit of a bias)
+function ModelingToolkitBase.get_unit(
+        ::Union{typeof(value_at), typeof(laplacian), typeof(across)}, args
+    )
     return ModelingToolkitBase.get_unit(args[1])
+end
+function ModelingToolkitBase.get_unit(::DivKGrad, args)
+    return prod(ModelingToolkitBase.get_unit, args)
 end
 
 """

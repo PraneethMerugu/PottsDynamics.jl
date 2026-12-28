@@ -97,12 +97,22 @@ In this example the totals change by about `1e-15` of their value in 100 MCS (`F
 same for a field of `@fields`: leave out the declaration of `c`. To stop the field from
 diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref fields-membranes)).
 
-!!! warning "Do not combine this recipe with `@schedule repeat(…)` or `@schedule fields, sweep`"
+!!! warning "Keep fields and the lifecycle out of the span from `before_mcs` to `after_mcs`"
+    Do not combine this recipe with `@schedule repeat(…)`, with `@schedule fields, sweep`, or
+    with a `@schedule` that runs `lifecycle` before `after_mcs`.
+
     `ref` is taken once per MCS, in `before_mcs`. The rescale returns each total to `ref`, so
     it also cancels every change made between the two: sources, decay and exchange. With
     `@schedule fields, sweep` it cancels the whole field step. With
     `@schedule repeat(n, sweep(…), fields)` it cancels the field steps of every pass but the
-    last. In the default order the fields step after the rescale, and nothing is cancelled.
+    last.
+
+    A `@divide` rule copies `ref` to both daughters. With `@schedule sweep, lifecycle,
+    after_mcs` the rescale then gives each daughter the whole total of the parent, so a
+    division doubles the amount.
+
+    In the default order the fields and the lifecycle run after the rescale: nothing is
+    cancelled, and a division shares the total between the daughters by their sites.
 
 - The values must not be negative. A cell whose total `cur` is 0 after the sweep is not
   rescaled: its amount is lost.

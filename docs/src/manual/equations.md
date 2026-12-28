@@ -196,24 +196,36 @@ final = sol[:c][end]
   `ifelse(own == across(own), D_c, 0)` keeps a field inside each cell.
 - **Bias.** `b_AB` is the weight of the flux that leaves A for B. At a
   membrane with no net flux, ``b_{ij} c_i = b_{ji} c_j``. This is the flux of CompuCell3D's
-  `SimplePermInt` with `PermIntBias`. `K` and `b` must not be negative.
+  `SimplePermInt` with `PermIntBias`.
+- **Signs.** `K` and `b` must not be negative. A diffusion coefficient that is negative
+  everywhere is refused. A coefficient that can be negative at some sites is refused only by
+  the automatic substep count of `ExplicitEuler`, which bounds `K` as each side reads it, or
+  with a bias the product ``K_f b_{ij}``. The implicit solvers do not refuse it.
 - **Edges.** At a closed or fixed-value face of the lattice, `across(u)` reads the site's own
   input, and the bias has no effect: the face condition of `c` applies.
 - **Solvers.** `ExplicitEuler` keeps a closed membrane closed exactly. The implicit solvers
   solve a linear system to a tolerance, so a small amount can cross (in tests, below `1e-6` of
   the total with `BackwardEuler()` in `Float64`). A biased term makes the matrix
   nonsymmetric. The time steppers correct it by Newton iterations and can raise their
-  substep count for a strong bias. `QuasiSteady` solves such a field with GMRES.
+  substep count for a strong bias. `QuasiSteady` solves such a field with GMRES. A strong
+  bias can use up its iterations: the run then warns that the linear solve reached its
+  budget, and the result can be far from the steady state. Give it more, for example
+  `QuasiSteady(; linsolve = LatticeGMRES(; maxiters = 2000, reltol = 1e-8))`.
 - **Tables.** A `PDESystem` of `@fields` cannot hold a table, so select the permeabilities
   and biases of a model by kind, as above. A `PDESystem` that `LatticePDE.discretize` solves
   on its own can read a pair table: `value_at(P, κ + 1, across(κ) + 1)`.
   A bias written out for every pair of more than three cell kinds has no stability bound: give
-  `ExplicitEuler(; substeps = n)`, or use an implicit solver.
+  `ExplicitEuler(; substeps = n)` first. An implicit solver is the second choice, because the
+  biased part of the flux limits its substeps too.
 - **Limits.** `:face` is refused on a hexagonal lattice and for a field on a `Coarse` grid.
   A field on the boundary sites of each cell is
   `K = D_m * rim * across(rim) * (own == across(own))`, with `rim` an input
   declared as `rim(..)::Bool [input = true, bounds = (0, 1)]` (`ExplicitEuler()` needs the
-  bounds to choose its substeps). Its paths
+  bounds to choose its substeps). Bind `rim` to a comparison, such as `rim => onrim > 0` with
+  a site variable `onrim`, or
+  `rim => count(owner[n] != owner for n in VonNeumann(1)(site)) > 0`. An input bound to
+  another CPM expression, such as `any(…)`, loses its declared bounds, and `ExplicitEuler()`
+  then needs `substeps = n`. The paths of the field
   follow the lattice axes, so the speed of diffusion along the rim depends on the
   direction of the rim. A site that leaves the rim keeps its value.
 
