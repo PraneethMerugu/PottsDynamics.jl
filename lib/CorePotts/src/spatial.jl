@@ -874,30 +874,39 @@ function empty_contacts(
         zeros(Int32, ncell), zeros(Int64, maxdeg + 1, ncell),
         zeros(UInt32, maxdeg + 1, ncell), zeros(Int32, maxdeg + 1, ncell),
     )
-    t = NamedTuple{names[1:7]}(arrays)
+    t = NamedTuple{values(names)[1:7]}(arrays)
     points == 0 && return t
-    return merge(
-        t, NamedTuple{names[8:8]}((zeros(Int32, (points + 1) * (maxdeg + 1), ncell),))
-    )
+    sums = zeros(Int32, (points + 1) * (maxdeg + 1), ncell)
+    return merge(t, NamedTuple{(names.point,)}((sums,)))
 end
 """
-    contact_columns(table = :contact) -> NTuple{8, Symbol}
+    contact_columns(table = :contact) -> NamedTuple
 
-The names of the columns of contact table `table` ([`empty_contacts`](@ref)), in the order
-`contact_nbr`, `contact_measure`, `contact_medium`, `contact_overflow`, the three scratch
-columns of a weighted relation, and `#contact_point`.
+The names of the columns of contact table `table` ([`empty_contacts`](@ref)): `nbr`,
+`measure`, `medium`, `overflow`, the scratch `acc`, `lo` and `hi` of a weighted relation,
+and `point`. For the table `:contact` they are `contact_nbr`, `contact_measure`,
+`contact_medium`, `contact_overflow`, `#ct_acc`, `#ct_lo`, `#ct_hi` and `#contact_point`.
 """
 function contact_columns(table::Symbol = :contact)
-    base = (
-        :contact_nbr, :contact_measure, :contact_medium, :contact_overflow, _CT_ACC,
-        _CT_LO, _CT_HI, Symbol("#contact_point"),
+    table === :contact && return _ContactColumns(
+        (
+            :contact_nbr, :contact_measure, :contact_medium, :contact_overflow, _CT_ACC,
+            _CT_LO, _CT_HI, Symbol("#contact_point"),
+        )
     )
-    table === :contact && return base
     # the scratch columns keep the `#ct_` prefix (`_is_scratch_column`)
     s(k) = Symbol("#ct_", table, "_", k)
-    n(k) = Symbol("#", table, "_", k)
-    return (map(n, base[1:4])..., s("acc"), s("lo"), s("hi"), n("contact_point"))
+    n(k) = Symbol("#", table, "_contact_", k)
+    return _ContactColumns(
+        (
+            n("nbr"), n("measure"), n("medium"), n("overflow"), s("acc"), s("lo"), s("hi"),
+            n("point"),
+        )
+    )
 end
+const _ContactColumns = NamedTuple{
+    (:nbr, :measure, :medium, :overflow, :acc, :lo, :hi, :point),
+}
 const _CT_ACC = Symbol("#ct_acc")         # row maxdeg + 1: the medium
 const _CT_LO = Symbol("#ct_lo")
 const _CT_HI = Symbol("#ct_hi")
@@ -933,9 +942,9 @@ See also [`empty_contacts`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct ContactPhase{R, C} end       # `C`: the names of the columns (`contact_columns`)
+struct ContactPhase{R, C} end       # `C`: the values of `contact_columns`
 function ContactPhase(relation::Symbol = :contact; table::Symbol = :contact)
-    return ContactPhase{relation, contact_columns(table)}()
+    return ContactPhase{relation, values(contact_columns(table))}()
 end
 
 # `pt`: `nothing`, or the contact-point sums and the cells' anchors
@@ -1054,12 +1063,13 @@ end
 # the launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`)
 function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     c = st.cell
+    names = _ContactColumns(C)
     rel = getfield(ctx, R)
     n = length(st.ownership)
-    nbr, measure = getfield(c, C[1]), getfield(c, C[2])
-    medium, overflow = getfield(c, C[3]), getfield(c, C[4])
+    nbr, measure = getfield(c, names.nbr), getfield(c, names.measure)
+    medium, overflow = getfield(c, names.medium), getfield(c, names.overflow)
     u = _units_for(eltype(measure), rel, n, _launcher_backend(launcher))
-    u === nothing || haskey(c, C[5]) || throw(
+    u === nothing || haskey(c, names.acc) || throw(
         ArgumentError(
             string(
                 "the contact table (`ContactPhase`) over the weighted relation `", R,
@@ -1072,9 +1082,16 @@ function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     sc = if u === nothing
         nothing
     else
-        (; acc = getfield(c, C[5]), lo = getfield(c, C[6]), hi = getfield(c, C[7]))
+        (;
+            acc = getfield(c, names.acc), lo = getfield(c, names.lo),
+            hi = getfield(c, names.hi),
+        )
     end
-    pt = haskey(c, C[8]) ? (; sums = getfield(c, C[8]), c.anchor) : nothing
+    pt = if haskey(c, names.point)
+        (; sums = getfield(c, names.point), c.anchor)
+    else
+        nothing
+    end
     _device_fill!(launcher, nbr, 0)
     _device_fill!(launcher, measure, 0)
     _device_fill!(launcher, medium, 0)

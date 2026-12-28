@@ -270,7 +270,8 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
   of `centroid(c, k)`. Each link counts once, also on a weighted neighborhood. On periodic
   axes the mean is taken around cell `a` and wrapped into the lattice. `contact_point(a, 0)`
   is the point of the interface with the medium. Cells that do not touch give 0 in every
-  component, so test `common_surface_area(a, b) > 0` first when a pair may be apart.
+  component, so test `common_surface_area(a, b) > 0` first when a pair may be apart. A reference
+  of 0 is the medium: `contact_point(id, best)` with `best = 0` is the medium's point.
 
   ```@example updates
   @potts_model LateralSignal begin

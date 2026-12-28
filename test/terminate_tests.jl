@@ -185,6 +185,8 @@ end
                 ("neighbors",),
             ),
             (:(@terminate when = volume < 1), ("`volume`",)),
+            (:(@terminate when = Pre(total) < 1), ("reads `Pre(…)`",)),
+            (:(@terminate when = contact_point(1, 0, 1) < 3), ("contact_point",)),
         )
         e = refusal(rule)
         @test e isa PottsDynamics.PottsCompileError && says(e, words...)
@@ -195,6 +197,38 @@ end
     @test says(refusal(:(@terminate when = left)), "Boolean")
     @test_throws ArgumentError PottsDynamics.terminate()
     @test PottsDynamics.terminate(true).check_every == 1
+end
+
+@testitem "comparisons of an integer with a Float32 use no Float64" setup = [
+    TerminateSetup,
+] tags = [:potts, :symbolic] begin
+    using PottsDynamics
+    using InteractiveUtils: code_llvm
+    cmp = PottsDynamics._compare
+    ops = (==, !=, <, <=, >, >=)
+    llvm(f, T) = sprint(io -> code_llvm(io, f, T; debuginfo = :none))
+    for op in ops, F in (Float32, Float16), T in ((Int32, F), (F, Int32))
+        @test !occursin("double", llvm(cmp, Tuple{typeof(op), T...}))
+    end
+    @test occursin("double", llvm(<, Tuple{Int32, Float32}))         # control: Base
+    # the same results as Base, exact beyond 2^24 too
+    big = 2^24
+    ints = Int32[0, 1, -7, big - 1, big, big + 1, big + 3, typemax(Int32), typemin(Int32)]
+    floats = [Float32.(ints); 0.5f0; -0.5f0; prevfloat(2.0f0^31); Inf32; -Inf32; NaN32]
+    @test all(
+        cmp(op, i, x) == op(i, x) && cmp(op, x, i) == op(x, i)
+            for op in ops, i in ints, x in floats
+    )
+    # generated only for a Float32 model, and only for an integer beside a float
+    rules = (
+        :(@variables tag(cell) = 0.0), :(@after_mcs tag ~ 1.0 * (id < left)),
+        :(@terminate when = alive_prey <= left),
+    )
+    uses(T, rules...) =
+        count("_compare", string(PottsDynamics.generated_code(dying_model(rules...); T)))
+    @test uses(Float32, rules...) >= 2 && uses(Float64, rules...) == 0
+    plain = :(@terminate when = count(kind == 2 for c in cells) == 0)
+    @test uses(Float32, plain) == 0
 end
 
 @testitem "@terminate: a warm step allocates nothing (#123)" setup = [
@@ -219,7 +253,14 @@ end
     using PottsDynamics.SciMLBase: ReturnCode
     backend = PottsDevices.device_backend()
     alg = CheckerboardCPM()
-    prob = dying_problem(:(@terminate when = alive_prey <= left); T = Float32)
+    # `id < left` beside the count: an integer with a float in an update, too (the scan of
+    # the device IR finds a Float64 comparison)
+    prob = dying_problem(
+        :(@terminate when = alive_prey <= left),
+        :(@variables tag(cell) = 0.0),
+        :(@after_mcs tag ~ 1.0 * ((id < left) | (surface > left) | (left != kind)));
+        T = Float32
+    )
     of(q, ctx) = remake(q; seed = ctx.sim_id, p = [:left => Float32(ctx.sim_id % 2)])
     n = 16
     batch = solve(

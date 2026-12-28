@@ -2410,9 +2410,11 @@ function _relation_call(e)
 end
 
 # A keyword of a fold. `weights = w(n)` is written in the scope of the generator's variable
-# (#248), so it becomes a function of it, called once when the model is built.
-function _fold_keyword(a, gen)
-    a isa Expr && a.head === :kw && a.args[1] === :weights || return rewrite(a)
+# (#248), so it becomes a function of it, called once when the model is built. (Another
+# function's own keyword `weights` is a plain value.)
+function _fold_keyword(a, gen, fold)
+    a isa Expr && a.head === :kw && a.args[1] === :weights && fold in _POPULATION_FOLDS ||
+        return rewrite(a)
     spec = length(gen.args) == 2 ? gen.args[2] : nothing
     spec isa Expr && spec.head === :filter && (spec = spec.args[end])
     n = spec isa Expr && spec.head === :(=) ? spec.args[1] : nothing
@@ -2426,7 +2428,7 @@ function _rewrite_gather(fold, gen, params = nothing)
     kws = if params === nothing
         ()
     else
-        (Expr(:parameters, (_fold_keyword(a, gen) for a in params.args)...),)
+        (Expr(:parameters, (_fold_keyword(a, gen, fold) for a in params.args)...),)
     end
     plain = Expr(
         :call, :($P._plain_fold($fold)), kws...,

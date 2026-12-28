@@ -712,12 +712,13 @@ function _fold_per_length(sys::PottsSystem)
     # neighborhood (#247)
     contact_scales = Dict{Symbol, Float64}()
     function fold(x)
-        x = _fold_contact_lengths(x) do r
-            found[] = true
+        y = _fold_contact_lengths(x) do r
             get!(contact_scales, r) do
                 scale(r, "common_surface_area(a, b; per_length = true)")
             end
         end
+        y === x || (found[] = true)
+        x = y
         (:per_length, :surface) in _uses(x) || return x
         found[] = true
         surface_scale[] === nothing &&
@@ -2545,6 +2546,13 @@ end
 # `@terminate`: a model-scope condition on the state at the MCS boundary. It draws nothing,
 # and it reads no ring (the boundary has pushed) and no contact table (refreshed after the
 # sweep, not after the lifecycle).
+function _reads_pre(x)
+    found = Ref(false)
+    _walk(_unwrap(x)) do y
+        iscall(y) && operation(y) isa ModelingToolkitBase.Pre && (found[] = true)
+    end
+    return found[]
+end
 function _check_terminations(sys::PottsSystem)
     N = length(_p(sys, :lattice).dims)
     for r in _p(sys, :terminations)
@@ -2564,8 +2572,10 @@ function _check_terminations(sys::PottsSystem)
                 "draws a random number"
             elseif _has_op(r.when, history_lag) || _has_op(r.when, history_window)
                 "reads a lag"
+            elseif _reads_pre(r.when)
+                "reads `Pre(…)`, the value before an update, and it has no update"
             elseif _reads_neighbors(r.when)
-                "reads `neighbors(…)` or `common_surface_area(a, b)`"
+                "reads `neighbors(…)`, `common_surface_area(a, b)` or `contact_point(a, b)`"
             else
                 return nothing
             end

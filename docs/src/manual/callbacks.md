@@ -75,10 +75,16 @@ stopped.t[end], stopped.retcode
 ```
 
 - The condition is one Boolean expression of model variables, parameters, `mcs` and folds over
-  the cells. `mcs` is the number of completed MCS. A condition with a random draw, a lag or a
-  `neighbors` fold is refused: write it to a model variable in `@after_mcs` and test that.
+  the cells. `mcs` is the number of completed MCS. A condition with a random draw, a lag,
+  `Pre(…)` or a contact read (`neighbors`, `common_surface_area`, `contact_point`) is refused.
+  For a draw, a lag or a contact read, write the value to a model variable in `@after_mcs` and
+  test that.
 - The run ends at the MCS boundary where the condition is first true, after the callbacks and
   saves of that MCS, with return code `Terminated`. The final state is saved.
+- The condition is first tested after the first MCS. A run whose initial state meets it
+  therefore still runs one MCS (or `check_every` MCS).
+- A run that fails in the same MCS ends with the code of the failure, such as `Failure` for a
+  cell with too many neighbors, not with `Terminated`.
 - `@terminate when = cond, check_every = 10` tests the condition every 10 MCS. Each test reads
   one flag back from the device, so a larger `check_every` can make a GPU run faster.
 - A model can have more than one `@terminate`, and `@extend` keeps those of the base model. The

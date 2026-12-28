@@ -1392,6 +1392,7 @@ _around(spec, anchor) = Around(spec, anchor)
 fold for `cells(k)`, else plain Julia."""
 function _fold_or_gather(fold, body, R, s, cond; kws...)
     R isa ShellRelation && return _shell_fold(fold, body, Around(R, s), cond; kws...)
+    R === neighbors || _refuse_weights(fold, kws)
     R isa Union{CorePotts.AbstractRelationSpec, RelationRef} &&
         return _gather(fold, body, Around(R, s), cond; kws...)
     (isempty(kws) || (_symbolic_kws(fold) && (R in (cells, members, neighbors)))) ||
@@ -1423,6 +1424,7 @@ function _fold_iter(fold, body, itr, cond; kws...)
     itr === cells && (itr = CellDomain(Int[]))
     pop = itr isa _Population
     nb = itr isa NeighborsDomain
+    nb || _refuse_weights(fold, kws)
     (isempty(kws) || ((pop || nb) && _symbolic_kws(fold))) || return if cond === nothing
         _plain_fold(fold)((body(n) for n in itr); kws...)
     else
@@ -1466,6 +1468,20 @@ const _POPULATION_FOLDS = (
 # Keywords on a population fold stay symbolic: `_fold_options` accepts `var`'s `corrected`
 # and names any other keyword in its error, instead of a host fold over no cells
 _symbolic_kws(fold) = nameof(fold) in _POPULATION_FOLDS
+
+# `weights` weights the cells of `neighbors(…)` alone (#248)
+function _refuse_weights(fold, kws)
+    haskey(kws, :weights) || return nothing
+    nameof(fold) in _POPULATION_FOLDS || return nothing
+    f = nameof(fold)
+    throw(
+        ArgumentError(
+            "`$f(…; weights = …)`: `weights` needs a `mean` over `neighbors(…)`, such as \
+                `mean(x[n] for n in neighbors(id); weights = common_surface_area(id, n))`. \
+                For another fold, write the sums: `sum(w * x for …) / sum(w for …)`"
+        )
+    )
+end
 
 # The options of the fold `op` with keywords `kws` (`var`'s `corrected`, default `true`)
 function _fold_options(op, kws)

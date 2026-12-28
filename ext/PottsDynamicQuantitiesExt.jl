@@ -31,6 +31,20 @@ function MTK.get_unit(
     )
     return UNITLESS
 end                    # lattice units
+# contact measures and points are in lattice units too, as `surface` and `centroid` are
+MTK.get_unit(::typeof(PottsDynamics.cell_contact), args) = UNITLESS
+MTK.get_unit(::PottsDynamics.ContactRead, args) = UNITLESS
+MTK.get_unit(::typeof(PottsDynamics.neighbor_fold), args) = _fold_unit(args[1], args[3])
+# `mean(x …; weights = w, default = d)`: `d` has the unit of `x`, or is a literal zero
+function MTK.get_unit(::typeof(PottsDynamics.neighbor_weighted), args)
+    u = get_unit(args[1])
+    get_unit(args[2])
+    _iszeroconst(args[3]) || _same(get_unit(args[3]), u) || throw(
+        ValidationError(", the `default` of a mean has units [$(get_unit(args[3]))], \
+            expected [$u].")
+    )
+    return u
+end
 MTK.get_unit(::typeof(PottsDynamics.gather), args) = _fold_unit(args[1], args[3])
 MTK.get_unit(::typeof(PottsDynamics.population), args) = _fold_unit(args[1], args[2])
 
@@ -182,6 +196,10 @@ function PottsDynamics._check_units(sys::PottsSystem)
                 _require(label, _unit(label, r), _unit(label, x), "the rule \
                     for $(info(x).name)")
         end
+    end
+    for r in PottsDynamics._p(sys, :terminations)
+        label = PottsDynamics._describe(r)
+        _require(label, _unit(label, r.when), UNITLESS, "the condition")
     end
     for o in PottsDynamics._p(sys, :observed)
         _unit(PottsDynamics._describe(o), o.rhs)

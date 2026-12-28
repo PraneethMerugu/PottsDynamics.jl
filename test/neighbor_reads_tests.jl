@@ -289,6 +289,17 @@ end
             msg(:(@after_mcs x ~ sum(x[n] for n in neighbors(id); $k = 1.0)))
         )
     end
+    # `weights` needs `neighbors(…)`
+    for rule in (
+            :(@after_mcs x ~ mean(x for c in cells; weights = volume)),
+            :(@after_mcs x ~ mean(x for c in cells(A); weights = x)),
+            :(@after_mcs x ~ mean(owner[s] for s in far(1); weights = owner[s])),
+            :(@after_mcs x ~ mean(k for k in 1:3; weights = k)),
+        )
+        e = msg(rule)
+        @test occursin("`weights` needs a `mean` over `neighbors(…)`", e)
+        @test !occursin("Core.Box", e) && !occursin("var\"#", e)
+    end
     # an axis of the lattice (checked with the lattice, as for `centroid`)
     σ = zeros(Int32, 12, 12)
     σ[4:6, 4:6] .= 1

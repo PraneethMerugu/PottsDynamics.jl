@@ -369,21 +369,20 @@ function lower(x, env::LowerEnv)
     if (op === (+) || op === (*)) && length(args) > 2
         return foldl((a, b) -> Expr(:call, op, a, b), map(a -> lower(a, env), args))
     end
-    # a count is an `Int32`, which Base compares with a `Float32` in Float64
-    if any(f -> op === f, (==, !=, <, <=, >, >=)) && any(_has_count, args) &&
-            !any(_is_integer_literal, args)
-        a, b = lower(args[1], env), lower(args[2], env)
-        return :(PottsDynamics._compare($op, $(env.T), $a, $b))
+    if any(f -> op === f, _COMPARISONS) && _compares_in_float64(args, env.T)
+        return :(
+            PottsDynamics._compare($op, $(lower(args[1], env)), $(lower(args[2], env)))
+        )
     end
     return Expr(:call, op, map(a -> lower(a, env), args)...)
 end
-function _has_count(x)
-    found = Ref(false)
-    _walk(_unwrap(x)) do y
-        iscall(y) && operation(y) in (gather, population, neighbor_fold) || return
-        get(info(arguments(y)[1]).options, :op, nothing) === :count && (found[] = true)
-    end
-    return found[]
+const _COMPARISONS = (==, !=, <, <=, >, >=)
+# Whether Base would compare `args` in Float64 in a model in Float32 or Float16: an `Int32`
+# (a cell number, a kind, a count, …) beside a float. Beside another integer it does not.
+function _compares_in_float64(args, T)
+    T <: Union{Float32, Float16} || return false
+    any(_is_integer_literal, args) && return false
+    return _int_valued(args[1]) != _int_valued(args[2])
 end
 function _is_integer_literal(x)
     y = _unwrap(x)
@@ -391,16 +390,39 @@ function _is_integer_literal(x)
         (y = SymbolicUtils.unwrap_const(y))
     return y isa Integer
 end
-"""
-`op(a, b)` of a comparison, with an integer beside a float converted to `T`, the model's
-float type, so that no comparison runs in Float64 on a device.
-"""
-@inline _compare(op::F, ::Type{T}, a, b) where {F, T} = op(a, b)
-@inline function _compare(op::F, ::Type{T}, a::Integer, b::AbstractFloat) where {F, T}
-    return op(T(a), b)
+# the built-ins whose lowered value is an `Int32` (`surface` in an unweighted model)
+const _INT_BUILTINS = (
+    :id, :owner, :neighbor_owner, :old, :new, :a, :b, :pivot, :kind, :neighbor_kind,
+    :cluster, :generation, :surface, :cluster_surface,
+)
+# whether the lowered value of `x` is an integer, as far as its form tells
+function _int_valued(x)
+    _is_integer_literal(x) && return true
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return false
+    _is_ref(x) && return true
+    i = info(x)
+    i === nothing || return i.role in (:bound, :bound_cell, :bound_site) ||
+        (i.role === :builtin && i.name in _INT_BUILTINS)
+    iscall(x) || return false
+    op, args = operation(x), arguments(x)
+    op in (gather, population, neighbor_fold) &&
+        return get(info(args[1]).options, :op, nothing) in (:count, :argmax, :only)
+    (op isa ModelingToolkitBase.Pre || op === value_at) && return _int_valued(args[1])
+    op === ifelse && return _int_valued(args[2]) && _int_valued(args[3])
+    any(f -> op === f, (+, -, *, abs, min, max)) && return all(_int_valued, args)
+    return op === as_ref || op === cluster_sibling
 end
-@inline function _compare(op::F, ::Type{T}, a::AbstractFloat, b::Integer) where {F, T}
-    return op(a, T(b))
+"""
+`op(a, b)` of a comparison. Base compares an `Int32` with a `Float32` in Float64, which a
+device may not have; as an `Int64` it is compared exactly without Float64.
+"""
+@inline _compare(op::F, a, b) where {F} = op(a, b)
+@inline function _compare(op::F, a::Int32, b::Union{Float16, Float32}) where {F}
+    return op(Int64(a), Float32(b))
+end
+@inline function _compare(op::F, a::Union{Float16, Float32}, b::Int32) where {F}
+    return op(Float32(a), Int64(b))
 end
 
 function _literal(v, env)

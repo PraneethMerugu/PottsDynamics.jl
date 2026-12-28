@@ -37,15 +37,18 @@ end
 _is_point(y) = iscall(y) && operation(y) isa ContactRead && operation(y).what === :point
 _reads_points(x) = (f = Ref(false); _walk(y -> (_is_point(y) && (f[] = true)), x); f[])
 # `x` with each `common_surface_area(a, b; per_length = true)` as the measure over
-# `scale(relation)`
+# `scale(relation)`, and each measure over `contact` as `cell_contact`, its one form after
+# this pass (`relation = contact` marks a read in a fold over another neighborhood)
 function _fold_contact_lengths(scale::F, x) where {F}
     _unwrap(x) isa SymbolicUtils.BasicSymbolic || return x
     sub = Dict{Any, Any}()
     _walk(_unwrap(x)) do y
-        iscall(y) && operation(y) isa ContactRead && operation(y).what === :length || return
-        r = _relation_of(operation(y))
-        m = SymbolicUtils.term(ContactRead(:measure, r), arguments(y)...)
-        sub[y] = _unwrap(Symbolics.wrap(m) / scale(r))
+        iscall(y) && operation(y) isa ContactRead || return
+        q, r = operation(y), _relation_of(operation(y))
+        q.what === :length || (q.what === :measure && r === :contact) || return
+        op = r === :contact ? cell_contact : ContactRead(:measure, r)
+        m = SymbolicUtils.term(op, arguments(y)...)
+        sub[y] = q.what === :length ? _unwrap(Symbolics.wrap(m) / scale(r)) : m
     end
     isempty(sub) && return x
     return Symbolics.substitute(x, sub; fold = Val(false))
@@ -85,9 +88,7 @@ function _contact_tables(sys::PottsSystem; observed::Bool = false)
 end
 
 """The cell-state columns of the contact table a model that reads `neighbors` stores."""
-const _NEIGHBOR_COLUMNS = (
-    :contact_nbr, :contact_measure, :contact_medium, :contact_overflow,
-)
+const _NEIGHBOR_COLUMNS = values(CorePotts.contact_columns())[1:4]
 
 """
 Check the neighbor folds of `sys` at `mtkcompile`: each neighborhood they read is declared,
@@ -213,7 +214,7 @@ function _contact_columns(t, ::Type{T}, rel, ncell, N) where {T}
     )
     CorePotts.contact_scratch(T, rel) && return cols
     names = CorePotts.contact_columns(t.relation)
-    keep = (names[1:4]..., (t.points ? names[8:8] : ())...)
+    keep = (values(names)[1:4]..., (t.points ? (names.point,) : ())...)
     return NamedTuple{keep}(map(k -> getfield(cols, k), keep))
 end
 
@@ -282,7 +283,7 @@ function _lower_neighbor_fold(args, env)
         return LowerEnv(T, env.mode, bind, env.relname, env.keys)
     end
     st = _refst(env)
-    col(k) = Expr(:., :($st.cell), QuoteNode(cols[k]))
+    col(k) = _contact_column(st, cols, k)
     # the weight of the element, read at its slot
     weigh(e) = weight === nothing ? nothing :
         :($(Symbol(:wt_, nsym)) = $T($(lower(weight, e))))
@@ -290,7 +291,7 @@ function _lower_neighbor_fold(args, env)
         im = inner(nothing)
         quote
             # bounds: 0 < a ≤ the columns of contact_nbr = length(contact_medium) (above)
-            if @inbounds $(col(3))[$a] > 0
+            if @inbounds $(col(:medium))[$a] > 0
                 let $nsym = Int32(0)
                     if $(lower(cond, im))
                         $v = $(lower(body, im))
@@ -309,11 +310,11 @@ function _lower_neighbor_fold(args, env)
         let $a = PottsDynamics._as_slot($(lower(anchor, env))), $acc = $init, $cnt = 0,
                 $(extra...)
 
-            if (0 < $a) & ($a <= size($(col(1)), 2))
+            if (0 < $a) & ($a <= size($(col(:nbr)), 2))
                 $med
-                for $k in 1:size($(col(1)), 1)
+                for $k in 1:size($(col(:nbr)), 1)
                     # bounds: k ≤ the rows of contact_nbr; 0 < a ≤ its columns (above)
-                    $nsym = @inbounds $(col(1))[$k, $a]
+                    $nsym = @inbounds $(col(:nbr))[$k, $a]
                     $nsym == 0 && break
                     if $(lower(cond, ik))
                         $v = $(lower(body, ik))
@@ -327,6 +328,9 @@ function _lower_neighbor_fold(args, env)
         end
     end
 end
+
+# column `k` (a name of `CorePotts.contact_columns`) of the table `cols` in state `st`
+_contact_column(st, cols, k::Symbol) = Expr(:., :($st.cell), QuoteNode(getfield(cols, k)))
 
 function _neighbor_scope_error(env)
     return PottsCompileError(
@@ -344,20 +348,20 @@ function _lower_cell_contact(args, env, rel::Symbol = :contact)
     x, y = _unwrap(args[1]), _unwrap(args[2])
     st = _refst(env)
     cols = CorePotts.contact_columns(rel)
-    col(k) = Expr(:., :($st.cell), QuoteNode(cols[k]))
+    col(k) = _contact_column(st, cols, k)
     slot = _bound_slot(x, y, env, rel)
     if slot !== nothing
         k, a = slot
         # bounds: k and a index the slot the fold reads (k === nothing: the medium,
         # a ≤ length(contact_medium))
-        k === nothing && return :($(env.T)(@inbounds $(col(3))[$a]))
-        return :($(env.T)(@inbounds $(col(2))[$k, $a]))
+        k === nothing && return :($(env.T)(@inbounds $(col(:medium))[$a]))
+        return :($(env.T)(@inbounds $(col(:measure))[$k, $a]))
     end
     table = rel === :contact ? :($st.cell) :
         :(
             (;
-                contact_nbr = $(col(1)), contact_measure = $(col(2)),
-                contact_medium = $(col(3)),
+                contact_nbr = $(col(:nbr)), contact_measure = $(col(:measure)),
+                contact_medium = $(col(:medium)),
             )
         )
     return :(
@@ -393,20 +397,21 @@ function _lower_contact_read(q::ContactRead, args, env)
     d = _literal_axis("contact_point", args[3])
     st = _refst(env)
     cols = CorePotts.contact_columns(rel)
-    col(k) = Expr(:., :($st.cell), QuoteNode(cols[k]))
+    col(k) = _contact_column(st, cols, k)
     slot = _bound_slot(x, y, env, rel)
     if slot !== nothing
         k, a = slot
-        j = something(k, :(size($(col(1)), 1) + 1))
+        j = something(k, :(size($(col(:nbr)), 1) + 1))
         return :(
             CorePotts.contact_position(
-                $(env.T), $(col(8)), $st.cell, ctx.lattice, $a, $j
+                $(env.T), $(col(:point)), $st.cell, ctx.lattice, $a, $j
             )[$d]
         )
     end
     return :(
         PottsDynamics._contact_point(
-            $(env.T), (; contact_nbr = $(col(1)), contact_point = $(col(8))), $st.cell,
+            $(env.T),
+            (; contact_nbr = $(col(:nbr)), contact_point = $(col(:point))), $st.cell,
             ctx.lattice, PottsDynamics._as_slot($(lower(x, env))),
             PottsDynamics._as_slot($(lower(y, env)))
         )[$d]
@@ -465,7 +470,7 @@ function _fresh_contacts(::Type{T}, u, ctx, tables) where {T}
     for t in tables
         ph = CorePotts.ContactPhase(t.relation; table = t.relation)
         ph(st, nothing, ctx, key, 0, CorePotts.CPU())
-        any(>(0), getfield(cell, CorePotts.contact_columns(t.relation)[4])) && throw(
+        any(>(0), getfield(cell, CorePotts.contact_columns(t.relation).overflow)) && throw(
             ArgumentError(
                 "an @observed `neighbors(…)` read: a cell touches more than \
                     `max_neighbors = $(t.slots)` cells; give a larger `max_neighbors`"
