@@ -3,8 +3,9 @@
 #
 # At a frame, the callback copies the state (or the leaves of `save_idxs`) into one of two
 # reused host buffers and hands the buffer to a writer task on the run's device, which
-# appends it to the file and gives the buffer back. On ROCm the buffers are pinned
-# (`KernelAbstractions.pagelock!`, in the AMDGPU extension, next to the unpin). The copy is
+# appends it to the file and gives the buffer back. The AMDGPU and CUDA extensions pin the
+# buffers (`KernelAbstractions.pagelock!`; on CUDA only those of 64 KiB or more, and a pin
+# that fails leaves the buffer pageable). On Metal they are not pinned. The copy is
 # `KernelAbstractions.copyto!`, which a backend may run asynchronously or not (AMDGPU 2.13 uses
 # `hipMemcpyWithStream`, which blocks the host until the copy is done), followed by an event
 # (`record_event`) that the writer task waits for (`wait_event`, then `synchronize`) before
@@ -420,8 +421,10 @@ function _wait_frame_copied(backend, token)
     KernelAbstractions.synchronize(backend)
     return nothing
 end
-# pin a host buffer for fast device copies, and release it: a no-op here.
-# KernelAbstractions has no release, so only a backend whose extension can release one pins (AMDGPU)
+# Pin a host buffer for fast device copies, and release it: a no-op here (CPU, Metal).
+# KernelAbstractions has no release, so a backend pins only where the pin is released: the
+# AMDGPU extension unpins, and CUDA.jl unpins a dropped buffer itself (so the CUDA extension
+# has no `_unpin!`). `_pin!` may leave a buffer pageable (CUDA: under 64 KiB, or a failure).
 _pin!(backend, a::Array) = nothing
 _unpin!(backend, a::Array) = nothing
 
@@ -429,7 +432,7 @@ _unpin!(backend, a::Array) = nothing
 # Host buffers
 
 """Adaptor: each array leaf becomes an uninitialized host array of its shape, pinned for
-`backend` (`_pin!`; on ROCm only)."""
+`backend` where `_pin!` does so (ROCm; CUDA from 64 KiB)."""
 struct _PinnedBuffer{B}
     backend::B
 end
@@ -744,10 +747,11 @@ while the run continues.
 The callback saves nothing in the solution (`save_positions = (false, false)`): pass
 `save_everystep = false` or `saveat` to `solve` so that the solution holds few states.
 
-A frame is copied into one of two reused host buffers (pinned on ROCm, where the copy does
-not wait for the device), and a writer task on the run's device appends it to the file. The
-run waits only when both buffers are still being written. Start Julia with 2 or more
-threads (`julia -t 2`) to write while the run continues.
+A frame is copied into one of two reused host buffers, and a writer task on the run's
+device appends it to the file. The buffers are pinned on ROCm and, for arrays of 64 KiB or
+more, on CUDA; they are not pinned on Metal. The GPU package decides whether the run waits
+for the copy. The run waits for the file only when both buffers are still being written.
+Start Julia with 2 or more threads (`julia -t 2`) to write while the run continues.
 
 A frame is the state when the callback runs. Put this callback first in a `CallbackSet`:
 then a callback that changes the state at the same MCS changes it after the frame, as it
