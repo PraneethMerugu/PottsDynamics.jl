@@ -125,6 +125,7 @@ Filter = t -> Main.corepotts_interface(t)
 Published models as `@potts_model` constructors, and their initial states. The model
 constructors and their state functions are documented on their pages in
 [Paper models](@ref paper-status); those that no page documents are listed here.
+`PersistentMotion` is not a paper's model: it is a mechanism that other models add with `@extend`.
 
 ```@autodocs
 Modules = [PottsModels]

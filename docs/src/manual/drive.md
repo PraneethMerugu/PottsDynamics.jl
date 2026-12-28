@@ -155,7 +155,7 @@ using PottsModels: PersistentMotion
     @kinds medium cell
     @extend persistence_strength, polarity = persistence = PersistentMotion()
     @lattice Lattice((60, 60); boundary = Periodic(), neighborhood = Moore(1))
-    @energy cells(cell) => (volume - 40.0)^2
+    @energy cells(cell) => (volume - 40.0)^2 + (surface - 40.0)^2    # one piece per cell
     @observed speed(cell) ~ norm(polarity)
     @sweep Metropolis(; temperature = 10.0)
 end
@@ -172,9 +172,12 @@ sol = solve(prob, SequentialCPM(); saveat = 50)
   `DirectedMotion(polarity; strength = persistence_strength)`.
 - `remake(prob; p = [:persistence_strength => 0.0])` switches the drive off.
 - The drive acts on every cell. In 3D, write `PersistentMotion(; lattice = (8, 8, 8))`: the length of
-  this placeholder sets the number of components. Hexagonal lattices are refused.
+  this placeholder sets the number of components. A base of another dimension than the model is
+  refused, and so are hexagonal lattices.
 - A division moves the centroids of both daughters at once. Write
   `@divide cells(cell) when = …, centroid_known => 0.0`, and this jump does not enter the polarity.
+- `@remove … sites => ref` and `@create` can move the centroid of a neighbor when they change its
+  sites. That jump does enter its polarity.
 
 ## Folds over neighborhoods
 

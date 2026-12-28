@@ -12,12 +12,24 @@ include(joinpath(@__DIR__, "shared", "persistent_walkers.jl"))
     @kinds medium cell
     @extend centroid_known, polarity = persistence = PersistentMotion()
     @lattice Lattice((40, 40); boundary = Periodic(), neighborhood = Moore(1))
-    @energy cells(cell) => (volume - 40.0)^2
+    @energy cells(cell) => (volume - 40.0)^2 + (surface - 40.0)^2
     if reset
         @divide cells(cell) when = mcs == 5, centroid_known => 0.0
     else
         @divide cells(cell) when = mcs == 5
     end
+    @sweep Metropolis(; temperature = 10.0)
+end
+
+@potts_model BaseOnLattice begin
+    @structural_parameters begin
+        base = (8, 8)
+        final = (16, 16)
+    end
+    @kinds medium cell
+    @extend polarity = persistence = PersistentMotion(; lattice = base)
+    @lattice Lattice(final; boundary = Periodic(), neighborhood = Moore(1))
+    @energy cells(cell) => (volume - 64.0)^2
     @sweep Metropolis(; temperature = 10.0)
 end
 
@@ -34,7 +46,7 @@ end
         x(cell)[1:2] = [0.0, 0.0]
     end
     @lattice Lattice((40, 40); boundary = Periodic(), neighborhood = Moore(1))
-    @energy cells(cell) => (volume - 40.0)^2
+    @energy cells(cell) => (volume - 40.0)^2 + (surface - 40.0)^2
     @drive copy => -μ * (dot(p[new], displacement(new)) + dot(p[old], displacement(old)))
     @after_mcs begin
         p ~ [
@@ -61,36 +73,39 @@ function net_displacement(sol; L = 40)
         )...
     )
 end
-mean_displacement(prob, seeds = 1:12) = mean(
-    net_displacement(solve(remake(prob; seed), SequentialCPM(); saveat = 1)) for seed in seeds
-)
+function mean_displacement(prob, seeds = 1:12)
+    return mean(seeds) do seed
+        net_displacement(solve(remake(prob; seed), SequentialCPM(); saveat = 1))
+    end
+end
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))
 end
 
-@testitem "PersistentMotion: the polarity is the running mean of the centroid's change" setup = [
+@testitem "PersistentMotion: the polarity is a running mean of the motion" setup = [
     PersistentMotionSetup,
 ] tags = [:pottsmodels, :core] begin
     for (T, tol) in ((Float64, 1.0e-10), (Float32, 1.0e-4)),
             alg in (SequentialCPM(), CheckerboardCPM())
 
         sol = solve(walkers(; T, seed = 2), alg; saveat = 1)
-        err, crossed = polarity_error(sol, 0.8)
-        @test err < tol
-        @test crossed                                   # the minimum image was needed
+        @test all(u -> all(c -> pieces(u.ownership, c, 40) == 1, 1:3), sol.u)
+        @test polarity_error(sol, 0.8) < tol
+        # the minimum image was needed: a centroid crossed the boundary, on each axis
+        @test all(>=(1), seam_jumps(sol))
         # control: another memory is another polarity
-        @test polarity_error(sol, 0.5)[1] > 100tol
+        @test polarity_error(sol, 0.5) > 100tol
     end
     # a run that starts at a later MCS has no centroid before it either
     sol = solve(walkers((100, 110); seed = 2), SequentialCPM(); saveat = 1)
-    @test polarity_error(sol, 0.8)[1] < 1.0e-10
-    @test all(iszero, sol.u[2].cell.polarity_1)
+    @test polarity_error(sol, 0.8) < 1.0e-10
+    @test sol.u[2].cell.polarity_1 == sol.u[1].cell.polarity_1
 end
 
 @testitem "PersistentMotion: @extend, symbolic indexing, setp and remake" setup = [
     PersistentMotionSetup,
 ] tags = [:pottsmodels, :core] begin
     using PottsDynamics: getp, setp
-    prob = walkers(; seed = 1)
+    prob = walkers(; seed = 1, p₀ = 0.0)
     @test selfcheck(prob) < 1.0e-9
     sol = solve(prob, SequentialCPM(); saveat = 10)
     speed = sol[:speed][end]
@@ -119,9 +134,34 @@ end
     st.cell.polarity_1[1] = 0.3
     ΔH(q) = q.f.delta_H(st, q.p, prop, ctx)
     @test ΔH(prob) - ΔH(off) ≈ -40.0                    # both vectors are normalized
-    # 3D: the placeholder lattice sets the number of components
-    @test mtkcompile(PersistentMotion(; name = :p3, lattice = (8, 8, 8))) isa
-        PottsDynamics.CompiledPottsSystem
+end
+
+@testitem "PersistentMotion: the base has the dimension of the extension" setup = [
+    PersistentMotionSetup,
+] tags = [:pottsmodels, :core] begin
+    function refusal(base, final)
+        try
+            BaseOnLattice(; name = :w, base, final)
+            return ""
+        catch e
+            e isa ArgumentError || rethrow()
+            return e.msg
+        end
+    end
+    # the terms of a 2D base would ignore the third axis
+    msg = refusal((8, 8), (16, 16, 16))
+    @test occursin("w has a 3D lattice", msg)
+    @test occursin("the base `persistence` writes out vectors with 2 components", msg)
+    @test occursin("lattice = (8, 8, 8)", msg)
+    @test occursin("w has a 2D lattice", refusal((8, 8, 8), (16, 16)))
+    @test refusal((8, 8), (16, 16)) == ""
+    # 3D: the polarity has a component on every axis
+    σ = zeros(Int32, 16, 16, 16)
+    σ[6:9, 6:9, 6:9] .= 1
+    sys = BaseOnLattice(; name = :w, base = (8, 8, 8), final = (16, 16, 16))
+    prob = PottsProblem(sys, [ownership => σ, kind => [:cell]], (0, 10); seed = 1)
+    u = solve(prob, SequentialCPM(); save_everystep = false).u[end]
+    @test all(k -> u.cell[k][1] != 0, (:polarity_1, :polarity_2, :polarity_3))
 end
 
 @testitem "PersistentMotion: a division with `centroid_known => 0.0`" setup = [
@@ -149,11 +189,14 @@ end
 @testitem "PersistentMotion: cells go farther than without the drive" setup = [
     PersistentMotionSetup,
 ] tags = [:pottsmodels, :core] begin
-    prob = walkers((0, 300); n = 1)
+    # no initial polarity: the persistence comes from the cell's own motion
+    prob = walkers((0, 300); n = 1, p₀ = 0.0)
+    sol = solve(remake(prob; seed = 1), SequentialCPM(); saveat = 1)
+    @test all(u -> pieces(u.ownership, 1, 40) == 1, sol.u)
     on = mean_displacement(prob)
     off = mean_displacement(remake(prob; p = [:persistence_strength => 0.0]))
     @info "PersistentMotion: mean net displacement over 300 MCS, 12 seeds" on off
-    @test on > 1.8off
+    @test on > 4off
 end
 
 @testitem "sibling of PersistentMotion: the raw displacement law" setup = [
@@ -167,5 +210,5 @@ end
     on = mean_displacement(prob)
     off = mean_displacement(remake(prob; p = [:μ => 0.0]))
     @info "raw persistence: mean net displacement over 300 MCS, 12 seeds" on off
-    @test on > 1.8off
+    @test on > 4off
 end

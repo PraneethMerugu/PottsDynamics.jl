@@ -16,8 +16,7 @@
     prob = walkers(; T = Float32, seed = 2)
     sol = solve(prob, CheckerboardCPM(); backend, saveat = 1)
     @test Symbol(sol.retcode) === :Success
-    err, crossed = polarity_error(sol, 0.8)
-    @test err < 1.0e-4
-    @test crossed
-    @test polarity_error(sol, 0.5)[1] > 1.0e-2          # control: another memory
+    @test polarity_error(sol, 0.8) < 1.0e-4
+    @test all(>=(1), seam_jumps(sol))                   # a centroid crossed each boundary
+    @test polarity_error(sol, 0.5) > 1.0e-2             # control: another memory
 end
