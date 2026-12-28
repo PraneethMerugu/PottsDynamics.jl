@@ -304,12 +304,15 @@ Let `need` be the distance that a copy reads and writes around its target.
 
 - With neither `parts` nor `region`, `region = 1`. `parts` is 8 in 2D and 4 in 3D (64
   phases per MCS) while `need` is at most 7 in 2D and 3 in 3D. For a larger `need` it is the
-  smallest even number above `need` whose `parts^d` phases can be split into the passes of
-  the model's [`Repeat`](@ref).
+  smallest even number above `need` for which the count of the model's [`Repeat`](@ref)
+  divides the MCS's `parts^d · switches · k` phases.
 - An MCS has fewer than 2^16 phases, `switches` and `attempts` included. Where the larger
   `parts` would reach that limit, `parts` stays at 8 or 4 and `region` is the smallest that
   covers `need`. The kinetics are then slower than those of `SequentialCPM`: with
-  `region = 2`, droplets took 19 % (2D) and 29 % (3D) longer to relax.
+  `region = 2`, droplets took 19 % (2D) and 25 % (3D) longer to relax. The regions at this
+  limit are much wider (37 sites in 2D), and their kinetics are not measured.
+- When `need` is at least half the longest axis, the lattice is one block: no two attempts
+  run at once, and [`SequentialCPM`](@ref) is the better choice on the CPU.
 - With only `parts`, `region` is the smallest that covers `need`. With only `region`,
   `parts` is 8 in 2D and 4 in 3D.
 

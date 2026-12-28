@@ -81,16 +81,26 @@ a copy reads and writes around its target: in energies, drives, constraints, `@o
 the temperature. Where 8 or 4 `parts` are too few for that distance, the default takes more `parts`
 and keeps `region = 1`, because a wider `region` slows the kinetics.
 
+**On a small lattice, a wide read leaves no parallelism.** When the distance is at least half the
+longest axis, the whole lattice is one block, and its attempts run one after another. On the CPU,
+`SequentialCPM()` is then the better choice.
+
 !!! details "What sets the default `parts`"
     - The spacing must be at least the distance that a copy reads and writes. The defaults 8 and 4
       cover a distance of up to 7 sites in 2D and 3 in 3D. For a larger distance, `parts` is the
       smallest even number above it. A contact radius of 8 in 2D gives `parts = 10`.
     - A sweep split by `repeat(n, …)` in `@schedule` (see [the order of one MCS](@ref manual-schedule))
-      raises `parts` further, until `n` divides `parts^d`.
+      raises `parts` further, until `n` divides the phases of the MCS (`parts^d · switches`, times the
+      model's `attempts`). At a distance of 8 in 2D, `repeat(3, …)` gives `parts = 12`, and 10 with
+      `switches = 3`.
     - An MCS has fewer than 2^16 phases, with `switches` and the model's `attempts` counted. Where the
       larger `parts` would reach that limit, `parts` stays at 8 or 4 and `region` grows instead. The
       kinetics are then slower than those of `SequentialCPM`: in our droplet test with `region = 2`,
-      relaxation took 19 % longer in 2D and 29 % longer in 3D.
+      relaxation took 19 % longer in 2D and 25 % longer in 3D. At this limit `region` is much wider (37
+      in 2D), which we have not measured.
+    - `region = 1` is exact where `parts` divides the axis. Otherwise some sub-regions are one site
+      wider. On a lattice only two or three times as long as `parts`, that can be a large share of
+      them, and we have not measured the kinetics there.
     - An explicit `parts` alone gives the smallest `region` that covers the distance. An explicit
       `region` alone keeps 8 or 4 `parts`, and `init` throws an error if they do not cover it.
     - An `@on_copy` neighbor write (`(x[n] ~ … for n in R(target))`, see

@@ -1,6 +1,6 @@
 # The default layout of `CheckerboardCPM` (`_region_parts`): `region = 1`, with more `parts`
 # where a copy reads and writes farther than the default parts cover. Before it, such a
-# model got a wider `region`, and its relaxation was 19 % (2D) to 29 % (3D) slower than on
+# model got a wider `region`, and its relaxation was 19 % (2D) to 25 % (3D) slower than on
 # `SequentialCPM`: the last CPU item measures that, with the old layout as the negative
 # control.
 
@@ -142,6 +142,17 @@ end
             @test cl_layout(need, N; phases = cl_repeat(n)) == (1, k)
             @test k^N % n == 0
         end
+        # `switches` and `attempts` count as phases, as in the check at `init`: 300 phases of
+        # 10 parts split in 3
+        @test cl_layout(8, 2; phases = cl_repeat(3), switches = 3) == (1, 10)
+        @test cl_layout(8, 2; phases = cl_repeat(3), attempts = 3) == (1, 10)
+        integ = init(
+            cl_problem((40, 40), 8; phases = cl_repeat(3)), CheckerboardCPM(; switches = 3);
+            save_start = false
+        )
+        @test integ.cache.layout.k == 10 && length(integ.cache.order) == 300
+        step!(integ)
+        @test integ.stats.attempts == 1600
         # within the default parts nothing changes, whatever the count
         @test cl_layout(7, 2; phases = cl_repeat(3)) == (1, 8)
         # a Repeat without the sweep does not count
@@ -166,8 +177,9 @@ end
         @test cl_layout(8, 2; attempts = 655) == (1, 10)
         @test cl_layout(8, 2; attempts = 656) == (2, 8)
         @test cl_layout(8, 2; switches = 8, attempts = 82) == (2, 8)
-        # no overflow of parts^d
+        # no overflow of the phases
         @test cl_layout(2^40, 3) == (cld(2^40, 3), 4)
+        @test cl_layout(8, 2; switches = 2^62, attempts = 4) == (2, 8)
         # both fallbacks run, and `_solo_blocks` counts the blocks of the same layout
         for (alg, attempts) in (
                 (CheckerboardCPM(; switches = 656), 1), (CheckerboardCPM(), 656),
@@ -281,18 +293,22 @@ end
     backend = PottsDevices.device_backend()
     host(u) = CorePotts.Adapt.adapt(Array, u)
     recount(u) = [count(==(c), u.ownership) for c in eachindex(u.cell.volume)]
-    @testset "$dims, distance $need" for (dims, need, k) in (
-            ((96, 96), 8, 10), ((256, 256), 8, 10), ((36, 36, 36), 4, 6),
+    # whether a solo run and a batch fuse the MCS in one launch: at most 640
+    # (`FUSED_GROUP_MAX`) and 1024 blocks (`BATCH_GROUP_MAX`). 260² has 676 blocks, 400² 1600.
+    @testset "$dims, distance $need" for (dims, need, k, fused, batch_fused) in (
+            ((96, 96), 8, 10, true, true), ((36, 36, 36), 4, 6, true, true),
+            ((260, 260), 8, 10, false, true), ((400, 400), 8, 10, false, false),
         )
         prob = cl_problem(dims, need; T = Float32, track = nothing)
         nosave = (; save_start = false, save_everystep = false)
         integ = init(prob, CheckerboardCPM(); backend, nosave...)
         c = integ.cache
         @test (minimum(c.layout.base), c.layout.k) == (1, k)
-        # the small lattices run a fused MCS, the large one a launch per phase
-        nb = CorePotts.nblocks(c.layout)
-        @test c.group > 0 || nb > 256
+        @test fused ? c.group > 0 : c.group == 0
         foreach(_ -> step!(integ), 1:10)
+        launches = integ.stats.launches
+        step!(integ)
+        @test integ.stats.launches - launches == (fused ? 1 : k^length(dims))
         stepped(i) = @allocated step!(i)
         @test PottsDevices.launches_only(minimum(_ -> stepped(integ), 1:3))
         u = host(current_state(integ))
@@ -309,6 +325,11 @@ end
         eprob = EnsembleProblem(
             short; prob_func = (p, ctx) -> remake(p; seed = 10 + ctx.sim_id)
         )
+        B = CorePotts._batch_build(
+            [remake(short; seed = 10 + r) for r in 1:R], CheckerboardCPM(); backend, nosave...,
+            save_end = false
+        )
+        @test batch_fused ? B.G > 0 : B.G == 0
         sols = solve(
             eprob, CheckerboardCPM(), EnsembleBatched(); backend, trajectories = R,
             save_start = false

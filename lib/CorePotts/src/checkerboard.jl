@@ -612,7 +612,7 @@ end
 #
 # With neither given, the sub-regions are one site wide, because a wider one slows the
 # relaxation: with `region = 2` a droplet's half time was 19 % longer than that of
-# `SequentialCPM` in 2D and 29 % in 3D. A model that needs more than the default parts gives
+# `SequentialCPM` in 2D and 25 % in 3D. A model that needs more than the default parts gives
 # gets more parts (`_wide_parts`), and a wider region only when those make too many phases.
 function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, switches, min_read)
     r, w = reach(f.footprint, proposal)
@@ -621,7 +621,7 @@ function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, switches
     k = parts === nothing ? default_parts(N) : parts
     k >= 2 || throw(ArgumentError("CheckerboardCPM(; parts = $k): use at least 2"))
     if region === nothing && parts === nothing && need > k - 1
-        wide = _wide_parts(need, N, switches * f.attempts, _sweep_passes(f.phases))
+        wide = _wide_parts(need, N, widen(switches) * f.attempts, _sweep_passes(f.phases))
         wide === nothing || return 1, wide, need
     end
     b = region === nothing ? cld(need, k - 1) : region
@@ -636,28 +636,28 @@ function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, switches
     return b, k, need
 end
 
-# The smallest even number of parts k > `need` whose k^N phases divide into the `passes` of
-# a sub-MCS `Repeat`, or `nothing` when the k^N · `repeats` phases of the MCS (`repeats`:
-# `switches · attempts`) would reach 2^16, the limit of the draw addresses. Even, because
+# The smallest even number of parts k > `need` for which the k^N · `repeats` phases of the
+# MCS (`repeats`: `switches · attempts`) split into the `passes` of a sub-MCS `Repeat`, or
+# `nothing` when the phases would reach 2^16, the limit of the draw addresses. Even, because
 # an odd k^N is divisible by no even count.
-function _wide_parts(need::Int, N::Int, repeats::Int, passes::Int)
+function _wide_parts(need::Int, N::Int, repeats::Int128, passes::Int)
     k = need + 1 + iseven(need)
-    # k < 2^16 first: k^N cannot overflow
-    while k < 2^16 && k^N * repeats < 2^16
-        k^N % passes == 0 && return k
+    while k < 2^16                      # k^N < 2^48 in 3D: no overflow in 128 bits
+        P = widen(k)^N * repeats
+        P < 2^16 || return nothing
+        P % passes == 0 && return k
         k += 2
     end
     return nothing
 end
 
-# the least common multiple of the counts of the `Repeat`s that split the sweep: each must
-# divide the phases of an MCS (`_check_repeat`)
+# the passes of the `Repeat` that holds the sweep (an order has one `SweepPhase`), or 1: they
+# must divide the phases of an MCS (`_check_repeat`)
 function _sweep_passes(phases::Phases)
-    n = 1
     for r in phases.mcs
-        r isa Repeat && any(x -> x isa SweepPhase, r.entries) && (n = lcm(n, r.n))
+        r isa Repeat && any(x -> x isa SweepPhase, r.entries) && return r.n
     end
-    return n
+    return 1
 end
 
 # `launch`: the sweep's run-constant kernel arguments `(; st, f, ctx, law, key)` (the
