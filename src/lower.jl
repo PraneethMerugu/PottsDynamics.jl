@@ -517,7 +517,7 @@ end
 The reads in `ex` of the quantities `names` (their ring names, `_history_ring`) → reads of
 their history ring `k` MCS back (`k` a literal or the name of a loop variable). A cell
 quantity's read also carries its fill stamp and the generations (`_CellLagView`); a moment
-descriptor reads the lagged `volume`, `m1` and `m2`.
+descriptor reads the ring of its values (`_shape_lag`).
 """
 function _retarget_history(ex, mcs, k, names)
     ex isa Expr || return ex
@@ -534,19 +534,15 @@ function _retarget_history(ex, mcs, k, names)
             )
         end
     end
-    # a moment descriptor `CorePotts.n(T, st.cell, lattice, c)`: of the lagged moments
+    # a moment descriptor `CorePotts.n(T, st.cell, lattice, c)`: its stored value
     if ex.head === :call && length(ex.args) == 5 && ex.args[3] == :(st.cell) &&
-            _is_shape_callee(ex.args[1]) && _history_ring(:m1, true) in names
-        cell = :(
-            (;
-                volume = $(_cell_lag_view(_history_ring(:volume, true), :volume, mcs, k)),
-                m1 = $(_cell_lag_view(_history_ring(:m1, true), :m1, mcs, k)),
-                m2 = $(_cell_lag_view(_history_ring(:m2, true), :m2, mcs, k)),
-            )
-        )
-        return Expr(
-            :call, ex.args[1], ex.args[2], cell, ex.args[4],
-            _retarget_history(ex.args[5], mcs, k, names)
+            _is_shape_callee(ex.args[1])
+        ring = _history_ring(ex.args[1].args[2].value, true)
+        h(n) = Expr(:., :(st.history), QuoteNode(n))
+        ring in names && return Expr(
+            :call, :(PottsDynamics._shape_lag), ex.args[1:4]...,
+            _retarget_history(ex.args[5], mcs, k, names), h(ring),
+            h(_history_filled(ring)), mcs, k
         )
     end
     return Expr(ex.head, (_retarget_history(a, mcs, k, names) for a in ex.args)...)
@@ -572,9 +568,9 @@ _is_shape_callee(f) = f isa Expr && f.head === :. && f.args[1] === :CorePotts &&
 
 # A lag keeps the history of variables and of the cell quantities a copy changes (D-399).
 # Its operand may read site, field, cell and model variables, `volume`, `surface` and the
-# moment descriptors (each gets a ring; a descriptor reads the rings of `volume`, `m1` and
-# `m2`), parameters, constants and the index of an enclosing fold, through arithmetic and
-# Base functions. A read `x[i]` may index by the term's cells and sites (`owner`, `a`,
+# moment descriptors (each gets a ring, a descriptor's of its values), parameters,
+# constants and the index of an enclosing fold, through arithmetic and Base functions. A
+# read `x[i]` may index by the term's cells and sites (`owner`, `a`,
 # `pivot`, `neighbor_site`, …). Any other read has no ring and is refused: other built-ins
 # (`kind`, `mcs`, `euler`, `centroid(…)`, …), link variables, contact counts, references,
 # `integral(…)`, folds over cells and random draws. Returns the ring names.
@@ -607,6 +603,15 @@ end
 _history_ring(n::Symbol, builtin::Bool = false) = builtin ? Symbol("#", n) : n
 # the state column a ring keeps
 _history_source(r::Symbol) = (s = string(r); startswith(s, "#") ? Symbol(s[2:end]) : r)
+# whether ring `r` keeps a moment descriptor. A descriptor has no state column: its values
+# are computed once per cell where the ring takes them (the MCS boundary, and the fill of
+# new cells) into `st.history.#now_<r>`, the source of the ring, so a lag loads one number
+# and does not run the eigendecomposition of a 3D cell at every copy.
+_shape_ring(r::Symbol) = startswith(string(r), "#") && _history_source(r) in _SHAPE_NAMES
+_history_now(r::Symbol) = Symbol("#now_", r)
+# the state part and array that the ring `r` of a cell quantity takes its values from
+_cell_ring_source(r::Symbol) =
+    _shape_ring(r) ? (:history, _history_now(r)) : (:cell, _history_source(r))
 function _history_operand(x)
     names = Set{Symbol}()
     _history_walk!(names, _unwrap(x))
@@ -641,10 +646,9 @@ function _history_walk!(names, y)
             throw(_history_refusal("the reference `$(i.name)`"))
         elseif i.role in _HISTORY_ROLES
             push!(names, i.name)
-        elseif i.role === :builtin && i.name in _HISTORY_BUILTINS
+        elseif i.role === :builtin &&
+                (i.name in _HISTORY_BUILTINS || i.name in _SHAPE_NAMES)
             push!(names, _history_ring(i.name, true))
-        elseif i.role === :builtin && i.name in _SHAPE_NAMES
-            foreach(n -> push!(names, _history_ring(n, true)), (:volume, :m1, :m2))
         elseif !(i.role in _CONSTANT_ROLES)
             throw(_history_refusal("`$(i.name)`"))
         end
@@ -727,6 +731,19 @@ Base.@propagate_inbounds function Base.getindex(v::_CellLagView, d::Integer, c::
     end
 end
 Base.eltype(::Type{<:_CellLagView{R}}) where {R} = eltype(R)
+
+"""
+The lag of the moment descriptor `f` (`CorePotts.eccentricity`, …) of cell `c`: the value
+that the MCS boundary stored in the ring, except for a cell made since its ring was last
+filled, as for `_CellLagView`: its current value.
+"""
+@inline function _shape_lag(
+        f::F, ::Type{T}, cell, lattice, c, ring, stamp, mcs, k
+    ) where {F, T}
+    # bounds: c is a cell id ≤ capacity = length(stamp) = size(ring, 1); the slot ≤ depth
+    @inbounds stamp[c] == cell.generation[c] || return f(T, cell, lattice, c)
+    return @inbounds _LagView(ring, mcs, k)[c]
+end
 
 # the first lag of a window sum, promoted as the sum's `+` promotes it
 @inline _window_start(x) = x + zero(x)
@@ -840,10 +857,9 @@ function _history_depths(xs::Vector{Any})
                 i === nothing && return
                 if i.role in (:site, :field, :model, :cell)
                     deeper(i.name)
-                elseif i.role === :builtin && i.name in _HISTORY_BUILTINS
+                elseif i.role === :builtin &&
+                        (i.name in _HISTORY_BUILTINS || i.name in _SHAPE_NAMES)
                     deeper(_history_ring(i.name, true))
-                elseif i.role === :builtin && i.name in _SHAPE_NAMES
-                    foreach(n -> deeper(_history_ring(n, true)), (:volume, :m1, :m2))
                 end
             end
         end

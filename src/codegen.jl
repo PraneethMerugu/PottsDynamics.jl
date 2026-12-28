@@ -2101,16 +2101,18 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     boundary = refresh(eachindex(ints))
     finish = groups[:end_mcs]
     append!(finish, boundary)
+    append!(finish, _shape_now_phases(getfield(c, :sys), T; new = false))
     for (n, _) in sort!(collect(_history_depths(getfield(c, :sys))); by = first)
         scope = _history_scope(getfield(c, :sys), n)
         births = scope === :cell ? _history_births(n) : nothing
-        push!(finish, CorePotts.HistoryPush(n => (scope, _history_source(n)); births))
+        source = scope === :cell ? _cell_ring_source(n) : (scope, n)
+        push!(finish, CorePotts.HistoryPush(n => source; births))
     end
     # the clock that energies read their lags at, after the pushes (D-399)
     clock = _energy_lags(getfield(c, :sys)) ? Any[_clock_phase(1)] : Any[]
     append!(finish, clock)
     # each phase that makes cells fills the new cells' rings (D-399)
-    fills = _history_fills(getfield(c, :sys))
+    fills = _history_fills(getfield(c, :sys), T)
     lifefills = isempty(_p(s, :divisions)) && isempty(_p(s, :creates)) ? Any[] : fills
     # the `@convert_sites` passes (R8, D-233), compiled last (a model without them compiles
     # as before)
@@ -2233,14 +2235,32 @@ function _clock_phase(shift::Int)
 end
 # The fills of the cell rings of `sys` (`CorePotts.HistoryFill`), run after each phase that
 # makes cells: a new cell's lags read its value at birth until its first push (D-399)
-function _history_fills(sys::PottsSystem)
+function _history_fills(sys::PottsSystem, T)
     return Any[
-        CorePotts.HistoryFill(
-            n => (:cell, _history_source(n)); filled = _history_filled(n)
-        )
-            for (n, _) in sort!(collect(_history_depths(sys)); by = first)
-            if _history_scope(sys, n) === :cell
+        _shape_now_phases(sys, T; new = true)...,
+        (
+            CorePotts.HistoryFill(n => _cell_ring_source(n); filled = _history_filled(n))
+                for (n, _) in sort!(collect(_history_depths(sys)); by = first)
+                if _history_scope(sys, n) === :cell
+        )...,
     ]
+end
+# One cell phase that computes the lagged moment descriptors into their rings' sources
+# (`_history_now`), before the push at the MCS boundary; with `new`, before a fill: only of
+# the cells made since the last fill. No phase in a model that lags none.
+function _shape_now_phases(sys::PottsSystem, T; new::Bool)
+    rings = sort!(filter!(_shape_ring, collect(keys(_history_depths(sys)))))
+    isempty(rings) && return Any[]
+    h(n) = Expr(:., :(st.history), QuoteNode(n))
+    # bounds: c ≤ ncells, the length of the source, the stamp and the generations
+    stores = map(rings) do r
+        x = _shape_call(_history_source(r), T, :c)
+        store = :(@inbounds $(h(_history_now(r)))[c] = $x)
+        fresh = :(@inbounds $(h(_history_filled(r)))[c] != st.cell.generation[c])
+        new ? :($fresh && ($store)) : store
+    end
+    body = :((st, p, ctx, key, mcs, c) -> $(Expr(:block, stores..., :(return nothing))))
+    return Any[CorePotts.CellPhase(_rgf(body))]
 end
 
 # D-101: when the phase right before the lifecycle in the MCS order is a cell
@@ -2489,6 +2509,7 @@ const _CELL_HELPER_READS = Dict{String, Tuple{Vararg{Symbol}}}(
         (:volume, :anchor, :m1),
     "PottsDynamics._displacement_axis" => (:volume, :anchor, :m1),
     ("CorePotts.$n" => (:volume, :m1, :m2) for n in _SHAPE_NAMES)...,
+    "PottsDynamics._shape_lag" => (:volume, :m1, :m2, :generation),
     "CorePotts.cluster_of" => (:cluster,)
 )
 # (the reference helpers `PottsDynamics._deref_*`, `_sibling`, `_birth` are not listed: code

@@ -127,7 +127,9 @@ end
   `remake(prob; u0 = sol.u[i], tspan = (sol.t[i], t_end))`. With the original `tspan[1]`, the clock is
   reset and the lags can read the values of other MCS.
 - **Cost.** Each lagged quantity stores as many past values as its largest lag. `lag(surface, k)` turns on
-  surface tracking.
+  surface tracking. The shape names store one value per cell and MCS: the moment tensor is
+  decomposed once per cell at the MCS boundary, not in each copy attempt. In 3D, a lagged shape
+  name therefore costs much less in an energy than the current one.
 
 ## Compartments
 
