@@ -67,11 +67,13 @@ the store yet. `init` refuses a state whose store does not match its `σ`, for e
 after a host edit of `σ`: call [`rebuild_trackers!`](@ref) on the state first.
 
 The problem resolves the store against its lattice (`relation(store, lattice)`). The
-resolved store is a `ContactPairs{R, C}`, with `C = true` for a lattice without a periodic
-axis: its interface reads (`interfaces(k, k)`) then compute a partner's slot from the slot
-of `old` or `new` instead of reading the partner's row. `ContactPairs(relation)` has
-`C = false`, which is correct on every lattice. `init` refuses a store with `C = true` on
-a lattice with a periodic axis.
+resolved store keeps the minimum image of each offset: on a periodic axis of 5 sites, the
+offset 3 becomes -2. A store that is not resolved needs offsets shorter than half of each
+periodic axis. The resolved store is a `ContactPairs{R, C}`, with `C = true` for a lattice
+without a periodic axis: its interface reads (`interfaces(k, k)`) then compute a partner's
+slot from the slot of `old` or `new` instead of reading the partner's row.
+`ContactPairs(relation)` has `C = false`, which is correct on every lattice. `init` refuses
+a store with `C = true` on a lattice with a periodic axis.
 
 # Arguments
 - `relation`: a symmetric relation without the zero offset, for example `Moore(1)`.
@@ -104,8 +106,14 @@ end
 # relation's dimension and size are (D-046), not model content.
 function relation(c::ContactPairs, l::Lattice)
     r = _pairs(relation(c.relation, l))
-    return ContactPairs{typeof(r), !any(l.periodic)}(r)
+    m = typeof(r)(map(o -> _offset_image(l, o), r.offsets), nothing)
+    return ContactPairs{typeof(m), !any(l.periodic)}(m)
 end
+# The offset o as `min_image` gives it between a site and its neighbor at o: the same
+# neighbor, and on a periodic axis of n ≤ 2|o| sites the shorter way round. The kernels
+# then read a link's offset from the store (`_links_to`, `_copy_links`).
+_offset_image(l::Lattice{N}, o) where {N} =
+    map(Int32, min_image(l, map(Int, o), ntuple(_ -> 0, Val(N))))
 # whether the store was resolved against a lattice without a periodic axis (type-level)
 _closed_pairs(::ContactPairs{R, C}) where {R, C} = C
 radius(c::ContactPairs) = radius(c.relation)
@@ -330,7 +338,7 @@ end
     q = _tuple_at(nb, k)
     q == Int32(0) && return nothing               # the medium is no partner
     _owned_before(nb, q, k) && return nothing     # counted at q's first neighbor
-    m, D = _links_to(nb, rel, lat, x, q)
+    m, D = _links_to(nb, rel, q)
     # the m links leave the pair (old, q) and join the pair (new, q)
     if q != o && o != 0
         _pair_add!(cell, status, lat, o, q, x, m, D, Int32(-1), lk)
@@ -343,18 +351,17 @@ end
     return nothing
 end
 
-# The links of the target x to partner q: their number m and the sum D of their offsets
-# y - x (each by `min_image`, as a link's offset in the sums), as Int32. A fold over the
-# constant indices 1:K; an owner outside the lattice is 0, which is never q. Unchecked:
-# m ≤ K and |D| ≤ K × the relation's reach.
+# The links of a target to partner q: their number m and the sum D of their offsets, as
+# Int32. The offsets of a resolved store are minimum images (`_offset_image`), as a link's
+# offset in the sums. A fold over the constant indices 1:K; an owner outside the lattice
+# is 0, which is never q. Unchecked: m ≤ K and |D| ≤ K × the relation's reach.
 @inline function _links_to(
-        nb::NTuple{K, Int32}, rel::Relation{N, K}, lat, x, q
+        nb::NTuple{K, Int32}, rel::Relation{N, K}, q
     ) where {N, K}
     @inline function link(k)
-        _, y = shift(lat, x, rel.offsets[k])
-        d = min_image(lat, y, x)
+        d = rel.offsets[k]
         hit = nb[k] == q
-        return (Int32(hit), ntuple(e -> ifelse(hit, d[e] % Int32, Int32(0)), Val(N)))
+        return (Int32(hit), ntuple(e -> ifelse(hit, d[e], Int32(0)), Val(N)))
     end
     t = ntuple(link, Val(K))
     zero_links = (Int32(0), ntuple(_ -> Int32(0), Val(N)))
@@ -845,8 +852,8 @@ end
 end
 
 # The owners of the target's neighbors over the store's relation (0 outside the lattice),
-# as `_commit_pairs!` reads them. The link offsets are not kept: `_copy_links` computes
-# them again, so the frame holds K words and not 5K. An inlined closure, as in
+# as `_commit_pairs!` reads them. The link offsets are not kept: `_copy_links` reads them
+# from the relation, so the frame holds K words and not 5K. An inlined closure, as in
 # `covariance`: on the host Julia did not inline the do-block form (a call per neighbor).
 @inline function _store_neighbors(σ, lat, rel::Relation{N, K}, x) where {N, K}
     @inline function owner(k)
@@ -902,7 +909,7 @@ end
     # one assignment: a variable that the closures below capture and that two branches
     # assign would be boxed
     nq, Sq = _partner_slot(ctx.contact_pairs, cell, c, q, nc, Sc, cg, qg)
-    dn, D = _copy_links(fr, ctx.contact_pairs.relation, lat, c, q)
+    dn, D = _copy_links(fr, ctx.contact_pairs.relation, c, q)
     live0 = (nc > 0) & (cg.V0 > 0) & (qg.V0 > 0)
     g0 = if live0
         sc = (Int(nc), map(Int, Sc), Int(cg.V0), cg.m0, cg.ax0)
@@ -977,22 +984,22 @@ end
 end
 
 # The copy's change of the count of the pair {c, q} and of the sum of its link offsets d,
-# as Int32 (at most K links of offsets within the relation's reach). Each offset d is
-# computed as `_commit_pairs!` computes it, from the relation; `inside` is not read (an
-# owner outside is 0, which counts for no pair), so the mask is not loaded. An inlined
+# as Int32 (at most K links of offsets within the relation's reach). Each offset d is the
+# relation's, as in `_links_to`: computed from the coordinates, the offsets of all K
+# neighbors stayed in registers through the loop over the pairs (176 of 429 on CUDA in the
+# Zajac sweep). An owner outside the lattice is 0, which counts for no pair. An inlined
 # closure over the values it reads, not the frame: on the host Julia did not inline the
 # do-block form, and each of its calls (K per pair) passed the whole frame by pointer
 # (`zajac_150.sequential` +32%, PR #321's CPU A/B).
-@inline function _copy_links(fr, rel::Relation{N, K}, lat, c, q) where {N, K}
-    o, w, x, nb = fr.o, fr.w, fr.x, fr.nb
+@inline function _copy_links(fr, rel::Relation{N, K}, c, q) where {N, K}
+    o, w, nb = fr.o, fr.w, fr.nb
     @inline function link(k)
         u = nb[k]
-        _, y = shift(lat, x, rel.offsets[k])
-        d = min_image(lat, y, x)
+        d = rel.offsets[k]
         leaves = (u != Int32(0)) & (u != o) & _same_pair(o, u, c, q)  # leaves (o, u)
         joins = (u != Int32(0)) & (u != w) & _same_pair(w, u, c, q)   # joins (w, u)
         s = Int32(joins) - Int32(leaves)
-        return (s, s * (d[1] % Int32), s * (d[2] % Int32))
+        return (s, s * d[1], s * d[2])
     end
     t = ntuple(link, Val(K))
     dn, D1, D2 = foldl((a, b) -> map(+, a, b), t; init = (Int32(0), Int32(0), Int32(0)))
@@ -1010,10 +1017,12 @@ end
 
 # The mean contact point minus the centroid, in lattice coordinates, from a row's count n
 # and sums S and its cell's volume V and first moments m1 (as `pair_point`): one integer
-# numerator over one denominator. The zero offset when n or V is not positive.
+# numerator over one denominator, whose reciprocal both components share. The zero offset
+# when n or V is not positive.
 @inline function _point_offset(::Type{T}, n, S, V, m1) where {T}
     ((n <= 0) | (V <= 0)) && return (zero(T), zero(T))
-    return ntuple(e -> T(V * S[e] - 2 * n * m1[e]) / T(2 * n * V), Val(2))
+    r = _fast_inv(T(2 * n * V))
+    return ntuple(e -> T(V * S[e] - 2 * n * m1[e]) * r, Val(2))
 end
 
 # A reference ΔH of `Σ_pairs E(a, b, g)` over the frame, with the energy as a closure:

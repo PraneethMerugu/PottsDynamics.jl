@@ -119,6 +119,9 @@ function Lattice{N, M}(dims, periodic, mask) where {N, M}
     return Lattice{N, M, Square}(dims, periodic, mask, Square())
 end
 
+# `shift` adds an offset to a coordinate in 32 bits: axes and offsets below 2^30 fit.
+const MAX_AXIS = 2^30
+
 function Lattice(
         dims::NTuple{N, Integer}; boundary = Periodic(), domain = nothing,
         geometry::AbstractGeometry = Square()
@@ -129,6 +132,9 @@ function Lattice(
     b = boundary isa AbstractBoundary ? ntuple(_ -> boundary, N) : Tuple(boundary)
     length(b) == N || throw(ArgumentError("need $N boundaries, got $(length(b))"))
     all(>(0), dims) || throw(ArgumentError("lattice dimensions must be positive"))
+    all(<(MAX_AXIS), dims) || throw(
+        ArgumentError("each lattice axis must have fewer than 2^30 sites, got $dims")
+    )
     d = Int.(dims)
     mask = _domain_mask(domain, d, geometry)
     mask === nothing || any(mask) ||
@@ -482,20 +488,18 @@ julia> CorePotts.shift(l, (1, 1), (Int32(0), Int32(-1)))
 See also [`neighbor_index`](@ref).
 """
 @inline function shift(l::Lattice{N}, x::NTuple{N, Int}, off::NTuple{N, Int32}) where {N}
+    # In 32 bits, widened at the end: a sweep keeps the coordinates of all neighbors live,
+    # and in 64 bits they take twice the registers on a device. Unchecked: the axes are
+    # below `MAX_AXIS`, and so are the offsets.
     # No captured mutable state in the closure (it would be boxed).
-    y = ntuple(d -> x[d] + Int(off[d]), Val(N))
-    inside = all(ntuple(d -> l.periodic[d] || 1 <= y[d] <= l.dims[d], Val(N)))
+    o = one(Int32)
+    y = ntuple(d -> x[d] % Int32 + off[d], Val(N))
+    inside = all(ntuple(d -> l.periodic[d] || o <= y[d] <= l.dims[d] % Int32, Val(N)))
     w = ntuple(Val(N)) do d
-        n = l.dims[d]
+        n = l.dims[d] % Int32
         v = y[d]
-        ifelse(
-            v < 1, ifelse(l.periodic[d], v + n, 1), ifelse(
-                v > n, ifelse(
-                    l.periodic[d], v -
-                        n, n
-                ), v
-            )
-        )
+        p = l.periodic[d]
+        Int(ifelse(v < o, ifelse(p, v + n, o), ifelse(v > n, ifelse(p, v - n, n), v)))
     end
     return inside && _in_domain(l.mask, l, x, w), w
 end

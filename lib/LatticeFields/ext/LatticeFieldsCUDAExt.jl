@@ -6,7 +6,7 @@ module LatticeFieldsCUDAExt
 
 using CUDA: CUDABackend, CuDeviceArray
 using KernelAbstractions: KernelAbstractions
-using LatticeFields: Exec
+using LatticeFields: Exec, Schedule
 
 # CUDA documents 4096 bytes for a kernel's parameters before CUDA 12.1; 12.1 and later
 # allow 32764 bytes on Volta and newer GPUs
@@ -20,20 +20,21 @@ Exec.supports_replicas(::CUDABackend) = true
     return CuDeviceArray{T, N, A}(a.ptr + off, a.dims, a.maxsize - off)
 end
 
-# The per-site kernels with every call inlined, as AMDGPU.jl compiles each kernel. CUDA.jl
-# leaves the calls of a generated body and of a batch's item, whose arguments then go
-# through the stack of each work item (144 to 488 bytes in the batched kernels of
-# Merks2008; 0 inlined). CUDA.jl's own options stay (`maxthreads` for a static workgroup).
+# The per-site kernels, and the workgroup kernel of the reductions and the implicit solvers
+# (`Schedule._workgroups!`), with every call inlined, as AMDGPU.jl compiles each kernel.
+# CUDA.jl leaves the calls of a generated body and of a batch's item, whose arguments then
+# go through the stack of each work item (144 to 488 bytes in the batched kernels of
+# Merks2008, 48 to 160 in the solvers' workgroup kernels; inlined, 0 and 0 to 80). CUDA.jl's own options stay (`maxthreads` for a static workgroup).
 # (`<:_Size` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
-const SiteKernel = KernelAbstractions.Kernel{
+const InlinedKernel = KernelAbstractions.Kernel{
     CUDABackend, <:KernelAbstractions.NDIteration._Size,
     <:KernelAbstractions.NDIteration._Size,
     <:Union{
         typeof(Exec.gpu__kernel!), typeof(Exec.gpu__batched_kernel!),
-        typeof(Exec.gpu__kernel_cart!),
+        typeof(Exec.gpu__kernel_cart!), typeof(Schedule.gpu__workgroups!),
     },
 }
-function KernelAbstractions.compiler_options(k::SiteKernel)
+function KernelAbstractions.compiler_options(k::InlinedKernel)
     general = Tuple{KernelAbstractions.Kernel{CUDABackend}}
     options = invoke(KernelAbstractions.compiler_options, general, k)
     return (; options..., always_inline = true)

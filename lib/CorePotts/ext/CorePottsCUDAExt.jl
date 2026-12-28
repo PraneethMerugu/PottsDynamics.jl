@@ -6,7 +6,7 @@ using CorePotts: CorePotts
 using CUDA: CUDA, CUDABackend
 using KernelAbstractions: KernelAbstractions, KernelInterface
 
-include("cuda_codegen.jl")      # `_phase_codegen`
+include("cuda_codegen.jl")      # `_sweep_codegen`
 
 """
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: CUDA's
@@ -37,9 +37,9 @@ end
 # The solo phase kernel runs blocks of 256 threads (`BLOCK_GROUP`). Declared as at most 512
 # threads, `ptxas` gives it at most 128 registers per thread instead of 255. Without the
 # bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the kernel of a
-# large model (an `interfaces` term on a periodic 288² lattice) for an L4. Below `sm_86` (a
-# T4 is `sm_75`) it crashes on that kernel also with the bound, on the PTX of LLVM's
-# back-end; it compiles the PTX of NVIDIA's libNVVM (`_phase_codegen`, D-424).
+# large model (an `interfaces` term on a periodic 288² lattice) for an L4. On the PTX of
+# LLVM's back-end it crashes on such a kernel also with the bound, for some lattices and
+# devices; it compiles the PTX of NVIDIA's libNVVM (D-424).
 # Its calls are all inlined without `always_inline`: the PTX is the same with it.
 const PhaseKernel = KernelAbstractions.Kernel{
     CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
@@ -58,15 +58,15 @@ end
 const CODEGEN_CHOSEN = isdefined(CUDA.CUDACore, :Preferences) &&
     CUDA.CUDACore.Preferences.has_preference(CUDA.CUDACore, "codegen")::Bool
 
+# One code generator for all kernels that run the sweep, solo and batched, one phase or a
+# whole MCS: the two generators choose different approximate instructions for the shape of a
+# cell (libNVVM makes `1/√x` one instruction where LLVM's back-end does not), so with both a
+# batch would differ from its solo runs in the last bits.
 # This runs at every launch: the code generator is a value, so the options have one type,
-# and CUDA.jl caches the device's capability and the compiler's version.
-function KernelAbstractions.compiler_options(::PhaseKernel)
-    codegen = _phase_codegen(
-        CUDA.capability(CUDA.device()), CUDA.compiler_version(), DEFAULT_CODEGEN,
-        CODEGEN_CHOSEN
-    )
-    return (; maxthreads = 512, codegen)
-end
+# and CUDA.jl caches the compiler's version.
+_codegen() = _sweep_codegen(CUDA.compiler_version(), DEFAULT_CODEGEN, CODEGEN_CHOSEN)
+KernelAbstractions.compiler_options(::PhaseKernel) =
+    (; maxthreads = 512, codegen = _codegen())
 
 # CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result
 # go through the stack of each thread (in `_walk_regions!`, up to 4,496 B in solo runs and
@@ -111,16 +111,24 @@ const InlinedKernel = KernelAbstractions.Kernel{
 # hold 512 for every model (it may then spill): with `(;)`, a large model has more registers
 # and a smaller workgroup, so more passes over the blocks.
 const BATCHED_MCS_LIMIT = (; maxthreads = 512)
-_limit(f) = (;)
-_limit(::typeof(CorePotts.gpu_batched_mcs_kernel!)) = BATCHED_MCS_LIMIT
+_options(f) = (;)
+_options(::typeof(CorePotts.gpu_batched_mcs_kernel!)) =
+    (; BATCHED_MCS_LIMIT..., codegen = _codegen())
 # the bound of the solo phase kernel, for the same reason
-_limit(::typeof(CorePotts.gpu_batched_phase_kernel!)) = (; maxthreads = 512)
+_options(::typeof(CorePotts.gpu_batched_phase_kernel!)) =
+    (; maxthreads = 512, codegen = _codegen())
+_options(
+    ::Union{
+        typeof(CorePotts.gpu_fused_mcs_kernel!), typeof(CorePotts.gpu_serial_kernel!),
+        typeof(CorePotts.gpu_batched_serial_kernel!),
+    }
+) = (; codegen = _codegen())
 
-# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `_limit`
+# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `_options`
 function KernelAbstractions.compiler_options(k::InlinedKernel)
     KA = KernelAbstractions
     own = invoke(KA.compiler_options, Tuple{KA.Kernel{CUDABackend}}, k)
-    return (; _limit(k.f)..., own..., always_inline = true)
+    return (; _options(k.f)..., own..., always_inline = true)
 end
 
 # ---------------------------------------------------------------------------------------

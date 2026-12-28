@@ -577,6 +577,38 @@ end
     end
 end
 
+@testitem "the shape's fast division and square root keep NaN and Inf" setup = [
+    CP_interfaces,
+] tags = [:corepotts, :geometry] begin
+    using InteractiveUtils: code_llvm
+    using CorePotts: _fast_div, _fast_sqrt, _fast_inv
+    @testset "$T" for T in (Float32, Float64)
+        # a single operation has its ordinary value on a CPU
+        rng = Xoshiro(5)
+        xs = T[exp(T(40) * (rand(rng, T) - T(0.5))) for _ in 1:2000]
+        @test all(i -> _fast_div(xs[i], xs[i + 1]) === xs[i] / xs[i + 1], 1:1999)
+        @test all(x -> _fast_sqrt(x) === sqrt(x), xs)
+        @test all(x -> _fast_inv(x) === inv(x), xs)
+        # the sweep refuses a ΔH that is not finite: the test must survive the flags
+        finite(a, b) = isfinite(_fast_sqrt(_fast_div(a, b)))
+        nan, one_, zero_ = T(NaN), one(T), zero(T)
+        @test finite(one_, one_)
+        @test !finite(nan, one_) && !finite(one_, nan)
+        @test !finite(one_, zero_) && !finite(zero_, zero_) && !finite(-one_, one_)
+        ir = sprint(io -> code_llvm(io, finite, (T, T); debuginfo = :none))
+        @test occursin(r"fdiv [a-z ]*arcp", ir) && occursin(r"afn [a-z]+ @llvm.sqrt", ir)
+        @test !occursin(r"\b(nnan|ninf|fast)\b", ir)
+        fast(a, b) = isfinite(Base.FastMath.div_fast(a, b))
+        fast_ir = sprint(io -> code_llvm(io, fast, (T, T); debuginfo = :none))
+        @test !occursin("fdiv", fast_ir) || occursin(r"\b(nnan|fast)\b", fast_ir)  # control
+        # the leaves: a moment that is not finite does not come out finite
+        @test !isfinite(CorePotts._axis_radius(nan, one_))
+        @test !isfinite(sum(CorePotts._point_offset(T, 1, (nan, zero_), 1, (0, 0))))
+    end
+    # other number types use the ordinary operations
+    @test _fast_div(big(1), big(3)) == big(1) / 3 && _fast_sqrt(big(2.0)) == sqrt(big(2.0))
+end
+
 @testitem "moment descriptors: finite on a torn read" setup = [
     CP_interfaces,
 ] tags = [:corepotts, :geometry] begin

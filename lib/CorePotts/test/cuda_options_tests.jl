@@ -5,21 +5,25 @@
 @testsetup module CP_cuda_kernels
 using CorePotts: CorePotts
 const CP = CorePotts
-# compiled with `always_inline`, and their `maxthreads` with a dynamic workgroup
-const INLINED_KERNELS = Dict(
-    :fused_mcs_kernel! => nothing, :batched_phase_kernel! => 512,
-    :batched_mcs_kernel! => 512, :serial_kernel! => nothing,
-    :batched_serial_kernel! => nothing, :batched_recenter_kernel! => nothing,
-    :_alloc_count! => nothing, :_alloc_spine! => nothing, :_alloc_compact! => nothing,
-    :_walk_regions! => nothing, :_walk_boxes! => nothing, :_walk_pass1! => nothing,
-    :_walk_pass2! => nothing, :_walk_fold! => nothing, :_walk_join! => nothing,
-    :_walk_label! => nothing,
-    :_lc_cells! => nothing, :_lc_rules! => nothing, :_lc_slots! => nothing,
-    :_lc_before! => nothing, :_lcc_stage! => nothing, :_replica_probe! => nothing,
-    :_cv_prepare! => nothing, :_cv_middle! => nothing, :_cv_pre! => nothing,
-    :_cv_wpart! => nothing, :_cv_cells! => nothing, :_cv_mark! => nothing,
-    :_cv_root! => nothing, :_cv_tail! => nothing,
-    :observe_kernel! => nothing, :batch_stop_kernel! => nothing,
+# compiled with `always_inline`
+const INLINED_KERNELS = Set(
+    (
+        :fused_mcs_kernel!, :batched_phase_kernel!, :batched_mcs_kernel!,
+        :serial_kernel!, :batched_serial_kernel!, :batched_recenter_kernel!,
+        :_alloc_count!, :_alloc_spine!, :_alloc_compact!, :_walk_regions!, :_walk_boxes!,
+        :_walk_pass1!, :_walk_pass2!, :_walk_fold!, :_walk_join!, :_walk_label!,
+        :_lc_cells!, :_lc_rules!, :_lc_slots!, :_lc_before!, :_lcc_stage!,
+        :_replica_probe!, :_cv_prepare!, :_cv_middle!, :_cv_pre!, :_cv_wpart!,
+        :_cv_cells!, :_cv_mark!, :_cv_root!, :_cv_tail!, :observe_kernel!,
+        :batch_stop_kernel!,
+    )
+)
+# the kernels of the sweep: their code generator depends on the compiler of the driver
+const SWEEP_KERNELS = Set(
+    (
+        :block_kernel!, :fused_mcs_kernel!, :batched_phase_kernel!, :batched_mcs_kernel!,
+        :serial_kernel!, :batched_serial_kernel!,
+    )
 )
 # not compiled with `always_inline`, and why
 const EXEMPT_KERNELS = Dict(
@@ -45,14 +49,14 @@ function source_kernels()
     end
     return found
 end
-export INLINED_KERNELS, EXEMPT_KERNELS, kernel_names, source_kernels
+export INLINED_KERNELS, SWEEP_KERNELS, EXEMPT_KERNELS, kernel_names, source_kernels
 end
 
 @testitem "every kernel is inlined on CUDA or exempt" setup = [CP_cuda_kernels] tags = [
     :corepotts, :sciml,
 ] begin
     @testset "every kernel is inlined on CUDA or exempt" begin
-        inlined, exempt = Set(keys(INLINED_KERNELS)), Set(keys(EXEMPT_KERNELS))
+        inlined, exempt = INLINED_KERNELS, Set(keys(EXEMPT_KERNELS))
         @test kernel_names() == source_kernels()
         @test isempty(intersect(inlined, exempt))
         # a new kernel: into `InlinedFunction` of CorePottsCUDAExt and `INLINED_KERNELS`,
@@ -110,27 +114,19 @@ end
             inline = (; always_inline = true)
             @testset "$name" for name in sort!(collect(kernel_names()))
                 kernel = getfield(CP, name)
-                listed = haskey(INLINED_KERNELS, name)
-                # the options of `block_kernel!` depend on the device: they are checked on
-                # one in cuda_codegen_tests.jl
-                if name !== :block_kernel!
-                    bound = get(INLINED_KERNELS, name, nothing)
-                    limit = bound === nothing ? (;) : (; maxthreads = bound)
-                    k = kernel(b)
-                    @test (@inferred KA.compiler_options(k)) ===
-                        (listed ? (; limit..., inline...) : limit)
-                    bytes(k)
-                    @test bytes(k) == 0
-                end
+                listed = name in INLINED_KERNELS
+                # checked on a device, in cuda_codegen_tests.jl
+                name in SWEEP_KERNELS && continue
+                k = kernel(b)
+                @test (@inferred KA.compiler_options(k)) === (listed ? inline : (;))
+                bytes(k)
+                @test bytes(k) == 0
                 # a static workgroup keeps CUDA.jl's `maxthreads`, its size
                 for s in (kernel(b, (64, 2)), kernel(b, (64, 2), (128, 128)))
                     @test (@inferred KA.compiler_options(s)) ===
                         (listed ? (; size..., inline...) : size)
                 end
             end
-
-            @test KA.compiler_options(CP.batched_phase_kernel!(b)) ===
-                (; maxthreads = 512, always_inline = true)
 
             ext = Base.get_extension(CP, :CorePottsCUDAExt)
             pairs = Test.detect_ambiguities(KA, CUDA.CUDACore, CP, ext; recursive = true)

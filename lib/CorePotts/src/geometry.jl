@@ -50,14 +50,14 @@ end
 
 # The offset δ of two coordinates of an axis of length n, wrapped into (-n/2, n/2] on a
 # periodic axis. For |δ| ≤ n (two sites; or a site and the anchor 0 of a padded, empty
-# cell slot) h lies in [-n, 2n), so one wrap is enough and there is no division. A closed
+# cell slot) one wrap is enough and there is no division. The tests compare 2δ with ±n, so
+# a device keeps no half length of each axis in registers through the sweep. A closed
 # axis returns δ at once: computing the wrap there and selecting doubled the CPU cell-box
 # walk on closed lattices (measured on that walk). The flag is the same for every work
 # item, so the branch does not diverge on a device.
 @inline function _wrap(δ::Int, n::Int, periodic::Bool)
     periodic || return δ
-    h = δ + cld(n, 2) - 1
-    return ifelse(h < 0, δ + n, ifelse(h >= n, δ - n, δ))
+    return ifelse(2δ <= -n, δ + n, ifelse(2δ > n, δ - n, δ))
 end
 
 # bounds: c ≤ capacity and d ≤ N, the rows of anchor
@@ -791,10 +791,43 @@ end
     a, b, d = S
     return T(2 * (a + b) - d), sqrt(T(3)) * T(2 * b + d), 2 * T(a + b + d)
 end
+# Division and square root for the shape of a cell in the sweep. The flags let a device use
+# its approximate instructions (a few units in the last place) instead of the correctly
+# rounded sequences. On a CPU a single operation keeps its rounding. Unlike
+# `Base.FastMath`, no flag assumes finite values: with `nnan` or `ninf`, LLVM may drop the
+# sweep's `isfinite` test of ΔH. Number types without LLVM operations (`Dual`, `BigFloat`)
+# use the ordinary ones.
+@inline _fast_div(a, b) = a / b
+@inline _fast_sqrt(x) = sqrt(x)
+@inline _fast_inv(x) = _fast_div(one(x), x)
+for (T, t, s) in ((:Float32, "float", "f32"), (:Float64, "double", "f64"))
+    div_ir = """
+    define $t @entry($t %a, $t %b) #0 {
+      %r = fdiv arcp contract afn $t %a, %b
+      ret $t %r
+    }
+    attributes #0 = { alwaysinline }
+    """
+    sqrt_ir = """
+    declare $t @llvm.sqrt.$s($t)
+    define $t @entry($t %x) #0 {
+      %r = call contract afn $t @llvm.sqrt.$s($t %x)
+      ret $t %r
+    }
+    attributes #0 = { alwaysinline }
+    """
+    @eval begin
+        @inline _fast_div(a::$T, b::$T) =
+            Base.llvmcall(($div_ir, "entry"), $T, Tuple{$T, $T}, a, b)
+        # x ≥ 0 (a negative x gives NaN, not a throw)
+        @inline _fast_sqrt(x::$T) = Base.llvmcall(($sqrt_ir, "entry"), $T, Tuple{$T}, x)
+    end
+end
+
 # R = √(P² + Q²) without `hypot`, which widens Float32 to Float64 (no doubles on a device).
 # Within the cell-size bounds the terms stay below 2^63, so P² + Q² < 2^127 and cannot
 # overflow Float32 (floatmax ≈ 2^128).
-@inline _axis_radius(P, Q) = sqrt(P * P + Q * Q)
+@inline _axis_radius(P, Q) = _fast_sqrt(P * P + Q * Q)
 # The sums of a cell give τ ≥ R, so 2R/(τ + R) lies in [0, 1]. A live read on the lockless
 # checkerboard (D-370) can mix a partner's sums from before and after a copy that another
 # block commits; such sums can give τ < R and even τ + R < 0 (the eigenvalues
@@ -806,21 +839,23 @@ end
     R > 0 || return zero(T)
     s = τ + R
     s > 0 || return zero(T)
-    return sqrt(min(2R / s, one(T)))
+    return _fast_sqrt(min(_fast_div(2R, s), one(T)))
 end
 
 # The unit major axis (Cartesian) of the terms `(P, Q)` and `R = √(P² + Q²)`: the
 # eigenvector of the larger eigenvalue, `(P + R, Q)` for P ≥ 0 and `(Q, R − P)` for P < 0,
 # so that no branch cancels. Both are divided by R first: P + R reaches 2R, whose square
 # would overflow Float32 for R near 2^63, while the scaled components stay within [-2, 2].
+# Each division is a product with one shared reciprocal.
 # It is the axis `orientation` reports, up to its sign. A round cell (R = 0) gives
 # `(1, 0)`, which matches `orientation = 0`.
 @inline function _major_axis(P::T, Q::T, R::T) where {T}
     R > 0 || return (one(T), zero(T))
-    p, q = P / R, Q / R
+    r = _fast_inv(R)
+    p, q = P * r, Q * r
     v1, v2 = p >= 0 ? (p + one(T), q) : (q, one(T) - p)
-    n = sqrt(v1 * v1 + v2 * v2)
-    return (v1 / n, v2 / n)
+    n = _fast_inv(_fast_sqrt(v1 * v1 + v2 * v2))
+    return (v1 * n, v2 * n)
 end
 
 # The long axis and the eccentricity of a 2D cell from its sums: `(axis, ε)`, with `axis`
