@@ -237,6 +237,10 @@ function _field_term(x, cv)
                 SymbolicUtils.unwrap_const(a[2])
             )
         )
+    elseif f === LatticePDE.across
+        # the other side of a face: its argument is read at the neighbor site, so the
+        # argument is lowered on its own (a CPM read in it is filled per site)
+        return _unwrap(LatticePDE.across(Symbolics.wrap(_field_term(a[1], cv))))
     elseif f === value_at && info(a[1]) !== nothing && info(a[1]).role === :kindtable &&
             length(a) == 2
         # PottsDynamics kind tables include the medium at entry 1 (kind 0); the lattice
@@ -252,7 +256,9 @@ function _field_term(x, cv)
         # an `ifelse` of CPM reads only (no field) that needs a filled input is filled
         # whole: the fill then evaluates only the taken branch (a neighbor fold under a kind
         # test runs on the sites of that kind only, as the CPM code does)
-        f === ifelse && !_reads_fieldvar(u) && _has_cpm_fill(u) &&
+        # (not one that reads the other side of a face: a fill has one value per site)
+        f === ifelse && !_reads_fieldvar(u) && !_has_op(u, LatticePDE.across) &&
+            _has_cpm_fill(u) &&
             return _filled_or_refuse(cv, u)
         if f === ifelse
             return _unwrap(ifelse(map(y -> Symbolics.wrap(_field_term(y, cv)), a)...))
@@ -359,7 +365,7 @@ function _has_cpm_fill(x)
     _spatial_op(f) && return any(_has_cpm_fill, a)
     f === SymbolicUtils.array_literal &&
         return any(_has_cpm_fill, something(LatticePDE.velocity_terms(u), a))
-    f === ismember && return _has_cpm_fill(a[1])
+    (f === ismember || f === LatticePDE.across) && return _has_cpm_fill(a[1])
     f === value_at && info(a[1]) !== nothing && info(a[1]).role === :kindtable &&
         length(a) == 2 && return _has_cpm_fill(a[2])
     return _field_op(f) ? any(_has_cpm_fill, a) : true

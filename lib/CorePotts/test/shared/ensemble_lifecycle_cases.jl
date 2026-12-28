@@ -159,6 +159,124 @@ function el_lifecycle_cases(backend, ::Type{T}) where {T}
     return nothing
 end
 
+# The per-pair contact store (#215): the events of `el_pairs_problem` in batches. Its rows
+# equal the store of σ with no empty slot (`_check_pair_store`, the check of `init`), and
+# the launch counts equal the solo runs', the compaction's too.
+function el_pairs_commit!(st, p, prop, ctx)
+    CorePotts.commit_volume!(st, p, prop, ctx)
+    CorePotts.commit_moments!(st.cell, ctx, prop)
+    CorePotts.commit_contact_pairs!(st, ctx, prop)
+    return nothing
+end
+const EL_PAIRS_SITE = stream_id("el.pairs.site")
+const EL_PAIRS_BALL = stream_id("el.pairs.ball")
+# a removed cell gives its sites to the next cell id
+el_pairs_to(st, p, ctx, key, mcs, c, rule) = Int32(c % length(st.cell.kind) + 1)
+function el_pairs_ball(st, p, ctx, key, mcs, j)
+    w = draw(key, mcs, j, EL_PAIRS_BALL)
+    at = ntuple(q -> Float32(w[q] % UInt32(20)) + 4.0f0, Val(ndims(ctx.lattice)))
+    return (uniform(Float32, w[4]) < p.creates, at, 2.5f0)
+end
+# every cell converts sites into the next cell id, or into a free slot
+el_pairs_entity(st, p, ctx, key, mcs, i) =
+    (true, i % Int32, Int32(i % length(st.cell.kind) + 1))
+function el_pairs_decide(st, p, ctx, key, mcs, i, from, to)
+    return uniform(Float32, draw(key, mcs, i, EL_PAIRS_SITE)[1]) < p.converts
+end
+
+"""16 cells of 4 × 4 (× 4) sites on `lat`, with a store of 40 slots per cell, under frozen
+dynamics. `create`, `remove`: whether the lifecycle has a `CreateCells` and a `RemoveTo`;
+`convert`: a conversion pass instead of the lifecycle."""
+function el_pairs_problem(
+        lat::Lattice{N}, ::Type{T}; create = false, remove = false, convert = false,
+        spare = 16
+    ) where {N, T}
+    σ = zeros(Int32, lat.dims)
+    for c in 1:16
+        i, j = 3 + 4 * ((c - 1) % 4), 3 + 4 * ((c - 1) ÷ 4)
+        σ[i:(i + 3), j:(j + 3), ntuple(_ -> 1:4, N - 2)...] .= c
+    end
+    mom = CorePotts.init_moments(σ, lat, 16)
+    pairs = CorePotts.contact_pair_state(σ, lat, Moore(1), 16; degree = 40, mom.anchor)
+    st = CorePotts.with_capacity(
+        CorePotts.initial_state(
+            σ, fill(Int32(1), 16); cell = merge(mom, pairs.cell), pairs.model
+        ), 16 + spare
+    )
+    kw = if convert
+        s = CorePotts.convert_scratch(lat.dims, 16 + spare; writes = 0)
+        st = CPMState(
+            st.ownership, merge(st.cell, (; s.cell...)), merge(st.site, (; s.site...)),
+            merge(st.model, (; s.model...)), st.history
+        )
+        pass = CorePotts.ConvertPass(
+            el_pairs_entity, el_pairs_decide; init! = (args...) -> nothing, fresh = 2,
+            name = :pairs
+        )
+        (; phases = Phases(; after_mcs = (pass,)))
+    else
+        balls = CreateCells(el_pairs_ball; kinds = (2,), commit! = el_pairs_commit!)
+        lc = Lifecycle(
+            el_trigger; kind = (args...) -> Int32(2), normal = AlongMinorAxis{T}(),
+            create = create ? balls : nothing,
+            remove = remove ? RemoveTo(el_pairs_to) : nothing
+        )
+        (; lifecycle = lc)
+    end
+    f = CPMFunction(
+        (st, p, prop, ctx) -> zero(p.T); commit! = el_pairs_commit!,
+        temperature = (st, p, prop, ctx) -> p.T, constraint = frozen_dynamics, kw...
+    )
+    p = (; T = one(T), dies = 0.0f0, divides = 0.0f0, creates = 0.0f0, converts = 0.0f0)
+    relations = (; contact_pairs = CorePotts.ContactPairs(Moore(1)))
+    return PottsProblem(f, st, lat, (0, 100), p; relations)
+end
+
+function el_pairs_cases(backend, ::Type{T}; convert) where {T}
+    exact(ig, lat) = CorePotts._check_pair_store(
+        el_arrays(ig.state), lat, CorePotts._contact_pairs(ig.ctx)
+    ) === nothing
+    flat = Lattice((40, 40); boundary = Closed())
+    box = Lattice((24, 24, 9); boundary = Closed())
+    # replicas 2 and 5 are quiet; 4 only creates, so on the CPU it is compacted for its
+    # creations alone
+    quiet = (2, 5)
+    cases = convert ? (
+            ("conversion", flat, (; convert)), ("conversion, 3D", box, (; convert)),
+        ) : (
+            ("divisions", flat, (;)),
+            ("removal into a cell", flat, (; remove = true)),
+            ("creation", flat, (; create = true)),
+            ("all, 3D", box, (; create = true, remove = true)),
+        )
+    @testset "$name" for (name, lat, kw) in cases
+        prob = el_pairs_problem(lat, T; kw...)
+        function p(r)
+            r in quiet && return prob.p
+            cells = r == 4 ? 0.0f0 : 1.0f0
+            return merge(
+                prob.p, (;
+                    dies = 0.02f0 * cells, divides = 0.06f0 * cells, creates = 0.3f0,
+                    converts = 0.05f0,
+                )
+            )
+        end
+        x = el_compare(el_replicas(prob, 6, p), 10; backend)
+        # the slots of a row are in the order of the inserts, which depends on the
+        # schedule: the rows are compared with σ, which must equal the solo run's
+        setdiff!(x.diff, (:pair_cell, :pair_count, :pair_sum))
+        @test el_ok(x)
+        @test all(ig -> exact(ig, lat), (x.B.integs..., x.solos...))
+        moved = [Array(ig.state.ownership) != prob.u0.ownership for ig in x.B.integs]
+        only_creates = haskey(kw, :convert) || haskey(kw, :create)
+        @test moved == [!(r in quiet) && (r != 4 || only_creates) for r in 1:6]
+        haskey(kw, :convert) || @test x.total.divisions > 0
+        haskey(kw, :remove) && @test x.total.removals > 0
+        haskey(kw, :create) && @test x.total.creations > 0
+    end
+    return nothing
+end
+
 function el_cluster_cases(backend, ::Type{T}) where {T}
     r = (0.03, 0.05, 0.03, 0.05, 0.25, 0.1)
     for dead_root in (false, true), S in (Int32, nothing)

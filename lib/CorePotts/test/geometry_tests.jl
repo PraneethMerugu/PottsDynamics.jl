@@ -48,6 +48,39 @@ end
             end
         end
 
+        @testset "minimum image equals the wrap by the half length" begin
+            # the tests of 2δ against ±n, for every offset of two sites or an anchor 0
+            half(δ, n) = (h = δ + cld(n, 2) - 1; h < 0 ? δ + n : h >= n ? δ - n : δ)
+            @test all(1:80) do n
+                all(δ -> CorePotts._wrap(δ, n, true) === half(δ, n), (-n):n)
+            end
+            @test all(δ -> CorePotts._wrap(δ, 7, false) === δ, -7:7)
+        end
+
+        @testset "the neighbor in 32 bits equals the one in 64 bits, $b" for b in (
+                Periodic(), Closed(), (Periodic(), Closed()),
+            )
+            function shift64(l, x, o)
+                y = x .+ Int.(o)
+                inside = all(@. l.periodic | (1 <= y <= l.dims))
+                w = map(y, l.dims, l.periodic) do v, n, p
+                    p ? (v < 1 ? v + n : v > n ? v - n : v) : clamp(v, 1, n)
+                end
+                return inside, w
+            end
+            # small axes, and the longest that `Lattice` takes
+            for dims in ((5, 7), (1, 3), (2^30 - 1, 6), (6, 2^30 - 1))
+                l = Lattice(dims; boundary = b)
+                ends(n) = unique(clamp.((1, 2, 3, n - 2, n - 1, n), 1, n))
+                @test all(Iterators.product(ends.(dims)...)) do x
+                    all(Iterators.product(-3:3, -3:3)) do o
+                        shift(l, x, Int32.(o)) === shift64(l, x, o)
+                    end
+                end
+            end
+            @test_throws "fewer than 2^30 sites" Lattice((2^30, 2); boundary = b)
+        end
+
         @testset "trackers match brute force after runs \
             ($(length(dims))-D, $(nameof(typeof(alg))))" for (
                 dims, alg,

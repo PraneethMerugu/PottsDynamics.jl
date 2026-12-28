@@ -46,6 +46,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
+- A `Lifecycle` and a `ConvertPass` keep the per-pair contact store (`ContactPairs`) exact.
+  The `commit!` of a `CreateCells` must call `commit_contact_pairs!` in a problem with a store
+  (#215, #393).
 - The keyword `devices` of `solve` for an `EnsembleProblem`, which splits the trajectories over
   several GPUs, for example `devices = 1:4` (experimental). It is tested with mock devices and
   one AMD GPU, not yet on two or more physical GPUs (#379).
@@ -121,6 +124,15 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   (#375, #389).
 - `EnsembleBatched` logs once per session when an implicit or `QuasiSteady` field runs once per
   trajectory, naming `EnsembleThreads()` (#390).
+- On an NVIDIA T4, the Zajac model with an `interfaces` term at 384² takes `0.333` of the time in
+  a batch, `0.599` with threads and `0.702` in a single run. Kernels keep fewer values in
+  registers, and shape helpers use faster division and square root on CUDA and ROCm. **The last
+  digits of eccentricity, cell axis and contact points change, so trajectories of models that use
+  them can differ from earlier versions** (#395).
+- With a CUDA compiler of 13.5 or later, NVIDIA's libNVVM (`codegen = :nvvm`, experimental in
+  CUDA.jl 6.6) compiles all sweep kernels on GPUs older than `sm_86`, such as the T4 and the
+  A100. A `codegen` preference that you set still holds (#395).
+- A lattice axis of `2^30` sites or more is an `ArgumentError` (#395).
 
 ### Fixed
 
@@ -148,10 +160,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - NVIDIA's compiler `ptxas` 13.5, which CUDA 6.6 installs, crashes on the checkerboard kernel
   of one large model for GPUs older than `sm_86`: the test model of PottsDynamics with an
   `interfaces` term on periodic lattices of 288² and 672². CorePotts works around it: with a CUDA
-  compiler of 13.5 or later, it compiles the phase kernel of a single run on those GPUs with
-  `codegen = :nvvm`, which CUDA.jl 6.6 calls experimental. The model runs on a T4, and a single
-  run and a batch agree bit for bit at `region = 3`. For the A100 (`sm_80`) the kernel was only
-  compiled, not run. The workaround costs up to 5 % on some other models. A `codegen` preference
-  of CUDACore that you set always holds, and with `"nvptx"` the crash returns (#380, #386).
+  compiler of 13.5 or later, it compiles all sweep kernels on those GPUs with `codegen = :nvvm`,
+  which CUDA.jl 6.6 calls experimental. The model runs on a T4, and a single run and a batch
+  agree bit for bit at `region = 3`. For the A100 (`sm_80`) the kernels were only compiled, not
+  run. A `codegen` preference of CUDACore that you set always holds, and with `"nvptx"` the crash
+  returns (#380, #386, #395).
 
 [0.3.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/CorePotts-v0.3.0

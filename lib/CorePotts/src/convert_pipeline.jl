@@ -51,6 +51,8 @@
 #   clusters  (slots, three launches, with clusters) re-rooting, as the lifecycle's: a
 #             new root takes the dead root's cluster volume and surface (mark and root
 #             return at once when no slot converted; tail resets the root scratch)
+#   pairs     (slots, only with a per-pair contact store) the empty slots of the rows
+#             dropped (the work items return at once when no site converted)
 #
 # A slot event takes a slot only when it converts a site, so no slot or serial is spent on
 # an event that converts nothing. The pipeline lives in the run context (`_CV_CTX`), one
@@ -331,8 +333,9 @@ lists and change nothing. The compound writes take three launches per float part
 written columns (`_cv_nparts`), less one: the last part's sums are added by the cells
 stage. Every round that reaches them enqueues the three cluster launches of a model with
 clusters: the work items of `mark` and `root` return at once when their gate is not set,
-and `tail` writes the reset values of the root scratch again. Site indices of 64 bits add
-one launch after the decide stage (`_cv_low_launch!`).
+and `tail` writes the reset values of the root scratch again. The compaction launch of a
+model with a per-pair contact store is gated in the same way (`_cv_moved`). Site indices
+of 64 bits add one launch after the decide stage (`_cv_low_launch!`).
 """
 function _run_convert!(D::ConvertPipeline, ph::ConvertPass, st, p, mcs, backend, stats)
     D.stamp = _cv_next_stamp(D.stamp)
@@ -386,7 +389,7 @@ function _cv_event_stage!(D::ConvertPipeline, ph::ConvertPass, st, r, a, reps)
         _items_launch!(kn.tail!, a, cap, reps)
         n += 3
     end
-    return n
+    return n + _pair_compact_launch!(st, a, cap, scan.backend, _cv_moved, reps)
 end
 
 # Whether the round may have a candidate (`_run_convert!`). On the CPU the probe
@@ -756,6 +759,10 @@ end
     a, c = _replica_at(reps, a0, @index(Global, Linear))
     _cv_middle_item!(a, c)
 end
+
+# whether the round converted a site (`gate`, set by the pre stage): the gate of the
+# contact pair store's compaction. bounds: gate has 1 entry
+@inline _cv_moved(a) = @inbounds(a.cv.gate[1]) != Int32(0)
 
 """Whether the round's scan and walk are valid."""
 @inline function _cv_valid(a)

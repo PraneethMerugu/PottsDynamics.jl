@@ -297,7 +297,7 @@ function as_written(s::AbstractString)
         r"LatticePDE\.Upwind1\(" => "Upwind1("
     )
     # (`laplacian(K)`, not `LatticePDE.laplacian(K)`)
-    s = replace(s, r"LatticePDE\.(laplacian|value_at|DivKGrad)\(" => s"\1(")
+    s = replace(s, r"LatticePDE\.(laplacian|value_at|DivKGrad|across)\(" => s"\1(")
     # an aux field added for an operator across grids: `laplacian(c)`, and `DivKGrad(c)#2`
     # as `DivKGrad(c)`
     s = replace(s, r"var\"([^\"]+\))(?:#\d+)?\"\(t(, \w+)*\)" => s"\1")

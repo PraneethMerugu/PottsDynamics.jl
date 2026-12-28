@@ -577,6 +577,59 @@ end
     end
 end
 
+@testitem "the shape's division and square root: exact on a CPU, NaN kept" setup = [
+    CP_interfaces,
+] tags = [:corepotts, :geometry] begin
+    using InteractiveUtils: code_llvm
+    using CorePotts: _fast_div, _fast_sqrt, _fast_inv, _approx_div, _approx_sqrt
+    # each side in its own function: inlined into one, LLVM folds `f(x) === f(x)` to `true`
+    @noinline call(f::F, x...) where {F} = f(x...)
+    llvm(f, n, T) = sprint(io -> code_llvm(io, f, NTuple{n, T}; debuginfo = :none))
+    flags = r"\b(arcp|afn|contract|reassoc|nnan|ninf|nsz|fast)\b"
+    same(f, g, xs...) = all(x -> call(f, x...) === call(g, x...), zip(xs...))
+    @testset "$T" for T in (Float32, Float64)
+        rng = Xoshiro(5)
+        xs = T[exp(T(40) * (rand(rng, T) - T(0.5))) for _ in 1:2000]
+        ys = circshift(xs, 1)
+        @test same(_fast_div, /, xs, ys)
+        @test same(_fast_sqrt, sqrt, xs)
+        @test same(_fast_inv, inv, xs)
+        @test !same(_fast_inv, x -> nextfloat(inv(x)), xs)      # control
+        # No flag in the code of a CPU: with `afn`, LLVM makes 1/√x an approximate
+        # instruction on some CPUs and not on others, so the bits depend on the CPU.
+        axis(P, Q) = CorePotts._major_axis(P, Q, CorePotts._axis_radius(P, Q))
+        ecc(τ, R) = CorePotts._stable_eccentricity(τ, R)
+        for (f, n) in ((_fast_div, 2), (_fast_inv, 1), (axis, 2), (ecc, 2))
+            ir = llvm(f, n, T)
+            @test occursin("fdiv", ir) && !occursin(flags, ir)
+        end
+    end
+    # what a device runs instead (Float32)
+    rng = Xoshiro(6)
+    xs = Float32[exp(40 * (rand(rng, Float32) - 0.5f0)) for _ in 1:2000]
+    near(f, g, xs...) = all(zip(xs...)) do x
+        isapprox(call(f, x...), call(g, x...); rtol = 1.0f-6)
+    end
+    @test near(_approx_div, /, xs, circshift(xs, 1)) && near(_approx_sqrt, sqrt, xs)
+    # the sweep refuses a ΔH that is not finite: the test must survive the flags
+    @noinline finite(a, b) = isfinite(_approx_sqrt(_approx_div(a, b)))
+    nan, one_, zero_ = NaN32, 1.0f0, 0.0f0
+    @test finite(one_, one_)
+    @test !finite(nan, one_) && !finite(one_, nan)
+    @test !finite(one_, zero_) && !finite(zero_, zero_) && !finite(-one_, one_)
+    ir = llvm(finite, 2, Float32)
+    @test occursin(r"fdiv [a-z ]*arcp", ir) && occursin(r"afn [a-z]+ @llvm.sqrt", ir)
+    @test !occursin(r"\b(nnan|ninf|fast)\b", ir)
+    fast(a, b) = isfinite(Base.FastMath.div_fast(a, b))
+    fast_ir = llvm(fast, 2, Float32)
+    @test !occursin("fdiv", fast_ir) || occursin(r"\b(nnan|fast)\b", fast_ir)      # control
+    # the leaves: a moment that is not finite does not come out finite
+    for T in (Float32, Float64)
+        @test !isfinite(CorePotts._axis_radius(T(NaN), one(T)))
+        @test !isfinite(sum(CorePotts._point_offset(T, 1, (T(NaN), zero(T)), 1, (0, 0))))
+    end
+end
+
 @testitem "moment descriptors: finite on a torn read" setup = [
     CP_interfaces,
 ] tags = [:corepotts, :geometry] begin
