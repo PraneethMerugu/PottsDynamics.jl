@@ -138,9 +138,17 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
             )
         )
     end
-    function fm(m::MembraneSpec)
-        ins = Tuple{Symbol, Any, Type}[(k, _unwrap(f(ex)), E) for (k, ex, E) in m.inputs]
-        return keep(m, MembraneSpec(m.names, m.bins, m.source, m.eqs, m.dvs, m.ps, ins))
+    function fm(spec::MembraneSpec)
+        ins = Tuple{Symbol, Any, Type}[
+            (k, _unwrap(f(ex)), E) for (k, ex, E) in spec.inputs
+        ]
+        return keep(
+            spec,
+            MembraneSpec(
+                spec.names, spec.bins, spec.source, getfield(spec, :eqs), spec.dvs,
+                getfield(spec, :ps), ins
+            )
+        )
     end
     fs = _p(sys, :sweep)
     sweep = SweepSpec(
