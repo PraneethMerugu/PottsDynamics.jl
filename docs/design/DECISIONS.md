@@ -8225,9 +8225,10 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - **The CUDA items that did not finish on this code:** 53 of the root suite, 16 of LatticeFields and 25 of LatticePDE.
 - **Pending, no date.** An A100: for `sm_80` the evidence is compile-only. CUDA in CI: no test environment has CUDA.jl, so CI skips the tests of the extension's options. The reduction kernel `Schedule._workgroups!`, which still has 48 to 160 B of stack.
 
-## D-425 CUDA pins the host buffers of `FrameWritingCallback` (2026-12-28; #387; amends D-300, D-421, D-422, D-423 and D-424)
+## D-425 CUDA pins the host buffers of `FrameWritingCallback` (2026-12-28; maintainer approval of 2026-12-28; #387; amends D-300, D-421, D-422, D-423 and D-424)
 
 - **Status.** Active. `CorePottsCUDAExt` adds `CorePotts._pin!(::CUDABackend, ::Array)` through `KernelAbstractions.pagelock!`, for the buffers of single runs and the slabs of `EnsembleBatched()`. No code in `src/` changes, and ROCm, Metal and the CPU keep their behavior.
+- **Scope (exception to D-393 and D-395).** On 2026-12-28 the maintainer approved the pins as a pull request of their own, split from #384, for v0.5.0. D-395 asks for a win in a paired A/B before a performance change lands in v0.5. That A/B was waived here in favor of the single-copy times on a T4 below, with an idle and a busy queue. The effect on the time of a whole run is not measured.
 - **Which buffers.** Those of at least 64 KiB (`PIN_MIN_BYTES`). Smaller arrays can share all of their pages with other small arrays. The device must report `DEVICE_ATTRIBUTE_HOST_REGISTER_SUPPORTED`. `_pin!` runs when a run or a batch makes its two buffers, never in a step.
 - **Failure.** When the device cannot pin, or when the query or the pin throws, the buffer stays pageable and the run continues. A warning says so, once per process for each of the two causes. An `InterruptException` is not caught. The choice and the fallback are in `ext/cuda_pin.jl` without CUDA.jl, so CI tests them.
 - **Release.** There is no `_unpin!`. `CUDACore.pin` (read in 6.5.0, 6.5.1 and 6.6.0) counts registrations, records one only after it succeeded, and keeps the array alive until it is unregistered. This replaces the reason of D-300 to pin on ROCm only.
@@ -8253,5 +8254,7 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - A pageable copy blocks the host until the queued kernels and the copy are done. A pinned copy returns after 2.4 to 38 µs. At 256 MiB with a busy queue this is 31.8 µs against 75,182.5 µs.
   - The copy itself is 2.1 to 2.9 times as fast when pinned (idle queue, sync).
 - **Limits of the evidence.** One T4 only. The probe times single copies: the time saved in a whole simulation with frames was not measured. A refusal by the driver was tested only with stand-in functions on the host.
+  - In a single run, each array is copied by itself, and arrays under 64 KiB stay pageable. A frame that holds one, such as a cell array of a small model, is therefore expected to block the host still. This was not timed. A batch copies from one slab and does not have this limit when the slab is 64 KiB or more.
+  - An `Int32` or `Float32` cell array is under 64 KiB below 16,384 cells. The larger arrays of such a frame still gain the faster transfer. A single run whose saved arrays are all 64 KiB or more, such as `save_idxs = [:ownership]` on a large lattice, does not have the limit.
 - **More results of the same run, for D-424.** `cuda_codegen_tests.jl` 8 of 8 checks, LatticeFields 18 of 18 GPU items (219 checks), LatticePDE 26 of 26 GPU items (180 checks).
 - **Pending.** The L4 timing and the 53 root items of D-424, and the whole CorePotts GPU suite with pinned buffers. An A100. A device that cannot pin.
