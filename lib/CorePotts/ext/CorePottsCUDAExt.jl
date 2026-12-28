@@ -146,4 +146,29 @@ function CorePotts._arena_slice_array(
     return CUDA.CUDACore.GPUArrays.derive(T, arena, dims, div(off, CorePotts._esize(T)))
 end
 
+# ---------------------------------------------------------------------------------------
+# The host buffers of the frames (`FrameWritingCallback`): pinned
+
+include("cuda_pin.jl")          # `_pin_or_warn!`
+
+# Runs when a run or a batch makes its two buffers, never in a step.
+#
+# There is no `_unpin!` method: CUDA.jl unpins. `pagelock!` calls `CUDACore.pin`, which
+# (read in 6.5.0, 6.5.1 and 6.6.0) counts the registrations of an address in each context,
+# records one only after it succeeded, and adds a finalizer to the array. The finalizer does
+# not free the memory: it queues the registration together with the array, so the address is
+# not used again while it is registered. CUDA.jl unregisters the queued ones when it
+# reclaims memory (`CUDA.reclaim()`), or at the next pin when they hold more than 5 % of the
+# system's memory. `_end_session!` waits for the device before it drops the buffers. If a
+# buffer is dropped without that wait, the driver's unregistration waits for the device.
+function CorePotts._pin!(b::CUDABackend, a::Array)
+    _pin_or_warn!(x -> KernelAbstractions.pagelock!(b, x), _can_pin, a)
+    return nothing
+end
+# (the device of this task, on which `pagelock!` pins)
+function _can_pin()
+    attr = CUDA.DEVICE_ATTRIBUTE_HOST_REGISTER_SUPPORTED
+    return CUDA.attribute(CUDA.device(), attr) != 0
+end
+
 end # module CorePottsCUDAExt
