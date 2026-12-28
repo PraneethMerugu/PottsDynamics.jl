@@ -37,6 +37,10 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     :Intrinsics, :udiv_int, :urem_int,
     # and the signed ones (`_fld`, `_mod1`: the moments' re-centering, by a divisor ≥ 1)
     :sdiv_int, :srem_int,
+    # Base.llvmcall (documented, not declared public): the division and the square root of
+    # the shape math with LLVM's `arcp` and `afn` flags (`_fast_div`, `_fast_sqrt`).
+    # `Base.FastMath` also assumes no NaN, which the test of a finite ΔH must not
+    :llvmcall,
     # Base.structdiff: a `NamedTuple` without some keys, inferred from the types (the
     # sweep's context without `contact_counts`, and the walk hooks' arguments without the
     # walk's own, `_walk_unshared`), so a launch builds it with no allocation
