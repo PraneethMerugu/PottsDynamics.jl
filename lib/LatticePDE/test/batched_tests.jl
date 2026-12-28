@@ -18,9 +18,10 @@ const CLArray = KA.POCL.CLDeviceArray
 end
 
 @parameters x y Db = 0.02 kb = 0.5 ab = 1.0 gb = 0.3 fb = 0.04 qb = 0.06
+@variables ownb(..)::Int32 [input = true, bounds = (0, 4)]
 @variables ub(..) vb(..) cellb(..)::Bool [input = true] frameb(..)::Bool [input = true]
 const ube, vbe = ub(t, x, y), vb(t, x, y)
-const celle, framee = cellb(t, x, y), frameb(t, x, y)
+const celle, framee, owne = cellb(t, x, y), frameb(t, x, y), ownb(t, x, y)
 box() = [t ∈ Interval(0.0, 1.0), x ∈ Interval(0.0, 1.0), y ∈ Interval(0.0, 1.0)]
 per(w) = [w(t, 0, y) ~ w(t, 1, y), w(t, x, 0) ~ w(t, x, 1)]
 
@@ -51,11 +52,29 @@ function grayscott()
         box(), [t, x, y], [ube, vbe], [Db, fb, qb]; name = :grayscott
     )
 end
+# diffusion inside each cell and a biased membrane between cells (`DivKGrad(:face)`)
+function membrane()
+    same = owne == across(owne)
+    return PDESystem(
+        [
+            D(ube) ~ DivKGrad(:face)(
+                ifelse(same, Db, gb * Db), ifelse(same, 1.0, 1 + ab * (owne == 1)), ube
+            ) - kb * ube,
+        ],
+        [ub(0, x, y) ~ x * y, per(ub)...], box(), [t, x, y], [ube, owne],
+        [Db, kb, ab, gb]; name = :membrane
+    )
+end
 
 const NB = 20
 cells(r) = [isodd((i ÷ 3 + j ÷ (r + 1))) for i in 1:NB, j in 1:NB]
+owners(r) = [Int32(1 + (i > 8 + r % 4) + 2 * (j > 10)) for i in 1:NB, j in 1:NB]
 frames() = [i in (1, NB) || j in (1, NB) for i in 1:NB, j in 1:NB]
-inputs(sys) = sys === :grayscott ? [] : [celle => cells(1), framee => frames()]
+function inputs(sys)
+    sys === :grayscott && return []
+    sys === :membrane && return [owne => owners(1)]
+    return [celle => cells(1), framee => frames()]
+end
 disc(sys, backend) = LFP.field_problem(
     discretize(
         sys(), LatticeDiscretization(Grid((NB, NB)); T = Float32, backend);
@@ -93,7 +112,12 @@ function batch_against_solo(sys, backend; R = 6, nw = 5, dt = 0.05, device = not
         end
         for f in g.spec.inputs
             a = st.bufs[LFP.fieldid(prog, f.key)][1]
-            copyto!(a, eltype(a).(vec(startswith(f.key, "cell") ? cells(r) : frames())))
+            v = if startswith(f.key, "own")
+                owners(r)
+            else
+                startswith(f.key, "cell") ? cells(r) : frames()
+            end
+            copyto!(a, eltype(a).(vec(v)))
         end
         return st
     end
@@ -144,7 +168,7 @@ end
     LP_batched,
 ] tags = [:latticepde] begin
     @testset "$sys, batched kernels = $(device === true)" for
-        sys in (secretion, driven, grayscott), device in (nothing, true)
+        sys in (secretion, driven, grayscott, membrane), device in (nothing, true)
         same, ns = batch_against_solo(sys, KA.CPU(); device)
         @test all(same)
         # the counts follow the diffusion constants
@@ -170,7 +194,7 @@ end
         using AMDGPU: AMDGPU
         AMDGPU.ROCBackend()
     end
-    @testset "$sys" for sys in (secretion, driven, grayscott)
+    @testset "$sys" for sys in (secretion, driven, grayscott, membrane)
         same, ns = batch_against_solo(sys, dev; R = 12)
         @test all(same)
         @test sys === grayscott || length(unique(ns)) > 1

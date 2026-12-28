@@ -70,8 +70,8 @@ public Δ, pdesystem, pdesystem_refusal, is_crossgrid_key, operand_reads, Lattic
     bound_parts, StabilityBound, lower_group, DeferredBound, DeferredOperator,
     resolve_bound, lowers_call, check_one_kind, velocity_terms, as_written, derivation,
     VCycle, steady_rows, steady_choice
-export laplacian, DivKGrad, Advect, AbstractAdvectionScheme, Upwind1, value_at, ismember,
-    masked, step_index
+export laplacian, DivKGrad, across, Advect, AbstractAdvectionScheme, Upwind1, value_at,
+    ismember, masked, step_index
 export LatticePlacement, LatticeStorage, LatticeLevel, Coarse, LatticeSpacing,
     LatticeInputName
 export get_lattice_placement, get_lattice_storage, get_lattice_level, get_lattice_spacing,
@@ -128,7 +128,7 @@ The same function as [`laplacian`](@ref): `Δ === laplacian`.
 """
 const Δ = laplacian
 
-const FACE_MEANS = (:harmonic, :arithmetic)
+const FACE_MEANS = (:harmonic, :arithmetic, :face)
 
 """
     DivKGrad(mean::Symbol)
@@ -139,8 +139,24 @@ The conservative diffusion operator: `DivKGrad(mean)(K, c)` is the term `∇⋅(
 kept through `substitute` and `simplify` because it is part of the term's operation. Any
 other `mean` throws an `ArgumentError`, and a numeric call of the operator throws too.
 
+`DivKGrad(:face)(K, c)` takes a coefficient that belongs to the face between two sites: `K`
+may read the other side of the face with [`across`](@ref). The face value is the mean of the
+two sides' readings, `(K(i, j) + K(j, i)) / 2`, so it is the same from both sites and the
+term conserves the total of `c` for any `K`.
+
+`DivKGrad(:face)(K, b, c)` adds a directional bias `b`, the weight of the flux that leaves
+the side where `b` is evaluated. The flux into site `i` from its neighbor `j` is
+`K_f (b(j, i) c_j - b(i, j) c_i) / h`, with `K_f` the face value of `K`. What leaves one
+site enters the other, so the total is conserved for any `b`. With `b = 1` it is
+`DivKGrad(:face)(K, c)`. A face has no net flux when `b(i, j) c_i = b(j, i) c_j`. `K` and
+`b` must not be negative.
+
+At a face of the box or of an irregular domain there is no other side: `across(u)` reads the
+site's own input, the bias cancels, and the face condition of `c` applies. `:face` is
+refused on a hexagonal grid and for a field on a `Coarse` grid.
+
 # Fields
-- `mean::Symbol`: the face value of `K`, `:harmonic` or `:arithmetic`.
+- `mean::Symbol`: the face value of `K`, `:harmonic`, `:arithmetic` or `:face`.
 
 # Examples
 ```jldoctest
@@ -150,7 +166,16 @@ julia> DivKGrad(:harmonic).mean
 :harmonic
 ```
 
-See also [`laplacian`](@ref).
+A membrane of permeability `P` (length per time) between cells, with diffusion `Dc` inside
+each cell (`h` is the grid spacing, `own` an integer input that holds the owner):
+
+```julia
+o = own(t, x, y)
+K = ifelse(o == across(o), Dc, h * P)
+D(c(t, x, y)) ~ DivKGrad(:face)(K, c(t, x, y))
+```
+
+See also [`across`](@ref), [`laplacian`](@ref).
 """
 struct DivKGrad
     mean::Symbol
@@ -168,7 +193,40 @@ function (op::DivKGrad)(K, c)
     throw(ArgumentError("`DivKGrad($(repr(op.mean)))` is symbolic-only: apply it inside a \
         `PDESystem` equation and discretize with `LatticePDE.discretize`"))
 end
+function (op::DivKGrad)(K, b, c)
+    throw(ArgumentError("`DivKGrad($(repr(op.mean)))` is symbolic-only: apply it inside a \
+        `PDESystem` equation and discretize with `LatticePDE.discretize`"))
+end
 @register_symbolic (op::DivKGrad)(K, c)
+# (the promotion rule of the first registration covers any number of argument shapes, and a
+# second one would overwrite it: only the type rule of three arguments is added)
+@register_symbolic (op::DivKGrad)(K, b, c) false
+SymbolicUtils.promote_symtype(::DivKGrad, K, b, c) = Real
+
+"""
+    across(u)
+
+The value of `u` on the other side of a face, in a coefficient of
+[`DivKGrad`](@ref)`(:face)`.
+
+`u` is an input, a field, a coordinate or an expression of them, read at the neighbor site.
+A coefficient that reads `own` and `across(own)` depends on the owners of both sites:
+`ifelse(own == across(own), Dc, 0)` is diffusion that never crosses from one cell to the
+next. `across` has no meaning outside a `:face` coefficient and is refused there, and it
+does not nest. It is symbolic-only: a numeric call throws an `ArgumentError`.
+
+# Arguments
+- `u`: a symbolic expression, such as an input `own(t, x, y)`.
+
+# Returns
+- The symbolic term `across(u)`, lowered by `discretize`. It has the unit of `u`.
+"""
+function across end
+function across(u)
+    throw(ArgumentError("`across` is symbolic-only: it reads the other side of a face in a \
+        coefficient of `DivKGrad(:face)`"))
+end
+@register_symbolic across(u)
 
 """
     AbstractAdvectionScheme
@@ -429,6 +487,8 @@ function _no_derivative(op)
 end
 Symbolics.@register_derivative laplacian(x) I _no_derivative(laplacian)
 Symbolics.@register_derivative (op::DivKGrad)(K, c) I _no_derivative(op)
+Symbolics.@register_derivative (op::DivKGrad)(K, b, c) I _no_derivative(op)
+Symbolics.@register_derivative across(u) I _no_derivative(across)
 Symbolics.@register_derivative (op::Advect)(u, c) I _no_derivative(op)
 Symbolics.@register_derivative value_at(T, k) I _no_derivative(value_at)
 Symbolics.@register_derivative value_at(T, k, kp) I _no_derivative(value_at)
@@ -440,7 +500,7 @@ Symbolics.@register_derivative step_index(t) I _no_derivative(step_index)
 function _isvocabulary(f)
     return f === laplacian || f isa DivKGrad || f isa Advect || f === value_at ||
         f === ismember ||
-        f === masked
+        f === masked || f === across
 end
 
 # ---------------------------------------------------------------------------------------
