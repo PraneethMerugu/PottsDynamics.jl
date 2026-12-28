@@ -96,6 +96,8 @@ const InlinedFunction = Union{
     typeof(CorePotts.gpu__cv_pre!), typeof(CorePotts.gpu__cv_wpart!),
     typeof(CorePotts.gpu__cv_cells!), typeof(CorePotts.gpu__cv_mark!),
     typeof(CorePotts.gpu__cv_root!), typeof(CorePotts.gpu__cv_tail!),
+    # the per-pair contact store, after events and conversions
+    typeof(CorePotts.gpu__pair_compact!),
     # the observables and the stop rule of a batch
     typeof(CorePotts.gpu_observe_kernel!), typeof(CorePotts.gpu_batch_stop_kernel!),
 }

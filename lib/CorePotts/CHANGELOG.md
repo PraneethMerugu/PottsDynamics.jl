@@ -46,6 +46,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
+- A `Lifecycle` and a `ConvertPass` keep the per-pair contact store (`ContactPairs`) exact.
+  The `commit!` of a `CreateCells` must call `commit_contact_pairs!` in a problem with a store
+  (#215, #393).
 - The keyword `devices` of `solve` for an `EnsembleProblem`, which splits the trajectories over
   several GPUs, for example `devices = 1:4` (experimental). It is tested with mock devices and
   one AMD GPU, not yet on two or more physical GPUs (#379).

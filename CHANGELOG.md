@@ -90,6 +90,11 @@ least one minor release. Names marked experimental are exempt.
 - Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
   in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
   integrates it and is the default solver for equations with noise (#392, refs #175).
+- A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
+  and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
+  count together against `max_neighbors` (experimental) (#215, #393).
+- The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
+  which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the

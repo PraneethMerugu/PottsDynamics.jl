@@ -34,6 +34,10 @@
 #             trackers), the statistics; one lane advances the serial counter and the
 #             log counter and folds the round's counts
 #
+# A model with a per-pair contact store takes one more launch over the slots at the end of
+# an MCS with events, after the creations: it drops the empty slots that the walk left in
+# the store's rows (`_pair_compact!`).
+#
 # The regions cannot fold into the scan (count, compact): a region is the exact box
 # of a cell whose event proceeds, so its size is known only after compaction has set the
 # proceed bits and every workgroup of the box pass has added to the box, and the end of a
@@ -173,6 +177,7 @@ const _LIFECYCLE_OWNED = (
     :volume, :surface, :anchor, :m1, :m2, :generation, :birth, :cluster,
     :cluster_volume, :cluster_surface, :euler, :euler_full, :pieces,
     :largest_piece, :pieces_full, :largest_piece_full,
+    :pair_cell, :pair_count, :pair_sum,
 )
 
 # `before` (`Lifecycle.before`, or `nothing`) runs for cell `c` first, in the same work
@@ -532,9 +537,19 @@ function _lc_trackers(st, ctx, lc = nothing)
         contacts = _lc_contacts(st, ctx), sums = _lc_sums(lc, st),
         mins = _lc_mins(lc, st), pieces = _lc_pieces(st.cell), _lc_euler(st.cell)...,
     )
+    t = merge(t, _lc_pairs(st, _contact_pairs(ctx)))
     _has_clusters(st) || return t
     clusters = merge((; label = st.cell.cluster), _lc_cluster_columns(st, ctx))
     return merge(t, (; clusters))
+end
+
+# the per-pair contact store, when the context has one
+_lc_pairs(st, ::Nothing) = (;)
+function _lc_pairs(st, cp::ContactPairs)
+    c = st.cell
+    cols = (; c.pair_cell, c.pair_count)
+    _has_pair_sums(c) && (cols = merge(cols, (; c.pair_sum)))
+    return (; pairs = (; cols, cp.relation, status = getfield(st.model, PAIR_STATUS)))
 end
 
 _lc_sums(::Nothing, st) = ()
@@ -664,6 +679,11 @@ With a `RemoveTo`, an event round is followed by a second round of the same MCS 
 a removed cell and transition or divide (D-332 P1, D-344), and reads no trigger. It runs
 `release` again: the first round's removals free slots that its daughters can take. Its
 probe is one more read on an event round; a quiet MCS reads one count, as before.
+
+A model with a per-pair contact store takes one more launch at the end
+(`_pair_compact_launch!`), after an event round or a creation. A device does not know
+whether a creation rule fired, so a model with `CreateCells` takes it on every checked MCS
+there.
 """
 function _run_pipeline!(
         D::LifecyclePipeline, lc::Lifecycle, st, p, ctx, key, mcs, backend, stats
@@ -675,7 +695,11 @@ function _run_pipeline!(
     end
     # the creations (`CreateCells`), their own round after the events (D-332 P1, D-345)
     a = _with_round(D.args, _lc_round(D.rec.rt, p, mcs, 1))
-    return n + (_lcc_quiet(backend, D.rec.cr) ? 0 : _lcc_apply!(D.create!, a, nothing))
+    nc = _lcc_quiet(backend, D.rec.cr) ? 0 : _lcc_apply!(D.create!, a, nothing)
+    n += nc
+    # the empty slots of the contact pair store, after an MCS that may have moved sites
+    (ev || nc > 0) || return n
+    return n + _pair_compact_launch!(st, a, D.scan.capacity, backend, _all_rows, nothing)
 end
 
 """Enqueue round `phase` of MCS `mcs` (`_run_pipeline!`). Returns the number of launches
@@ -2364,6 +2388,7 @@ function _brun_lifecycle!(B::_PipelineBatch)
         _blc_round!(B, D, a2, 2, _replicas(B, B.dev[1].ids, n), B.event[1])
     end
     _blc_create!(B, D.create!, a, reps)
+    _blc_compact!(B, D, ig.state, a, n, reps)
     for r in on
         x = integs[r]
         _host_stage!(x, x.lcache.device, x.backend)
@@ -2443,4 +2468,38 @@ function _blc_create!(B, k!, a, reps)
         fires(r) && (_stats(integs[r]).launches += 1)
     end
     return nothing
+end
+
+# The empty slots of the contact pair store (`_pair_compact_launch!`), for the replicas
+# that a solo run compacts: those with an event in round 1 (`n`, listed in
+# `B.event[1]`) or a creation
+function _blc_compact!(B, D, st, a, n, reps)
+    _has_pairs(st.cell) || return nothing
+    listed, go = _blc_moved!(B, D, n, reps)
+    go.R == 0 && return nothing
+    k = _pair_compact_launch!(st, a, D.scan.capacity, B.ros.backend, _all_rows, go)
+    _add_launches!(B, listed, go.R, k)
+    return nothing
+end
+# the replicas of an MCS that may have moved sites, as a host list and as the launch's: on
+# a device with creations every active one (`fire` is device memory)
+function _blc_moved!(B, D, n, reps)
+    if D.create! !== nothing
+        B.ros.backend isa CPU || return B.ros.running, reps
+        n = _blc_add_created!(B, n)
+    end
+    return B.event[1], _replicas(B, B.dev[1].ids, n)
+end
+# On the CPU, where the lists are host memory: the active replicas without an event whose
+# creation rule fired, added after the `n` of round 1's list. Returns the new length.
+function _blc_add_created!(B, n)
+    event, ids = B.event[1], B.probes[1].ids
+    for r in B.ros.running
+        D = B.ros.integs[r].lcache.device
+        (_lcc_fired(D.rec.cr) && !(r in view(event, 1:n))) || continue
+        n += 1
+        event[n] = r
+        ids[n] = r % Int32
+    end
+    return n
 end

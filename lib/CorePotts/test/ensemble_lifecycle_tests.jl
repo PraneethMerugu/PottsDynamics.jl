@@ -181,6 +181,42 @@ end
     end
 end
 
+@testitem "batched events with the contact pair store equal their solo runs" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :sciml] begin
+    include("shared/ensemble_lifecycle_cases.jl")
+    el_pairs_cases(CorePotts.CPU(), Float64; convert = false)
+end
+
+@testitem "batched events with the contact pair store on the device" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :gpu, :device, :gpu_only] begin
+    if PottsDevices.on_device()
+        include("shared/ensemble_lifecycle_cases.jl")
+        el_pairs_cases(PottsDevices.device_backend(), Float32; convert = false)
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
+@testitem "batched conversions with the contact pair store equal their solo runs" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :sciml] begin
+    include("shared/ensemble_lifecycle_cases.jl")
+    el_pairs_cases(CorePotts.CPU(), Float64; convert = true)
+end
+
+@testitem "batched conversions with the contact pair store on the device" setup = [
+    CP_lifecycle_pipeline, CP_ensemble_lifecycle,
+] tags = [:corepotts, :lifecycle, :gpu, :device, :gpu_only] begin
+    if PottsDevices.on_device()
+        include("shared/ensemble_lifecycle_cases.jl")
+        el_pairs_cases(PottsDevices.device_backend(), Float32; convert = true)
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end
+
 @testitem "batched conversion passes equal their solo runs" setup = [
     CP_convert_pipeline, CP_ensemble_lifecycle,
 ] tags = [:corepotts, :convert, :sciml] begin
