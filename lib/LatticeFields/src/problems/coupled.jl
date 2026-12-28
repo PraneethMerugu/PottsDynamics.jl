@@ -404,7 +404,8 @@ end
 
 Whether the implicit group of the fields `keys` (its operator `op`, its stepped program `s`)
 takes the coupled solve: a `QuasiSteady` group with `linsolve = LatticeGMRES(…)` always, or
-when its rows read one another in a cycle, or a row reads another field of the group through
+when a row has a biased face coefficient (`skew`, a matrix that is not symmetric), or when
+its rows read one another in a cycle, or a row reads another field of the group through
 a term the operator does not take as a source (a cross diffusion `D laplacian(o)`, a
 nonlinear term such as `c²`, a term that reads its own field and another): its steady rows
 are then solved together, the cross terms in the operator. Otherwise the rows are solved one
@@ -415,6 +416,8 @@ function coupled_solve(alg, op::OperatorSpec, s::Program, keys)
     # (a time stepper refuses `LatticeGMRES`)
     alg isa QuasiSteady || return false
     alg.linsolve isa Solvers.LatticeGMRES && return true
+    # (a biased face: its matrix is not symmetric)
+    any(r -> r.key in keys && r.skew, op.rows) && return true
     length(keys) >= 2 || return false
     deps = _group_deps(s, keys)
     _, cyclic = _solve_order(s, keys)

@@ -547,29 +547,9 @@ function _walk_bare_centroid(x, ic, found::Ref{Bool})
 end
 
 # A model with an `interfaces` term keeps a per-pair contact store (CorePotts
-# `ContactPairs`) over its `contact` relation, which no lifecycle event or conversion pass
-# rebuilds yet, and whose columns and relation take reserved names. The store counts each
-# link once, so the relation must be unweighted.
-function _check_interface_model(sys::PottsSystem, contact_spec, converts)
-    # every source of a lifecycle phase (`_has_lifecycle_rules`, the test that builds
-    # `prob.f.lifecycle`) and `@convert_sites`; #215 lifts this
-    if _has_lifecycle_rules(sys) || !isempty(converts)
-        what = [
-            isempty(_p(sys, :divisions)) ? nothing : "@divide",
-            isempty(_p(sys, :transitions)) ? nothing : "@transition",
-            isempty(_p(sys, :creates)) ? nothing : "@create",
-            isempty(_p(sys, :removals)) ? nothing : "@remove",
-            isempty(converts) ? nothing : "@convert_sites",
-        ]
-        filter!(!isnothing, what)
-        throw(
-            PottsCompileError(
-                "a model with an `interfaces(…)` term cannot have $(join(what, ", ")) \
-                    yet: the per-pair contact store it reads is not rebuilt when cells \
-                    are divided, created, removed or change their kind"
-            )
-        )
-    end
+# `ContactPairs`) over its `contact` relation, whose columns and relation take reserved
+# names. The store counts each link once, so the relation must be unweighted.
+function _check_interface_model(sys::PottsSystem, contact_spec)
     haskey(_p(sys, :relations), :contact_pairs) && throw(
         PottsCompileError(
             "the neighborhood name `contact_pairs` is reserved for the per-pair contact \
@@ -774,6 +754,7 @@ function _compile_bound(
         initialization
     )
     _check_discrete_slots(sys)
+    _check_brownians(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -1274,7 +1255,7 @@ function _compile_bound(
 
     # relations: contact (ctx.contact), surface, named, gathers
     contact_spec = get(_p(sys, :relations), :contact, _p(sys, :lattice).neighborhood)
-    isempty(interface_terms) || _check_interface_model(sys, contact_spec, converts)
+    isempty(interface_terms) || _check_interface_model(sys, contact_spec)
     proposal_spec = _proposal_spec(sys)
     relations = Dict{Symbol, Any}()
     for (k, v) in _p(sys, :relations)
@@ -3047,7 +3028,14 @@ function _paren_conditions(x)
     function walk(y, top)
         iscall(y) || return
         if _iscondition(y) && !top
-            reps[y] = Symbolics.unwrap(Symbolics.variable(Symbol("(", y, ")")))
+            # (of the condition's type: `ifelse` takes a `Bool` one only)
+            reps[y] = Symbolics.unwrap(
+                Symbolics.variable(Symbol("(", y, ")"); T = SymbolicUtils.symtype(y))
+            )
+        elseif operation(y) === ifelse             # its condition stands alone
+            foreach(
+                ((j, a),) -> walk(Symbolics.unwrap(a), j == 1), enumerate(arguments(y))
+            )
         else
             foreach(a -> walk(Symbolics.unwrap(a), false), arguments(y))
         end
@@ -3187,14 +3175,13 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             x = arguments(_unwrap(eq.lhs))[1]
             r = info(x).role
             if r === :cell
-                lower(
-                    eq.rhs, _cell_env(
-                        T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)
-                    )
+                env = _cell_env(
+                    T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)
                 )
             else
-                lower(eq.rhs, _model_env(T, rn; key = :key, extra = (:time => :tt,)))
+                env = _model_env(T, rn; key = :key, extra = (:time => :tt,))
             end
+            foreach(y -> lower(y, env), _noise_parts(eq.rhs))
         end
     end
     for d in _p(sys, :divisions)

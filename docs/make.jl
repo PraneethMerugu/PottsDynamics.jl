@@ -144,7 +144,8 @@ end
 # The sections of LatticePDE's names on the fields API page (`fields/api.md`): the exported
 # names by topic; the public, unexported names are the interface for front ends.
 const LATTICEPDE_VOCABULARY = [
-    :laplacian, :Δ, :Advect, :DivKGrad, :Upwind1, :AbstractAdvectionScheme, :masked,
+    :laplacian, :Δ, :Advect, :DivKGrad, :across, :Upwind1, :AbstractAdvectionScheme,
+    :masked,
     :ismember, :value_at, :step_index, :Coarse, :LatticeSpacing, :LatticeStorage,
     :LatticeLevel, :LatticePlacement, :LatticeInputName, :get_lattice_spacing,
     :get_lattice_storage, :get_lattice_level, :get_lattice_placement,

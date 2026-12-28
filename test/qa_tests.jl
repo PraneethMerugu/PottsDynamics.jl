@@ -173,6 +173,7 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     :_check_units,        # the unit-check hook `mtkcompile` calls, defined by the extension
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)
+    :_split_noise_checked,  # a rate's drift and noise amplitudes, each with its own unit
     # --- PottsDynamicQuantitiesExt -> MTK
     :get_unit,            # MTK's unit-inference function the extension extends; not public
     # --- PottsDynamics -> CorePotts: the relation a proposal law draws from, which the

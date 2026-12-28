@@ -46,6 +46,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `EnsembleBatched(; observe, every, stop)`, which folds `CorePotts.BatchObservable`s on the
   device and ends each trajectory by its own stop rule. The samples are in `sol.observables`
   (experimental) (#350).
+- A `Lifecycle` and a `ConvertPass` keep the per-pair contact store (`ContactPairs`) exact.
+  The `commit!` of a `CreateCells` must call `commit_contact_pairs!` in a problem with a store
+  (#215, #393).
 - The keyword `devices` of `solve` for an `EnsembleProblem`, which splits the trajectories over
   several GPUs, for example `devices = 1:4` (experimental). It is tested with mock devices and
   one AMD GPU, not yet on two or more physical GPUs (#379).
@@ -95,6 +98,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   longer copy them to the stack of each work item. On an NVIDIA T4, the Graner–Glazier
   kernels use no stack. The effect on the time is not measured. Results do not change
   (#377, #380).
+- `gaussian` and `bounded_gaussian` use `cospi`, so that CUDA kernels hold no `Float64`. Normal
+  draws change in their last digits, and with them the trajectories of models that use them
+  (#392).
 - On CUDA, the kernels of the sweep, the lifecycle, the conversions and the batch observables are
   compiled with every call inlined, so their arguments no longer go through the stack of each
   work item. On an NVIDIA T4, together with the same change in LatticeFields, a batch ran 19

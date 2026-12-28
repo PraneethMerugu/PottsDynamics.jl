@@ -66,10 +66,11 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - `lattice::LatticeSpec`: the lattice.
 - `sweep`: the sweep protocol (acceptance law, temperature, MCS duration).
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
-  `parameters`, `variables`, `relations`, `energies`, `drives`, `constraints`, `updates`,
-  `equations`, `initialization_eqs`, `divisions`, `transitions`, `removals`,
-  `creates`, `converts`, `membranes`, `relationships`, `link_rules`, `observed`, `components`,
-  `discrete`, `bcs`, `schedule`, `structural`, `sources`, `metadata` and `bindings`.
+  `parameters`, `variables`, `brownians`, `relations`, `energies`, `drives`,
+  `constraints`, `updates`, `equations`, `initialization_eqs`, `divisions`,
+  `transitions`, `removals`, `creates`, `converts`, `membranes`, `relationships`,
+  `link_rules`, `observed`, `components`, `discrete`, `bcs`, `schedule`, `structural`,
+  `sources`, `metadata` and `bindings`.
 
 See also [`PottsSystem`](@ref), [`PottsDynamics.part`](@ref).
 """
@@ -82,6 +83,8 @@ Base.@kwdef struct PottsPart
     lattice::LatticeSpec
     parameters::Vector{Any} = Any[]
     variables::Vector{Any} = Any[]
+    # the brownians of the cell and model equations (noise.jl)
+    brownians::Vector{Any} = Any[]
     relations::Dict{Symbol, Any} = Dict{Symbol, Any}()
     energies::Vector{EnergyTerm} = EnergyTerm[]
     drives::Vector{Drive} = Drive[]
@@ -1060,7 +1063,8 @@ function _inner_system(sys::PottsSystem)
             (values[_unwrap(p)] = i.default)
     end
     return ModelingToolkitBase.System(
-        eqs, _unwrap(t), vars, _p(sys, :parameters);
+        eqs, _unwrap(t), vars, _p(sys, :parameters),
+        [_unwrap(w) for w in _p(sys, :brownians)];
         name = nameof(sys), observed = _p(sys, :observed),
         initialization_eqs = _p(sys, :initialization_eqs),
         initial_conditions = values, systems = _component_systems(_p(sys, :components)),
@@ -1560,7 +1564,7 @@ function _check_component_part(
             ),
             (:schedule, "a @schedule"), (:bcs, "field conditions"), (
                 :components, "@components",
-            ),
+            ), (:brownians, "@brownians"),
         )
         isempty(getfield(part, f)) && continue
         note = if f === :components
@@ -2228,6 +2232,8 @@ function _localize(sys::PottsSystem, k; strict::Bool = false)
         declared = _declared_quantities(sys)
         m = _own_name(sys, n, declared)
         m === nothing || return declared[m]
+        # a component's own symbol, `model.ou.θ`: the quantity `ou₊θ` that stands for it
+        haskey(declared, n) && info(u) === nothing && return declared[n]
         strict && _foreign_key(sys, n, declared)
         return k
     end
@@ -2245,6 +2251,8 @@ function _localize(sys::PottsSystem, k; strict::Bool = false)
         m = _own_name(sys, n, declared)
         if m !== nothing
             subs[y] = declared[m]
+        elseif haskey(declared, n) && info(y) === nothing
+            subs[y] = declared[n]
         elseif strict
             _foreign_key(sys, n, declared)
         end
@@ -2275,6 +2283,8 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             ", "
         )
     )
+    isempty(_p(sys, :brownians)) ||
+        println(io, "  brownians: ", join(_p(sys, :brownians), ", "))
     for e in _p(sys, :energies)
         println(io, "  energy  ", _domain_string(e.domain), " => ", e.expr)
     end

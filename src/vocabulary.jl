@@ -959,9 +959,10 @@ _normalize(a::AbstractVector) = (n = _norm(a); [ifelse(n > 0, x / n, zero(x)) fo
 """
 State of one model build: the bound-variable and draw counter, the spatial dimension of
 the lattice being declared (for `centroid()`, `displacement(c)`) and a one-shot flag set
-just before an `@extend` base's constructor runs. Every constructor call gets its own state
-(`_in_build`) except that base, so builds on other threads or tasks, or other models built
-inside a model's body, never share or reset it.
+just before an `@extend` base's constructor runs. `vecdim` is the dimension for which this
+model wrote out a vector (`_lattice_dim`), 0 if it wrote none. Every constructor call gets
+its own state (`_in_build`) except that base, so builds on other threads or tasks, or other
+models built inside a model's body, never share or reset it.
 """
 mutable struct _Build
     count::Int
@@ -971,8 +972,9 @@ mutable struct _Build
     # there and not in `count`
     indefault::Bool
     initcount::Int
+    vecdim::Int
 end
-_Build(count, dim, enter) = _Build(count, dim, enter, false, 0)
+_Build(count, dim, enter) = _Build(count, dim, enter, false, 0, 0)
 const _BUILD = Base.ScopedValues.ScopedValue{Union{Nothing, _Build}}(nothing)
 """The current build's state (task-local outside a constructor, e.g. at the REPL)."""
 function _build()
@@ -988,17 +990,18 @@ function _in_build(f)
     return Base.ScopedValues.with(f, _BUILD => _Build(0, 0, false))
 end
 """`f(args...; kws...)` as an `@extend` base: numbering continues, and the outer model's
-lattice dimension is kept. Only `f`'s own build continues the outer state; any other model
+lattice dimensions are kept. Only `f`'s own build continues the outer state; any other model
 built meanwhile (in `f`'s body) gets its own."""
 function _nested(f, args...; kws...)
     b = _build()
-    dim = b.dim
+    dim, vecdim = b.dim, b.vecdim
     b.enter = true
+    b.vecdim = 0
     try
         return f(args...; kws...)
     finally
         b.enter = false
-        b.dim = dim
+        b.dim, b.vecdim = dim, vecdim
     end
 end
 _set_dim!(d) = (_build().dim = d)
@@ -1027,7 +1030,9 @@ end
 _draw_number!() = (b = _build(); b.indefault ? -(b.initcount += 1) : _next_number!())
 _in_default() = _build().indefault
 function _lattice_dim()
-    if (d = _build().dim) > 0
+    b = _build()
+    if (d = b.dim) > 0
+        b.vecdim = d
         return d
     else
         throw(ArgumentError("`centroid()` and `displacement(c)` need the model's @lattice \
@@ -2489,22 +2494,24 @@ matches in both orders and `E` is not symmetric in `a` and `b`, the energy of th
 the mean of the two orders.
 
 The model keeps a per-pair contact store of `max_neighbors` slots per cell (default 16;
-a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must touch
-at most that many cells within one MCS: a full row fails the run with a message that
-names `max_neighbors`. 2D lattices only. A model with an `interfaces` term cannot
-have `@divide`, `@transition`, `@create`, `@remove` or `@convert_sites` yet. The energy
-change of a copy is exact on `SequentialCPM`, and on `CheckerboardCPM` on one thread or for
-a phase of at most 256 blocks (D-370). With more threads or on a device, concurrent work
-items read other cells live. On a device at the default `region`, work items about one cell
-apart read the moments of neighboring cells while those cells change, so the energy change
-is relatively exact only to about 10 % of the term's own energy change (about 1 % of the
+a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must
+touch at most that many cells within one MCS: a full row fails the run with a message
+that names `max_neighbors`. `@divide`, `@transition`, `@remove`, `@create` and
+`@convert_sites` keep the store exact. In their round a row holds the neighbors of its
+cell from before and after the events together, so leave a margin over the number of
+neighbors at one time. 2D lattices only. The energy change of a copy is exact on
+`SequentialCPM`, and on `CheckerboardCPM` on one thread or for a phase of at most 256
+blocks (D-370). With more threads or on a device, concurrent work items read other cells
+live. On a device at the default `region`, work items about one cell apart read the
+moments of neighboring cells while those cells change, so the energy change is
+relatively exact only to about 10 % of the term's own energy change (about 1 % of the
 total on a 256² tiling of 18-site cells). `CheckerboardCPM(; region = 3)` keeps the work
-items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about 10
-times the device time on that lattice. `init` warns once per session about a device run
-at the default `region`; an explicit `region` silences the warning. `region = 3` is
-measured for these 18-site cells with the default `parts`: for larger or elongated cells,
-`(parts - 1) * region` must cover about two cell lengths. To keep the default spacing,
-pass the value that the warning prints (1 for most 2D models).
+items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about
+10 times the device time on that lattice. `init` warns once per session about a device
+run at the default `region`; an explicit `region` silences the warning. `region = 3` is
+measured for these 18-site cells with the default `parts`: for larger or elongated
+cells, `(parts - 1) * region` must cover about two cell lengths. To keep the default
+spacing, pass the value that the warning prints (1 for most 2D models).
 
 # Arguments
 - `k1`, `k2`: kinds or kind classes; the medium (kind 0) is not allowed.
@@ -3599,6 +3606,47 @@ Base.@kwdef struct RK4
     substeps::Int = 1
 end
 
+"""
+    EulerMaruyama(; substeps = 1)
+
+The Euler–Maruyama method for cell and model ODEs with noise, with `substeps` steps per MCS.
+
+It integrates `D(x) ~ f + g * W`, where `W` is a brownian (`@brownians`), in the Itô sense:
+each step of length `h` adds `h f + √h g ξ`, with `f` and `g` at the start of the step and
+`ξ` a standard normal. It has strong order 1/2 and weak order 1. For an equation without
+noise it is the explicit Euler method.
+
+It is the default `ode_solver` of a cell or model scope whose equations have noise. The
+other ODE solvers throw an `ArgumentError` for an equation with noise. `ξ` is a counter
+draw addressed by the seed, the cell, the MCS, the substep and the brownian, so it does not
+depend on the algorithm, the thread order or the backend. Another `substeps` gives another
+noise path.
+
+A step can make `x` negative, also where the exact solution stays positive. Write the
+amplitude `sqrt(x)` as `sqrt(max(x, 0))`: on the CPU, `sqrt` of a negative number throws a
+`DomainError`.
+
+# Keywords
+- `substeps::Int = 1`: the number of equal steps per MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(sys, op, (0, 100); ode_solver = EulerMaruyama(; substeps = 4))
+```
+
+See also [`PottsDynamics.RK4`](@ref), [`Adaptive`](@ref).
+"""
+struct EulerMaruyama
+    substeps::Int
+    function EulerMaruyama(; substeps::Integer = 1)
+        substeps >= 1 || throw(
+            ArgumentError("`EulerMaruyama(; substeps)`: `substeps` is at least 1; got \
+                $substeps")
+        )
+        return new(substeps)
+    end
+end
+
 """The sweep protocol: acceptance law, temperature expression, MCS duration and attempts per
 site. The solvers are `PottsProblem` keywords, not part of the model."""
 struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}
@@ -4140,8 +4188,8 @@ and `strength = μ[kind]` is per kind. Write `θ`, not `θ[new]`, and `μ[kind]`
 Morpheus's `protrusion = false`, `retraction = false`, `mode = "oriented"` and
 `surface-normal` direction are not built. The raw drive without normalization or volume is
 one line by hand: `copy => -μ * (dot(d[new], displacement(new)) + dot(d[old],
-displacement(old)))`. For persistent motion, keep `d` as a running mean of the cell's own
-displacement in an `@after_mcs` update (AUTHORING §12.2). See also
+displacement(old)))`. For persistent motion, extend `PersistentMotion` of PottsModels: it
+keeps `d` as a running mean of the cell's own displacement. See also
 [`ExternalPotential`](@ref).
 """
 function DirectedMotion(d; strength, update_direction::Symbol = :copy, kinds = ())

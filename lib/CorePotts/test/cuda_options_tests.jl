@@ -18,7 +18,7 @@ const INLINED_KERNELS = Dict(
     :_lc_before! => nothing, :_lcc_stage! => nothing, :_replica_probe! => nothing,
     :_cv_prepare! => nothing, :_cv_middle! => nothing, :_cv_pre! => nothing,
     :_cv_wpart! => nothing, :_cv_cells! => nothing, :_cv_mark! => nothing,
-    :_cv_root! => nothing, :_cv_tail! => nothing,
+    :_cv_root! => nothing, :_cv_tail! => nothing, :_pair_compact! => nothing,
     :observe_kernel! => nothing, :batch_stop_kernel! => nothing,
 )
 # not compiled with `always_inline`, and why

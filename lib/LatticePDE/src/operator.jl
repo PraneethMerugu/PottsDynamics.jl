@@ -45,17 +45,20 @@ end
 
 # a diffusion term `m Op(c)` in parts: the multiplier `m` (the operator replaced by 1), the
 # face coefficient `K` (1 for `laplacian`), the axes it acts on (every axis for `laplacian`
-# and `DivKGrad`, its own for a raw `Dx(K Dx(c))`), the face mean and the term itself;
-# `nothing` for more than one operator
+# and `DivKGrad`, its own for a raw `Dx(K Dx(c))`), the face mean, the bias `b` (`nothing`:
+# none) and the term itself; `nothing` for more than one operator
 function _diffusion_parts(term, xs)
     reps, parts = Dict{Any, Any}(), Any[]
     function walk(y)
         return iscall(y) && (
             f = operation(y);
             if f === laplacian
-                (reps[y] = 1; push!(parts, (1, :all, :harmonic)))
+                (reps[y] = 1; push!(parts, (1, :all, :harmonic, nothing)))
             elseif f isa DivKGrad
-                (reps[y] = 1; push!(parts, (arguments(y)[1], :all, f.mean)))
+                (
+                    reps[y] = 1; (Ky, by) = _divkgrad_args(y);
+                    push!(parts, (Ky, :all, f.mean, by))
+                )
             elseif f isa Differential
                 (
                     r = _raw_flux(y); reps[y] = 1;
@@ -63,6 +66,7 @@ function _diffusion_parts(term, xs)
                         parts, (
                             r === nothing || r[1] === nothing ? 1 : r[1],
                             findfirst(v -> isequal(v, unwrap(f.x)), xs), :harmonic,
+                            nothing,
                         )
                     )
                 )
@@ -73,9 +77,12 @@ function _diffusion_parts(term, xs)
     end
     walk(unwrap(term))
     length(parts) == 1 || return nothing
-    K, ax, mean = only(parts)
-    return (m = substitute(term, reps; fold = Val(false)), K, axes = ax, mean, term)
+    K, ax, mean, b = only(parts)
+    return (m = substitute(term, reps; fold = Val(false)), K, axes = ax, mean, b, term)
 end
+# the size of a term's face coefficient, with its bias (its face in the operator is `K_f`
+# times the mean of the bias of the two sides)
+_faceK(p) = p.b === nothing ? p.K : p.K * p.b
 
 _freeof(x, ops) = !_reads(x, ops)
 # a term of the rate of `k` in the user's words (`_term_text`), with `Advect`'s scheme type
@@ -275,8 +282,8 @@ end
 function _cross_faces(term, key, xs, params, bysite, h, N; hex::Bool = false)
     key == "" && return nothing
     p = _diffusion_parts(term, xs)
-    (p === nothing || bysite(p.m) || bysite(p.K)) && return nothing
-    mK = _coefof(unwrap(substitute(p.m * p.K, Dict(); fold = Val(true))), params)
+    (p === nothing || bysite(p.m) || bysite(_faceK(p))) && return nothing
+    mK = _coefof(unwrap(substitute(p.m * _faceK(p), Dict(); fold = Val(true))), params)
     mK === nothing && return nothing
     # (a hexagonal lattice: its three face directions)
     faces = [Coef[] for _ in 1:(hex ? 3 : N)]
@@ -342,7 +349,9 @@ function _interval(x, params::Dict{Any, Int}, tabs, box)
         end
     end
     (f === ismember || f in (==, <, <=, >, >=, !=)) && return _ -> (0.0, 1.0)
-    f === identity && length(a) == 1 && return _interval(a[1], params, tabs, box)
+    # (the other side of a face reads the same intervals)
+    (f === identity || f === across) && length(a) == 1 &&
+        return _interval(a[1], params, tabs, box)
     if f === ifelse
         b2, b3 = _interval(a[2], params, tabs, box), _interval(a[3], params, tabs, box)
         (b2 === nothing || b3 === nothing) && return nothing
@@ -405,7 +414,7 @@ end
 # over its axes, as a function of the parameters (NaN when it is not finite); nothing when
 # its multiplier or face coefficient has no interval bound
 function _diffusion_bound(p, params, tabs, box, h)
-    bm, bK = _interval(p.m, params, tabs, box), _interval(p.K, params, tabs, box)
+    bm, bK = _interval(p.m, params, tabs, box), _interval(_faceK(p), params, tabs, box)
     (bm === nothing || bK === nothing) && return nothing
     s = p.axes === :all ? sum(1 / x^2 for x in h) : 1 / h[p.axes]^2
     return pp -> (v = 4 * s * _iabs(bm(pp))[2] * _iabs(bK(pp))[2]; isfinite(v) ? v : NaN)
@@ -418,8 +427,8 @@ end
 # ≼ θ L_kept`, the defect correction contracts by `θ` at any step size
 function _diffusion_ratio(p, q, params, tabs, box)
     q.axes === :all || p.axes == q.axes || return nothing
-    bm, bK = _interval(p.m, params, tabs, box), _interval(p.K, params, tabs, box)
-    qm, qK = _interval(q.m, params, tabs, box), _interval(q.K, params, tabs, box)
+    bm, bK = _interval(p.m, params, tabs, box), _interval(_faceK(p), params, tabs, box)
+    qm, qK = _interval(q.m, params, tabs, box), _interval(_faceK(q), params, tabs, box)
     any(isnothing, (bm, bK, qm, qK)) && return nothing
     return pp -> begin
         lm, lK = qm(pp)[1], qK(pp)[1]
@@ -435,7 +444,7 @@ end
 function _face_max(diff, params, tabs, box, h, N)
     parts = Any[]
     for p in diff
-        bm, bK = _interval(p.m, params, tabs, box), _interval(p.K, params, tabs, box)
+        bm, bK = _interval(p.m, params, tabs, box), _interval(_faceK(p), params, tabs, box)
         (bm === nothing || bK === nothing) && return nothing
         push!(parts, (bm, bK, p.axes))
     end
@@ -447,6 +456,20 @@ function _face_max(diff, params, tabs, box, h, N)
         end
         isfinite(v) ? v : NaN
     end
+end
+# The bound of the bias part of a term `p` for the defect correction: the operator keeps the
+# diffusion `K_f (b(i, j) + b(j, i))/2` of each face, and the rest of its flux is `K_f (b(j,
+# i) - b(i, j))/2 (c_i + c_j)`, whose row sums are at most `2 Σ_a max|m| max|K_f (b(j, i) -
+# b(i, j))| / h_a²`. As a function of the parameters (NaN when not finite), or `missing`
+# when a coefficient has no bound; `nothing` when the term has no such part
+function _bias_bound(p, bound::F, cbox, box, xs, h) where {F}
+    skew = _bias_coefficient(p.K, p.b, xs)
+    skew === nothing && return nothing
+    cm = bound(p.m, cbox)
+    cs = _skew_bound(skew, p.K, p.b, xs, x -> bound(x, box))
+    (cm === nothing || cs === nothing) && return missing
+    s = 2 * sum(1 / x^2 for x in h)
+    return pp -> (v = s * cm(pp) * cs(pp); isfinite(v) ? v : NaN)
 end
 # a coefficient as a `Coef` (a number, a parameter, a number times a parameter), or nothing
 _coefof(x, params) = (x isa Number ? Coef(Float64(x)) : _coef(x, params))
@@ -567,6 +590,11 @@ function _build_operator(
         end
     end
     auxof(term) = [j for (j, (o, _)) in enumerate(auxdef) if _reads(term, (o,))]
+    # the bound of a coefficient over the intervals `bx` (the explicit bound's evaluator,
+    # which reads a pair table entry by entry)
+    bparams, ivars = _bound_slots(cf), _input_intervals(cf, sys)
+    gbox, sbox = _bound_box(cf, sys; ghost = true), _bound_box(cf, sys; ghost = false)
+    coefbound(x, bx) = _coef_bound(x, bparams, tabset, ivars; box = bx)
     t0 = Float64(_domain_ends(sys)[1][1])     # (a face's time from the system's start)
     rows = Problems.RowOperator[]
     # field rows: what their `jac:` kernel writes
@@ -585,6 +613,7 @@ function _build_operator(
         field = domain
         # a local Jacobian at the iterate; a switch term
         iterate = switch = false
+        skew = false                            # a biased face coefficient
         others = [
             o
                 for o in allops
@@ -620,6 +649,17 @@ function _build_operator(
                 # `1/m` as `SiteDiffusion`
                 (class == :SiteDiffusion || readsx(p.m)) && (scaled = true)
                 push!(diff, p)
+                # the part of a biased face that is not symmetric stays out of the operator
+                bb = _bias_bound(p, coefbound, sbox, gbox, xs, hk)
+                if bb !== nothing
+                    skew = true
+                    push!(inexact, _optext(k, term))
+                    if bb === missing
+                        push!(unseen, _optext(k, term))
+                    else
+                        push!(adv, (; f = bb, text = _optext(k, term)))
+                    end
+                end
             elseif class == :LinearLocal
                 push!(jterms, substitute(term, Dict(c => 1); fold = Val(false)))
             elseif class == :Source
@@ -708,7 +748,7 @@ function _build_operator(
         if scaled
             function same(p, q)
                 return isequal(unwrap(p.K), unwrap(q.K)) && p.axes == q.axes &&
-                    p.mean == q.mean
+                    p.mean == q.mean && isequal(unwrap(p.b), unwrap(q.b))
             end
             bs = [_diffusion_bound(p, params, tabset, box, hk) for p in diff]
             size_(i) = (b = bs[i]; b === nothing ? Inf : (v = b(pp0); isnan(v) ? Inf : v))
@@ -722,7 +762,7 @@ function _build_operator(
             b0 = diff[best]
             kept = (
                 m = sum(p.m for p in keep), K = b0.K,
-                axes = b0.axes, mean = b0.mean, term = keep[1].term,
+                axes = b0.axes, mean = b0.mean, b = b0.b, term = keep[1].term,
             )
             for (i, p) in enumerate(diff)
                 same(p, diff[best]) && continue
@@ -757,9 +797,11 @@ function _build_operator(
             mK = if scaled
                 nothing
             else
-                _coefof(unwrap(substitute(p.m * p.K, Dict(); fold = Val(true))), params)
+                _coefof(
+                    unwrap(substitute(p.m * _faceK(p), Dict(); fold = Val(true))), params
+                )
             end
-            if !scaled && !bysite(p.m) && !bysite(p.K) && mK !== nothing
+            if !scaled && !bysite(p.m) && !bysite(_faceK(p)) && mK !== nothing
                 for a in _face_axes(hex, p.axes, N)
                     push!(
                         faces[a], Coef(
@@ -829,7 +871,7 @@ function _build_operator(
                 k, faces, jloc, field, scaled, domain, local_only, isempty(inexact),
                 inexact,
                 iterate, switch, adv, cross, unseen, bounds, facemax,
-                jmax, linear, crossfaces, msign, sitefaces
+                jmax, linear, crossfaces, msign, sitefaces, skew
             )
         )
     end
@@ -1023,11 +1065,25 @@ function _jac_program(
                 for q in pl.diff
                     (q.axes === :all || q.axes == a) || continue
                     mult = pl.scaled ? constant!(kb, 1.0) : _real(e, lower(q.m, e))
-                    one_ = q.K isa Number && q.K == 1
-                    Kc = one_ ? constant!(kb, 1.0) : _real(e, lower(q.K, e))
+                    one_ = q.K isa Number && q.K == 1 && q.mean !== :face
+                    Kc = if one_ || q.mean === :face
+                        constant!(kb, 1.0)
+                    else
+                        _real(e, lower(q.K, e))
+                    end
                     # the face to offset `oo` as the rate's lowering forms it (`_secdiff`:
                     # the coefficient at the neighbor, a ghost site at a face of the box)
                     function facecoef(oo)
+                        if q.mean === :face
+                            # (a biased face: the diffusion of its mean bias)
+                            face, bi, bn = _face_coefs(e, id, q.K, q.b, oo)
+                            q.b === nothing || (
+                                face = _op(
+                                    e, MUL, constant!(kb, 0.5), face, _op(e, ADD, bi, bn)
+                                )
+                            )
+                            return _op(e, MUL, constant!(kb, 1 / e.h[a]^2), mult, face)
+                        end
                         Kn = one_ ? constant!(kb, 1.0) : _real(e, lower(q.K, _shift(e, oo)))
                         sum_ = _op(e, ADD, Kc, Kn)
                         face = if q.mean === :arithmetic

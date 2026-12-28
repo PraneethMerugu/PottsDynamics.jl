@@ -247,6 +247,28 @@ end
     end
 end
 
+@testitem "units: the face operators of a PDESystem" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    using PottsDynamics.Fields
+    using DynamicQuantities: dimension
+    unit(x) = PottsDynamics.ModelingToolkitBase.get_unit(x)
+    @parameters K0 [unit = u"m^2/s"]
+    @variables u(..) [unit = u"mol"] q(..) [unit = u"m"] on(..)::Bool
+    ce, w, r = u(t, x, y), q(t, x, y), on(t, x, y)
+    @test dimension(unit(across(w))) == dimension(u"m")
+    @test dimension(unit(across(r))) == dimension(unit(r))
+    rate = dimension(u"mol*m^2/s")
+    @test dimension(unit(K0 * laplacian(ce))) == rate
+    K = ifelse(across(w) > w, K0, 2 * K0)
+    for op in (DivKGrad(:harmonic), DivKGrad(:arithmetic), DivKGrad(:face))
+        @test dimension(unit(op(K0, ce))) == rate
+    end
+    @test dimension(unit(DivKGrad(:face)(K, ifelse(across(r), 2.0, 0.5), ce))) == rate
+    # an error in the coefficient is found
+    @test_throws Exception unit(DivKGrad(:face)(ifelse(across(w) > K0, K0, 2 * K0), ce))
+end
+
 # PottsDynamics' unit rules for `Pre` and the logic operations live in PottsDynamics' own
 # unit check (the model cases above); MTK's `get_unit` answers those operations with its own
 # methods for every other expression, so loading PottsDynamics changes no MTK model's unit

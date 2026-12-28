@@ -144,14 +144,21 @@ const _CHECKED_BUILT = Threads.Atomic{Int}(0)
 """Metadata key: `(; folds, bounded, checked)`, what the model constructor built."""
 struct _BuiltFeatures end
 _feature_counts() = (_FOLDS_BUILT[], _BOUNDED_BUILT[], _CHECKED_BUILT[])
+"""
+Metadata key: the number of lattice axes for which the model wrote out a vector
+(`centroid()`, `displacement(c)`, `DirectedMotion`, …). Absent when it wrote none.
+"""
+struct _VectorAxes end
 function _built_metadata(c0)
-    return Base.ImmutableDict(
+    md = Base.ImmutableDict(
         Base.ImmutableDict{DataType, Any}(), _BuiltFeatures => (;
             folds = _FOLDS_BUILT[] != c0[1],
             bounded = _BOUNDED_BUILT[] != c0[2],
             checked = _CHECKED_BUILT[] != c0[3],
         )
     )
+    n = _build().vecdim
+    return n == 0 ? md : Base.ImmutableDict(md, _VectorAxes => n)
 end
 """
 Whether `sys` may contain feature `k` (`:folds`, `:bounded`, `:checked`): `false` only if

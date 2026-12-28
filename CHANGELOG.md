@@ -87,6 +87,18 @@ least one minor release. Names marked experimental are exempt.
 - `@on_copy` writes to the neighbors of the target site (#192).
 - `per_length` normalization of contact and surface energies (#181).
 - `time` in drives, constraints, `@on_copy` and the copy temperature (#285).
+- Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
+  in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
+  integrates it and is the default solver for equations with noise (#392, refs #175).
+- Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
+  with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
+  transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
+  #394).
+- A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
+  and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
+  count together against `max_neighbors` (experimental) (#215, #393).
+- The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
+  which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
@@ -152,6 +164,18 @@ least one minor release. Names marked experimental are exempt.
   128³ and 79 % low at 256³. They are now summed in `Float64`, and the result is still a
   `Float32`. Trajectories do not change. The fingerprint of every `Float32` problem changes, so
   a `Float32` checkpoint saved before this change does not load (#383).
+- Population folds (`sum` and `mean` over `sites`, `cells` or `members`) in a `Float32` problem
+  no longer lose accuracy on large lattices. The mean of a constant site value was 1.7 % low at
+  128³ and 15 % high at 256³, and energies that read it had the same error. Results and
+  fingerprints of `Float32` models with such folds change. `Float64` models do not change. Such
+  a fold takes 7.3–7.5× as long on the CPU and 1.6–1.7× as long on ROCm (at 256³, 46 ms and
+  315 ms more per MCS) (#391).
+- `extend` and `@extend` refuse a base that writes out vectors (`centroid()`, `displacement(c)`,
+  `DirectedMotion`, …) on a lattice with another number of axes. Before, a 2D base on a 3D
+  lattice ignored the third axis without a message (#391).
+- `setp`, `prob.ps[…]` and `remake` accept the symbols of a component's parameters, such as
+  `model.ou.θ` (#392).
+- `@components cells(kind)` compiles with `DynamicQuantities` loaded (#392).
 - On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
   store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
   `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under
