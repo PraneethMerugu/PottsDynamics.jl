@@ -90,9 +90,9 @@ function go()
     batch = CP._with_round(c1.args, (; p = p1, q1..., kN, B.m, B.kargs...))
     solo_mcs = CP._with_round(c.args, CP._fused_round(c, ig.p, 0, 1, phs))
     batch_mcs = CP._batch_args(c1, p1, 0, (1, 1), 1, B.m, B.kargs)
-    # `compiler_options` of this kernel asks the device, so the options for `sm_89` are
-    # given here; with `always_inline` its PTX is the same as without it
-    solo_opts = (; maxthreads = 512, always_inline = true, codegen = :nvptx)
+    # `compiler_options` of this kernel asks the device, so the options that it
+    # gives for `sm_89` are written here
+    solo_opts = (; maxthreads = 512, codegen = :nvptx)
     emit("solo_phase", CP.block_kernel!(b), 256, solo; opts = solo_opts)
     emit("batch_phase", CP.batched_phase_kernel!(b), (256, 1), batch)
     emit("solo_mcs", CP.fused_mcs_kernel!(b), 256, solo_mcs)

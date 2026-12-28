@@ -69,9 +69,10 @@ function KernelAbstractions.compiler_options(::PhaseKernel)
 end
 
 # CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result
-# go through the stack of each thread (up to 7 kB in `_walk_regions!`). `always_inline`
-# inlines the calls of the kernels below, as AMDGPU.jl does for every kernel. A new kernel
-# goes here or, with its reason, into the exempt ones of cuda_options_tests.jl.
+# go through the stack of each thread (in `_walk_regions!`, up to 4,496 B in solo runs and
+# 6,504 to 14,864 B in batches). `always_inline` inlines the calls of the kernels below, as
+# AMDGPU.jl does for every kernel. A new kernel goes here or, with its reason, into the
+# exempt ones of cuda_options_tests.jl.
 const InlinedFunction = Union{
     # the sweep
     typeof(CorePotts.gpu_fused_mcs_kernel!), typeof(CorePotts.gpu_batched_mcs_kernel!),
@@ -129,9 +130,10 @@ end
 # MCS: a wrong slice is a refusal, not a wrong run.
 # A CUDA ensemble batches only with an explicit `EnsembleBatched()` (no
 # `_auto_batched_supported` method, D-419): the rule of `_auto_replicas` is that of ROCm.
-# On a T4 it would select cases where a batch is slower than `EnsembleThreads()`: field
-# models (up to 6.5 times), Graner-Glazier 128³ (1.5 times) and the Zajac model at 384²
-# (2 times). On an L4, older code also lost on field models of 200² and more. The limits of
+# On a T4 it would select cases where a batch is slower than `EnsembleThreads()`:
+# Graner-Glazier 128³ and the Zajac model at 384² (both about 1.4 times). With the inlined
+# kernels, field models are faster in a batch there (D-424). On an L4, older code lost on
+# field models of 200² and more, and the inlined kernels were not timed. The limits of
 # blocks at once are the shared ones: on the T4, 2^17 was within 14 % of the best. The
 # measurements are in docs/design/research/v05/ensemble-multiwg (CUDA_T4_RESULTS.md,
 # CUDA_L4_RESULTS.md).

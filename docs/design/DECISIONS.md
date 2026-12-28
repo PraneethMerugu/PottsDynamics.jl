@@ -7978,7 +7978,7 @@ Amended by D-419 (2026-12-27 in PR #380): the merged code ran on an NVIDIA T4. T
 
 Amended by D-423 (2026-12-27 in PR #385): a batch, also the default one on ROCm, accepts `FrameWritingCallback` without a `region`. Every other callback is still refused.
 
-Amended by D-424 (#386) (2026-12-28): on CUDA, the sweep, lifecycle, conversion and per-site field kernels are compiled with `always_inline = true`. On an NVIDIA T4, batches of field models take 12 to 15 % of the earlier time and are faster than `EnsembleThreads()`. The batched whole-MCS kernel has at most 512 threads.
+Amended by D-424 (#386) (2026-12-28): on CUDA, the sweep, lifecycle, conversion and per-site field kernels are compiled with `always_inline = true`. On an NVIDIA T4, batches of field models take 9 to 15 % of the earlier time and are faster than `EnsembleThreads()`. The batched whole-MCS kernel has at most 512 threads.
 
 ## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
 
@@ -8171,7 +8171,7 @@ Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zaj
 ## D-424 CUDA kernels are compiled with every call inlined, and libNVVM compiles the solo phase kernel below `sm_86` (2026-12-28; maintainer approval of the combined PR; #386; amends D-416 and D-419)
 
 - **Status.** Active. #386 combines three changes that were reviewed one by one: the per-site kernels of LatticeFields (A), the kernels of CorePotts (B) and the solo phase kernel (C). They were timed and tested together on an NVIDIA T4 (`sm_75`). **They were not run on an L4**, although B had named an L4 timing as its own condition for a merge. Measurements: `research/v05/ensemble-multiwg/CUDA_T4_RESULTS.md`.
-- **Cause.** CUDA.jl does not force inlining, and AMDGPU.jl does. A call that Julia leaves as a call passes its arguments and its result through the stack of each work item, up to 7 kB in `_walk_regions!` of a single run and more in batches. This confirms the stack hypothesis of D-419 for the field models.
+- **Cause.** CUDA.jl does not force inlining, and AMDGPU.jl does. A call that Julia leaves as a call passes its arguments and its result through the stack of each work item, in `_walk_regions!` up to 4,496 B in single runs and 6,504 to 14,864 B in batches. This confirms the stack hypothesis of D-419 for the field models.
 - **A. `LatticeFieldsCUDAExt`.** `always_inline = true` for `Exec._kernel!`, `Exec._batched_kernel!` and `Exec._kernel_cart!`. CUDA.jl's `maxthreads` of a static workgroup stays.
 - **B. `CorePottsCUDAExt`.** `always_inline = true` for 32 kernels, through one `compiler_options` method.
   - Exempt: `block_kernel!` (its PTX is the same with it), `recenter_kernel!`, `_groupsize_probe!` and `handoff_kernel!`. A host test fails for a new `@kernel` that is neither inlined nor exempt with a reason.

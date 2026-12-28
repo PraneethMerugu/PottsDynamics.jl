@@ -1,6 +1,7 @@
 # The kernel-argument budget of CUDA (4 KiB), which bounds kernel fusion, the replica slice
 # of a batch, and the compiler options of the per-site kernels. Tested on an NVIDIA L4
-# (2026-12-26), not in CI; the compiler options are newer and were only compiled, on a host.
+# (2026-12-26), not in CI; the compiler options are newer and ran on a T4 (2026-12-27,
+# D-424).
 module LatticeFieldsCUDAExt
 
 using CUDA: CUDABackend, CuDeviceArray
