@@ -10,11 +10,13 @@ using KernelAbstractions: KernelAbstractions
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: CUDA's
 resident blocks per multiprocessor for the kernel's registers and shared memory
 (`cuOccupancyMaxActiveBlocksPerMultiprocessor`, no dynamic shared memory) times the
-device's multiprocessors.
+device's multiprocessors. The kernel is compiled with the options of its launches
+(`compiler_options`): with others, its registers are not those of the kernel that runs.
 """
 function CorePotts._concurrent_groups(::CUDABackend, obj, L, args...)
     ctx = CorePotts._launch_context(obj, L)
-    k = CUDA.@cuda launch = false obj.f(ctx, args...)
+    opts = KernelAbstractions.compiler_options(obj)
+    k = CUDA.@cuda launch = false opts... obj.f(ctx, args...)
     n = CUDA.active_blocks(k.fun, L; shmem = 0)
     units = CUDA.attribute(CUDA.device(), CUDA.DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)
     return Int(n) * Int(units)
@@ -29,20 +31,61 @@ function CorePotts._scan_lanes(b::CUDABackend, tile)
     return CorePotts._lanes_at_least(b, min(tile, 256))
 end
 
+# The compiler options of the sweep and lifecycle kernels. CUDA.jl compiles a call that
+# Julia does not inline as a call, whose arguments and result go through the stack of each
+# thread (up to 2.8 kB in `_alloc_count!`). `always_inline` inlines them, as AMDGPU.jl does
+# for every kernel.
+
+# A kernel of this package with a function of type `F`. The bounds `<:_Size` are those of
+# `Kernel`: with `<:Any`, CUDA.jl's own method for every kernel is chosen.
+const CUDAKernel{F} = KernelAbstractions.Kernel{
+    CUDABackend, <:KernelAbstractions.NDIteration._Size,
+    <:KernelAbstractions.NDIteration._Size, <:F,
+}
+
+# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `limit`
+function _inlined(k, limit::NamedTuple)
+    KA = KernelAbstractions
+    own = invoke(KA.compiler_options, Tuple{KA.Kernel{CUDABackend}}, k)
+    return (; limit..., own..., always_inline = true)
+end
+
 # The sweep's phase kernels run blocks of 256 threads (`BLOCK_GROUP`). Declared as at most
 # 512 threads, `ptxas` gives them at most 128 registers per thread instead of 255. Without
 # the bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the phase
 # kernel of a large model (an `interfaces` term on a periodic 288² lattice) for an L4. For a
-# T4 (`sm_75`) it crashes on that model also with the bound (CUDA_T4_RESULTS.md).
-# (`DynamicSize` by name: with `<:Any` CUDA.jl's own method for every kernel is chosen.)
-const PhaseKernel = KernelAbstractions.Kernel{
-    CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
-    KernelAbstractions.NDIteration.DynamicSize,
-    <:Union{
+# T4 (`sm_75`, CUDA_T4_RESULTS.md) and for `sm_80` it crashes on that model also with the
+# bound, inlined or not.
+const PhaseKernel = CUDAKernel{
+    Union{
         typeof(CorePotts.gpu_block_kernel!), typeof(CorePotts.gpu_batched_phase_kernel!),
     },
 }
-KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
+KernelAbstractions.compiler_options(k::PhaseKernel) = _inlined(k, (; maxthreads = 512))
+
+# The batched whole-MCS kernel has no such bound, since its workgroup may hold up to
+# `BATCH_GROUP_MAX` threads. With `(; maxthreads = 512)` here, `ptxas` gives it at most 128
+# registers per thread (it may then spill), and the workgroup holds at most 512 threads.
+const BATCHED_MCS_LIMIT = (;)
+const BatchedMCSKernel = CUDAKernel{typeof(CorePotts.gpu_batched_mcs_kernel!)}
+KernelAbstractions.compiler_options(k::BatchedMCSKernel) = _inlined(k, BATCHED_MCS_LIMIT)
+
+const InlinedKernel = CUDAKernel{
+    Union{
+        typeof(CorePotts.gpu_fused_mcs_kernel!),
+        # the allocation scan
+        typeof(CorePotts.gpu__alloc_count!), typeof(CorePotts.gpu__alloc_spine!),
+        typeof(CorePotts.gpu__alloc_compact!),
+        # the site walk
+        typeof(CorePotts.gpu__walk_regions!), typeof(CorePotts.gpu__walk_boxes!),
+        typeof(CorePotts.gpu__walk_pass1!), typeof(CorePotts.gpu__walk_pass2!),
+        typeof(CorePotts.gpu__walk_fold!), typeof(CorePotts.gpu__walk_join!),
+        typeof(CorePotts.gpu__walk_label!),
+        # the probe of a batched round
+        typeof(CorePotts.gpu__replica_probe!),
+    },
+}
+KernelAbstractions.compiler_options(k::InlinedKernel) = _inlined(k, (;))
 
 # ---------------------------------------------------------------------------------------
 # Batched ensembles (`EnsembleBatched`): the arena
