@@ -29,7 +29,8 @@
 # checkerboard, in the per-cell kernel that re-centers the moments), so slot reuse never
 # races with an insert. A row therefore holds every partner the cell touched in the MCS. A
 # row with no free slot drops the link and records the cell in the status word
-# `PAIR_STATUS`; the integrator fails the run at its next host read point.
+# `PAIR_STATUS`; the integrator fails the run (after the MCS on the CPU, at its next host
+# read point on a device).
 #
 # Lifecycle events and conversion passes rewrite σ outside the copy commit, and neither
 # rebuilds the store yet: a problem with both is refused (`_check_contact_pairs`).
@@ -42,8 +43,8 @@ The `st.model` key of the status word of the per-pair contact store, a `UInt32[1
 `Symbol` `Symbol("#pair_status")`.
 
 It holds the largest number of a cell whose row of slots was full when a copy needed a new
-partner (0: none). A nonzero word fails the run at the integrator's next host read point,
-with `ReturnCode.Failure`.
+partner (0: none). A nonzero word fails the run with `ReturnCode.Failure`: after the MCS on
+the CPU, at the integrator's next host read point on a device ([`PottsIntegrator`](@ref)).
 
 See also [`contact_pair_state`](@ref), [`ContactPairs`](@ref).
 """
@@ -1270,20 +1271,24 @@ function _has_convert(phases::Phases)
     return false
 end
 
-# The status word at a host read point (`_check_status!`): a full row fails the run
-_check_pair_status!(integ) = _check_pair_status!(integ, integ.state.model)
-_check_pair_status!(integ, model) = nothing
-function _check_pair_status!(integ, model::NamedTuple)
+# The status word where the host reads it (`_check_failures!`): a full row fails the run
+function _check_pair_status!(integ, count_stats = _stats(integ))
+    model = integ.state.model
     haskey(model, PAIR_STATUS) || return nothing
-    s = _readback(_stats(integ), getfield(model, PAIR_STATUS))
+    s = _readback(count_stats, getfield(model, PAIR_STATUS))
     s == 0 && return nothing
     # an earlier failure (for example `Unstable`) keeps its code
-    integ.retcode == SciMLBase.ReturnCode.Default || return nothing
-    D = size(integ.state.cell.pair_cell, 1)
-    @warn "the run failed: the contact pair row of cell $(Int(s)) had no free slot of its \
-        $D (a cell touched more cells in one MCS), detected at MCS $(integ.t); build the \
-        state with a larger `degree` (`contact_pair_state`), or, for a model with an \
-        `interfaces(…)` term, pass a larger `max_neighbors` to `interfaces`"
+    _run_failed(integ.retcode) && return nothing
+    _warn_full_row(Int(s), size(integ.state.cell.pair_cell, 1), integ.t)
     integ.retcode = SciMLBase.ReturnCode.Failure
+    return nothing
+end
+@noinline function _warn_full_row(c::Int, D::Int, t::Int)
+    @warn string(
+        "the run failed: the contact pair row of cell ", c, " had no free slot of its ", D,
+        " (a cell touched more cells in one MCS), detected at MCS ", t, "; build the \
+            state with a larger `degree` (`contact_pair_state`), or, for a model with an \
+            `interfaces(…)` term, pass a larger `max_neighbors` to `interfaces`"
+    )
     return nothing
 end

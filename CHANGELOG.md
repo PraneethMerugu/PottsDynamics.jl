@@ -129,6 +129,8 @@ least one minor release. Names marked experimental are exempt.
   A batch copies its frames through one buffer. A single run copies each array by itself, so a
   frame with an array under 64 KiB, such as a cell array of fewer than 16,384 cells, is still
   expected to block. The effect on the time of a whole run is not measured (#387).
+- A non-finite energy change under `SequentialCPM` now warns, as under `CheckerboardCPM`
+  (#375, #389).
 
 ### Fixed
 
@@ -145,6 +147,18 @@ least one minor release. Names marked experimental are exempt.
   128³ and 79 % low at 256³. They are now summed in `Float64`, and the result is still a
   `Float32`. Trajectories do not change. The fingerprint of every `Float32` problem changes, so
   a `Float32` checkpoint saved before this change does not load (#383).
+- On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
+  store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
+  `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under
+  `CheckerboardCPM` (and for `PAIR_STATUS`/`MODEL_STATUS` under `SequentialCPM`) the run
+  continued from a wrong state without a message, while `SequentialCPM` stopped silently on a
+  non-finite energy change. `solve` without saves stops at that MCS too (#375, #389).
+- On a GPU, `current_state(integ)`, `integ[:name]`, `checkpoint(integ)`, `integ.stats`,
+  `integ.sol` and callback saves now report fatal status failures. `step!` itself still does
+  not synchronize (#375, #389).
+- A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
+  solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
+  (#375, #389).
 
 ### Known issues
 

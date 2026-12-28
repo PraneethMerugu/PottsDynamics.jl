@@ -90,6 +90,18 @@ sol2.t
 `derivative_discontinuity!(integ, true)`. On a GPU backend it holds device arrays.
 `current_state(integ)` is a host copy of the current state.
 
+A run can fail at an MCS: a cell touches more than `max_neighbors` cells, an energy change is not
+finite, or a draw or a fold has no value. `solve` returns the failure as `sol.retcode`. When you call
+`step!` yourself, test the integrator:
+
+- **On the CPU**, the `step!` that fails warns and sets `integ.retcode`. The next `step!` throws an
+  error.
+- **On a GPU**, `step!` does not wait for the device, so it cannot report a failure. The run continues
+  from a wrong state until the host reads the device: a save, `current_state(integ)`, `integ[:name]`,
+  `checkpoint(integ)`, `integ.stats`, `integ.sol` or the end of `solve!`. Frames written by
+  `FrameWritingCallback` do not check the run. In a long loop, read `integ.stats` every few hundred
+  MCS and stop when `integ.retcode` is no longer `Default`.
+
 !!! details "Type inference of `init`"
     The setup in `init` and `solve` is not type-inferable, by design. It runs on the host behind a
     function barrier, so it compiles once per session, not once per model. The inferred return type of
