@@ -20,6 +20,7 @@ const INLINED_KERNELS = Dict(
     :_cv_wpart! => nothing, :_cv_cells! => nothing, :_cv_mark! => nothing,
     :_cv_root! => nothing, :_cv_tail! => nothing,
     :observe_kernel! => nothing, :batch_stop_kernel! => nothing,
+    :batch_terminate_kernel! => nothing,
 )
 # not compiled with `always_inline`, and why
 const EXEMPT_KERNELS = Dict(

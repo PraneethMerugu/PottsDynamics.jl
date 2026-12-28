@@ -98,6 +98,7 @@ const InlinedFunction = Union{
     typeof(CorePotts.gpu__cv_root!), typeof(CorePotts.gpu__cv_tail!),
     # the observables and the stop rule of a batch
     typeof(CorePotts.gpu_observe_kernel!), typeof(CorePotts.gpu_batch_stop_kernel!),
+    typeof(CorePotts.gpu_batch_terminate_kernel!),
 }
 # (The bounds `<:_Size` are those of `Kernel`: with `<:Any`, CUDA.jl's own method for every
 # kernel is chosen.)
