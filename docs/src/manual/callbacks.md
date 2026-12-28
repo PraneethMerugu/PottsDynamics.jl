@@ -84,6 +84,28 @@ closed segments stay readable. The run then loses at most `checkpoint` + 2 frame
 segment that was open or closing, and the frames in the buffers. `PottsFrames` skips an unreadable last segment with a
 warning. An operating system crash can also lose data that was not yet on the disk.
 
+### Write Zarr for other programs
+
+`ZarrFrames` (experimental) writes the same frames as a Zarr group: compressed arrays that
+Python, image viewers and other programs can read. Use it to share a run, or to read parts
+of large 3D frames:
+
+```julia
+using ZarrCore, ZarrZstd   # or: using Zarr
+
+cb = FrameWritingCallback(ZarrFrames("run.zarr"); saveat = 10)
+solve(prob, SequentialCPM(); callback = cb, save_everystep = false)
+
+frames = PottsFrames("run.zarr"; prob)     # reads and plots as before
+σ = zopen("run.zarr")["ownership"]         # the axes are (x, y, t), or (x, y, z, t) in 3D
+σ[1:50, 1:50, 3]                           # reads only the chunks that hold these sites
+```
+
+The group follows OME-Zarr 0.5, with the ownership array as a label image. A killed run
+keeps every committed frame, and `PottsFrames` reads up to the last one. A large frame is
+split into chunks (`chunks`), which all threads of Julia compress. `FrameFile` stores the
+exact Julia types of any state and stays the default choice for your own runs.
+
 !!! details "How the writer works"
     At each frame time the callback starts a copy of the state into one of two reused host
     buffers. On a GPU these buffers are pinned and the copy is asynchronous. A writer task

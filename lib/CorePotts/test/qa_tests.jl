@@ -10,6 +10,9 @@ using CorePotts: Proposal
 include("shared/gg_model.jl")
 include("shared/phases.jl")
 using JET, AllocCheck, Aqua
+# load the Zarr extension, for the checks of the loaded extensions
+using ZarrCore: ZarrCore
+using ZarrZstd: ZarrZstd
 
 # ExplicitImports guardrails (CLAUDE.md code rules). Every name CorePotts uses is
 # imported explicitly and by its owner. The allowlist names each non-public access the
@@ -72,6 +75,9 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # CorePotts' own float-parts interface of the exact sums (spatial.jl), which
     # `CorePottsForwardDiffExt` extends for a Dual of a float; internal, not modeling API
     :_PartFloat, :_nparts, :_part_type, :_get_part, :_set_part,
+    # CorePotts' own claim of a frame writer's directory (frames.jl), shared by the JLD2 and
+    # Zarr extensions; internal, not part of the writer interface
+    :_claim_frames!, :_release_frames!,
     # `?PottsProblem` lists a symbolic layer's method first (#265 F20): the docsystem's
     # dynamic docstring hook and the binding it reads (in the manual, not declared public)
     :getdoc, :Binding,
@@ -246,6 +252,7 @@ end
         for (ext_sym, trigger) in (
                 (:CorePottsAMDGPUExt, "AMDGPU"), (:CorePottsCUDAExt, "CUDA"),
                 (:CorePottsMetalExt, "Metal"), (:CorePottsForwardDiffExt, "ForwardDiff"),
+                (:CorePottsZarrExt, "ZarrZstd"),
             )
             if any(k -> k.name == trigger, keys(Base.loaded_modules))
                 @test Base.get_extension(CorePotts, ext_sym) !== nothing

@@ -160,6 +160,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.table_reduction` | Construct the `reduction` of an `EnsembleProblem` that writes the tables of its trajectories to disk. |
 | `CorePotts.Weighted` | A relation with a weight on each offset. |
 | `CorePotts.write_frame!` | Append the frame `u`, saved at MCS `t`, to `writer`. |
+| `CorePotts.ZarrFrames` | A frame writer and reader of a Zarr group, which is also an OME-Zarr 0.5 label image. |
 
 ## Fields (LatticePDE and LatticeFields)
 

@@ -5803,6 +5803,8 @@ The last batch of the conformance series, one commit per package per change.
 
 ## D-300 Frame writer: states written to disk while the run continues (2026-11-20)
 
+Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a second format, on `ZarrCore` and `ZarrZstd` without the cloud packages. `FrameFile` stays the default.
+
 - **API** (CorePotts). `FrameWritingCallback(writer; saveat, save_everystep, save_start, save_end, save_idxs)` is an ordinary `DiscreteCallback` with `save_positions = (false, false)`; it does not change what the solution saves (R6). Writers subtype `AbstractFrameWriter` and add `open_frames!(w, u)`, `write_frame!(w, t, u)` and `close(w)`; a readable source adds `frame_times` and `read_frame`. `FrameFile(path; checkpoint = 10)` is the built-in writer: a directory of JLD2 segment files. `PottsFrames(path_or_source; prob)` reads lazily: `frames[i]`, `frames(t)`, `frames.t`, `frames.u`, iteration. MakiePotts `record_potts` and `explore_potts` read and render a `PottsFrames` one frame at a time; `renderframes` stays eager.
 - **Design.**
   - Two reused host buffers (double buffering). On ROCm they are pinned through `KernelAbstractions.pagelock!` (documented KA API) in the extension, next to the unpin (`AMDGPU.Mem.unpin`); core has `_pin!`/`_unpin!` hooks that do nothing on other backends. The copy is `copyto!(…; async = true)` on the task's stream, and a `HIPEvent` recorded after it is the token that the writer waits on. AMDGPU has no public API for events or unpin, so `HIP.HIPEvent`, `HIP.isdone` and `Mem.unpin` stay in the extension with a comment. On the CPU the leaves are copied into the buffers with `copyto!`. No device code is added.
@@ -7456,6 +7458,8 @@ Amended by D-418 (2026-12-27): the `solve` keyword `devices` is a freeze excepti
 
 Amended by D-420 (2026-12-27 in PR #381): `table_reduction` is a freeze exception.
 
+Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a freeze exception.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -8059,3 +8063,40 @@ Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 
 - **No dependency.** The caller passes `Arrow.write`, `CSV.write` or a function of their own. SciMLBase calls a reduction on the calling task, so no lock is needed.
 - **Tested.** The repository tests cover `EnsembleSerial()`, `EnsembleThreads()` and the CPU fallback of `EnsembleBatched()`, and a ROCm item covers a batch with `observe`. They write with JLD2 and with plain functions. `Arrow.write` (3.0.0) and `CSV.write` (1.3.0) were tested once in a scratch environment, not in the repository's test suite. No test kills a process. CUDA, Metal, two or more physical GPUs and distributed ensembles were not run.
 - **Rejected.** A `sink` keyword of `solve` (it repeats `reduction`, and each ensemble algorithm would need it), an Arrow extension or writer type (one format, one dependency), and one open file for the whole run (a killed process can lose all of it).
+
+## D-421 `ZarrFrames`: the frames of a run in an OME-Zarr 0.5 group (2026-12-27; maintainer approval of 2026-12-27; #382; amends D-393 and D-300)
+
+- **Scope (amends D-393).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **API** (CorePotts, experimental, D-397). `ZarrFrames(path; chunks, compressor) <: AbstractFrameWriter` is a second built-in writer and reader beside `FrameFile`, which stays the default. `PottsFrames(path)` picks it when the directory holds a `zarr.json`. No new callback, sink or keyword of `solve`.
+- **Packaging.** The extension `CorePottsZarrExt` on `ZarrCore` (0.11.2) and `ZarrZstd` (0.11); `using Zarr` also loads it. CorePotts gains no hard dependency. D-300 rejected Zarr for its cloud stack; `ZarrCore` does not have it.
+- **Layout.** One Zarr v3 group per run: `ownership`, `cell/<name>`, `site/<name>`, `model/<name>`, `history/<name>` and `mcs`. The parts are subgroups, so that a cell and a site quantity can have the same name. Julia's `(x, y[, z], t)` is `(t[, z], y, x)` on disk. A history ring whose leading axes are those of the ownership or a site array has the lattice's chunks, one for each slot.
+- **Metadata.** `ome` (version 0.5, one-level `multiscales`, `image-label`) and `potts` (format, array names in order) are attributes of the root group, because OME-Zarr puts `multiscales` on a group and because ZarrCore's `resize!` drops an array's attributes. No `colors`. No units: a frame does not know the lattice spacing. The time axis counts frames.
+- **Commit.** A chunk of a frame array holds one frame. `mcs` is written last, and its fill value (`typemin(Int64)`) marks an entry that was not written. The reader trusts only `mcs`, so a kill loses at most the 2 frames in the host buffers. There is no fsync: after an operating system crash, or in an incomplete copy, a missing chunk reads as zeros (medium) without an error.
+- **Replacing a run.** Only a directory that holds a `ZarrFrames` run and nothing else is replaced. The check looks at the group, the group of each part and each array (not among the chunks), and ignores the temporary files that a kill can leave (files named `jl_` and 10 letters or digits). The compressor and the element types are checked before the old run is removed. A `FrameFile` at the path of a Zarr group is refused.
+- **One writer per path.** `FrameFile` and `ZarrFrames` share one claim of the directory (`_claim_frames!` in `frames.jl`), compared by real path, so one process cannot open a directory twice. Other processes are not checked. The writers resolve a relative path at construction.
+- **Element types.** Real numbers and `Bool`. Other element types are refused before anything is written.
+- **Codec: plain zstd level 1.** Codec alone, one thread, `Int32` ownership of real runs (Graner-Glazier 256² and 128³, Merks 500²). Shuffles use Blosc with a 4-byte item. "Permuted" renumbers the cells at random: the two Graner-Glazier starts number their cells in lattice order, which favors shuffling.
+
+  | Frames | zstd-1 | byte shuffle | bitshuffle |
+  |---|---|---|---|
+  | 2D, as run | 11.33×, 757 MB/s | 8.87×, 1219 MB/s | 7.56×, 1500 MB/s |
+  | 2D, permuted | 10.43×, 795 MB/s | 6.41×, 851 MB/s | 5.34×, 1283 MB/s |
+  | 3D, as run | 9.50×, 775 MB/s | 9.21×, 1018 MB/s | 11.50×, 1300 MB/s |
+  | 3D, permuted | 9.04×, 761 MB/s | 5.52×, 813 MB/s | 4.93×, 1091 MB/s |
+  | Merks, as run | 52.65×, 2864 MB/s | 48.19×, 2820 MB/s | 26.52×, 1868 MB/s |
+  | Merks, permuted | 52.73×, 2866 MB/s | 48.48×, 2822 MB/s | 26.35×, 1850 MB/s |
+
+  Plain zstd has the best ratio except for 3D cells numbered in lattice order. Bitshuffle is faster on both Graner-Glazier cases. The `Float64` Merks field barely compresses: 1.06× plain, 1.17× with bitshuffle.
+- **Known upstream defect.** ZarrBlosc 0.11.0's v3 codec ignores `typesize` and shuffles with 1-byte items, so `compressor = BloscCompressor(...; shuffle)` does not give the shuffled numbers above. Not reported upstream (needs approval).
+- **Cost** (4 threads, whole states, minimum of 5; `FrameFile` does not compress).
+
+  | Frames | Raw frame | Ratio | `ZarrFrames` | `FrameFile` |
+  |---|---|---|---|---|
+  | Graner-Glazier 256² | 0.280 MB | 11.27× | 331 MB/s, 0.85 ms | 2047 MB/s, 0.14 ms |
+  | Graner-Glazier 128³ | 8.438 MB | 9.48× | 567 MB/s, 14.9 ms | 5727 MB/s, 1.47 ms |
+  | Merks 500², with fields | 6.017 MB | 1.58× | 772 MB/s, 7.80 ms | 5201 MB/s, 1.16 ms |
+
+  A 256³ frame of 8 chunks (128³ frames tiled, not a 256³ run) writes 542, 1484 and 1875 MB/s with 1, 4 and 8 threads. The timings are one-off runs on the CPU of a shared host at load 2.5 to 3.7; their scripts and logs are not in the repository.
+- **Load time** (5 fresh processes, after CorePotts): `using ZarrCore, ZarrZstd` with the extension 143 to 146 ms, `using JLD2` 67 to 79 ms, `using Zarr` 0.42 to 0.43 s.
+- **Interop checks** (run once in a scratch environment, not in the test suite; the 256², 128³ and Merks groups). zarr-python 3.5.0 reads every group, and the last ownership frame equals Julia's bytes. ome-zarr-models 1.9.1 validates the group as a v0.5 `ImageLabel` and `Image`. The reader of napari-ome-zarr 0.11.0, called without a window, returns one labels layer with the right shape and data and `visible = False`.
+- **Not checked.** The napari and Fiji GUIs were not opened. `ZarrFrames` was not run on a GPU. No process was killed: the tests copy a running solve's group and build partly written frames by hand. Julia 1.12 was not run.
