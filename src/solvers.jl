@@ -33,6 +33,20 @@ end
 
 _solver_name(x) = info(x).name
 
+# Unknowns that change by one random source (the jumps of a component, a brownian) take one
+# solver. `solver_of` maps a source to its first unknown and that one's solver; `why` tells
+# what the unknowns share.
+function _share_solver!(solver_of, source::Symbol, x::Symbol, solver, why)
+    y, first_solver = get!(solver_of, source, (x, _canonical(solver)))
+    first_solver == _canonical(solver) || throw(
+        ArgumentError(
+            "`$y` and `$x` $why, so they need one solver; got `$first_solver` and \
+                `$(_canonical(solver))`"
+        )
+    )
+    return nothing
+end
+
 # The field solvers (one place): a field takes a LatticeFields field algorithm as
 # its `field_solver` or `solvers` entry, lowered by the field compiler (`_field_groups`); a
 # new `AbstractFieldAlgorithm` (the implicit steppers) joins with no edit here. A rate field

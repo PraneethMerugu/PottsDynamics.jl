@@ -81,6 +81,32 @@ function relative_error(a, b)
     end
 end
 
+# Rates whose derivative at the start `v = 0` is infinite: `√v`, and a Hill term with an
+# exponent below 1. The first has the exact solution `t = -2 (√v + log(1 - √v))`; the
+# reference of the second is `RK4` with short steps (`Rodas5P` has the same Jacobian).
+@variables v(t) = 0.0 w(t) = 1.0
+ode(eqs...) = System([eqs...], t; name = :ode)
+root() = ode(D(v) ~ 1 - sqrt(v))
+low_hill() = ode(D(v) ~ 0.2 + v^0.5 / (1 + v^0.5) - 0.5v)
+function root_exact(τ)
+    lo, hi = 0.0, 1.0
+    for _ in 1:100
+        s = (lo + hi) / 2
+        -2 * (s + log1p(-s)) < τ ? (lo = s) : (hi = s)
+    end
+    return lo^2
+end
+
+# A rotation at the speed `ω`: the number of steps grows with it, so with 40 attempts the
+# fast trajectories of a batch fail and the slow ones do not.
+@variables p1(t) = 1.0 p2(t) = 0.0
+@parameters ω = 1.0
+function speeds(; kw...)
+    h = Host(; name = :h, sys = ode(D(p1) ~ -ω * p2, D(p2) ~ ω * p1))
+    prob = PottsProblem(h, two(), (0, 3); ode_solver = ros(; maxiters = 40), kw...)
+    return [remake(prob; p = [h.ode.ω => x]) for x in (0.1, 20.0, 1.0, 30.0)]
+end
+
 # the lifecycle rules at fixed times, beside the six stiff equations
 @potts_model Events begin
     @structural_parameters sys = cycle()
@@ -196,6 +222,113 @@ end
     @test mixed[:z][end] ≈ ref[:z][end] rtol = 1.0e-4
 end
 
+@testitem "Rosenbrock23: couplings that the Jacobian does not show" setup = [
+    StiffSetup,
+] tags = [:potts, :symbolic, :stiff] begin
+    S = StiffSetup
+    D, v, w = S.D, S.v, S.w
+    # the derivatives of these rates in `w` are 0, and `v` still reads `w`
+    @testset "a component, $name" for (name, rate) in (
+            ("floor", floor(4w) - v), ("sign", sign(w - 0.4) - v),
+            ("less", 3 * (w < 0.4) - v),
+        )
+        for eqs in ((D(w) ~ -0.7w, D(v) ~ rate), (D(v) ~ rate, D(w) ~ -0.7w))
+            sys = S.ode(eqs...)
+            ref, _ = S.path(sys, S.reference(), 4)
+            for T in (Float64, Float32)
+                y, sol = S.path(sys, S.ros(; reltol = 1.0e-5), 4; T)
+                @test sol.retcode == ReturnCode.Success
+                @test S.relative_error(y, ref) < 1.0e-3
+            end
+        end
+    end
+    @testset "cell and model equations" begin
+        @potts_model Steps begin
+            @kinds medium cell other
+            @variables begin
+                x(cell) = 1.0
+                x1(cell) = 0.0
+                x2(cell) = 0.0
+                x3(cell) = 0.0
+                y(model) = 1.0
+                y1(model) = 0.0
+                y2(model) = 0.0
+                y3(model) = 0.0
+            end
+            @equations begin
+                D(x) ~ -0.7x
+                D(x1) ~ floor(4x) - x1
+                D(x2) ~ sign(x - 0.4) - x2
+                D(x3) ~ 3 * (x < 0.4) - x3
+                D(y) ~ -0.7y
+                D(y1) ~ floor(4y) - y1
+                D(y2) ~ sign(y - 0.4) - y2
+                D(y3) ~ 3 * (y < 0.4) - y3
+            end
+            @lattice Lattice((20, 20))
+            @energy cells => (volume - 25.0)^2
+            @sweep Metropolis(; temperature = 5.0)
+        end
+        m = Steps(; name = :m)
+        run(s; kw...) = solve(
+            PottsProblem(m, two(), (0, 4); ode_solver = s, kw...), SequentialCPM()
+        )
+        ref = run(S.reference())
+        for T in (Float64, Float32)
+            y = run(S.ros(; reltol = 1.0e-5); T)
+            @test y.retcode == ReturnCode.Success
+            for n in (:x, :x1, :x2, :x3, :y, :y1, :y2, :y3), i in eachindex(ref.t)
+                @test y[n][i] ≈ ref[n][i] atol = 2.0e-3
+            end
+        end
+    end
+    # occurrence, and not the derivative
+    vs = map(PottsDynamics._unwrap, [v, w])
+    @test PottsDynamics._rate_reads([-v, floor(v) + 1], vs) == [1 0; 1 0]
+    @test PottsDynamics._rate_reads([w < 0.4, 2.0], vs) == [0 1; 0 0]
+end
+
+@testitem "Rosenbrock23: an infinite derivative" setup = [StiffSetup] tags = [
+    :potts, :symbolic, :stiff,
+] begin
+    S = StiffSetup
+    exact = S.root_exact.(0:5)
+    hill, _ = S.path(S.low_hill(), PottsDynamics.RK4(; substeps = 20000), 5)
+    @testset "$T" for T in (Float64, Float32)
+        for tol in (1.0e-4, 1.0e-5)
+            y, sol = S.path(S.root(), S.ros(; reltol = tol), 5; T)
+            @test sol.retcode == ReturnCode.Success
+            @test maximum(abs, y[1, :] .- exact) < 1.0e-3
+            y, sol = S.path(S.low_hill(), S.ros(; reltol = tol), 5; T)
+            @test sol.retcode == ReturnCode.Success
+            @test S.relative_error(y, hill) < 1.0e-3
+        end
+        # almost infinite: the derivative is finite, and larger than any that a step can use
+        for x₀ in (floatmin(T), T(1.0e-30))
+            S.@variables z(S.t) = x₀
+            y, sol = S.path(S.ode(S.D(z) ~ 1 - sqrt(z)), S.ros(), 5; T)
+            @test sol.retcode == ReturnCode.Success
+            @test maximum(abs, y[1, :] .- exact) < 1.0e-3
+        end
+        # the derivative in the time, at the start
+        @potts_model Rooted begin
+            @kinds medium cell other
+            @variables x(cell) = 0.0
+            @equations D(x) ~ sqrt(time) - x
+            @lattice Lattice((20, 20))
+            @energy cells => (volume - 25.0)^2
+            @sweep Metropolis(; temperature = 5.0)
+        end
+        run(s; kw...) = solve(
+            PottsProblem(Rooted(; name = :r), two(), (0, 3); ode_solver = s, kw...),
+            SequentialCPM()
+        )
+        sol, ref = run(S.ros(); T), run(PottsDynamics.RK4(; substeps = 20000))
+        @test sol.retcode == ReturnCode.Success
+        @test all(i -> isapprox(sol[:x][i][1], ref[:x][i][1]; atol = 1.0e-3), 1:4)
+    end
+end
+
 @testitem "Rosenbrock23: a failure ends the run" setup = [StiffSetup] tags = [
     :potts, :symbolic, :stiff,
 ] begin
@@ -218,6 +351,28 @@ end
             # the last accepted step
             @test all(isfinite, y)
         end
+    end
+    @testset "the time in Float32, late in a run" begin
+        # `Float32` rounds the time 10^5 to 0.008, so `cos(time)` is a staircase that a
+        # fast rate follows: an error, and no wrong result
+        @potts_model Late begin
+            @kinds medium cell other
+            @variables x(cell) = 0.0
+            @equations D(x) ~ -1000.0 * (x - cos(time))
+            @lattice Lattice((20, 20))
+            @energy cells => (volume - 25.0)^2
+            @sweep Metropolis(; temperature = 5.0)
+        end
+        late(T; kw...) = solve(
+            PottsProblem(
+                Late(; name = :l), two(), (10^5, 10^5 + 3); T, ode_solver = S.ros()
+            ), SequentialCPM(); kw...
+        )
+        sol = late(Float64)
+        @test sol.retcode == ReturnCode.Success
+        @test sol[:x][end][1] ≈ cos(10^5 + 3) + sin(10^5 + 3) / 1000 atol = 1.0e-4
+        bad = @test_logs (:warn, r"T = Float64") match_mode = :any late(Float32)
+        @test bad.retcode == ReturnCode.Failure
     end
 end
 
@@ -261,6 +416,12 @@ end
         () -> S.path(S.cycle(), S.ros(; reltol = 1.0e-8), 1; T = Float32), "Float32",
         "reltol"
     )
+    # an `abstol` that is 0, subnormal or infinite in `T`
+    for abstol in (1.0e-60, 1.0e-40, 1.0e60)
+        solver = S.ros(; abstol)
+        @test S.says(() -> S.path(S.root(), solver, 1; T = Float32), "Float32", "abstol")
+        @test S.path(S.ode(S.D(S.w) ~ -S.w), solver, 1)[2].retcode == ReturnCode.Success
+    end
     # noise needs `EulerMaruyama`
     S.ModelingToolkitBase.@brownians W
     noisy = S.System([S.D(S.y1) ~ -S.y1 + W], S.t; name = :ode)
@@ -357,6 +518,19 @@ end
             @test count(>(0), Array(b.state.cell.volume)) == 4
         end
     end
+    @testset "failures of some trajectories, $T" for T in (Float64, Float32)
+        alg = CheckerboardCPM()
+        probs = S.speeds(; T)
+        B = host_batch(probs, alg; run = (; verbose = false))
+        CorePotts._batch_solve!(B)
+        solo = [solve(q, alg; verbose = false) for q in probs]
+        F, ok = ReturnCode.Failure, ReturnCode.Success
+        @test [s.retcode for s in solo] == [ok, F, ok, F]
+        @test [b.retcode for b in B.integs] == [ok, F, ok, F]
+        for i in (1, 3)
+            @test B.integs[i].state.cell.ode₊p1 == solo[i].u[end].cell.ode₊p1
+        end
+    end
 end
 
 @testitem "Rosenbrock23 on the device (Float32)" setup = [StiffSetup] tags = [
@@ -381,6 +555,27 @@ end
                 run = (; backend, verbose = false)
             )
             @test sol.retcode == ReturnCode.Failure
+            # an infinite derivative at the start
+            hill, _ = S.path(S.low_hill(), PottsDynamics.RK4(; substeps = 20000), 5)
+            for (sys, ref) in ((S.root(), S.root_exact.(0:5)'), (S.low_hill(), hill))
+                gpu, sol = S.path(sys, S.ros(), 5; T = Float32, alg, run = (; backend))
+                @test sol.retcode == ReturnCode.Success
+                @test S.relative_error(gpu, ref) < 1.0e-3
+            end
+            # some trajectories of a batch fail, as in solo runs
+            probs = S.speeds(; T = Float32)
+            quiet = (; backend, verbose = false, save_everystep = false)
+            batch = solve(
+                EnsembleProblem(first(probs); prob_func = (q, ctx) -> probs[ctx.sim_id]),
+                alg, EnsembleBatched(); trajectories = 4, quiet...
+            )
+            solo = [solve(q, alg; quiet...) for q in probs]
+            @test [s.retcode for s in batch.u] == [s.retcode for s in solo]
+            @test count(s -> s.retcode == ReturnCode.Failure, solo) == 2
+            for i in (1, 3)
+                @test Array(batch.u[i].u[end].cell.ode₊p1) ==
+                    Array(solo[i].u[end].cell.ode₊p1)
+            end
             # a batch equals solo runs, with every lifecycle event
             prob = S.events_problem(; T = Float32)
             nosave = (; save_everystep = false)

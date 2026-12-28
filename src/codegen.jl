@@ -2360,6 +2360,44 @@ function _slots_phase(T, slots, rn)
     )
 end
 
+# The steps of the ODEs or jumps `odes` of one solver on locals `ys` (`vs` as symbols), in
+# the kernel. Each rate, noise amplitude and new value is put on the locals (`on_locals`)
+# and lowered (`low`). One method per solver that is more than fixed steps of the rates.
+function _kernel_steps(
+        solver::Union{ExplicitEuler, RK4}, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    return _ode_steps(solver, T, dt, ys, [low(on_locals(rate)) for (_, rate) in odes])
+end
+function _kernel_steps(
+        solver::EulerMaruyama, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    drifts = Any[]
+    noise = Tuple{Int, Symbol, Any}[]
+    for (i, (x, rate)) in enumerate(odes)
+        f, terms = _split_noise_checked(rate, "`D($(info(x).name))`")
+        push!(drifts, low(on_locals(f)))
+        append!(noise, [(i, info(w).name, low(on_locals(g))) for (w, g) in terms])
+    end
+    return _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
+end
+function _kernel_steps(
+        solver::Rosenbrock23, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    names = [info(x).name for (x, _) in odes]
+    rates = Any[_unwrap(on_locals(rate)) for (_, rate) in odes]
+    return _rosenbrock_steps(solver, T, dt, ys, names, rates, vs, low, _status_word())
+end
+function _kernel_steps(
+        solver::SSA, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    channels = map(_jump_channels(odes)) do (rate, news)
+        low(on_locals(rate)), Pair{Int, Any}[i => low(on_locals(new)) for (i, new) in news]
+    end
+    stream = _jump_stream(_jump_component(last(first(odes))))
+    return _ssa_steps(solver, T, dt, ys, channels, stream, draw, _status_word())
+end
+_status_word() = :(st.model.$(CorePotts.MODEL_STATUS))
+
 # The cell ODEs `odes` of one solver (`D(x) ~ f` on cell variables, component equations;
 # all of them unless `solvers` sets some apart) advance together, per cell, over one MCS of
 # length `dt` with that `solver` (not `Adaptive`; a batched system over the cell dimension:

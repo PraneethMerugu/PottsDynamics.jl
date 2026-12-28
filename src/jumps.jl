@@ -122,9 +122,17 @@ function _component_jump(j::_MassAction, k, unknowns, checked::C, fail::F) where
             per `MassActionJump`"
     )
     x = Symbolics.wrap(checked(rate, "the rate of jump $k"))
+    reactants = Any[]
     for (s, n) in j.reactant_stoch
         s = _unwrap(s)
         (s isa Number || SymbolicUtils._iszero(s)) && continue       # `0 => 1`: a source
+        # (JumpProcesses gives `[N => 1, N => 1]` the rate `N * N`, so that one molecule
+        # reacts with itself)
+        any(isequal(s), reactants) && fail(
+            "the mass-action jump $k has the reactant `$s` twice; write `$s => n` once, \
+                with the total `n`"
+        )
+        push!(reactants, s)
         s in unknowns || fail("the mass-action jump $k has the reactant `$s`, which is not \
             an unknown of the component")
         # `X (X - 1) …`: the scaled rate holds the `1/n!`. The guard keeps a count that is
@@ -132,14 +140,17 @@ function _component_jump(j::_MassAction, k, unknowns, checked::C, fail::F) where
         y = Symbolics.wrap(s)
         x *= ifelse(y >= n, prod(y - i for i in 0:(n - 1)), 0)
     end
-    affects = Pair{Any, Any}[]
+    changes = Pair{Any, Any}[]           # one per unknown: `[N => 1, N => 1]` adds 2
     for (s, n) in j.net_stoch
         s = _unwrap(s)
         s in unknowns || fail("the mass-action jump $k changes `$s`, which is not an \
             unknown of the component")
-        iszero(n) || push!(affects, s => _unwrap(Symbolics.wrap(s) + n))
+        i = findfirst(c -> isequal(first(c), s), changes)
+        i === nothing ? push!(changes, s => n) : (changes[i] = s => last(changes[i]) + n)
     end
-    return _unwrap(x), affects
+    return _unwrap(x), Pair{Any, Any}[
+            s => _unwrap(Symbolics.wrap(s) + n) for (s, n) in changes if !iszero(n)
+        ]
 end
 
 function _component_jump(j::_RateJump, k, unknowns, checked::C, fail::F) where {C, F}
@@ -187,7 +198,7 @@ end
 # component change in the same events, so they take one solver.
 function _check_jump_solvers(c, resolved)
     for scope in (:cell_odes, :model_odes)
-        solver_of = Dict{Symbol, Tuple{Symbol, SSA}}()
+        solver_of = Dict{Symbol, Tuple{Symbol, String}}()
         for (x, r) in getfield(c, scope)
             n = info(x).name
             s = resolved[n]
@@ -209,13 +220,8 @@ function _check_jump_solvers(c, resolved)
                         `PottsDynamics.SSA(; max_events)`, its default"
                 )
             )
-            y, k = get!(solver_of, comp, (n, s))
-            k == s || throw(
-                ArgumentError(
-                    "`$y` and `$n` change in the jumps of one component, `$comp`, so they \
-                        need one solver; got `$(_canonical(k))` and `$(_canonical(s))`"
-                )
-            )
+            why = "change in the jumps of one component, `$comp`"
+            _share_solver!(solver_of, comp, n, s, why)
         end
     end
     return nothing
@@ -241,12 +247,13 @@ end
 _jump_stream(component::Symbol) = CorePotts.stream_id("Potts.jumps.$component")
 
 # Gillespie's direct method over one MCS (`dt`) on locals `ys`: the rates at the current
-# state, an exponential waiting time with their sum (word 1 of the event's draw), and the
-# channel in proportion to its rate (word 2). An event past the end of the MCS does not
-# happen: the waiting time has no memory, so the next MCS draws anew. `max_events` events
-# are the most; one more, or a rate that is negative or not finite, sets a status bit and
-# leaves the loop. `uniform < 1`, so `pick` is below the last partial sum and the chosen
-# channel has a positive rate.
+# state, an exponential waiting time with their sum (word 1 of the event's draw, all 32 bits
+# in `Float32` too), and the channel in proportion to its rate (word 2: 23 bits in
+# `Float32`, so a channel with less than about 1e-7 of the sum is not resolved). An event
+# past the end of the MCS does not happen: the waiting time has no memory, so the next MCS
+# draws anew. `max_events` events are the most; one more, or a rate that is negative or not
+# finite, sets a status bit and leaves the loop. `uniform < 1`, so `pick` is below the last
+# partial sum and the chosen channel has a positive rate.
 function _ssa_steps(solver::SSA, T, dt, ys, channels, stream, draw, status)
     m = length(channels)
     rs = [Symbol(:r_, j) for j in 1:m]
@@ -279,7 +286,7 @@ function _ssa_steps(solver::SSA, T, dt, ys, channels, stream, draw, status)
             end
             $(sums[m]) > 0 || break
             words = CorePotts.draw($key, $mcs, $entity, $stream, s - 1)
-            left += log(CorePotts.uniform($T, words[1])) / $(sums[m])
+            left -= CorePotts.exponential($T, words[1]) / $(sums[m])
             left > 0 || break
             if s > $(solver.max_events)
                 CorePotts.raise_status!($status, $(CorePotts.STATUS_JUMP_EVENTS))

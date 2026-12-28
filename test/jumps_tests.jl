@@ -77,7 +77,7 @@ function direct(rates, fire, x, mcs; T = Float64, seed = 0, replica = 0, entity,
             sums = cumsum(T.(rates(x)))
             sums[end] > 0 || break
             w = CorePotts.draw(key, m, entity, s, e)
-            left += log(CorePotts.uniform(T, w[1])) / sums[end]
+            left -= CorePotts.exponential(T, w[1]) / sums[end]
             left > 0 || break
             x = fire(x, findfirst(>(CorePotts.uniform(T, w[2]) * sums[end]), sums))
             e += 1
@@ -88,6 +88,7 @@ end
 gene_rates((n, q)) = (3.0, 0.2 * n, 0.1 * n * (n - 1), 0.3 * q)
 gene_fire((n, q), j) = ((n + 1, q), (n - 1, q), (n - 2, q + 1), (n + 2, q - 1))[j]
 cell(i, generation = 1) = CorePotts.cell_entity(i, generation)
+failed(s) = s.retcode == ReturnCode.Failure
 
 # Every lifecycle rule beside jumps, at fixed times
 @potts_model Events begin
@@ -245,6 +246,33 @@ end
     end
 end
 
+@testitem "jumps: rare events" setup = [JumpSetup] tags = [
+    :potts, :symbolic, :jumps,
+] begin
+    J, CP = JumpSetup, PottsDynamics.CorePotts
+    @testset "the waiting time, $T" for T in (Float32, Float64)
+        # The words whose waiting time is below `r`: `1 - exp(-r)` of all of them. The
+        # waiting time increases with the word, so the first 2^18 hold them all.
+        for r in (1.0e-8, 1.0e-7, 1.0e-6, 1.0e-5)
+            n = count(x -> CP.exponential(T, x) < T(r), UInt32(0):UInt32(2^18))
+            @test n ≈ -expm1(-r) * 2.0^32 atol = 1
+        end
+        # the largest words
+        ends = [CP.exponential(T, typemax(UInt32) - x) for x in UInt32(0):UInt32(1000)]
+        @test issorted(ends; rev = true) && all(x -> 14 < x < 24, ends)
+    end
+    # An event at the rate 3e-8 per MCS, below the resolution 6e-8 of a uniform `Float32`.
+    # (The seed was searched for: its first word is small enough for the event.)
+    seed, rate = 90751112, 3.0e-8
+    word = CP.draw(CP.RNGKey(seed, 0, 0), 0, J.cell(1), CP.stream_id("Potts.jumps.gene"), 0)
+    @test word[1] < rate * 2.0^32
+    rare = J.JumpSystem([J.mass(rate, [0 => 1], [J.N => 1])], J.t, [J.N], []; name = :gene)
+    for T in (Float64, Float32), alg in (SequentialCPM(), CheckerboardCPM())
+        prob = PottsProblem(J.Host(; name = :h, sys = rare), two(), (0, 3); seed, T)
+        @test [n[1] for n in solve(prob, alg)[:gene₊N]] == [0, 1, 1, 1]
+    end
+end
+
 @testitem "jumps: the event cap and bad rates end the run" setup = [JumpSetup] tags = [
     :potts, :symbolic, :jumps,
 ] begin
@@ -282,6 +310,18 @@ end
             @test s.retcode == code
             n == 5 && @test s[h.gene.N][end] == [0, 5]
         end
+    end
+    @testset "the state of a failed run holds the failure" begin
+        prob = PottsProblem(
+            J.Host(; name = :h, sys = fast(40.0)), two(), (0, 6);
+            ode_solver = PottsDynamics.SSA(; max_events = 5)
+        )
+        bad = solve(prob, SequentialCPM(); verbose = false)
+        # also with a cap that would do
+        again = remake(prob; u0 = bad.u[end], ode_solver = PottsDynamics.SSA())
+        @test solve(again, SequentialCPM(); verbose = false).retcode == ReturnCode.Failure
+        fresh = remake(prob; ode_solver = PottsDynamics.SSA())
+        @test solve(fresh, SequentialCPM()).retcode == ReturnCode.Success
     end
 end
 
@@ -361,13 +401,28 @@ end
             while true
                 total = ks[i] + 0.2x
                 d = CorePotts.draw(key, i - 1, J.cell(1), s, e)
-                left += log(CorePotts.uniform(Float64, d[1])) / total
+                left -= CorePotts.exponential(Float64, d[1]) / total
                 left > 0 || break
                 x += CorePotts.uniform(Float64, d[2]) * total < ks[i] ? 1 : -1
                 e += 1
             end
             @test N[i + 1][1] == x
         end
+    end
+    @testset "an unknown given twice in a mass-action jump" begin
+        final(net) = solve(
+            PottsProblem(
+                J.Host(;
+                    name = :h, sys = J.JumpSystem(
+                        [J.mass(J.k, [0 => 1], net)], J.t, [J.N, J.Q], [J.k]; name = :gene
+                    )
+                ), two(), (0, 6); seed = 3
+            ), SequentialCPM()
+        )
+        twice, once = final([J.N => 1, J.Q => 1, J.N => 1]), final([J.N => 2, J.Q => 1])
+        @test twice[:gene₊N] == once[:gene₊N] == 2 .* twice[:gene₊Q]
+        @test twice[:gene₊N][end][1] > 0
+        @test all(iszero, final([J.N => 1, J.N => -1])[:gene₊N][end])
     end
     @testset "symbols" begin
         prob = build()
@@ -446,7 +501,7 @@ end
             while true
                 sums = cumsum(collect(J.gene_rates(x)))
                 w = CorePotts.draw(key, m, J.cell(c, st.generation[c]), s, e)
-                left += log(CorePotts.uniform(Float64, w[1])) / sums[end]
+                left -= CorePotts.exponential(Float64, w[1]) / sums[end]
                 left > 0 || return x
                 j = findfirst(>(CorePotts.uniform(Float64, w[2]) * sums[end]), sums)
                 x, e = J.gene_fire(x, j), e + 1
@@ -486,6 +541,19 @@ end
         end
         @test allunique(first.(ends))
     end
+    @testset "failures of some trajectories, $T" for T in (Float64, Float32)
+        alg = CheckerboardCPM()
+        prob = J.events_problem(; T, ode_solver = PottsDynamics.SSA(; max_events = 16))
+        probs = [remake(prob; replica = r) for r in 0:5]
+        B = host_batch(probs, alg; run = (; verbose = false))
+        CorePotts._batch_solve!(B)
+        solo = [solve(q, alg; verbose = false, save_everystep = false) for q in probs]
+        @test [b.retcode for b in B.integs] == [s.retcode for s in solo]
+        @test 0 < count(J.failed, solo) < 6
+        for (b, s) in zip(B.integs, solo)
+            J.failed(s) || @test J.events_state(b.state) == J.events_state(s.u[end])
+        end
+    end
 end
 
 @testitem "jumps: warm steps allocate nothing" setup = [JumpSetup] tags = [
@@ -520,6 +588,8 @@ end
     @test J.says(() -> comp([ConstantRateJump(rate, up)]), "Julia function", "symbolic")
     @test J.says(() -> comp([ConstantRateJump(k, affect!)]), "affect", "N ~ Pre(N) + 1")
     @test J.says(() -> comp([ConstantRateJump(rate, affect!)]), "Julia function")
+    # a reactant given twice, which JumpProcesses would let react with itself
+    @test J.says(() -> comp([J.mass(k, [N => 1, N => 1], [N => -2])]), "twice", "N(t) => n")
     # what is not an exact simulation of constant rates
     @test J.says(() -> comp([VariableRateJump(k * (1 + sin(t)), up)]), "time", "gene.p")
     @test J.says(() -> comp([ConstantRateJump(k, [N ~ Q + 1])]), "Pre(", "after the event")
@@ -598,6 +668,23 @@ end
             )
             @test solve(prob, alg; backend, nosave..., verbose = false).retcode ==
                 ReturnCode.Failure
+            # some trajectories of a batch fail, as in solo runs
+            prob = J.events_problem(;
+                T = Float32, ode_solver = PottsDynamics.SSA(; max_events = 16)
+            )
+            quiet = (; backend, nosave..., verbose = false)
+            batch = solve(
+                EnsembleProblem(prob), alg, EnsembleBatched(); trajectories = 6, quiet...
+            )
+            solo = [
+                solve(remake(prob; replica = s.prob.replica), alg; quiet...)
+                    for s in batch.u
+            ]
+            @test [s.retcode for s in batch.u] == [s.retcode for s in solo]
+            @test 0 < count(J.failed, solo) < 6
+            for (b, s) in zip(batch.u, solo)
+                J.failed(s) || @test J.events_state(b.u[end]) == J.events_state(s.u[end])
+            end
             # a batch equals solo runs, with every lifecycle event
             prob = J.events_problem(; T = Float32)
             batch = solve(

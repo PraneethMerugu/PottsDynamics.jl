@@ -171,13 +171,7 @@ function _check_noise_solvers(c, resolved)
                 )
             )
             for w in ws
-                y, k = get!(solver_of, w, (x, _canonical(s)))
-                k == _canonical(s) || throw(
-                    ArgumentError(
-                        "`$y` and `$x` share the brownian `$w`, so they need one solver; \
-                            got `$k` and `$(_canonical(s))`"
-                    )
-                )
+                _share_solver!(solver_of, w, x, s, "share the brownian `$w`")
             end
         end
     end
@@ -232,35 +226,4 @@ function _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
             ($(ys...),) = ($([increment(i) for i in 1:n]...),)
         end
     end
-end
-
-# The steps of the ODEs or jumps `odes` of one solver on locals `ys`, in the kernel: each
-# rate, noise amplitude and new value is put on the locals (`on_locals`) and lowered (`low`)
-function _kernel_steps(
-        solver, T, dt, ys, odes, vs, on_locals::G, lower_::H, draw
-    ) where {G, H}
-    low(x) = lower_(on_locals(x))
-    status = :(st.model.$(CorePotts.MODEL_STATUS))
-    if solver isa SSA
-        channels = map(_jump_channels(odes)) do (rate, news)
-            (low(rate), Pair{Int, Any}[i => low(new) for (i, new) in news])
-        end
-        stream = _jump_stream(_jump_component(last(first(odes))))
-        return _ssa_steps(solver, T, dt, ys, channels, stream, draw, status)
-    elseif solver isa Rosenbrock23
-        return _rosenbrock_steps(
-            solver, T, dt, ys, [info(x).name for (x, _) in odes],
-            Any[_unwrap(on_locals(rate)) for (_, rate) in odes], vs, lower_, status
-        )
-    elseif !(solver isa EulerMaruyama)
-        return _ode_steps(solver, T, dt, ys, [low(rate) for (_, rate) in odes])
-    end
-    drifts = Any[]
-    noise = Tuple{Int, Symbol, Any}[]
-    for (i, (x, rate)) in enumerate(odes)
-        f, terms = _split_noise_checked(rate, "`D($(info(x).name))`")
-        push!(drifts, low(f))
-        append!(noise, [(i, info(w).name, low(g)) for (w, g) in terms])
-    end
-    return _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
 end

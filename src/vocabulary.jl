@@ -3553,12 +3553,18 @@ Use it as a `PottsProblem`'s `ode_solver`, or as a variable's or component's ent
 order 3 by Shampine and Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian
 is the symbolic derivative of the rates, and the linear systems are solved by an LU
 factorization without pivoting that is written out for the model. Equations that do not
-read each other are stepped apart.
+read each other are stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken
+as 0, and the error control shortens the step.
 
 A step is accepted when the error estimate of every variable `x` is at most
 `abstol + reltol * |x|`. This bounds the error of one step, not of the trajectory: compare
-runs with two tolerances. With `T = Float32`, rounding limits the accuracy to a `reltol` of
-about `1e-5`.
+runs with two tolerances. The default `reltol` is for `T = Float32` and `Float64`. When a
+stiff system with several variables needs a smaller error, use `reltol = 1e-5` with
+`T = Float64`: in `Float32`, rounding makes a smaller `reltol` unreliable.
+
+`Float32` also rounds the `time`, to 0.008 at `10^5`. A stiff rate that reads `time` late in
+a run then sees a staircase and can end the run with `ReturnCode.Failure`: use
+`T = Float64` for it.
 
 A rate may jump at a threshold (`ifelse(x > 1, a, b)`): the steps shrink until they pass it.
 As in every solver with step-size control, a pulse that is shorter than a step and that no
@@ -3579,7 +3585,8 @@ unknowns.
 
 # Keywords
 - `reltol::Float64 = 1e-4`: the relative tolerance, in `(0, 1)`.
-- `abstol::Float64 = 1e-6`: the absolute tolerance, positive.
+- `abstol::Float64 = 1e-6`: the absolute tolerance, positive, and at least the smallest
+  normal number of `T`.
 - `maxiters::Int = 1000`: the most attempted steps per cell and MCS, at least 1.
 
 # Examples
@@ -3631,7 +3638,11 @@ seed, the cell and its generation, the MCS, the component and `k`, so the events
 depend on the thread order or the backend.
 
 When a cell needs more than `max_events` events in one MCS, or a rate is negative or not
-finite, the run ends with `ReturnCode.Failure` and a warning: events are never dropped.
+finite, the run ends with `ReturnCode.Failure` and a warning: events are never dropped. The
+state of that run holds the failure, so do not start another run from its `sol.u[end]`.
+
+With `T = Float32`, a jump that has less than about `1e-7` of the sum of the rates is not
+resolved in the choice between the jumps.
 
 `PottsDynamics.SSA` is not exported, because the name is short.
 

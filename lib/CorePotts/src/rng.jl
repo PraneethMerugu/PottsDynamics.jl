@@ -212,6 +212,42 @@ See also [`draw`](@ref), [`gaussian`](@ref).
 @inline uniform(::Type{Float64}, x::UInt32) = (Float64(x) + 0.5) * 0x1p-32
 @inline uniform(::Type{T}, x::UInt32) where {T <: AbstractFloat} = T(uniform(Float64, x))
 
+"""
+    exponential(T, x::UInt32) -> T
+
+Map a random word `x` to an exponential value with mean 1, `-log1p(-u)`.
+
+`u = (x + 0.5) * 2⁻³²` uses all 32 bits of `x` in `Float32` too. A value near 0 keeps its
+relative precision there, so an event with a small probability per step has the right
+frequency down to about `1e-9`. (`-log(uniform(Float32, x))` is never below `6e-8`.) The
+largest value is about 16.6 in `Float32` and 22.9 in `Float64`.
+
+# Arguments
+- `T::Type{<:AbstractFloat}`: the result type.
+- `x::UInt32`: one word of a [`draw`](@ref).
+
+# Returns
+- `T`: a positive, finite value.
+
+# Examples
+```jldoctest
+julia> using CorePotts
+
+julia> CorePotts.exponential(Float32, 0x00000000)
+1.1641532f-10
+
+julia> CorePotts.exponential(Float32, 0xffffffff)
+16.635532f0
+```
+
+See also [`uniform`](@ref), [`gaussian`](@ref).
+"""
+@inline function exponential(::Type{T}, x::UInt32) where {T <: AbstractFloat}
+    u = (T(x) + T(0.5)) * T(0x1p-32)
+    # (`Float32` rounds the largest words to `u = 1`)
+    return -log1p(-min(u, prevfloat(one(T))))
+end
+
 """Lemire multiply-shift draw on `0:n-1` (bias ≤ n / 2³²), `1 ≤ n ≤ 2³²`. Unchecked (no
 throw in device code): `n` is a count of choices, and `x < 2³²` with `n ≤ 2³²` keeps
 `x * n` below 2⁶⁴."""
@@ -427,8 +463,8 @@ See also [`gaussian`](@ref), [`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS).
     return T(NaN)
 end
 @inline _set_status!(::Nothing, bit) = nothing
-# status has 1 entry
-@inline _set_status!(status, bit) = (Atomix.@atomic status[1] |= bit; nothing)
+# bounds: a status word has 1 entry (`@inbounds`: no throw in a kernel)
+@inline _set_status!(status, bit) = (@inbounds Atomix.@atomic status[1] |= bit; nothing)
 """
     fold_failed!(status) -> nothing
 
@@ -464,11 +500,7 @@ Generated solver code calls it instead of throwing. The run then ends with
 
 See also [`fold_failed!`](@ref).
 """
-@inline function raise_status!(status, bit::UInt32)
-    # bounds: a status word has 1 entry (`@inbounds`: no throw in a kernel)
-    @inbounds Atomix.@atomic status[1] |= bit
-    return nothing
-end
+@inline raise_status!(status, bit::UInt32) = _set_status!(status, bit)
 """
     bump!(cnt, j) -> nothing
 

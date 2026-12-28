@@ -268,6 +268,12 @@ solve(prob_n, SequentialCPM(); save_everystep = false)[expressing.gene.N][end]
 - `SSA(; max_events = 1000)` is the default solver of a component with jumps, also when the model
   has another `ode_solver`. A cell that needs more than `max_events` events in one MCS stops the run
   with `ReturnCode.Failure`. Events are never dropped.
+- The state of a failed run holds the failure. A run that starts from its `sol.u[end]` fails too:
+  start again from the problem, or from a state that was saved before the failure.
+- The jumps are not equations, so `equations(mtkcompile(model))` can be empty. To see them, use
+  `ModelingToolkitBase.jumps(PottsDynamics.inner(model))`.
+- In a `MassActionJump`, changes of one unknown that is given twice are added. A reactant that is
+  given twice is an error: write `[N => 2]`.
 - Rates and affects are symbolic. A rate or an affect that is a Julia function is an error. In an
   affect, `Pre(N)` is the value before the event.
 - A rate has the unit events per unit of time, and one MCS is `mcs_duration` units. In a
@@ -282,6 +288,9 @@ solve(prob_n, SequentialCPM(); save_everystep = false)[expressing.gene.N][end]
   not a whole number.
 - The counts are stored in the number type of the problem. `Float32` holds whole numbers up to
   about 1.6 × 10⁷ exactly.
+- With `Float32`, rates down to about 10⁻⁹ events per MCS are simulated correctly. The choice between
+  the jumps has 23 bits: a jump that has less than about 10⁻⁷ of the sum of the rates can occur too
+  often, too rarely or never. Use `T = Float64` for such a model.
 
 ## Solvers are part of the problem
 
@@ -360,7 +369,13 @@ those rules is one MCS times `mcs_duration`. These rules hold only in a Potts mo
   on a GPU and in an `EnsembleBatched` run, which refuses `Adaptive`. Its tolerances bound the error
   of one step. The error of a trajectory can be larger: on a stiff system with six variables,
   `reltol = 1e-4` gave an error of 3 × 10⁻³ and `reltol = 1e-5` an error of 5 × 10⁻⁴ after 200 MCS.
-  Use it for up to about 8 coupled unknowns.
+  Keep the default `reltol` with `T = Float32`. When a stiff system with several variables needs a
+  smaller error, use `reltol = 1e-5` with `T = Float64`. Use the solver for up to about 8 coupled
+  unknowns.
+- `Float32` rounds the `time`: to 0.001 at the time 10⁴ and to 0.008 at 10⁵. A stiff rate that reads
+  `time` then sees a staircase, and `Rosenbrock23` can end the run with `ReturnCode.Failure`: a
+  variable that follows `cos(time)` at the rate 1000 did so at 10⁴ MCS. Use `T = Float64` for such a
+  model.
 - `remake(prob; ode_solver = …)` regenerates the code with the new solver and keeps the
   state, parameters and seed.
 - `field_solver = FieldGroups(u => ExplicitEuler(substeps = 4); default = ExplicitEuler())`

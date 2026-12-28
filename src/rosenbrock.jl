@@ -62,12 +62,27 @@ function _no_derivative(name, x)
     )
 end
 
-"""The sets of unknowns that do not read each other, by the nonzeros of the Jacobian."""
-function _independent_blocks(nonzero)
-    n = size(nonzero, 1)
+"""
+Which unknowns `vs` each rate reads (`[i, j]`: rate `i` reads `vs[j]`), by occurrence. The
+Jacobian does not tell: the derivative of `floor(u)`, `sign(u)` or `u < 0.5` is 0.
+"""
+function _rate_reads(rates, vs)
+    reads = falses(length(rates), length(vs))
+    for (i, r) in enumerate(rates)
+        _walk_all(r) do y
+            j = findfirst(v -> isequal(v, y), vs)
+            j === nothing || (reads[i, j] = true)
+        end
+    end
+    return reads
+end
+
+"""The sets of unknowns whose rates do not read each other (`reads`: `_rate_reads`)."""
+function _independent_blocks(reads)
+    n = size(reads, 1)
     label = collect(1:n)
     for i in 1:n, j in 1:n
-        nonzero[i, j] && label[i] != label[j] || continue
+        reads[i, j] && label[i] != label[j] || continue
         a, b = minmax(label[i], label[j])
         replace!(label, b => a)
     end
@@ -77,7 +92,8 @@ end
 # `W = I - γ h J` factored in place without pivoting, as code: `w_i_j` hold L below the
 # diagonal and U above it, `d_i` the inverse pivots. `nz` is the structure, and takes the
 # fill-in. (A zero or tiny pivot gives a step that is not finite or not accurate: the error
-# control refuses it and `W` tends to `I` with the step size.)
+# control refuses it and `W` tends to `I` with the step size. A pivot that overflows has the
+# inverse 0, which would hide the rate from the error estimate: such a step is refused.)
 _w(i, j) = Symbol(:w_, i, :_, j)
 _d(i) = Symbol(:d_, i)
 function _lu_code!(code, nz)
@@ -126,6 +142,13 @@ function _rosenbrock_steps(
                 use a larger `reltol` or `T = Float64`"
         )
     )
+    # (a subnormal number is 0 on a GPU that flushes them)
+    floatmin(float(T)) <= T(solver.abstol) < T(Inf) || throw(
+        ArgumentError(
+            "`Rosenbrock23(; abstol = $(solver.abstol))` is outside the range of `$T`: \
+                use an `abstol` of at least `$(floatmin(float(T)))` or `T = Float64`"
+        )
+    )
     J, Jt = _rate_derivatives(names, rates, vs)
     nonzero = [!SymbolicUtils._iszero(x) for x in J]
     lowered = Any[low(r) for r in rates]
@@ -134,7 +157,7 @@ function _rosenbrock_steps(
             _rosenbrock_block(
                 solver, T, dt, ys[I], lowered[I], map(low, J[I, I]), nonzero[I, I],
                 [SymbolicUtils._iszero(x) ? nothing : low(x) for x in Jt[I]], status
-            ) for I in _independent_blocks(nonzero)
+            ) for I in _independent_blocks(_rate_reads(rates, vs))
         )...
     )
 end
@@ -151,7 +174,18 @@ function _rosenbrock_block(solver, T, dt, ys, rates, J, nonzero, Jt, status)
         :(($((:($T($x)) for x in values)...),))
     )
     set(xs, value) = :(($(xs...),) = $value)
-    # the entries of `W` and the time derivatives, at the start of the step
+    # The entries of `W` and the time derivatives, at the start of the step. One that is
+    # not finite (`√x` or `x^0.5` at 0), or so large that it is about to be (at
+    # `x = 1e-300`), is taken as 0: it would hide the rate from the step and from its error
+    # estimate. The method has order 2 with any matrix in the place of the Jacobian, so the
+    # error control holds, and a system that is that stiff fails instead of standing still.
+    largest = inv(eps(float(T)))^2
+    usable(x) = x isa Number ? T(x) :
+        :(
+            let d = $T($x)
+                abs(d) <= $largest ? d : $(zero(T))
+        end
+        )
     entries = [(i, j) for i in 1:n for j in 1:n if i == j || nonzero[i, j]]
     function scaled(i, j)
         w = _w(i, j)
@@ -161,10 +195,10 @@ function _rosenbrock_block(solver, T, dt, ys, rates, J, nonzero, Jt, status)
     step = Any[
         set(
             [_w(i, j) for (i, j) in entries],
-            Expr(:tuple, (:($T($(J[i, j]))) for (i, j) in entries)...)
+            Expr(:tuple, (usable(J[i, j]) for (i, j) in entries)...)
         ),
         (scaled(i, j) for (i, j) in entries)...,
-        (:($(Symbol(:ft_, i)) = $γ * h * $T($(Jt[i]))) for i in ts)...,
+        (:($(Symbol(:ft_, i)) = $γ * h * $(usable(Jt[i]))) for i in ts)...,
     ]
     nz = [i == j || nonzero[i, j] for i in 1:n, j in 1:n]
     _lu_code!(step, nz)
@@ -220,7 +254,7 @@ function _rosenbrock_block(solver, T, dt, ys, rates, J, nonzero, Jt, status)
     shortest = T(dt * 8 * eps(float(T)))
     slow = [
         :(
-            isfinite($(z[i])) &
+            isfinite($(z[i])) & ($(_d(i)) != 0) &
                 (abs($(k1[i]) - $(f0[i])) <= $(T(0.1)) * max(abs($(f0[i])), abs($(f2[i]))))
         ) for i in 1:n
     ]
@@ -237,7 +271,7 @@ function _rosenbrock_block(solver, T, dt, ys, rates, J, nonzero, Jt, status)
             h = last ? left : h
             $(step...)
             # (false for a NaN, as `max` need not be)
-            accepted = $(fold(:&, [:($x <= 1) for x in e]))
+            accepted = $(fold(:&, [:(($(e[i]) <= 1) & ($(_d(i)) != 0)) for i in 1:n]))
             if !accepted & (h <= $shortest)
                 $(fold(:&, slow)) || break
                 accepted = true
