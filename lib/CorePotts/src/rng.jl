@@ -219,7 +219,7 @@ Map a random word `x` to an exponential value with mean 1, `-log1p(-u)`.
 
 `u = (x + 0.5) * 2⁻³²` uses all 32 bits of `x` in `Float32` too. A value near 0 keeps its
 relative precision there, so an event with a small probability per step has the right
-frequency down to about `1e-9`. (`-log(uniform(Float32, x))` is never below `6e-8`.) The
+frequency down to about `1e-8`. (`-log(uniform(Float32, x))` is never below `6e-8`.) The
 largest value is about 16.6 in `Float32` and 22.9 in `Float64`.
 
 # Arguments
@@ -242,10 +242,17 @@ julia> CorePotts.exponential(Float32, 0xffffffff)
 
 See also [`uniform`](@ref), [`gaussian`](@ref).
 """
-@inline function exponential(::Type{T}, x::UInt32) where {T <: AbstractFloat}
-    u = (T(x) + T(0.5)) * T(0x1p-32)
+@inline function exponential(::Type{Float32}, x::UInt32)
+    u = (Float32(x) + 0.5f0) * Float32(0x1p-32)
     # (`Float32` rounds the largest words to `u = 1`)
-    return -log1p(-min(u, prevfloat(one(T))))
+    return -log1p(-min(u, prevfloat(1.0f0)))
+end
+@inline function exponential(::Type{Float64}, x::UInt32)
+    u = (Float64(x) + 0.5) * 0x1p-32
+    return -log1p(-min(u, prevfloat(1.0)))
+end
+@inline function exponential(::Type{T}, x::UInt32) where {T <: AbstractFloat}
+    return T(exponential(Float64, x))
 end
 
 """Lemire multiply-shift draw on `0:n-1` (bias ≤ n / 2³²), `1 ≤ n ≤ 2³²`. Unchecked (no

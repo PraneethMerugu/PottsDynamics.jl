@@ -368,7 +368,8 @@ those rules is one MCS times `mcs_duration`. These rules hold only in a Potts mo
   error-controlled solver for stiff cell and model ODEs. It runs where the model runs: on the CPU,
   on a GPU and in an `EnsembleBatched` run, which refuses `Adaptive`. Its tolerances bound the error
   of one step. The error of a trajectory can be larger: on a stiff system with six variables,
-  `reltol = 1e-4` gave an error of 3 × 10⁻³ and `reltol = 1e-5` an error of 5 × 10⁻⁴ after 200 MCS.
+  `reltol = 1e-4` gave an error of 3 × 10⁻³ and `reltol = 1e-5, abstol = 1e-7` an error of
+  5 × 10⁻⁴ after 200 MCS.
   Keep the default `reltol` with `T = Float32`. When a stiff system with several variables needs a
   smaller error, use `reltol = 1e-5` with `T = Float64`. Use the solver for up to about 8 coupled
   unknowns.
