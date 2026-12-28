@@ -598,7 +598,9 @@ snapshot on a device), so adaptive trajectories changed within tolerance.
   only the results go back (D-092). The domain mask is copied once per run (it never
   changes); parameters are isbits and need no copy. A rate that uses the state in a way
   the scan does not follow copies the whole state, as before.
-- The fixed-step `ExplicitEuler`/`RK4` stay the GPU-resident default.
+- The fixed-step `ExplicitEuler`/`RK4` stay the GPU-resident default. For stiff ODEs on a GPU or in
+  `EnsembleBatched`, `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)` controls the error in
+  the kernel.
 
 **Model scope (implemented).**
 - `D(x) ~ rhs` on a model variable advances with the problem's `ode_solver`, in a
@@ -1358,6 +1360,8 @@ end
   across substeps.
 - `@brownians W` declares noise for cell and model `@equations`, `D(x) ~ f + g * W` (Itô;
   `EulerMaruyama`). Noise in fields is a separate item (#179).
+- A component that is a `JumpSystem` with symbolic rates and affects is simulated exactly per cell
+  (`PottsDynamics.SSA`). Julia functions as rates or affects are refused.
 
 ### 12.6 Kind-scoped dynamics and intracellular models
 
@@ -1366,7 +1370,7 @@ end
     D(x) ~ k1 - k2 * x
 end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
 @components cells(tumor) grn = grn                          # MTK discrete (clocked, `Shift`) System
-@components cells(tumor) stoch = JumpSystem(...)            # or Catalyst.jl ReactionSystem
+@components cells(tumor) stoch = JumpSystem(...)            # symbolic jumps, `SSA`
 @components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml")
 ```
 
@@ -1378,7 +1382,7 @@ end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
     expression. Uncoupled parameters become model parameters (`clock₊τ`), which can be
     set by `remake(prob; p = [:clock₊τ => …])`.
 - Cell ODEs advance with the problem's `PottsProblem(…; ode_solver = ExplicitEuler(substeps = n) |
-  RK4(substeps = n) | Adaptive(alg))`, or per variable with `solvers` (§6).
+  RK4(substeps = n) | Rosenbrock23(; reltol, abstol) | Adaptive(alg))`, or per variable with `solvers` (§6).
 
 **Discrete-time components: Boolean and discrete networks (P6.0k, D-065 Q9, implemented).**
 A Boolean or discrete network is a plain MTK discrete-time `System`; PottsDynamics has no network

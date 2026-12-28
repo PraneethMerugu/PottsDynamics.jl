@@ -3544,6 +3544,135 @@ struct EulerMaruyama
     end
 end
 
+"""
+    PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)
+
+An error-controlled solver for stiff cell and model ODEs that runs in the kernel of the
+phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
+
+Use it as a `PottsProblem`'s `ode_solver`, or as a variable's or component's entry in its
+`solvers` map. It is the linearly implicit method of order 2 with an error estimate of
+order 3 by Shampine and Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian
+is the symbolic derivative of the rates, and the linear systems are solved by an LU
+factorization without pivoting that is written out for the model. Equations that do not
+read each other are stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken
+as 0, and the error control shortens the step.
+
+A step is accepted when the error estimate of every variable `x` is at most
+`abstol + reltol * |x|`. This bounds the error of one step, not of the trajectory: compare
+runs with two tolerances. The default `reltol` is for `T = Float32` and `Float64`. When a
+stiff system with several variables needs a smaller error, use `reltol = 1e-5` with
+`T = Float64`: in `Float32`, rounding makes a smaller `reltol` unreliable.
+
+`Float32` also rounds the `time`, to 0.008 at `10^5`. A stiff rate that reads `time` late in
+a run then sees a staircase and can end the run with `ReturnCode.Failure`: use
+`T = Float64` for it.
+
+A rate may jump at a threshold (`ifelse(x > 1, a, b)`): the steps shrink until they pass it.
+As in every solver with step-size control, a pulse that is shorter than a step and that no
+rate shows before can be missed: use `PottsDynamics.RK4(; substeps)` or a shorter
+`mcs_duration`.
+
+When a cell does not reach the end of the MCS in `maxiters` attempts, a rate is not finite,
+or the solution goes to infinity, the run ends with `ReturnCode.Failure` and a warning.
+
+What a rate reads of other cells, of fields and of folds is held over the MCS, as for every
+ODE solver here. A rate must be differentiable in the unknowns: a registered function
+without a derivative rule is an `ArgumentError`. Use it for small systems: each cell holds
+the factorization in registers, so a GPU is slow for a dense system of more than about 8
+unknowns.
+
+`PottsDynamics.Rosenbrock23` is not exported, because OrdinaryDiffEq exports a different
+`Rosenbrock23`.
+
+# Keywords
+- `reltol::Float64 = 1e-4`: the relative tolerance, in `(0, 1)`.
+- `abstol::Float64 = 1e-6`: the absolute tolerance, positive, and at least the smallest
+  normal number of `T`.
+- `maxiters::Int = 1000`: the most attempted steps per cell and MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(sys, op, (0, 100); ode_solver = PottsDynamics.Rosenbrock23())
+```
+
+See also [`Adaptive`](@ref), [`PottsDynamics.RK4`](@ref).
+"""
+struct Rosenbrock23
+    reltol::Float64
+    abstol::Float64
+    maxiters::Int
+    function Rosenbrock23(;
+            reltol::Real = 1.0e-4, abstol::Real = 1.0e-6, maxiters::Integer = 1000
+        )
+        0 < reltol < 1 || throw(
+            ArgumentError("`Rosenbrock23(; reltol)`: `reltol` is in (0, 1); got $reltol")
+        )
+        0 < abstol < Inf || throw(
+            ArgumentError(
+                "`Rosenbrock23(; abstol)`: `abstol` is positive and finite; got $abstol"
+            )
+        )
+        maxiters >= 1 || throw(
+            ArgumentError(
+                "`Rosenbrock23(; maxiters)`: `maxiters` is at least 1; got $maxiters"
+            )
+        )
+        return new(reltol, abstol, maxiters)
+    end
+end
+
+"""
+    PottsDynamics.SSA(; max_events = 1000)
+
+The exact stochastic simulation algorithm (Gillespie's direct method) for the jumps of a
+component (`JumpSystem`), run for each cell over each MCS.
+
+It is the default solver of a component with jumps, and the only one. To set `max_events`,
+give it in `solvers = [model.gene => PottsDynamics.SSA(; max_events = 5000)]`, or as the
+`ode_solver` of a model without ODEs.
+
+The waiting time to the next event is exponential with the sum of the rates, and the event
+is a jump with a probability in proportion to its rate. Between events nothing changes, so
+no time step is involved. What a rate reads outside its component (`volume`, a coupled
+parameter) is held over the MCS. Event `k` of a cell uses one counter draw, addressed by the
+seed, the cell and its generation, the MCS, the component and `k`, so the events do not
+depend on the thread order or the backend.
+
+When a cell needs more than `max_events` events in one MCS, or a rate is negative or not
+finite, the run ends with `ReturnCode.Failure` and a warning: events are never dropped. The
+state of that run holds the failure, so do not start another run from its `sol.u[end]`.
+
+With `T = Float32`, a jump that has less than about `1e-7` of the sum of the rates is not
+resolved in the choice between the jumps.
+
+`PottsDynamics.SSA` is not exported, because the name is short.
+
+# Keywords
+- `max_events::Int = 1000`: the most events per cell, component and MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(
+    sys, op, (0, 100); solvers = [sys.gene => PottsDynamics.SSA(; max_events = 5000)]
+)
+```
+
+See also [`EulerMaruyama`](@ref).
+"""
+struct SSA
+    max_events::Int
+    function SSA(; max_events::Integer = 1000)
+        1 <= max_events < typemax(Int32) || throw(
+            ArgumentError(
+                "`SSA(; max_events)`: `max_events` is at least 1 and below 2^31 - 1; got \
+                    $max_events"
+            )
+        )
+        return new(max_events)
+    end
+end
+
 """The sweep protocol: acceptance law, temperature expression, MCS duration and attempts per
 site. The solvers are `PottsProblem` keywords, not part of the model."""
 struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}

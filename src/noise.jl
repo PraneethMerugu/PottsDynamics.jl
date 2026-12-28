@@ -54,8 +54,16 @@ function _split_noise_checked(x, what, ws = _brownians_in(x))
     return s
 end
 
-"""The expressions of a right side without its brownians: the drift and each amplitude."""
-_noise_parts(x) = ((f, gs) = _split_noise_checked(x, "an equation"); Any[f; last.(gs)])
+"""
+The expressions of a right side without its brownians and jumps: the drift and each
+amplitude, or the rate and the new value of each jump.
+"""
+function _rate_parts(x)
+    terms = _jump_terms(x)
+    isempty(terms) || return Any[y for e in terms for y in (e.rate, e.new)]
+    f, gs = _split_noise_checked(x, "an equation")
+    return Any[f; last.(gs)]
+end
 
 """
     _compile_noisy(sys) -> (compiled, names)
@@ -163,13 +171,7 @@ function _check_noise_solvers(c, resolved)
                 )
             )
             for w in ws
-                y, k = get!(solver_of, w, (x, _canonical(s)))
-                k == _canonical(s) || throw(
-                    ArgumentError(
-                        "`$y` and `$x` share the brownian `$w`, so they need one solver; \
-                            got `$k` and `$(_canonical(s))`"
-                    )
-                )
+                _share_solver!(solver_of, w, x, s, "share the brownian `$w`")
             end
         end
     end
@@ -224,19 +226,4 @@ function _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
             ($(ys...),) = ($([increment(i) for i in 1:n]...),)
         end
     end
-end
-
-# The steps of the ODEs `odes` of one fixed-step solver on locals `ys`, each rate and noise
-# amplitude lowered by `low`
-function _fixed_steps(solver, T, dt, ys, odes, low::F, draw) where {F}
-    solver isa EulerMaruyama ||
-        return _ode_steps(solver, T, dt, ys, [low(rate) for (_, rate) in odes])
-    drifts = Any[]
-    noise = Tuple{Int, Symbol, Any}[]
-    for (i, (x, rate)) in enumerate(odes)
-        f, terms = _split_noise_checked(rate, "`D($(info(x).name))`")
-        push!(drifts, low(f))
-        append!(noise, [(i, info(w).name, low(g)) for (w, g) in terms])
-    end
-    return _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
 end

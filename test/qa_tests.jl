@@ -170,6 +170,7 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)
     :_split_noise_checked,  # a rate's drift and noise amplitudes, each with its own unit
+    :_jump_terms,           # the rate and the new value of each jump, for their units
     # --- PottsDynamicQuantitiesExt -> MTK
     :get_unit,            # MTK's unit-inference function the extension extends; not public
     # --- PottsDynamics -> CorePotts: the relation a proposal law draws from, which the

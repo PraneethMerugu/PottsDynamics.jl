@@ -90,6 +90,11 @@ least one minor release. Names marked experimental are exempt.
 - Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
   in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
   integrates it and is the default solver for equations with noise (#392, refs #175).
+- A component can be a `JumpSystem` with symbolic rates and affects (reactions between counts,
+  or a continuous-time Boolean network); `PottsDynamics.SSA(; max_events)` simulates it
+  exactly in every cell on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
+- `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)`: an error-controlled stiff ODE
+  solver in the cell/model kernel on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,

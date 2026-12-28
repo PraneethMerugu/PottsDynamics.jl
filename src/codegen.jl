@@ -2360,22 +2360,61 @@ function _slots_phase(T, slots, rn)
     )
 end
 
+# The steps of the ODEs or jumps `odes` of one solver on locals `ys` (`vs` as symbols), in
+# the kernel. Each rate, noise amplitude and new value is put on the locals (`on_locals`)
+# and lowered (`low`). One method per solver that is more than fixed steps of the rates.
+function _kernel_steps(
+        solver::Union{ExplicitEuler, RK4}, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    return _ode_steps(solver, T, dt, ys, [low(on_locals(rate)) for (_, rate) in odes])
+end
+function _kernel_steps(
+        solver::EulerMaruyama, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    drifts = Any[]
+    noise = Tuple{Int, Symbol, Any}[]
+    for (i, (x, rate)) in enumerate(odes)
+        f, terms = _split_noise_checked(rate, "`D($(info(x).name))`")
+        push!(drifts, low(on_locals(f)))
+        append!(noise, [(i, info(w).name, low(on_locals(g))) for (w, g) in terms])
+    end
+    return _euler_maruyama_steps(solver, T, dt, ys, drifts, noise, draw)
+end
+function _kernel_steps(
+        solver::Rosenbrock23, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    names = [info(x).name for (x, _) in odes]
+    rates = Any[_unwrap(on_locals(rate)) for (_, rate) in odes]
+    return _rosenbrock_steps(solver, T, dt, ys, names, rates, vs, low, _status_word())
+end
+function _kernel_steps(
+        solver::SSA, T, dt, ys, odes, vs, on_locals::G, low::H, draw
+    ) where {G, H}
+    channels = map(_jump_channels(odes)) do (rate, news)
+        low(on_locals(rate)), Pair{Int, Any}[i => low(on_locals(new)) for (i, new) in news]
+    end
+    stream = _jump_stream(_jump_component(last(first(odes))))
+    return _ssa_steps(solver, T, dt, ys, channels, stream, draw, _status_word())
+end
+_status_word() = :(st.model.$(CorePotts.MODEL_STATUS))
+
 # The cell ODEs `odes` of one solver (`D(x) ~ f` on cell variables, component equations;
 # all of them unless `solvers` sets some apart) advance together, per cell, over one MCS of
-# length `dt` with that fixed-step `solver` (a batched system over the cell dimension: one
-# work item per cell, CPU or GPU). The state is read into locals `y_i`, the right-hand sides
-# see them (and `time`), and the result is written back: to the variables, or with `scratch`
-# (several solver groups, or reads of other cells' unknowns: `_ode_scratch`) to `x__ode`,
-# where an empty cell slot copies its value through so the whole-array publish is exact.
+# length `dt` with that `solver` (not `Adaptive`; a batched system over the cell dimension:
+# one work item per cell, CPU or GPU). The state is read into locals `y_i`, the right-hand
+# sides see them (and `time`), and the result is written back: to the variables, or with
+# `scratch` (several solver groups, or reads of other cells' unknowns: `_ode_scratch`) to
+# `x__ode`, where an empty cell slot copies its value through so the whole-array publish is
+# exact.
 function _cell_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = false)
     rn = getfield(c, :gather_names)
     ys, locals, bind = _ode_locals(odes)
     env = _cell_env(T, :c, rn; mcs = :mcs, key = :key, extra = (bind..., :time => :tt))
     names = [info(x).name for (x, _) in odes]
     outs = scratch ? _ode_scratch_name.(names) : names
-    body = _fixed_steps(
-        solver, T, dt, ys, odes, rate -> lower(_substitute_locals(rate, locals), env),
-        env.bind[:__draw]
+    body = _kernel_steps(
+        solver, T, dt, ys, odes, [locals[_unwrap(x)] for (x, _) in odes],
+        x -> _substitute_locals(x, locals), x -> lower(x, env), env.bind[:__draw]
     )
     live = if scratch
         # bounds: the cell phase runs over c ∈ 1:capacity, every cell column's length
@@ -2409,7 +2448,7 @@ function _cell_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = f
     )
 end
 
-# Model ODEs (`D(x) ~ rhs` on model variables): the same fixed-step solver, one work item.
+# Model ODEs (`D(x) ~ rhs` on model variables): the same solvers, one work item.
 function _model_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = false)
     ys, locals, bind = _ode_locals(odes)
     env = _model_env(
@@ -2419,9 +2458,9 @@ function _model_ode_expr(c::CompiledPottsSystem, T, dt, odes, solver; scratch = 
     )
     names = [info(x).name for (x, _) in odes]
     outs = scratch ? _ode_scratch_name.(names) : names
-    body = _fixed_steps(
-        solver, T, dt, ys, odes,
-        rate -> lower(_substitute_locals(rate, locals, :model), env), env.bind[:__draw]
+    body = _kernel_steps(
+        solver, T, dt, ys, odes, [locals[_unwrap(x)] for (x, _) in odes],
+        x -> _substitute_locals(x, locals, :model), x -> lower(x, env), env.bind[:__draw]
     )
     return :(
         (st, p, ctx, key, mcs) -> begin
