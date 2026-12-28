@@ -9,12 +9,10 @@
 const SII = SymbolicIndexingInterface
 
 """Definitions of `@observed` names, substituted (recursively) into observed expressions."""
-function _expand_observed(csys::CompiledPottsSystem, x)
-    isempty(_p(getfield(csys, :sys), :observed)) && return x
-    sub = Dict{Any, Any}(
-        _unwrap(o.lhs) => _unwrap(o.rhs)
-            for o in _p(getfield(csys, :sys), :observed)
-    )
+_expand_observed(csys::CompiledPottsSystem, x) = _expand_observed(getfield(csys, :sys), x)
+function _expand_observed(sys::PottsSystem, x)
+    isempty(_p(sys, :observed)) && return x
+    sub = Dict{Any, Any}(_unwrap(o.lhs) => _unwrap(o.rhs) for o in _p(sys, :observed))
     for _ in 1:(length(sub) + 1)
         y = Symbolics.substitute(x, sub; fold = Val(false))
         isequal(y, x) && return y
@@ -160,8 +158,8 @@ function _observed_build(info::PottsModelInfo, c, T, x)
     # `neighbors` and `common_surface_area` (#172) read a contact table rebuilt from the
     # state's σ
     fr = if _reads_neighbors(e)
-        D = _neighbor_capacity(getfield(c, :sys); observed = true)
-        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, D), p, ctx, t)
+        tables = _contact_tables(getfield(c, :sys); observed = true)
+        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, tables), p, ctx, t)
     else
         f
     end

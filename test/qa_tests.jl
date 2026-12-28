@@ -165,7 +165,8 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # and gives PottsDynamics's own symbolic operators their unit rules, so it reads
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
-    :random_uniform, :gather, :population,   # operators whose `get_unit` rules it defines
+    :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
+    :neighbor_weighted,   # operators whose `get_unit` rules it defines
     :_check_units,        # the unit-check hook `mtkcompile` calls, defined by the extension
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)

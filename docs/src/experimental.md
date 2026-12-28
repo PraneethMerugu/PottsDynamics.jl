@@ -24,6 +24,7 @@ it belongs to, as experimental.
 | `@schedule` | The order of one MCS ([`@schedule`](@ref manual-schedule)). Only `@schedule fields, sweep` is public; every other form is experimental. |
 | `@create` | A rule that creates cells when a condition holds. |
 | `@convert_sites` | A site conversion pass: single sites move from one cell to another, each with a probability. |
+| `@terminate` | Ends the run when a condition of the model holds ([`@terminate`](@ref manual-terminate)). |
 | `transfer` | In `@convert_sites`, moves an amount of a cell variable from `from` to `to`, once per entity and pass. |
 | `created` | In a `@convert_sites` write, true for the conversion that made `to`. |
 | `neighbors` | The fold domain of the cells that touch a cell. |
@@ -31,6 +32,7 @@ it belongs to, as experimental.
 | `interface_links` | Reserved: every use is refused at build time. |
 | `axis_distance` | In an `interfaces` term, the distance of a point from a cell's major axis. |
 | `common_surface_area` | The shared interface of two cells. |
+| `contact_point` | The mean contact point of two cells. |
 | `angles` | The energy domain of each chain member with both neighbors. |
 | `minor_length`, `eccentricity`, `orientation`, `polar_moment` | Cell shape descriptors, from the cell's moment tensor. `major_length` is public. |
 | `RandomSide`, `CanonicalSide` | The side of the division plane that the daughter takes. |
@@ -75,6 +77,7 @@ it belongs to, as experimental.
 | `PottsDynamics.remove` | The removal rule of `@remove`, for models built without the macro. |
 | `PottsDynamics.Rod` | A straight rod of `n` segments, each `length` long and `width` wide, a shape for `InsertUntil`. |
 | `PottsDynamics.set_column!` | Record a per-cell value in a column of the operating point that `layout` returns. |
+| `PottsDynamics.terminate` | The stop rule of `@terminate`, for models built without the macro. |
 | `PottsDynamics.transition` | The transition rule of `@transition`, for models built without the macro. |
 | `PottsDynamics.updates` | Return the update rules of a model as written. |
 
@@ -161,6 +164,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.Stencil` | A relation with explicit offsets. |
 | `CorePotts.SweepPhase` | The copy sweep, as an entry of an MCS order (`Phases(; mcs)`). |
 | `CorePotts.table_reduction` | Construct the `reduction` of an `EnsembleProblem` that writes the tables of its trajectories to disk. |
+| `CorePotts.TerminatePhase` | A phase that ends the run when its condition holds. |
 | `CorePotts.TiffFrames` | A frame writer and reader of TIFF images, for Fiji and other image programs. |
 | `CorePotts.VTKFrames` | A frame writer of VTK files, for ParaView. |
 | `CorePotts.Weighted` | A relation with a weight on each offset. |

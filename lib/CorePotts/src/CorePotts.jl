@@ -128,7 +128,9 @@ const MODEL_COMPILER_INTERFACE = (
     :check_initializealg, :remake_tangent, :ParameterTangent, :tangent_parameters,
     :copy_step_relations, :set_parameter, :set_parameters, :readonly_message,
     :parameter_setter, :name_setter, :symbol_setter, :stream_id, :praw, :table_values,
-    :proposal_relation, :per_length_scale, :HistoryFill, :_kind_names,
+    :proposal_relation, :per_length_scale, :HistoryFill, :TerminatePhase, :TERMINATE,
+    :contact_columns, :contact_position,
+    :_kind_names,
     :site_index_type, :site_width_ctx, :site_int,
 )
 eval(Expr(:public, MODEL_COMPILER_INTERFACE...))

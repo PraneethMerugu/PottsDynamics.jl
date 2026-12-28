@@ -13,11 +13,11 @@ using Random: Xoshiro
 
 const NMODEL = Ref(0)
 # A chain model: cells near 25 sites, an ordered relationship `chain` (unordered when
-# `ordered = false`), the energy terms `body` (a `quote` of `domain => energy` lines) and
-# the lattice `lattice`
+# `ordered = false`), the kinds `kinds`, the energy terms `body` (a `quote` of
+# `domain => energy` lines) and the lattice `lattice`
 function chain_model(
         body; lattice = :(Lattice((40, 24); boundary = Closed())), extra = (),
-        ordered = true
+        ordered = true, kinds = [:medium, :seg]
     )
     m = Module()
     Core.eval(m, :(using PottsDynamics))
@@ -25,7 +25,7 @@ function chain_model(
     return Core.eval(
         m, quote
             @potts_model $name begin
-                @kinds medium seg
+                @kinds $(kinds...)
                 @parameters begin
                     k = 1.0
                     V₀ = 25.0

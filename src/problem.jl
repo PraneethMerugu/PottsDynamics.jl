@@ -1777,8 +1777,9 @@ function _initial_state(
     # contact folds (D-150)
     append!(cell, _contact_count_columns(c, σ, kinds, lat, ncell))
     # the contact table of `neighbors` and `contact` (#172), filled at init
-    append!(cell, _neighbor_columns(sys, T, getfield(c, :contact_spec), lat, ncell))
+    append!(cell, _neighbor_columns(sys, T, _contact_relations(c, lat), lat, ncell))
     _has_status_word(sys) && push!(model, CorePotts.MODEL_STATUS => zeros(UInt32, 1))
+    isempty(_p(sys, :terminations)) || push!(model, CorePotts.TERMINATE => zeros(Int32, 1))
     if getfield(c, :needs_moments)
         moments = CorePotts.init_moments(σ, lat, ncell)
         append!(cell, pairs(moments))
@@ -1899,7 +1900,7 @@ function _initial_state(
         capacity
     end
     st = cap > ncell ? CorePotts.with_capacity(st, cap) : st
-    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)])
+    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)], T, lat)
     return _reduce_layout(_convert_layout(st, c), c)
 end
 
@@ -2079,19 +2080,25 @@ end
 
 # The rings of lagged cell quantities, built at full capacity (free slots hold zeros), with
 # one birth stamp and one fill stamp each: every slot's generation now
-# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`)
-function _cell_history(st::CorePotts.CPMState, depths)
+# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`). The ring of a moment descriptor also
+# has its source here, the descriptor of every slot (`_shape_ring`).
+function _cell_history(st::CorePotts.CPMState, depths, ::Type{T}, lat) where {T}
     isempty(depths) && return st
-    rings = (;
-        (
-            p for (n, d) in depths
-                for p in (
-                    n => CorePotts.history_buffer(getfield(st.cell, _history_source(n)), d),
-                    _history_births(n) => copy(st.cell.generation),
-                    _history_filled(n) => copy(st.cell.generation),
-                )
-        )...,
-    )
+    function arrays(n, d)
+        x = if _shape_ring(n)
+            f = getproperty(CorePotts, _history_source(n))
+            T[f(T, st.cell, lat, c) for c in eachindex(st.cell.volume)]
+        else
+            getfield(st.cell, _history_source(n))
+        end
+        return (
+            n => CorePotts.history_buffer(x, d),
+            _history_births(n) => copy(st.cell.generation),
+            _history_filled(n) => copy(st.cell.generation),
+            (_shape_ring(n) ? (_history_now(n) => x,) : ())...,
+        )
+    end
+    rings = (; (p for (n, d) in depths for p in arrays(n, d))...)
     return CorePotts.CPMState(
         st.ownership, st.cell, st.site, st.model, merge(st.history, rings)
     )

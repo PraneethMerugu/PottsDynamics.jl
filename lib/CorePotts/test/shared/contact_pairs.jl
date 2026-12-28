@@ -131,9 +131,10 @@ end
 
 function cp_problem(
         st, lat, rel; tmax = 20, commit! = cp_commit!, T = Float64, seed = 3, V0 = 25,
-        proposal = Moore(1), pairs = rel, sys = nothing, delta_H = gg_delta_H
+        proposal = Moore(1), pairs = rel, sys = nothing, delta_H = gg_delta_H,
+        phases = Phases()
     )
-    f = CPMFunction(delta_H; commit!, temperature = gg_temperature, sys)
+    f = CPMFunction(delta_H; commit!, temperature = gg_temperature, sys, phases)
     p = merge(gg_params(T), (; V0 = T(V0), T = T(12)))
     return PottsProblem(
         f, st, lat, (0, tmax), p; contact = rel, proposal,
@@ -145,14 +146,21 @@ end
 # more than a cell contact, so the gaps fill and a cell soon touches two cells within one
 # MCS: `degree = 1` overflows in MCS 1, `degree = 7` after some healthy MCS, and
 # `degree = 16` holds every row of these runs.
-function cp_overflow_problem(degree; tmax = 30, T = Float64)
+# `terminate`: the condition of a `TerminatePhase`.
+function cp_overflow_problem(degree; tmax = 30, T = Float64, terminate = nothing)
     lat = Lattice((30, 30))
     σ, kinds = blocks((30, 30), 5; gap = 1)
     n = length(kinds)
     m = init_moments(σ, lat, n)
     s = contact_pair_state(σ, lat, Moore(1), n; degree, anchor = m.anchor)
-    st = initial_state(σ, kinds; cell = merge(m, s.cell), model = s.model)
-    return cp_problem(st, lat, Moore(1); tmax, T)
+    if terminate === nothing
+        model, phases = s.model, Phases()
+    else
+        model = merge(s.model, NamedTuple{(CorePotts.TERMINATE,)}((zeros(Int32, 1),)))
+        phases = Phases(; end_mcs = (CorePotts.TerminatePhase(terminate),))
+    end
+    st = initial_state(σ, kinds; cell = merge(m, s.cell), model)
+    return cp_problem(st, lat, Moore(1); tmax, T, phases)
 end
 
 # The Graner–Glazier ΔH plus a small term that reads the store in the copy step: the

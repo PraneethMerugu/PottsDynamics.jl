@@ -84,6 +84,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `raise_status!`, status bits `STATUS_ODE_STEPS`, `STATUS_JUMP_EVENTS` and `STATUS_JUMP_RATE`
   for generated solver code, and `exponential(T, word)` keeping relative precision near 0 in
   `Float32` (#396).
+- `TerminatePhase` (experimental), `PottsStats.terminated`, and `ContactPhase(relation; table)`
+  / `empty_contacts(…; table, points)` (#123, #245, #247, #397).
 
 ### Changed
 

@@ -127,7 +127,9 @@ end
   `remake(prob; u0 = sol.u[i], tspan = (sol.t[i], t_end))`. With the original `tspan[1]`, the clock is
   reset and the lags can read the values of other MCS.
 - **Cost.** Each lagged quantity stores as many past values as its largest lag. `lag(surface, k)` turns on
-  surface tracking.
+  surface tracking. The shape names store one value per cell and MCS: the moment tensor is
+  decomposed once per cell at the MCS boundary, not in each copy attempt. In 3D, a lagged shape
+  name therefore costs much less in an energy than the current one.
 
 ## Compartments
 
@@ -202,6 +204,9 @@ On a GPU, the energy change of this term is not exact by default. See
   variables, parameters, `id`, and the cell's own quantities without an index (`volume`, not
   `volume[id]`). The site that the fold starts from must be static. Folds over `cells` and `sites` have no
   such limit.
+  A `sites` term may hold such a fold too: `sites => J[kind] * sum(q[n] for n in Moore(1)(site))`.
+- **Per-kind parameters** of a term's own cells, such as `α[kind[a]]` in a link, angle or `interfaces`
+  term, are allowed: a copy does not change the kind of a cell.
 - **`window_mean`** includes the current value, so it follows the rules of that value: a contact term
   refuses `window_mean(volume[owner], 2)` as it refuses `volume[owner]`.
 - **`interfaces`** needs an unweighted `contact` neighborhood. A cell that touches more than
