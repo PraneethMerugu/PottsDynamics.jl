@@ -7,7 +7,13 @@
 # No test environment lists CUDA.jl (test/README.md), so the first item compiles the kernels
 # to the LLVM IR of their PTX with the GPUCompiler that KernelAbstractions loads. The other
 # items need CUDA.jl in the environment, but no NVIDIA GPU: they check the options that the
-# extension gives and the PTX that CUDA.jl's own compiler makes with them.
+# extension gives and the PTX that CUDA.jl's own compiler makes with them. The driver's
+# version selects that compiler. Without a driver the PTX item is skipped, unless the
+# environment has CUDA_Compiler_jll in its Project.toml and a version of it in its
+# LocalPreferences.toml:
+#
+#     [CUDA_Compiler_jll]
+#     version = "13.5"
 
 @testsetup module CudaInlineSetup
 using PottsDynamics, Test
@@ -24,6 +30,8 @@ const CLArray = KA.POCL.CLDeviceArray
 
 const CUDA_ID = Base.identify_package("CUDA")
 const CUDA = CUDA_ID === nothing ? nothing : Base.require(CUDA_ID)
+# whether CUDA.jl can compile here: it has a toolkit's `ptxas` and libdevice
+cuda_compiles() = CUDA !== nothing && CUDA.CUDACore.CUDA_Compiler.is_available()
 
 # ---------------------------------------------------------------------------------------
 # A batch on the CPU: an arena in host memory whose records are `Array`s, and PoCL's device
@@ -116,10 +124,10 @@ function merks_launches(dims)
     return launches
 end
 
-"""The kernel `k` in a launch over `(n, 2)`: its function and the types of its arguments
-in device form."""
-function kernel_types(k, args; n = 202^2)
-    nd, group, space, _ = KA.launch_config(k, (n, 2), (256, 1))
+"""The kernel `k` in a launch over the sites of `dims` and two replicas: its function and
+the types of its arguments in device form."""
+function kernel_types(k, args, dims)
+    nd, group, space, _ = KA.launch_config(k, (prod(dims), 2), (256, 1))
     mode = KA.select_launch(k, group, space)
     ctx = KA.mkcontext(k, nd, space, mode; subgroups = KA.kernel_subgroups(k))
     return k.f, KA.prepare_arguments(KA.backend(k), k.f, ctx, args)[2]
@@ -188,14 +196,15 @@ end
     CudaInlineSetup,
 ] tags = [:potts, :cuda_ir] begin
     @testset "inlined, the per-site kernels have no stack slot in PTX's IR" begin
-        launches = merks_launches((202, 202))
+        dims = (202, 202)
+        launches = merks_launches(dims)
         names = first.(launches)
         @test names == [
             "PDE step, slot 1", "PDE step, slot 2", "masked clamp", "copy", "site phase",
         ]
         k = Exec._batched_kernel!(KA.CPU())
         @testset "$name" for (name, args) in launches
-            f, tt = kernel_types(k, args)
+            f, tt = kernel_types(k, args, dims)
             ir = host_ir(f, tt; always_inline = true)
             @test writes(ir)
             @test slots(ir) == 0 skip = BOUNDS
@@ -203,7 +212,7 @@ end
         # the control: without the option, calls take their arguments through slots (if this
         # fails, Julia inlines them itself and the option is not needed)
         @test any(launches) do (name, args)
-            slots(host_ir(kernel_types(k, args)...; always_inline = false)) > 0
+            slots(host_ir(kernel_types(k, args, dims)...; always_inline = false)) > 0
         end
     end
 end
@@ -251,12 +260,13 @@ end
     CudaInlineSetup,
 ] tags = [:potts, :cuda_ir] begin
     @testset "LatticeFieldsCUDAExt: the per-site kernels have no stack in PTX" begin
-        if CUDA === nothing
-            @test_skip "CUDA.jl is not in this environment"
+        if !cuda_compiles()
+            @test_skip "CUDA.jl, or a CUDA compiler for it, is not in this environment"
         else
+            dims = (202, 202)
             k = Exec._batched_kernel!(CUDA.CUDABackend())
-            @testset "$name" for (name, args) in merks_launches((202, 202))
-                _, tt = kernel_types(k, cuda_args(args))
+            @testset "$name" for (name, args) in merks_launches(dims)
+                _, tt = kernel_types(k, cuda_args(args), dims)
                 ir, ptx = cuda_ir(k, tt)
                 @test writes(ir)
                 @test slots(ir) == 0 skip = BOUNDS
