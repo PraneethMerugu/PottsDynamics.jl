@@ -36,8 +36,10 @@ end
 # the same from the source
 function source_kernels()
     found = Set{Symbol}()
-    for (dir, _, files) in walkdir(pkgdir(CP, "src")), file in filter(endswith(".jl"), files)
-        for m in eachmatch(r"^@kernel\b.*?function (\w+!?)\("m, read(joinpath(dir, file), String))
+    for (dir, _, files) in walkdir(pkgdir(CP, "src")), file in files
+        endswith(file, ".jl") || continue
+        source = read(joinpath(dir, file), String)
+        for m in eachmatch(r"^@kernel\b.*?function (\w+!?)\("m, source)
             push!(found, Symbol(m[1]))
         end
     end

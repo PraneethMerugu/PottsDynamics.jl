@@ -68,10 +68,10 @@ function KernelAbstractions.compiler_options(::PhaseKernel)
     return (; maxthreads = 512, codegen)
 end
 
-# CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result go
-# through the stack of each thread (up to 7 kB in `_walk_regions!`). `always_inline` inlines
-# the calls of the kernels below, as AMDGPU.jl does for every kernel. A new kernel goes here
-# or, with its reason, into the exempt ones of cuda_options_tests.jl.
+# CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result
+# go through the stack of each thread (up to 7 kB in `_walk_regions!`). `always_inline`
+# inlines the calls of the kernels below, as AMDGPU.jl does for every kernel. A new kernel
+# goes here or, with its reason, into the exempt ones of cuda_options_tests.jl.
 const InlinedFunction = Union{
     # the sweep
     typeof(CorePotts.gpu_fused_mcs_kernel!), typeof(CorePotts.gpu_batched_mcs_kernel!),
