@@ -114,6 +114,9 @@ least one minor release. Names marked experimental are exempt.
 - The layers `FromImage`, `FromMask` and `FromTable` of `PottsDynamics.Layouts`: a start from a
   label image, a mask or a table of cells. They take plain arrays and tables, so load the file
   with a package of your choice (experimental) (#218, #388).
+- `checkpoint(sol)`, from CorePotts: makes a checkpoint from a solution so
+  `checkpoint.(ens_sol.u)` gives one per trajectory of an ensemble, resumable via `prob_func`
+  and `remake(p; checkpoint = cks[ctx.sim_id])`, including in `EnsembleBatched` (#390).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed
@@ -129,6 +132,10 @@ least one minor release. Names marked experimental are exempt.
   A batch copies its frames through one buffer. A single run copies each array by itself, so a
   frame with an array under 64 KiB, such as a cell array of fewer than 16,384 cells, is still
   expected to block. The effect on the time of a whole run is not measured (#387).
+- A non-finite energy change under `SequentialCPM` now warns, as under `CheckerboardCPM`
+  (#375, #389).
+- `EnsembleBatched` now logs once per session when an implicit or `QuasiSteady` field falls back
+  to per-trajectory execution, naming `EnsembleThreads()` (#390).
 
 ### Fixed
 
@@ -145,6 +152,21 @@ least one minor release. Names marked experimental are exempt.
   128³ and 79 % low at 256³. They are now summed in `Float64`, and the result is still a
   `Float32`. Trajectories do not change. The fingerprint of every `Float32` problem changes, so
   a `Float32` checkpoint saved before this change does not load (#383).
+- On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
+  store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
+  `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under
+  `CheckerboardCPM` (and for `PAIR_STATUS`/`MODEL_STATUS` under `SequentialCPM`) the run
+  continued from a wrong state without a message, while `SequentialCPM` stopped silently on a
+  non-finite energy change. `solve` without saves stops at that MCS too (#375, #389).
+- On a GPU, `current_state(integ)`, `integ[:name]`, `checkpoint(integ)`, `integ.stats`,
+  `integ.sol` and callback saves now report fatal status failures. `step!` itself still does
+  not synchronize (#375, #389).
+- A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
+  solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
+  (#375, #389).
+- An ensemble with one shared `checkpoint` for several trajectories previously ran identical
+  copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
+  `checkpoint` alongside a different `seed` or `replica` (#390).
 
 ### Known issues
 

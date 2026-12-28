@@ -350,7 +350,8 @@ Name of a model's optional status word in `st.model`, the `Symbol` `Symbol("#sta
 
 The status word is a 1-element `UInt32` array. A model's generated code sets bits in it,
 for example when a [`bounded_gaussian`](@ref) draw finds no value. The integrator reads it
-at each host read point, and a nonzero word ends the run with `ReturnCode.Failure`.
+after each MCS on the CPU and at each host read point on a device
+([`PottsIntegrator`](@ref)). A nonzero word ends the run with `ReturnCode.Failure`.
 """
 const MODEL_STATUS = Symbol("#status")
 
@@ -482,7 +483,7 @@ See also [`bump!`](@ref).
     ((0 < j) & (j <= length(a))) && (@inbounds Atomix.@atomic a[j] += convert(eltype(a), v))
     return nothing
 end
-# the model's status word at a host read point (`_check_status!`); 0 without one
+# the model's status word (`_check_failures!`); 0 without one
 function _model_status(stats, model::NamedTuple)
     return if haskey(model, MODEL_STATUS)
         _readback(stats, getfield(model, MODEL_STATUS))

@@ -481,8 +481,8 @@ end
   - With no element or several (`only`), or no element (`argmax`), the fold reads 0 (a
     site fold reads its anchor site, or site 1 over `sites`, so that indexing stays in
     bounds). It sets the bit `CorePotts.STATUS_FOLD_SIZE` of the model's status word, and
-    the run ends with `ReturnCode.Failure` at the next host read point. Kernels never
-    throw.
+    the run ends with `ReturnCode.Failure`: after that MCS on the CPU, at the next host
+    read point on a device. Kernels never throw.
   - `var(x for …)` is `Statistics.var`: the sample variance, or the population variance
     with `corrected = false`. It is NaN for fewer than two values, or for no value with
     `corrected = false`.
@@ -1200,7 +1200,8 @@ end
   - `max_neighbors` defaults to 16 in 2D and 32 in 3D; the largest value among a model's
     reads applies. A cell that touches more cells sets `STATUS_CONTACT_OVERFLOW` in the
     model status word, and the run ends with `ReturnCode.Failure` and a warning naming
-    `max_neighbors` and the MCS at the next host read (as D-150 and D-383).
+    `max_neighbors` and the MCS: after that MCS on the CPU, at the next host read point on
+    a device (as D-150 and D-383).
   - Planned: `contact_point(a, b)` (per-pair sums of the contact points),
     `Pre(neighbors)`, a `neighborhood` keyword and `per_length`.
 - Reductions over a cell's sites (`sum`, `mean`, `integral`, `maximum`, …) and over
