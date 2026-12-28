@@ -116,7 +116,8 @@ function _write_tables(write::F, dir, ext, data, I) where {F}
     )
     file = "part-$(lpad(first(I), 9, '0')).$ext"
     for name in names
-        table = _join_tables(name, [_columns(name, x[name]) for x in data], I)
+        what = "table_reduction: the table `$name`"
+        table = _join_tables(name, [_columns(what, x[name]) for x in data], I)
         sub = mkpath(joinpath(dir, string(name)))
         tmp = joinpath(sub, "." * file)
         try
@@ -129,23 +130,22 @@ function _write_tables(write::F, dir, ext, data, I) where {F}
     return nothing
 end
 
-# A table as a `NamedTuple` of columns
-_columns(name, t) = throw(
+# A table as a `NamedTuple` of columns. `what` names the caller and the table in an error.
+_columns(what, t) = throw(
     ArgumentError(
-        "table_reduction: the table `$name` is a $(typeof(t)); a table is a `NamedTuple` \
-            of vectors of equal length or a vector of `NamedTuple`s"
+        "$what is a $(typeof(t)); a table is a `NamedTuple` of vectors of equal length or \
+            a vector of `NamedTuple`s"
     )
 )
-function _columns(name, t::NamedTuple{<:Any, <:Tuple{Vararg{AbstractVector}}})
+function _columns(what, t::NamedTuple{<:Any, <:Tuple{Vararg{AbstractVector}}})
     allequal(map(length, values(t))) || throw(
         ArgumentError(
-            "table_reduction: the columns of the table `$name` have the lengths \
-                $(map(length, t))"
+            "$what: its columns have the lengths $(map(length, t))"
         )
     )
     return t
 end
-function _columns(name, rows::AbstractVector)
+function _columns(what, rows::AbstractVector)
     T = eltype(rows)
     if T <: NamedTuple && isconcretetype(T)
         cols = fieldnames(T)
@@ -155,8 +155,7 @@ function _columns(name, rows::AbstractVector)
         cols = first(rows) isa NamedTuple ? keys(first(rows)) : ()
         all(r -> r isa NamedTuple && keys(r) == cols, rows) || throw(
             ArgumentError(
-                "table_reduction: the rows of the table `$name` must be `NamedTuple`s \
-                    with the same names"
+                "$what: its rows must be `NamedTuple`s with the same names"
             )
         )
     end

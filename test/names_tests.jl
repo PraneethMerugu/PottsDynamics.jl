@@ -263,7 +263,7 @@ end
             :AbstractLayout, :Tiling, :Scattered, :Border, :InsertUntil,
             :overlay, :layout, :HyperSphere, :Circle,
             :Sphere, :Point, :Center, :RandomPoints, :Voronoi, :Eden,
-            :Splits, :Interior, :Fill, :Objects, :Group,
+            :Splits, :Interior, :Fill, :Objects, :Group, :FromImage, :FromMask, :FromTable,
         )
         for n in words
             @test Base.isexported(PottsDynamics.Layouts, n) &&

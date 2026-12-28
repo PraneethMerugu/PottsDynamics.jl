@@ -142,6 +142,166 @@ end
     @test host_batch([prob(1)], alg; group = 64).frames === nothing
 end
 
+# 2D and 3D, regions that are one run of memory and gathered ones, regions of whole and of
+# selected leaves, and trajectories of one batch with different regions, with none and with
+# two writers
+@testitem "EnsembleBatched: the frames of a region are the solo run's" setup = [
+    CP_batched, CP_batch_frames,
+] tags = [:corepotts, :sciml] begin
+    CP = CorePotts
+    alg = CheckerboardCPM(; proposal = Moore(1))
+    function problem(d, side)
+        σ, kinds = blocks(d, side)
+        n = length(kinds)
+        c = rand(Float32, d)
+        u0 = initial_state(
+            σ, kinds;
+            site = (; c, coarse = rand(Float32, 4, 4)), shapes = (; coarse = (4, 4)),
+            cell = (; w = rand(Float32, 2, n)), model = (; m = [2.5]),
+            history = (; h = CP.history_buffer(c, 2))
+        )
+        # no volume term, so a run does not depend on the order of the work items
+        p = merge(gg_params(), (; λ = 0.0))
+        push = Phases(; end_mcs = (HistoryPush(:h => (:site, :c)),))
+        f = CPMFunction(gg_delta_H; temperature = gg_temperature, phases = push)
+        return PottsProblem(f, u0, Lattice(d), (0, 6), p; contact = Moore(1), seed = 7)
+    end
+    cut(a, region) = collect(view(a, region...))
+    # the sites `region` of a whole frame: the oracle
+    function cut_state(u, region)
+        σ = u.ownership === nothing ? nothing : cut(u.ownership, region)
+        site = NamedTuple{keys(u.site)}(
+            map(k -> k === :c ? cut(u.site.c, region) : u.site[k], keys(u.site))
+        )
+        history = map(h -> cut(h, (region..., :)), u.history)
+        return CPMState(σ, u.cell; site, model = u.model, history)
+    end
+    same_type(a, b) = typeof(a) === typeof(b) && same_state(a, b)
+    d2, d3 = (60, 60), (24, 24, 24)
+    # (the lattice, its cells' side, each trajectory's callback keywords)
+    cases = [
+        (d2, 5, [(; region = (:, 7)) for _ in 1:3]),
+        (d2, 5, [(; region = (1:3:60, 2:3:60), save_idxs = [:ownership]) for _ in 1:3]),
+        (
+            d2, 5, [
+                (; region = (:, 7)), (;), (; region = (8, 3:9), save_idxs = [:c, :volume]),
+                (; region = (8, 3:9)), (; save_idxs = [:ownership]), (; region = (5, 5)),
+            ],
+        ),
+        (d3, 6, [(; region = (:, :, 12)) for _ in 1:3]),
+        (d3, 6, [(; region = (1:4:24, 1:4:24, 1:4:24)), (; region = (:, 12, :))]),
+    ]
+    for (d, side, kws) in cases
+        base = problem(d, side)
+        for (G, K) in ((0, 1), (64, 8))
+            ws = [CountingFrames() for _ in kws]
+            qs = map(enumerate(kws)) do (r, kw)
+                cb = FrameWritingCallback(ws[r]; saveat = r == 2 ? 3 : 2, kw...)
+                return remake(base; replica = UInt32(r), callback = cb)
+            end
+            B = host_batch(qs, alg; group = G, fuse = K)
+            CP._batch_solve!(B)
+            bf = B.frames
+            whole = count(kw -> !haskey(kw, :region), kws)
+            @test length(bf.rs) == whole && (bf.span == 0) == (whole == 0)
+            for (r, kw) in enumerate(kws)
+                q = remake(qs[r]; callback = nothing)
+                rest = Base.structdiff(kw, NamedTuple{(:region,)})
+                ref = solve(q, alg; saveat = r == 2 ? 3 : 2, rest...)
+                region = get(kw, :region, map(_ -> :, d))
+                @test ws[r].t == ref.t && (ws[r].opened, ws[r].closed) == (1, 1)
+                @test all(map((a, u) -> same_type(a, cut_state(u, region)), ws[r].u, ref.u))
+                # the solo run's frames of the region
+                w = CountingFrames()
+                cb = FrameWritingCallback(w; saveat = r == 2 ? 3 : 2, kw...)
+                solve(q, alg; save_everystep = false, callback = cb)
+                @test w.t == ws[r].t && all(map(same_type, w.u, ws[r].u))
+            end
+            # negative control: another time's frame differs
+            @test !same_state(ws[1].u[1], ws[1].u[end])
+        end
+    end
+    # the host buffers hold the region only, not the arena
+    q = problem(d3, 6)
+    framed(; kw...) = map(1:3) do r
+        cb = FrameWritingCallback(CountingFrames(); saveat = 3, kw...)
+        return remake(q; replica = UInt32(r), callback = cb)
+    end
+    slab(; kw...) = (B = host_batch(framed(; kw...), alg); CP._batch_solve!(B); B.frames)
+    bf = slab(; region = (:, :, 12), save_idxs = [:ownership])
+    pad = 256
+    @test 3 * 4 * 24^2 <= bf.nbytes <= 3 * (4 * 24^2 + pad)
+    @test slab().nbytes > 20 * bf.nbytes
+    # equal regions share their cuts
+    @test allequal(map(e -> objectid(e.cuts), bf.entries))
+    # two writers of one trajectory: a plane and the whole state
+    a, b = CountingFrames(), CountingFrames()
+    both = CallbackSet(
+        FrameWritingCallback(a; saveat = 3, region = (:, :, 12)),
+        FrameWritingCallback(b; saveat = 2)
+    )
+    CP._batch_solve!(host_batch([remake(q; callback = both)], alg; group = 64))
+    @test a.t == [0, 3, 6] && b.t == [0, 2, 4, 6]
+    @test same_type(a.u[3], cut_state(b.u[4], (:, :, 12)))
+    # no leaves: empty frames and an empty buffer
+    w = CountingFrames()
+    cb = FrameWritingCallback(w; saveat = 3, region = (:, :, 12), save_idxs = Symbol[])
+    B = host_batch([remake(q; callback = cb)], alg)
+    CP._batch_solve!(B)
+    @test w.t == [0, 3, 6] && B.frames.nbytes == 0
+    # a region that does not fit: refused before a writer opens, and nothing stays claimed
+    ws = [CountingFrames(), CountingFrames()]
+    qs = map(ws, ((:, :, 12), (:, :, 25))) do w, region
+        remake(q; callback = FrameWritingCallback(w; saveat = 3, region))
+    end
+    B = host_batch(qs, alg)
+    @test_throws "outside" CP._batch_solve!(B)
+    @test all(w -> w.opened == 0, ws)
+    @test all(e -> e.fw.session === nothing, B.frames.entries)
+end
+
+@testitem "EnsembleBatched: a region of runs that end early or fail" setup = [
+    CP_batched, CP_batch_frames,
+] tags = [:corepotts, :sciml] begin
+    CP = CorePotts
+    σ, kinds = blocks((60, 60), 5)
+    p(T) = merge(gg_params(), (; λ = 0.0, T))
+    base = PottsProblem(
+        GG, initial_state(σ, kinds), Lattice((60, 60)), (0, 24), p(10.0); seed = 7
+    )
+    alg = CheckerboardCPM()
+    medium = CP.BatchObservable{Int32}(
+        (st, p, ctx, key, mcs, i) -> Int32(@inbounds(st.ownership[i]) == 0); over = :sites
+    )
+    # trajectory r ends at MCS 5r (r = 1, 2), the third at the end of the run
+    rule(v, p, mcs) = mcs >= 5 * (p.T - 9)
+    region = (2:3:60, 7)
+    framed(ws) = map(enumerate(ws)) do (r, w)
+        q = remake(base; replica = UInt32(r), p = p(r == 3 ? 100.0 : 9.0 + r))
+        return remake(q; callback = FrameWritingCallback(w; saveat = 4, region))
+    end
+    ws = [CountingFrames() for _ in 1:3]
+    qs = framed(ws)
+    B = host_batch(qs, alg; group = 64, fuse = 8, observe = (; medium), stop = rule)
+    CP._batch_solve!(B)
+    @test [w.t for w in ws] == [[0, 4, 5], [0, 4, 8, 10], 0:4:24]
+    for (q, w) in zip(qs, ws)
+        ref = solve(remake(q; callback = nothing), alg; saveat = 1)
+        @test all(map((t, u) -> u.ownership == ref(t).ownership[region...], w.t, w.u))
+    end
+    # a writer that fails, and a batch that is given up
+    ws = [CountingFrames(; fail_at = r == 2 ? 8 : -1) for r in 1:3]
+    B = host_batch(framed(ws), alg; group = 64, fuse = 4)
+    @test_throws FrameWriteError CP._batch_solve!(B)
+    @test all(w -> (w.opened, w.closed) == (1, 1), ws) && B.frames.session === nothing
+    @test all(e -> e.fw.session === nothing, B.frames.entries)
+    ws = [CountingFrames() for _ in 1:3]
+    B = host_batch(framed(ws), alg)
+    CP._start_batch_frames!(B.frames)
+    CP._abort_batch_frames!(B.frames)
+    @test all(w -> w.t == [0] && w.closed == 1, ws)
+end
+
 @testitem "EnsembleBatched: ZarrFrames of a batch are its solo runs'" setup = [
     CP_batched, CP_batch_frames,
 ] tags = [:corepotts, :sciml] begin
@@ -153,17 +313,19 @@ end
     )
     alg = CheckerboardCPM()
     mktempdir() do dir
-        runs(name) = map(1:3) do r
-            w = ZarrFrames(joinpath(dir, "$name$r.zarr"))
-            cb = FrameWritingCallback(w; saveat = 4 * r)
-            return remake(base; replica = UInt32(r), callback = cb)
+        for (k, region) in enumerate((nothing, (:, 7), (1:3:60, 1:3:60)))
+            runs(name) = map(1:3) do r
+                w = ZarrFrames(joinpath(dir, "$name$k-$r.zarr"))
+                cb = FrameWritingCallback(w; saveat = 4 * r, region)
+                return remake(base; replica = UInt32(r), callback = cb)
+            end
+            foreach(q -> solve(q, alg; save_everystep = false), runs("solo"))
+            CorePotts._batch_solve!(host_batch(runs("batch"), alg; group = 64, fuse = 8))
+            read(name) = [frames_of(joinpath(dir, "$name$k-$r.zarr")) for r in 1:3]
+            xs, ys = read("batch"), read("solo")
+            @test all(map(same_frames, xs, ys)) && [length(x[1]) for x in xs] == [7, 4, 3]
+            @test !same_state(xs[1][2][end], xs[2][2][end])     # negative control
         end
-        foreach(q -> solve(q, alg; save_everystep = false), runs("solo"))
-        CorePotts._batch_solve!(host_batch(runs("batch"), alg; group = 64, fuse = 8))
-        read(name) = [frames_of(joinpath(dir, "$name$r.zarr")) for r in 1:3]
-        xs, ys = read("batch"), read("solo")
-        @test all(map(same_frames, xs, ys)) && [length(x[1]) for x in xs] == [7, 4, 3]
-        @test !same_state(xs[1][2][end], xs[2][2][end])     # negative control
     end
 end
 
@@ -184,8 +346,13 @@ end
         return keep(CP.Adapt.adapt(CP._SlabFrame(arena, bytes, 0), src))
     end
     value(k) = reinterpret(Int32, fill(UInt8(k), 4))[1]
-    for keep in (identity, vec, h -> reshape(h, 32, 128))
-        hs = [kept(keep, k) for k in 1:100]
+    # the same for an array of a `region`, which is packed after byte 0
+    @noinline function packed(keep::F, k) where {F}
+        b = CP._SlabPack(fill(UInt8(k), nb), 0)
+        return keep(CP._host_buffer(b, Int32, d))
+    end
+    for make in (kept, packed), keep in (identity, vec, h -> reshape(h, 32, 128))
+        hs = [make(keep, k) for k in 1:100]
         @test all(h -> h isa Array{Int32}, hs)
         for _ in 1:3
             GC.gc()
@@ -360,10 +527,6 @@ end
         q = framed([CountingFrames()])
         err = thrown(() -> batch([q; remake(prob(2); callback = other)]))
         @test err isa CP._BatchIneligible && occursin("FrameWritingCallback", err.msg)
-        # and a `region`
-        plane = FrameWritingCallback(CountingFrames(); saveat = 5, region = (:, 3))
-        err = thrown(() -> batch([q; remake(prob(2); callback = plane)]))
-        @test err isa CP._BatchIneligible && occursin("region", err.msg)
     end
 end
 
@@ -407,6 +570,13 @@ end
         equal(a, b) = all(map(same_frames, a, b))
         for (f, sets) in (
                 (gg(), (;)), (gg(), (; save_idxs = [:volume])), (gg(; lifecycle = lc), (;)),
+                # a direct copy and a gather
+                (gg(), (; region = (:, 40))), (gg(; lifecycle = lc), (; region = (:, 40))),
+                (gg(), (; region = (1:4:96, 2:4:96))),
+                (
+                    gg(; lifecycle = lc),
+                    (; region = (8, 3:90), save_idxs = [:ownership, :c]),
+                ),
             )
             ref, solo = run(f, "solo", EnsembleSerial(); sets)
             @test ref[1][1] == 0:4:20 && ref[2][1] == [0, 3, 10, 20]
@@ -453,22 +623,38 @@ end
         @test all(1:5) do r
             same_frames(frames_of(joinpath(dir, "b$r")), frames_of(joinpath(dir, "s$r")))
         end
-        # a `region` from `prob_func`: refused in a batch before a file is made, and written
-        # by the default ensemble, which falls back
+        # regions against the saves of the solution, through the default ensemble: a plane,
+        # a strided one and the whole lattice in one batch
+        regions = [(:, 40), (1:4:96, 2:4:96), nothing]
         function cut(q, ctx)
             file = FrameFile(joinpath(dir, "cut$(ctx.sim_id)"))
-            plane = FrameWritingCallback(file; saveat = 10, region = (:, 40))
-            return remake(q; callback = plane)
+            region = regions[ctx.sim_id]
+            return remake(q; callback = FrameWritingCallback(file; saveat = 10, region))
         end
         e = EnsembleProblem(prob(gg()); prob_func = cut)
-        few = (; backend, trajectories = 2, saveat = [10])
-        @test_throws "region" solve(e, alg, EnsembleBatched(); few...)
-        @test !ispath(joinpath(dir, "cut1"))
+        few = (; backend, trajectories = 3, saveat = [10])
         for (r, s) in enumerate(solve(e, alg; few...).u)
             t, u = frames_of(joinpath(dir, "cut$r"))
+            at = something(regions[r], (:, :))
             @test t == s.t == [0, 10, 20]
-            @test all(map((a, b) -> a.ownership == b.ownership[:, 40], u, s.u))
+            @test all(map((a, b) -> a.ownership == b.ownership[at...], u, s.u))
+            @test all(map((a, b) -> a.site.c == b.site.c[at...], u, s.u))
         end
+        # equal gathered regions share one device array per leaf, and only their sites are
+        # copied: 2 launches (ownership, c) per trajectory and frame
+        qr = map(1:4) do r
+            w = CountingFrames()
+            cb = FrameWritingCallback(
+                w; saveat = 10, region = (1:4:96, 1:4:96), save_idxs = [:ownership, :c]
+            )
+            return remake(prob(gg()); replica = UInt32(r), callback = cb)
+        end
+        B = CP._batch_build(qr, alg; backend, save_everystep = false)
+        CP._batch_solve!(B)
+        cuts = [e.cuts for e in B.frames.entries]
+        @test allequal(map(objectid, cuts))
+        @test count(c -> c !== nothing && c.stage !== nothing, cuts[1]) == 2
+        @test B.frames.nbytes <= 4 * 2 * (4 * 24^2 + 256)
         # another callback is refused, a writer failure stops the ensemble
         stop = DiscreteCallback((u, t, i) -> t == 3, terminate!)
         e = EnsembleProblem(prob(gg()))

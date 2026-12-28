@@ -43,7 +43,9 @@ A writer implements:
 `write_frame!` and `close` run on the writer task, in order and never at the same time.
 To be read back by [`PottsFrames`](@ref), a writer or a reader object implements
 [`frame_times(source)`](@ref frame_times) and [`read_frame(source, i)`](@ref read_frame).
-[`FrameFile`](@ref) and [`ZarrFrames`](@ref) are the built-in writers and readers.
+[`FrameFile`](@ref) and [`ZarrFrames`](@ref) are the built-in writers and readers of whole
+states. [`TiffFrames`](@ref) and [`VTKFrames`](@ref) write images of the lattice for other
+programs.
 
 !!! warning "Experimental"
     This name is experimental: it can change or be removed in any 0.x release, without
@@ -161,8 +163,8 @@ end
 Base.close(::AbstractFrameWriter) = nothing
 
 # ---------------------------------------------------------------------------------------
-# The paths of the built-in writers, `FrameFile` and `ZarrFrames` (both have `path` and
-# `state`: 0 new, 1 writing, 2 written)
+# The paths of the built-in writers (each has `path` and `state`: 0 new, 1 writing, 2
+# written)
 
 # the directory of `path`, absolute (a later `cd` does not move it), without a last slash
 _frame_dir(path) = dirname(joinpath(abspath(path), ""))
@@ -376,6 +378,10 @@ end
     elseif w isa ZarrFrames
         "ZarrFrames writes and reads Zarr arrays: load ZarrCore and ZarrZstd (`using \
             ZarrCore, ZarrZstd`), or Zarr (`using Zarr`)"
+    elseif w isa VTKFrames
+        "VTKFrames writes VTK files: load WriteVTK (`using WriteVTK`)"
+    elseif w isa TiffFrames
+        "TiffFrames writes and reads TIFF images: load TiffImages (`using TiffImages`)"
     else
         "a frame writer implements `open_frames!`, `write_frame!` and `close`, and a frame \
             source `frame_times` and `read_frame`"
@@ -608,8 +614,8 @@ function _map_region(f::F, g::G, src::CPMState, dims::Dims{N}) where {F, G, N}
     )
 end
 
-# a host buffer shaped like the region of `src`
-function _region_buffer(b::_PinnedBuffer, src, axes, dims)
+# a host buffer shaped like the region of `src`: `b` makes its arrays (`_host_buffer`)
+function _region_buffer(b, src, axes, dims)
     cut(a) = _host_buffer(b, eltype(a), _cut_size(a, axes))
     return _map_region(cut, a -> Adapt.adapt(b, a), src, dims)
 end
@@ -781,8 +787,9 @@ the shape of a cell array's history.
 
 Only the region is copied to the host. A slice along the last axis is copied directly;
 another region, and any slice of a history, is first gathered on the device into one device
-array of the region's size per array. A batch ([`EnsembleBatched`](@ref)) refuses `region`:
-run such an ensemble with `EnsembleThreads()`.
+array of the region's size per array. In a batch ([`EnsembleBatched`](@ref)), the
+trajectories with one region share these device arrays, and the host buffers hold only the
+regions.
 
 !!! note "A region is an excerpt, not a state to restart from"
     A frame of a region does not hold the whole lattice, so it cannot restart a run, and
@@ -799,11 +806,11 @@ run such an ensemble with `EnsembleThreads()`.
     of a frame for neighbors. The metadata of a [`ZarrFrames`](@ref) group do not know the
     region either: the scale of each axis stays 1, and the axes that remain are named `x`,
     `y` and `z` in order, so the axes of the plane `(:, 8, :)` are `x` and `y`, not `x` and
-    `z`.
+    `z`. A [`VTKFrames`](@ref) takes the `spacing` and `origin` of the region as keywords.
 
 # Arguments
-- `writer`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref) or another
-  [`AbstractFrameWriter`](@ref).
+- `writer`: a [`FrameFile`](@ref), a [`ZarrFrames`](@ref), a [`VTKFrames`](@ref), a
+  [`TiffFrames`](@ref) or another [`AbstractFrameWriter`](@ref).
 
 # Keywords
 The saving keywords read as `solve`'s:
@@ -1109,9 +1116,10 @@ constructor throws an `ArgumentError` if the frames' MCS are not in order, and `
 throws one if no frame was written at `t`.
 
 # Arguments
-- `path::AbstractString`: the directory of a [`FrameFile`](@ref) or a
-  [`ZarrFrames`](@ref) (a directory with a `zarr.json`). Reading it needs the packages that
-  write it: `using JLD2`, or `using ZarrCore, ZarrZstd`.
+- `path::AbstractString`: the directory of a [`FrameFile`](@ref), a
+  [`ZarrFrames`](@ref) or a [`TiffFrames`](@ref); the files in it tell which. Reading it
+  needs the packages that write it: `using JLD2`, `using ZarrCore, ZarrZstd` or `using
+  TiffImages`. A [`VTKFrames`](@ref) gives the times `t` only.
 - `source`: any object with [`frame_times`](@ref) and [`read_frame`](@ref) methods.
 
 # Keywords
@@ -1150,8 +1158,7 @@ struct PottsFrames{S, P}
     prob::P
 end
 function PottsFrames(path::AbstractString; prob = nothing)
-    zarr = isfile(joinpath(path, "zarr.json"))
-    return PottsFrames(zarr ? ZarrFrames(path) : FrameFile(path); prob)
+    return PottsFrames(_frame_source(path); prob)
 end
 function PottsFrames(source; prob = nothing)
     t = Vector{Int}(frame_times(source))

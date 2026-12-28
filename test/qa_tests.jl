@@ -184,6 +184,9 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # --- PottsDynamics -> CorePotts: the work items of a gated phase's launch over sites,
     # which `init` checks against the backend's limit
     :_site_items,
+    # --- PottsDynamics -> CorePotts: a table as columns, the form that `table_reduction`
+    # and the layer `FromTable` both take
+    :_columns,
     # --- PottsDynamics -> MTKBase: discrete components. The clock of a compiled discrete
     # system is only available as this variable metadata; no public accessor exists.
     :VariableTimeDomain,  # metadata key holding a discrete variable's clock

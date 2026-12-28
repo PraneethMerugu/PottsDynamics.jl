@@ -319,8 +319,8 @@ run at once, each on its own device queue in a Julia task. Start Julia with at l
 
 A batch needs:
 - a device backend with batch support (ROCm and CUDA; Metal untested);
-- no `callback` other than a [`FrameWritingCallback`](@ref) without a `region`, and no phase
-  that runs on the host (`HostPhase`, an adaptive ODE);
+- no `callback` other than a [`FrameWritingCallback`](@ref), and no phase that runs on the
+  host (`HostPhase`, an adaptive ODE);
 - trajectories of one type, time span and size: a `prob_func` may change the seed and the
   parameter values, not the capacity or the parameter types.
 
@@ -335,8 +335,8 @@ run slower in a batch than with `EnsembleThreads()`.
 the whole MCS order batches, on ROCm (Metal is untested, and on an NVIDIA T4 the limits
 below select cases where a batch is slower, such as a 128³ lattice, so both
 need an explicit `EnsembleBatched()`), without a callback other than a
-`FrameWritingCallback` that writes whole arrays, and within these limits (the lattice sizes
-are those of the default `region` and `parts`):
+`FrameWritingCallback`, and within these limits (the lattice sizes are those of the default
+`region` and `parts` of `CheckerboardCPM`):
 - at least 2 trajectories of at most `$(BATCH_GROUP_MAX)` blocks (256²), or
   `$(BATCH_AUTO_REPLICAS)` of at most `$(BATCH_AUTO_BLOCKS)` blocks (1448² or 128³);
 - with a lifecycle, a conversion pass, explicit fields or a cell reduction, at least

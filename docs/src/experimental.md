@@ -49,6 +49,9 @@ it belongs to, as experimental.
 | `PottsDynamics.drives` | Return the `@drive copy => expr` expressions of a model, in declaration order. |
 | `PottsDynamics.Fibers` | A layer of straight fiber bundles at random positions and directions. |
 | `PottsDynamics.field_inputs` | Return the current values of the CPM inputs of a model's fields. |
+| `PottsDynamics.FromImage` | A layer of the cells of a label image, one cell per value. |
+| `PottsDynamics.FromMask` | A layer of one cell that owns every site where a mask is true. |
+| `PottsDynamics.FromTable` | A layer of one cell per row of a table, at the row's position. |
 | `PottsDynamics.generated_code` | Return the code that PottsDynamics generates for model `sys`, as expressions. |
 | `PottsDynamics.get_potts_entity` | Return the `potts_entity` metadata of `x`. |
 | `PottsDynamics.hamiltonian` | Return the energy of a model as written. |
@@ -158,6 +161,8 @@ yet tested on two or more physical GPUs
 | `CorePotts.Stencil` | A relation with explicit offsets. |
 | `CorePotts.SweepPhase` | The copy sweep, as an entry of an MCS order (`Phases(; mcs)`). |
 | `CorePotts.table_reduction` | Construct the `reduction` of an `EnsembleProblem` that writes the tables of its trajectories to disk. |
+| `CorePotts.TiffFrames` | A frame writer and reader of TIFF images, for Fiji and other image programs. |
+| `CorePotts.VTKFrames` | A frame writer of VTK files, for ParaView. |
 | `CorePotts.Weighted` | A relation with a weight on each offset. |
 | `CorePotts.write_frame!` | Append the frame `u`, saved at MCS `t`, to `writer`. |
 | `CorePotts.ZarrFrames` | A frame writer and reader of a Zarr group, which is also an OME-Zarr 0.5 label image. |

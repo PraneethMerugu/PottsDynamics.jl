@@ -56,8 +56,9 @@ export EnsembleBatched
 public BatchObservable
 export PottsCheckpoint, checkpoint, save_checkpoint, load_checkpoint, reinit!
 export read_piff, write_piff
-export FrameWritingCallback, FrameFile, ZarrFrames, PottsFrames, AbstractFrameWriter,
-    FrameWriteError, open_frames!, write_frame!, frame_times, read_frame
+export FrameWritingCallback, FrameFile, ZarrFrames, VTKFrames, TiffFrames, PottsFrames,
+    AbstractFrameWriter, FrameWriteError, open_frames!, write_frame!, frame_times,
+    read_frame
 export table_reduction
 # the plots: their methods are in the Makie extension (plotting.jl)
 export pottsplot, pottsplot!, pottsboundaries, pottsboundaries!, contactmap, contactmap!
@@ -171,6 +172,7 @@ include("ensemble_fields.jl")
 include("checkpoint.jl")
 include("frames.jl")
 include("frames_batch.jl")
+include("frames_images.jl")
 include("tables.jl")
 include("plotting.jl")
 include("precompile.jl")
