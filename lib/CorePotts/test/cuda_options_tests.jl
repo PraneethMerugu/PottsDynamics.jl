@@ -9,7 +9,7 @@ const CP = CorePotts
 const INLINED_KERNELS = Dict(
     :fused_mcs_kernel! => nothing, :batched_phase_kernel! => 512,
     :batched_mcs_kernel! => 512, :serial_kernel! => nothing,
-    :batched_serial_kernel! => nothing,
+    :batched_serial_kernel! => nothing, :batched_recenter_kernel! => nothing,
     :_alloc_count! => nothing, :_alloc_spine! => nothing, :_alloc_compact! => nothing,
     :_walk_regions! => nothing, :_walk_boxes! => nothing, :_walk_pass1! => nothing,
     :_walk_pass2! => nothing, :_walk_fold! => nothing, :_walk_join! => nothing,
@@ -25,8 +25,6 @@ const INLINED_KERNELS = Dict(
 const EXEMPT_KERNELS = Dict(
     :block_kernel! => "no call is left: the PTX is the same with it",
     :recenter_kernel! => "16 bytes of stack with and without it",
-    :batched_recenter_kernel! => "left out in review, one launch per MCS; with it the \
-        stack falls from up to 2704 to 16 bytes",
     :_groupsize_probe! => "one store: no call, no stack",
     :handoff_kernel! => "empty",
 )

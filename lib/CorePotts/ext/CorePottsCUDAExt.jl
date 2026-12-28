@@ -53,6 +53,7 @@ const InlinedFunction = Union{
     typeof(CorePotts.gpu_fused_mcs_kernel!), typeof(CorePotts.gpu_batched_mcs_kernel!),
     typeof(CorePotts.gpu_batched_phase_kernel!), typeof(CorePotts.gpu_serial_kernel!),
     typeof(CorePotts.gpu_batched_serial_kernel!),
+    typeof(CorePotts.gpu_batched_recenter_kernel!),
     # the allocation scan
     typeof(CorePotts.gpu__alloc_count!), typeof(CorePotts.gpu__alloc_spine!),
     typeof(CorePotts.gpu__alloc_compact!),
