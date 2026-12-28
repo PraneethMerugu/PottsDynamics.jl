@@ -186,6 +186,7 @@ export kind, cluster
 
 include("layouts.jl")
 include("layouts_bands.jl")
+include("layouts_data.jl")
 # the initial-state vocabulary is opt-in: `using PottsDynamics.Layouts`
 public Layouts
 """
@@ -205,6 +206,7 @@ The module of the initial-state vocabulary.
 - Bands and chains: the shapes [`Bar`](@ref) and [`Rod`](@ref) for random placement with
   `InsertUntil`, fiber bundles [`Fibers`](@ref) and chains of linked cells along polylines
   [`Chains`](@ref).
+- Cells from data: [`FromImage`](@ref), [`FromMask`](@ref) and [`FromTable`](@ref).
 - [`AbstractLayout`](@ref), the supertype of a layer.
 
 Each layout name is also public as `PottsDynamics.name`.
@@ -213,7 +215,8 @@ module Layouts
 
     using ..PottsDynamics: AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay,
         layout, Center, RandomPoints,
-        Voronoi, Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains
+        Voronoi, Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains,
+        FromImage, FromMask, FromTable
     using GeometryBasics: HyperSphere, Circle, Sphere, Point
 
     export AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay, layout
@@ -221,13 +224,15 @@ module Layouts
     export Eden, Splits
     export Interior, Fill, Objects, Group
     export Bar, Rod, Fibers, Chains
+    export FromImage, FromMask, FromTable
 
 end
 # the layout words, also public on PottsDynamics; `set_column!` is the custom layer's seam
 # for per-cell columns
 public AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay, layout, Center,
     RandomPoints, Voronoi,
-    Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains
+    Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains, FromImage,
+    FromMask, FromTable
 public set_column!, link!
 public points, layer_rng
 # the layout extension API (D-091): `PottsDynamics.paint!(op::LayoutState, l, lat)`, the

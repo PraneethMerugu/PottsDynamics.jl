@@ -252,23 +252,11 @@ end
             @test occursin("FrameWritingCallback", why)
         end
         @test CP._batch_kwargs_refusal((; checkpoint = 1)) !== nothing
-        # a batch writes whole arrays: a `region` is refused, never ignored, and the message
-        # names the ensemble that writes it
+        # also with a `region`
         rcb = FrameWritingCallback(FrameFile("unused"); region = (:, 3))
-        for bad in (rcb, CallbackSet(fcb, rcb))
-            @test occursin("region", CP._batch_kwargs_refusal((; callback = bad)))
+        for ok in (rcb, CallbackSet(fcb, rcb))
+            @test CP._batch_kwargs_refusal((; callback = ok)) === nothing
         end
-        err = try
-            solve(
-                ens, CheckerboardCPM(), EnsembleBatched(); trajectories = 2,
-                backend = BatchDevice(), callback = rcb
-            )
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("region", err.msg) && occursin("EnsembleThreads()", err.msg)
-        @test !ispath("unused")
         # the default ensemble: EnsembleThreads on the CPU, on a device whose batches are
         # untested, for one trajectory, for a SequentialCPM, and for a model whose MCS
         # order does not batch whole (a host phase, an implicit field phase), and for fewer
@@ -286,7 +274,7 @@ end
         @test def(cb_alg, BatchDevice(), (; trajectories = 4, callback = fcb)) isa
             EnsembleBatched
         @test def(cb_alg, BatchDevice(), (; trajectories = 4, callback = rcb)) isa
-            EnsembleThreads
+            EnsembleBatched
         e = def(cb_alg, BatchDevice(), (; trajectories = 4))
         @test e isa EnsembleBatched && e.fallback && e.auto
         @test CP._auto_order_refusal(prob.f) === nothing

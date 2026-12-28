@@ -108,7 +108,12 @@ least one minor release. Names marked experimental are exempt.
 - The keyword `region` of `FrameWritingCallback`, from CorePotts: a frame holds only some of the
   sites, for example `region = (:, :, 256)` (#384).
 - `EnsembleBatched` accepts `FrameWritingCallback`, from CorePotts: each trajectory of a batch
-  writes its own frames. A `region` and every other callback are refused (#385).
+  writes its own frames, also with a `region`. Every other callback is refused (#385, #388).
+- `VTKFrames` and `TiffFrames`, from CorePotts: `FrameWritingCallback` writes the frames of a run
+  as VTK files for ParaView or as TIFF images for Fiji (experimental) (#218, #388).
+- The layers `FromImage`, `FromMask` and `FromTable` of `PottsDynamics.Layouts`: a start from a
+  label image, a mask or a table of cells. They take plain arrays and tables, so load the file
+  with a package of your choice (experimental) (#218, #388).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 ### Changed

@@ -88,7 +88,7 @@ The same code works with every ensemble algorithm and with `devices`. It is the 
 callback that [`EnsembleBatched`](@ref) accepts. A batch copies the frames of all its
 trajectories together into two shared host buffers, each about as large as all their states
 together. If the host memory is short, give `solve` a smaller `batch_size`, or write fewer
-arrays with `save_idxs`. Each `FrameFile` keeps one file open during its run, so a batch of
+arrays with `save_idxs` or fewer sites with `region` (below). Each `FrameFile` keeps one file open during its run, so a batch of
 512 trajectories holds about 512 open files, and `N` devices about `N × 512`: check the limit
 of your system (`ulimit -n`).
 
@@ -102,14 +102,19 @@ FrameWritingCallback(FrameFile("coarse"); saveat = 100, region = (1:4:512, 1:4:5
 
 `region` cuts `ownership`, the site arrays and their history. Cell arrays are written whole.
 Such a frame is an excerpt and cannot restart a run. A step larger than 1 can skip thin
-cells, so do not measure volumes or contacts on it. `EnsembleBatched()` refuses `region`: run
-such an ensemble with `EnsembleThreads()`. Read these frames without `prob`: the
+cells, so do not measure volumes or contacts on it. Read these frames without `prob`: the
 plots refuse frames whose size is not that of the problem's lattice.
+
+`region` works with every ensemble algorithm. In a batch, the shared host buffers then hold only
+the regions, and each trajectory can have its own. A batch copies the arrays of a region one by
+one, so for hundreds of trajectories also select the arrays that you need, for example
+`save_idxs = [:ownership]`.
 
 The frames do not record their `region`. Record it yourself (the number of the plane, or the
 first site and the step of each axis), above all if you open the frames in an external
 viewer: it takes the sites of a frame for neighbors. This holds for `ZarrFrames` (below) too:
 the scale in its metadata stays 1, and the axes that remain are named `x`, `y` and `z` in order.
+`VTKFrames` takes the `spacing` and `origin` of the region as keywords.
 
 `FrameFile` writes a directory of segment files and closes a segment every `checkpoint`
 frames (default 10). If the process is killed (out of memory, a GPU reset, `SIGKILL`), the
@@ -138,6 +143,41 @@ The group follows OME-Zarr 0.5, with the ownership array as a label image. A kil
 keeps every committed frame, and `PottsFrames` reads up to the last one. A large frame is
 split into chunks (`chunks`), which all threads of Julia compress. `FrameFile` stores the
 exact Julia types of any state and stays the default choice for your own runs.
+
+### Write images for ParaView and Fiji
+
+`VTKFrames` and `TiffFrames` (experimental) write each frame as images with one value per site:
+`ownership`, the site arrays, and the cell arrays that you name in `cells` (by default `kind`),
+with the value of each site's owner.
+
+```julia
+using WriteVTK
+cb = FrameWritingCallback(VTKFrames("run_vtk"; cells = [:kind, :volume]); saveat = 10)
+# open run_vtk/frames.pvd in ParaView: its time is the MCS
+
+using TiffImages
+cb = FrameWritingCallback(TiffFrames("run_tiff"); saveat = 10)
+# open the folder run_tiff/ownership in Fiji with File › Import › Image Sequence
+```
+
+| Writer | Holds | Read back |
+|:---|:---|:---|
+| `FrameFile` | the whole state, in its Julia types | `PottsFrames` |
+| `ZarrFrames` | every array of numbers | `PottsFrames`, Python, OME-Zarr readers |
+| `VTKFrames` | one value per site | ParaView; `PottsFrames` gives only the times |
+| `TiffFrames` | one value per site | `PottsFrames` (`ownership` and site arrays), Fiji |
+
+- **What is missing.** Site arrays on another grid (coarse fields) are left out with a warning.
+  Model arrays, the history and the other cell arrays are left out without one. Such frames
+  cannot restart a run. To keep the whole state too, put two callbacks in a `CallbackSet`.
+- **Cell numbers in TIFF.** `TiffFrames` writes them as 16-bit numbers and stops with an error
+  above 65535. A run with room for more cells warns at its start. Then pass `labels = Int32`.
+- **`y` in TIFF.** Image programs draw `y` downward, so an image is the plot of the state upside
+  down. `permutedims` turns a loaded image into an array `[x, y]`, as `PottsFrames` does.
+- **One directory per format.** Every built-in writer refuses a directory that holds the frames of
+  another one. A new run of `VTKFrames` or `TiffFrames` at the path of an earlier run removes only
+  that run's files.
+- **Killed runs.** Both keep every frame that `frames.csv` in the directory lists, with its MCS.
 
 !!! details "How the writer works"
     At each frame time the callback starts a copy of the state into one of two reused host

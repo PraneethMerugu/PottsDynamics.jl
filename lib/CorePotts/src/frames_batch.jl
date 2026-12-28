@@ -15,6 +15,10 @@
 # small as the frames. A copy per state array would be 3.7 to 11 times as slow as one per
 # range (gfx1151, 16 and 64 trajectories). Either way the writers get
 # states of plain `Array`s that lie in the slab.
+#
+# The frames of a `region` lie after the slots, packed: each holds its sites only. They are
+# copied as in a solo run (`_copy_frame!`), array by array, and equal regions of equal
+# states share one set of cuts, so one device array per gathered array for all trajectories.
 
 """The largest ratio of the arena's record to a trajectory's frame at which a batch copies
 whole records."""
@@ -42,13 +46,12 @@ function _batch_callback_refusal(callback)
     fws = _frame_writings(callback)
     fws === nothing && return "a `callback` runs on the host after every MCS of each \
         trajectory (a batch takes a `FrameWritingCallback` only)"
-    all(fw -> fw.region === nothing, fws) || return "a batch writes whole arrays, and a \
-        `FrameWritingCallback` has a `region`"
     return nothing
 end
 
-# One trajectory's frames: its writing `fw`, its replica, its slot in a slab, and its frame
-# times, copied from `fw` when the run starts
+# One trajectory's frames: its writing `fw`, its replica, its slot in a slab (0 with a
+# `region`), its frame times, copied from `fw` when the run starts, and with a `region` the
+# leaves' cuts and the frame's place in the slab
 mutable struct _BatchFrameEntry
     const fw::Any               # a `_FrameWriting`
     const r::Int
@@ -56,6 +59,8 @@ mutable struct _BatchFrameEntry
     times::Vector{Int}
     everystep::Bool
     last::Int                   # the MCS of the last frame sent
+    cuts::Any                   # `_region_cuts`, or `nothing`: whole arrays
+    base::Int
 end
 
 # The frames of a batch: `rs[j]` is the replica of slot j, and `session` a `_FrameSession`
@@ -71,6 +76,7 @@ mutable struct _BatchFrames{I, A}
     lo::Int                     # the range of a record that the frames need, in bytes
     span::Int
     stride::Int                 # the length of a slot
+    nbytes::Int                 # the length of a slab
     session::Any
 end
 
@@ -83,19 +89,23 @@ function _batch_frames(callbacks::Vector, integs, arena, S)
         why === nothing || throw(_BatchIneligible(why))
         fws = _frame_writings(callback)
         isempty(fws) && continue
-        push!(rs, r)
+        any(fw -> fw.region === nothing, fws) && push!(rs, r)
         for fw in fws
-            push!(entries, _BatchFrameEntry(fw, r, length(rs), Int[], false, typemin(Int)))
+            slot = fw.region === nothing ? length(rs) : 0
+            e = _BatchFrameEntry(fw, r, slot, Int[], false, typemin(Int), nothing, 0)
+            push!(entries, e)
         end
     end
     isempty(entries) && return nothing
-    return _BatchFrames(UInt(0), integs, arena, S, entries, rs, 0, 0, 0, nothing)
+    return _BatchFrames(UInt(0), integs, arena, S, entries, rs, 0, 0, 0, 0, nothing)
 end
 
 # the bytes of a slot, for a frame that needs `span` bytes of a record of `S`
 _slab_stride(S::Int, span::Int) = S <= SLAB_RECORD_RATIO * span ? S : cld(span, 256) * 256
 
 _leaf_bytes(a::AbstractArray) = length(a) * _esize(eltype(a))
+# the place of the next array after byte `off` of a slab's packed part
+_pack_align(off::Int) = cld(off, 256) * 256
 
 # ---------------------------------------------------------------------------------------
 # The slabs
@@ -122,8 +132,12 @@ function Adapt.adapt_storage(to::_SlabFrame, a::AbstractArray{T}) where {T}
     off = _arena_offset(to.arena, a) + to.shift
     (off >= 0 && off + _leaf_bytes(a) <= length(to.bytes)) ||
         error("a state array is outside the batch's arena")
-    bytes = to.bytes
-    h = GC.@preserve bytes unsafe_wrap(Array, Ptr{T}(pointer(bytes) + off), size(a))
+    return _slab_array(to.bytes, off, T, size(a))
+end
+
+# the slab's memory from byte `off` as an `Array`, which keeps the slab alive
+function _slab_array(bytes::Vector{UInt8}, off::Int, ::Type{T}, dims::Dims) where {T}
+    h = GC.@preserve bytes unsafe_wrap(Array, Ptr{T}(pointer(bytes) + off), dims)
     # A writer that keeps the array (it should copy) then reads later frames in it, as in a
     # solo run, and not freed memory: a finalizer keeps the slab alive. It is on the array's
     # `Memory`, which `vec` and `reshape` share, and `donotdelete` keeps the compiler from
@@ -132,9 +146,37 @@ function Adapt.adapt_storage(to::_SlabFrame, a::AbstractArray{T}) where {T}
     return h
 end
 
+# Adaptor for a `region` (`_region_buffer`): each array takes the next place in the slab
+mutable struct _SlabPack
+    const bytes::Vector{UInt8}
+    off::Int
+end
+Adapt.adapt_storage(b::_SlabPack, a::AbstractArray) = _host_buffer(b, eltype(a), size(a))
+function _host_buffer(b::_SlabPack, ::Type{T}, dims::Dims) where {T}
+    n = prod(dims) * _esize(T)
+    n == 0 && return Array{T}(undef, dims)
+    off = _pack_align(b.off)
+    off + n <= length(b.bytes) || error("a frame's array is outside its host buffer")
+    b.off = off + n
+    return _slab_array(b.bytes, off, T, dims)
+end
+# the end of a frame packed from byte `off` on
+function _pack_end(off::Int, src, cuts::Tuple)
+    for (a, cut) in zip(_frame_leaves(src), cuts)
+        a === nothing && continue
+        n = (cut === nothing ? length(a) : prod(cut.lens)) * _esize(eltype(a))
+        n == 0 || (off = _pack_align(off) + n)
+    end
+    return off
+end
+
 function _slab(bf::_BatchFrames, srcs)
-    bytes = Vector{UInt8}(undef, (length(bf.rs) - 1) * bf.stride + bf.span)
+    bytes = Vector{UInt8}(undef, bf.nbytes)
     frames = map(bf.entries, srcs) do e, src
+        if e.cuts !== nothing
+            axes, dims = _entry_region(bf, e)
+            return _region_buffer(_SlabPack(bytes, e.base), src, axes, dims)
+        end
         shift = (e.slot - 1) * bf.stride - (e.r - 1) * bf.S - bf.lo
         Adapt.adapt(_SlabFrame(bf.arena, bytes, shift), src)
     end
@@ -181,6 +223,8 @@ function _start_batch_frames!(bf::_BatchFrames)
             push!(claimed, e.fw)
         end
         srcs = map(e -> _start_entry!(bf, e), bf.entries)
+        # (the device arrays first: a failed allocation leaves no pinned buffer)
+        _entry_cuts!(bf, srcs)
         _slab_layout!(bf, srcs)
         for _ in 1:2
             s = _slab(bf, srcs)
@@ -189,8 +233,11 @@ function _start_batch_frames!(bf::_BatchFrames)
             push!(slabs, s)
         end
         for (e, u) in zip(bf.entries, slabs[1].frames)
-            _warn_frames(e.fw, bf.integs[e.r], u)
-            open_frames!(e.fw.writer, u)
+            ig = bf.integs[e.r]
+            _warn_frames(e.fw, ig, u)
+            grid = e.cuts === nothing ? size(ig.state.ownership) :
+                _cut_grid(first(_entry_region(bf, e)))
+            _open_frames!(e.fw.writer, u, ig.state, grid)
             push!(opened, e.fw.writer)
         end
         s = _FrameSession(
@@ -242,17 +289,46 @@ function _start_entry!(bf::_BatchFrames, e::_BatchFrameEntry)
     return _select(ig.state, fw.leaves)
 end
 
-# The range of a record that the frames need, over all entries (the leaves of `save_idxs`
-# can differ), and the slots.
+# the axes of an entry's `region` on the lattice, and the lattice's size
+function _entry_region(bf::_BatchFrames, e::_BatchFrameEntry)
+    dims = size(bf.integs[e.r].state.ownership)
+    return _region_on(e.fw.region, dims), dims
+end
+
+# The cuts of the entries with a `region`. They depend on the region and on the shapes of
+# the state only, so equal ones are made once: the gathers and copies of the trajectories
+# are queued in order, and one device array serves them all.
+function _entry_cuts!(bf::_BatchFrames, srcs)
+    made = Dict{Any, Any}()
+    for (e, src) in zip(bf.entries, srcs)
+        e.fw.region === nothing && continue
+        axes, dims = _entry_region(bf, e)
+        shapes = map(a -> a === nothing ? nothing : size(a), _frame_leaves(src))
+        e.cuts = get!(made, (axes, typeof(src), shapes)) do
+            _region_cuts(bf.integs[e.r].backend, src, axes, dims)
+        end
+    end
+    return nothing
+end
+
+# The range of a record that the whole frames need, over their entries (the leaves of
+# `save_idxs` can differ), the slots, and the frames of a `region` after them.
 function _slab_layout!(bf::_BatchFrames, srcs)
     lo, hi = typemax(Int), 0
     for (e, src) in zip(bf.entries, srcs), a in _frame_leaves(src)
-        (a === nothing || isempty(a) || isbits(a)) && continue
+        (e.cuts !== nothing || a === nothing || isempty(a) || isbits(a)) && continue
         off = _arena_offset(bf.arena, a) - (e.r - 1) * bf.S
         lo, hi = min(lo, off), max(hi, off + _leaf_bytes(a))
     end
     bf.lo, bf.span = hi == 0 ? (0, 0) : (lo, hi - lo)
     bf.stride = _slab_stride(bf.S, bf.span)
+    n = isempty(bf.rs) ? 0 : (length(bf.rs) - 1) * bf.stride + bf.span
+    for (e, src) in zip(bf.entries, srcs)
+        e.cuts === nothing && continue
+        e.base = _pack_align(n)
+        n = _pack_end(e.base, src, e.cuts)
+    end
+    bf.nbytes = n
     return nothing
 end
 
@@ -275,6 +351,7 @@ function _send_batch_frames!(due::F, bf::_BatchFrames) where {F}
             push!(slab.due, (k, e.last))
         end
         _copy_slots!(bf, slab)
+        _copy_regions!(bf, slab)
         put!(s.work, (i, 0, _frame_copied(s.backend)))
     catch err
         # the writer task failed and closed its channels: its error is the one to raise
@@ -292,7 +369,8 @@ function _copy_slots!(bf::_BatchFrames, slab::_Slab)
     a = b = 0
     for (k, _) in slab.due
         j = bf.entries[k].slot
-        j == b && continue                  # a second writer of the same trajectory
+        # no whole arrays (a `region`), or a second writer of the same trajectory
+        (j == 0 || j == b) && continue
         if whole && b > 0 && j == b + 1 && bf.rs[j] == bf.rs[b] + 1
             b = j
             continue
@@ -300,7 +378,18 @@ function _copy_slots!(bf::_BatchFrames, slab::_Slab)
         b > 0 && _copy_slots!(bf, slab, a, b)
         a = b = j
     end
-    _copy_slots!(bf, slab, a, b)
+    b > 0 && _copy_slots!(bf, slab, a, b)
+    return nothing
+end
+# the due frames of a `region`, each as in a solo run
+function _copy_regions!(bf::_BatchFrames, slab::_Slab)
+    for (k, _) in slab.due
+        e = bf.entries[k]
+        e.cuts === nothing && continue
+        ig = bf.integs[e.r]
+        c = _LeafCopy(ig.backend, _stats(ig))
+        _copy_frame!(c, slab.frames[k], _select(ig.state, e.fw.leaves), e.cuts)
+    end
     return nothing
 end
 function _copy_slots!(bf::_BatchFrames, slab::_Slab, a::Int, b::Int)

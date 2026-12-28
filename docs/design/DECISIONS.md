@@ -7468,6 +7468,8 @@ Amended by D-422 (2026-12-27 in PR #384): the keyword `region` of `FrameWritingC
 
 Amended by D-423 (2026-12-27 in PR #385): `FrameWritingCallback` inside `EnsembleBatched` is a freeze exception.
 
+Amended by D-426 (#388) (2026-12-28): `region` in a batch, `VTKFrames`, `TiffFrames`, and the layers `FromImage`, `FromMask` and `FromTable` are freeze exceptions.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -8121,6 +8123,8 @@ Amended by D-425 (#387) (2026-12-28): `ZarrFrames` ran on an NVIDIA T4, for sing
 
 Amended by D-425 (#387) (2026-12-28): the device test of `region` passes on an NVIDIA T4. Metal, and `ZarrFrames` with a `region` on a GPU, are still not run.
 
+Amended by D-426 (#388) (2026-12-28): `EnsembleBatched` accepts a `region`. `VTKFrames` and `TiffFrames` write the site arrays that are on the lattice before the cut.
+
 - **Scope (amends D-393).** The maintainer approved this keyword as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
 - **`region`.** A tuple with one `:`, index or integer range per lattice axis. Each lattice-shaped leaf (`ownership`, site arrays, history rings of site arrays) is written as `a[region...]`, so an axis with a single index is dropped. Cell and model arrays, coarser site arrays and site arrays with an axis before the lattice's are written whole. `region = nothing` keeps the copy of D-300.
 - **Copy.** A region that is one run of a leaf's memory, such as `(:, :, k)`, is copied straight from the leaf, without a kernel or a device array. Any other region is gathered by a kernel into a device array of the region's size, and then copied. One such array per leaf serves both host buffers, because the run's task queues the gathers and copies in order. A slice of a history ring with a depth above 1 is gathered, because the ring has a depth axis after the lattice axes.
@@ -8138,6 +8142,8 @@ Amended by D-425 (#387) (2026-12-28): the device test of `region` passes on an N
 ## D-423 `FrameWritingCallback` inside `EnsembleBatched` (2026-12-27; maintainer approval of 2026-12-27; #385; amends D-393 and D-416)
 
 Amended by D-425 (#387) (2026-12-28): frames in a batch ran on CUDA. On an NVIDIA T4 they equal those of single runs bit for bit, with `FrameFile` and with `ZarrFrames`. The slabs of 64 KiB or more are pinned there.
+
+Amended by D-426 (#388) (2026-12-28): a batch accepts `FrameWritingCallback` with a `region`, also the default batch on ROCm. Every other callback is still refused.
 
 - **Scope (amends D-393 and D-416).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`. D-416 refused every callback.
 - **Contract.** A batch accepts `FrameWritingCallback` (alone, or several in a `CallbackSet`) and refuses every other callback with an `ArgumentError`. It also refuses the keyword `region` (D-422), because a batch copies whole arrays: an explicit `EnsembleBatched()` throws an `ArgumentError` that names `EnsembleThreads()`, and the default ensemble runs `EnsembleThreads()`. User code is the same for `EnsembleSerial`, `EnsembleThreads`, `EnsembleBatched` and `devices`. The default ensemble may now batch a run whose only callback writes frames.
@@ -8258,3 +8264,33 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - An `Int32` or `Float32` cell array is under 64 KiB below 16,384 cells. The larger arrays of such a frame still gain the faster transfer. A single run whose saved arrays are all 64 KiB or more, such as `save_idxs = [:ownership]` on a large lattice, does not have the limit.
 - **More results of the same run, for D-424.** `cuda_codegen_tests.jl` 8 of 8 checks, LatticeFields 18 of 18 GPU items (219 checks), LatticePDE 26 of 26 GPU items (180 checks).
 - **Pending.** The L4 timing and the 53 root items of D-424, and the whole CorePotts GPU suite with pinned buffers. An A100. A device that cannot pin.
+
+## D-426 `region` in a batch, image frames for ParaView and Fiji, and layouts from data (2026-12-28; maintainer approval of 2026-12-28; #388, refs #218; amends D-393, D-422 and D-423)
+
+- **Scope (exception to D-393).** The maintainer approved this combined pull request on 2026-12-28 as an exception to the v0.5.0 feature freeze. It is part of `v0.5.0`. It holds the `region` of a batch, which D-423 refused, and the host input and output of #218. `VTKFrames`, `TiffFrames`, `FromImage`, `FromMask` and `FromTable` are experimental (D-397). No package gets a new hard dependency.
+- **`region` in a batch.** The frames of a region lie packed in the two slabs of the batch, after the slots of the trajectories that write whole arrays, so the slabs hold the selected sites and not the arena. The code of single runs copies them, array by array (`_copy_frame!`). A region that is one run of memory is copied straight from the trajectory's array, any other through the gather kernel of D-422. Equal regions of equal states share one device array per gathered array. There is no new device code.
+- **Cost of a region.** Time per frame on ROCm (gfx1151, null writer, median of 15, one session, measured before the rebase onto #387). This is not an A/B.
+
+  | Batch | whole state | `ownership`, whole | plane, all arrays | plane, `ownership` | step 4, all arrays | step 4, `ownership` | one MCS |
+  |---|---|---|---|---|---|---|---|
+  | 256², 64 trajectories | 0.42 ms | 0.53 ms | 2.25 ms | 0.63 ms | 2.36 ms | 0.77 ms | 1.7 ms |
+  | 64², 512 trajectories | 0.20 ms | 3.1 ms | 16.1 ms | 4.9 ms | 18.7 ms | 6.0 ms | 0.75 ms |
+  | 128³, 4 trajectories | 1.06 ms | 0.40 ms | 0.15 ms | 0.08 ms | 0.21 ms | 0.08 ms | 1.9 ms |
+
+  - Each array copy costs about 8 to 10 µs, so hundreds of small trajectories pay the most. The manual advises `save_idxs` for them.
+  - This GPU shares its memory with the CPU. The effect of the smaller transfer on a discrete GPU was not measured.
+- **`VTKFrames` and `TiffFrames`.** Two frame writers, in extensions on WriteVTK and on TiffImages (with its dependencies ColorTypes and FixedPointNumbers). A frame is a set of images with one value per site: `ownership`, the site arrays on the lattice, and the cell arrays named in `cells`, with the value of each site's owner. Such frames cannot restart a run.
+  - `VTKFrames` writes one `.vti` file per frame and the time series `frames.pvd`. A site is a VTK cell, so labels are not interpolated. The series is extended in place after each frame, because WriteVTK writes a `.pvd` only when it is closed, which a killed run never does. The frames are not read back.
+  - `TiffFrames` writes one file per image and frame. Cell numbers are 16-bit by default, with an error above 65535. A run warns at its start when its state has room for more cells, free slots included. `PottsFrames` reads back `ownership` and the site arrays. The row of a pixel is its `y`, from the top, so `permutedims` turns an image into an array `[x, y]`.
+- **Which site arrays.** They are chosen by their size in the state, before a `region` cuts them. So a coarse array that has the size of the region is left out, with a warning, and is not written as an image of the lattice. The run passes the state to the image writers through the internal `_open_frames!`. The public interface `open_frames!(w, u)` for other writers is unchanged.
+- **Commit and replacement.** `frames.csv` lists each frame after its images are written, so a killed run keeps every listed frame. Its header records the folders of the images. A new run removes only files in these folders (for VTK, at the top) with a frame number up to the committed count + 1. Any other file, folder or link refuses the run. The index keeps its record during a removal, so that the next run can finish one that a kill cut. No folder is removed with its contents.
+- **One format per directory.** One check (`_frames_format`) finds which built-in writer's frames a directory holds. `FrameFile`, `ZarrFrames`, `VTKFrames` and `TiffFrames` use it before they remove anything, and `PottsFrames(path)` uses it to choose the reader. A `FrameFile` therefore also refuses a directory with a `frames.csv` that no writer wrote, as it refuses any `zarr.json`.
+- **Layouts from data.** `FromImage` paints one cell per value of a label image, `FromMask` one cell from a mask, and `FromTable` one cell per row of a table. They take plain arrays, and the two table forms of `table_reduction` (D-420), so the user loads the file with a package of their choice. Without `radius`, `FromTable` takes the site with the smallest Cartesian distance. Rounding the axial indices of a hexagonal lattice can miss it. There is no layer for a domain: `Lattice(size(mask); domain = mask)` takes a mask.
+- **Tested** after the rebase onto #387 (`1f0ebc807`), on the CPU with 4 threads and `--check-bounds=yes`: 11,505 checks in 50 items of frames, `region`, `ZarrFrames`, image frames and batches, and the QA of CorePotts (43 checks). On ROCm (gfx1151): 278 checks on the frames of single runs and batches, also with a `region`, and no `double` in 43 kernels. The full documentation build passes, with its doctests.
+- **Tested before that rebase**, which changed no code of the layouts: the layouts from data and the package names (1772 checks), and the QA of PottsDynamics (473 checks). The reader of VTK 9.7.3 and tifffile read the 2D and 3D files back exactly. That check ran on the first version of the writers. The code that writes the image files did not change later.
+- **Not run.**
+  - The ParaView and Fiji applications: no file was opened in them.
+  - The lower compat bounds WriteVTK 1.21 and TiffImages 0.11.9. The tests used 1.22.0 and 0.11.10.
+  - CUDA and Metal, for the `region` of a batch and for the image writers.
+  - The image writers on ROCm: their tests run on the CPU.
+- **Not built.** A gather over the whole batch, with the trajectory as one more axis, into one device array and one copy per frame. It would replace the copies per array. Its gain was not measured.

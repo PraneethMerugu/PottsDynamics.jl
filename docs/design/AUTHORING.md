@@ -1622,9 +1622,17 @@ PottsProblem(sys, [ownership => σ, kind => kinds, cluster => groups], tspan)
     (so a layout in another package passes ExplicitImports' qualified-access check), as
     are CorePotts' `shift`, `relation` and `embed`. Ids are those of the paint so far;
     cells with no site are dropped after the whole layout. A random layout owns its seed,
-    so adding a layer never changes another layer's draws. Planned: Eden growth and splits, BrickWall, Chains,
-    Fibres, FromImage/FromMask. Spheres and Plane are not separate layers (D-087): they are
+    so adding a layer never changes another layer's draws. Spheres and Plane are not separate layers (D-087): they are
     `Objects(Interior(Sphere(r)), points)` and a one-layer `Fill(kind; region = …)` slab (P6.5c, D-244).
+- **Layers from data (#218, implemented, experimental).** `FromImage(labels; kinds, medium
+  = 0)`: one cell per distinct value but `medium`, numbered by ascending value; `kinds` is
+  cycled or a dictionary `value => kind`; colors need an explicit `medium`. `FromMask(mask;
+  kind)`: one cell on the true sites, as `Fill`. `FromTable(table; radius, kinds, columns)`:
+  one cell per row, a ball at the Cartesian position in the columns `x`, `y`, `z` (one site
+  without `radius`), the first row winning; `columns` become `set_column!` columns. They
+  take plain arrays indexed as the lattice and tables of the two forms of `table_reduction`
+  (a `NamedTuple` of vectors, a vector of `NamedTuple`s), so no image or CSV package is a
+  dependency. A domain from an image is the lattice's `domain = mask`: no layer for it.
 - **PIFF import/export** (pure Julia).
 - **MorpheusML importer** (pure Julia, EzXML.jl + expression translation to Symbolics):
   makes the Morpheus model repository a test corpus.

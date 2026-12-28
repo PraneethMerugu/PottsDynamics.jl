@@ -27,8 +27,9 @@ Turn a layout into an operating point with [`layout`](@ref), and compose layouts
 `public`, so a layout in another package passes ExplicitImports' qualified-access check.
 
 Every built-in layer (`Tiling`, `Scattered`, `Border`, `InsertUntil`, `Voronoi`, `Eden`,
-`Splits`, `Fill`, `Objects`) takes `splits = :warn | :allow`. `remake(l; kw...)` rebuilds
-it with changed keywords: it re-runs the keyword constructor, so it validates.
+`Splits`, `Fill`, `Objects`, `FromImage`, `FromMask`, `FromTable`) takes
+`splits = :warn | :allow`. `remake(l; kw...)` rebuilds it with changed keywords: it re-runs
+the keyword constructor, so it validates.
 
 # Examples
 ```julia
@@ -2975,7 +2976,8 @@ With `report = true`, `layout` also returns one row per leaf layer, in paint ord
 - `layer`: the leaf's position. `type`: `nameof` of its type (`:Tiling`, `:InsertUntil`,
   …).
 - `requested`: `Tiling` the boxes placed, `Scattered` `n`, `Border` and `Fill` 1,
-  `Objects` its copies, `InsertUntil` its `number` (`counted` under a `fraction` rule),
+  `FromMask` 1, `Objects` its copies, `FromImage` its distinct values, `FromTable` its rows,
+  `InsertUntil` its `number` (`counted` under a `fraction` rule),
   `Voronoi` and `Eden` their points, `Splits` m·2ᵏ (m the inner layer's cells), and a
   custom layer what it passed to [`record!`](@ref).
 - `painted`: the cells that the layer created. `dropped`: of those, the cells left with no
@@ -2985,9 +2987,9 @@ With `report = true`, `layout` also returns one row per leaf layer, in paint ord
   0.
 - `counted`: `InsertUntil` what its stop rule counted (`painted`, plus `misses` under
   `misses = :count`), other layers `painted`.
-- `clipped`: for `Voronoi`, `Eden`, `Fill` and `Objects` (and a `Splits` of them), the
-  points of its region (a shape or a box) that are not in-domain lattice sites, lost to
-  closed edges and to the domain. Nothing is lost through a periodic edge: a shape wraps.
+- `clipped`: for `Voronoi`, `Eden`, `Fill`, `Objects`, `FromImage`, `FromMask` and
+  `FromTable` (and a `Splits` of them), the points of its region (a shape, a box or an
+  image) that are not in-domain lattice sites, lost to closed edges and to the domain. Nothing is lost through a periodic edge: a shape wraps.
   Sites skipped because an earlier layer owns them are not clipped. A custom layer reports
   its `record!` value, other layers 0.
 - `splits`: the cells cut only by this layer (it took at least one of their sites) whose

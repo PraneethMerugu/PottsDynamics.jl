@@ -52,6 +52,9 @@ from `using PottsDynamics.Layouts`.
 | `Splits(layer, k; shortfall = :error)` | `layer` with each cell cut across its long axis, `k` times over (TST's `DivideCells`) |
 | `Fill(kind; region)` | one cell with every site of `region` (default: the whole lattice): planes, slabs, backgrounds |
 | `Objects(shape, points; kinds)` | one cell per copy of a round `shape`, at each of `points` |
+| `FromImage(labels; kinds, medium = 0)` | one cell per value of a label image ([Cells from data](@ref manual-layouts-data)) |
+| `FromMask(mask; kind)` | one cell with every site where `mask` is true |
+| `FromTable(table; radius, kinds, columns)` | one cell per row of a table, at its position |
 | `Group(layers...)` | the layers, with all their cells in one cluster ([Compartment cells](@ref manual-layouts-groups)) |
 | `overlay(layers...)` | the layers in order, later ones on top |
 
@@ -277,6 +280,66 @@ op[3]
 Many compartment cells are one `Group` per cell: `overlay((Group(…) for c in centers)...)`.
 A `Group` is the top-level layout or a member of a top-level `overlay`, never inside another
 `Group` or a `Splits`.
+
+## [Cells from data](@id manual-layouts-data)
+
+Three experimental layers read a start from measured data. They take plain arrays and tables, so
+load the file with a package of your choice.
+
+**A label image**, such as a segmentation, has one value per cell and 0 for the medium:
+
+```@example mlayouts
+labels = zeros(Int, 40, 30)
+labels[5:14, 5:14] .= 12
+labels[15:26, 8:19] .= 31
+op = layout(FromImage(labels; kinds = Dict(12 => :dark, 31 => :light)), (40, 30))
+last(op[2])
+```
+
+The array is indexed as the lattice, `labels[x, y]`. An image that a package loads from a file is a
+matrix of rows from the top, so turn it with `rotr90`:
+
+```julia
+using FileIO, ImageIO, ImageMorphology
+image = rotr90(load("cells.png"))
+labels = label_components(Gray.(image) .> 0.5)     # one number per connected piece
+tissue = FromImage(labels; kinds = [:cell])
+```
+
+The images of `TiffFrames` are different: their first row is `y = 1`, not the top of the
+plot. Turn a loaded one with `permutedims`, because `rotr90` would flip `y`. The frame reader has
+done it already:
+
+```julia
+labels = PottsFrames("run_tiff")[end].ownership    # indexed as the lattice
+tissue = FromImage(labels; kinds = [:cell])
+```
+
+An image of colors works too: name the color of the medium with `medium`, and give `kinds` as a
+dictionary `color => kind`. Each color is then one cell.
+
+**A mask** paints one cell, for example a scaffold: `FromMask(image .> 0.5; kind = :wall)`. To keep
+all cells inside an outline, give the mask to the lattice instead:
+`Lattice(size(mask); domain = mask)`.
+
+**A table** has one row per cell, with the columns `x`, `y` (and `z`) for the center and `kind`:
+
+```@example mlayouts
+table = (; x = [10, 22, 31], y = [10, 15, 8], kind = ["dark", "light", "dark"], r = [4, 6, 3])
+op = layout(FromTable(table; radius = :r), (40, 30))
+last(op[2])
+```
+
+A `NamedTuple` of columns or a vector of `NamedTuple`s is a table. With CSV.jl:
+
+```julia
+using CSV, Tables
+table = CSV.read("cells.csv", Tables.columntable)
+start = FromTable(table; radius = 4, columns = (:V_target,))
+```
+
+`columns` names the columns that set cell variables of the model, here `V_target`. Without `radius`,
+each cell starts as one site.
 
 !!! note "DomainSets"
     DomainSets (which ModelingToolkit loads) exports its own `Sphere` and `Point`. After
