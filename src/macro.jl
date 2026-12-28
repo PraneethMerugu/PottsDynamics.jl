@@ -14,7 +14,7 @@ const SECTIONS = (
     Symbol("@relationship"), Symbol("@link"), Symbol("@unlink"), Symbol("@observed"),
     Symbol("@extend"), Symbol("@components"), Symbol("@schedule"),
     Symbol("@initialization_equations"), Symbol("@convert_sites"), Symbol("@fields"),
-    Symbol("@description"), Symbol("@metadata"),
+    Symbol("@description"), Symbol("@metadata"), Symbol("@brownians"),
 )
 
 """
@@ -458,6 +458,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
     # likewise `@fields` (a plain PDESystem's fields; its conditions are stored, printed and
     # classified by the field compiler)
     coupled = _has_section(body, Symbol("@fields"))
+    noisy = _has_section(body, Symbol("@brownians"))
     # likewise `@description` and `@metadata` (MTK's `@mtkmodel` sections: the inner
     # System's)
     described = _has_section(body, Symbol("@description")) ||
@@ -523,6 +524,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
         __bases = $P.PottsSystem[]
         __sources = IdDict{Any, LineNumberNode}()
         __components = Any[]
+        $(noisy ? :(__brownians = Any[]) : nothing)
         # set when an `@extend` base's constructor throws
         __base_failed = $(Ref{Bool})(false)
         # contact folds and bounded draws built (D-150)
@@ -554,6 +556,7 @@ function _potts_model(name::Symbol, body::Expr, mod)
             $((creates ? (Expr(:kw, :creates, :__creates),) : ())...),
             $((ends ? (Expr(:kw, :terminations, :__terminations),) : ())...),
             $((coupled ? (Expr(:kw, :bcs, :__bcs),) : ())...),
+            $((noisy ? (Expr(:kw, :brownians, :__brownians),) : ())...),
             structural = $structural, metadata = $(
                 coupled ?
                     :(
@@ -637,7 +640,7 @@ end
 # statement before that line that reads it would meet an unassigned local (an UndefVarError)
 const _DECLARING = (
     Symbol("@structural_parameters"), Symbol("@kinds"), Symbol("@parameters"),
-    Symbol("@variables"),
+    Symbol("@variables"), Symbol("@brownians"),
     Symbol("@extend"), Symbol("@neighborhoods"), Symbol("@observed"),
     Symbol("@components"), Symbol("@relationship"),
     Symbol("@fields"), Symbol("@lattice"),
@@ -808,6 +811,7 @@ end
 const _NAME_LABELS = (
     "kind" => "kinds", "kind class" => "kind classes", "parameter" => "parameters",
     "structural parameter" => "structural parameters", "variable" => "variables",
+    "brownian" => "brownians",
     "field" => "fields", "observed quantity" => "observed quantities",
     "neighborhood" => "neighborhoods", "relationship" => "relationships",
     "component" => "components",
@@ -858,7 +862,7 @@ end
 # unconditional (the constructor's keywords are fixed when the macro expands).
 const _UNCONDITIONAL = (
     Symbol("@structural_parameters"), Symbol("@kinds"), Symbol("@parameters"),
-    Symbol("@variables"), Symbol("@extend"),
+    Symbol("@variables"), Symbol("@extend"), Symbol("@brownians"),
 )
 function _has_section(ex, sec)
     return ex isa Expr && (
@@ -1512,6 +1516,17 @@ function _section!(parts, sec, args, ln = nothing)
             end
             e = _link_scope(_located_push(:__updates, update, lln))
             push!(code, sec === Symbol("@on_copy") ? _copy_scope(e) : e)
+        end
+    elseif sec === Symbol("@brownians")
+        # `@brownians W V`, MTK's macro: white noise for the cell and model equations
+        for k in _lines(args)
+            k isa Symbol || throw(
+                ArgumentError("@brownians lists names, `@brownians W V`; got `$k`")
+            )
+            _declare!(parts, k, "brownian")
+            push!(
+                code, :($k = $P.brownian($(QuoteNode(k)))), :(push!(__brownians, $k))
+            )
         end
     elseif sec === Symbol("@equations")
         # cell and model equations; a field's equation is refused when the line is built

@@ -78,7 +78,8 @@ for name in names(CorePotts)
 end
 export @potts_model, @named, PottsSystem, CompiledPottsSystem, mtkcompile, compose, extend,
     total_energy, energy_change, generated_code, observe, kind_names, Adaptive,
-    ExplicitEuler, ExplicitMap, BackwardEuler, CrankNicolson, BDF2, QuasiSteady,
+    EulerMaruyama, ExplicitEuler, ExplicitMap, BackwardEuler, CrankNicolson, BDF2,
+    QuasiSteady,
     LatticeNewton, FieldGroups, substep_counts, steady_fields, field_series, field_report,
     LatticePCG, LatticeGMRES, LatticeMultigrid, LatticeBlockSolve, Coarse
 # the field plot, beside CorePotts' `pottsplot` (the methods are in Makie extensions)
@@ -147,6 +148,7 @@ include("analysis.jl")
 include("observed.jl")
 include("compose.jl")
 include("components.jl")
+include("noise.jl")
 include("odes.jl")
 include("initialization.jl")
 include("precompile.jl")

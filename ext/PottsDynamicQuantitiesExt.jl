@@ -171,15 +171,24 @@ function PottsDynamics._check_units(sys::PottsSystem)
     # dimensionless or a pure inverse time
     for eq in PottsDynamics._p(sys, :equations)
         label = PottsDynamics._describe(eq)
-        r = _unit(label, eq.rhs)
-        _literal_zero(eq.rhs) && continue
         x = SymbolicUtils.arguments(Symbolics.unwrap(eq.lhs))[1]
-        q = DQ.dimension(r / _unit(label, x))
-        pertime = q.time == -1 &&
-            all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
-        (iszero(q) || pertime) ||
+        # [y]/[x] is dimensionless or a pure power `p` of time
+        function per_time(y, p)
+            q = DQ.dimension(_unit(label, y) / _unit(label, x))
+            return iszero(q) || q.time == p &&
+                all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
+        end
+        f, noise = PottsDynamics._split_noise_checked(eq.rhs, label)
+        _literal_zero(f) || per_time(f, -1) ||
             throw(PottsDynamics.PottsCompileError("units: in $label, the rate has units \
-                [$r]; expected [$(_unit(label, x))] per unit of time"))
+                [$(_unit(label, f))]; expected [$(_unit(label, x))] per unit of time"))
+        # `D(x) ~ f + g W`: the variance of x grows by g² per unit of time
+        for (w, g) in noise
+            per_time(g, -1 // 2) ||
+                throw(PottsDynamics.PottsCompileError("units: in $label, the amplitude of \
+                    `$w` has units [$(_unit(label, g))]; expected [$(_unit(label, x))] per \
+                    square root of a unit of time"))
+        end
     end
     for c in PottsDynamics._p(sys, :constraints)
         c.kind === :expr &&

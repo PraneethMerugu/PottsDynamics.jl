@@ -582,7 +582,7 @@ end
         @test M.complete(sys) === sys
         @test M.extend(sys, NsCell(; name = :b)) isa PottsSystem
         @test_throws ArgumentError M.toggle_namespacing(sys, false)
-        @test nameof(NsSetfield.@set sys.name = :zz) === :zz
+        @test nameof(ns_setproperties(sys, (; name = :zz))) === :zz
         @test M.getmetadata(sys, NsKey, nothing) === nothing
         # the sweep payload is on the inner System, and follows `extend`
         @test M.getmetadata(

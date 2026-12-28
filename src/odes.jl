@@ -21,6 +21,7 @@ Return the ModelingToolkit system of the cell or model ODEs of a compiled model:
 - Its unknowns are the scope's differential variables under their declared names. Each
   algebraic variable (`y ~ expr` in `@equations`) is an `observed` equation.
 - Each declared parameter that the equations read is a parameter under its declared name.
+- The noise of the equations (`@brownians`) is in MTK's `get_noise_eqs`.
 - Everything else that the equations read is an input: a further parameter standing for
   that quantity. Examples are built-ins such as `volume`, other scopes' variables,
   neighbor gathers, folds over cells, and reads of other cells `y[j]`.
@@ -77,6 +78,27 @@ function ode_system(sys::PottsSystem, ::Symbol)
 end
 
 const _ODE_SCOPES = (:cell, :model)
+
+# MTK's own `mtkcompile` of a template with noise, for `ode_system`: the drift in its
+# equations and the amplitudes in `get_noise_eqs`. Equations that share a brownian take the
+# matrix form, one column per brownian (`_compile_noisy` says why).
+function _noisy_template(template, rates, noise)
+    compiled = ModelingToolkitBase.mtkcompile(template)
+    ModelingToolkitBase.get_noise_eqs(compiled) isa AbstractVector || return compiled
+    names = [
+        SymbolicIndexingInterface.getname(arguments(_unwrap(eq.lhs))[1])
+            for eq in ModelingToolkitBase.equations(compiled)
+    ]
+    reads = [w for n in names for w in _brownians_in(rates[n])]
+    allunique(reads) && return compiled
+    own = Dict(zip(names, ModelingToolkitBase.get_noise_eqs(compiled)))
+    zero_ = _unwrap(Num(0))
+    g = [
+        any(v -> isequal(v, w), _brownians_in(rates[n])) ? own[n] : zero_
+            for n in names, w in noise
+    ]
+    return ConstructionBase.setproperties(compiled, (; noise_eqs = g))
+end
 
 _is_derivative(l) = iscall(l) && operation(l) isa Differential
 
@@ -398,6 +420,13 @@ function _check_algebraic(sys::PottsSystem, deqs, aeqs)
                             in an update or an ODE"
                 )
             )
+            isempty(_brownians_in(eq.rhs)) || throw(
+                PottsCompileError(
+                    "the algebraic equation `$eq` reads a brownian (white noise), so \
+                        `$name` would have no value at a time: write the noise in the \
+                        rate, `D(x) ~ f + g * W`"
+                )
+            )
             (
                 _has_op(eq.rhs, history_lag) || _has_op(eq.rhs, history_window) ||
                     _has_operator(eq.rhs, ModelingToolkitBase.Pre)
@@ -530,6 +559,8 @@ function _ode_template(sys::PottsSystem, scope::Symbol, d, a, rates, defs)
     params = Any[]
     inputs = Dict{Any, Any}()                          # authored expression → its parameter
     back = Dict{Any, Any}()                            # parameter → the authored expression
+    # the brownians the equations read
+    noise = unique!(Any[w for eq in d for w in _brownians_in(eq.rhs)])
     function name(y)
         i = info(y)
         # a built-in or another scope's variable
@@ -561,6 +592,7 @@ function _ode_template(sys::PottsSystem, scope::Symbol, d, a, rates, defs)
         (y isa SymbolicUtils.BasicSymbolic && !SymbolicUtils.isconst(y)) || return
         (y in istarget || isequal(y, _unwrap(t))) && return
         i = info(y)
+        _is_brownian(y) && return
         if i !== nothing
             input(y; declared = i.role === :param)
         elseif iscall(y) && _template_op(operation(y))
@@ -586,10 +618,25 @@ function _ode_template(sys::PottsSystem, scope::Symbol, d, a, rates, defs)
     # component checks only: PottsDynamics checks units itself (`_check_units`), and the
     # inputs carry none
     template = ModelingToolkitBase.System(
-        eqs, t, targets, params; name = Symbol(nameof(sys), :₊, scope),
+        eqs, t, targets, params, noise; name = Symbol(nameof(sys), :₊, scope),
         checks = ModelingToolkitBase.CheckComponents
     )
-    compiled = ModelingToolkitBase.mtkcompile(template)
+    # with noise, the rates keep their brownians (as parameters of the same names)
+    compiled = if isempty(noise)
+        ModelingToolkitBase.mtkcompile(template)
+    else
+        foreach(
+            eq -> _located(
+                () -> _split_noise_checked(eq.rhs, () -> "`$eq`"), sys, eq
+            ), d
+        )
+        first(_compile_noisy(template))
+    end
+    byname = Dict{Symbol, Any}(info(w).name => w for w in noise)
+    isempty(noise) || for p in ModelingToolkitBase.parameters(compiled)
+        n = SymbolicIndexingInterface.getname(p)
+        haskey(byname, n) && (back[_unwrap(p)] = byname[n])
+    end
     obs = Dict{Any, Any}(
         _unwrap(o.lhs) => _unwrap(o.rhs)
             for o in ModelingToolkitBase.observed(compiled)
@@ -633,5 +680,6 @@ function _ode_template(sys::PottsSystem, scope::Symbol, d, a, rates, defs)
         )
         defs[x] = restore(obs[x])
     end
+    isempty(noise) || return _noisy_template(template, rates, noise)
     return compiled
 end

@@ -87,6 +87,9 @@ least one minor release. Names marked experimental are exempt.
 - `@on_copy` writes to the neighbors of the target site (#192).
 - `per_length` normalization of contact and surface energies (#181).
 - `time` in drives, constraints, `@on_copy` and the copy temperature (#285).
+- Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
+  in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
+  integrates it and is the default solver for equations with noise (#392, refs #175).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
 - `EnsembleBatched`, from CorePotts: the trajectories of an ensemble run together in batches on
   an AMD GPU, also with explicit fields and lifecycle rules. It can compute observables on the
@@ -161,6 +164,9 @@ least one minor release. Names marked experimental are exempt.
 - `extend` and `@extend` refuse a base that writes out vectors (`centroid()`, `displacement(c)`,
   `DirectedMotion`, …) on a lattice with another number of axes. Before, a 2D base on a 3D
   lattice ignored the third axis without a message (#391).
+- `setp`, `prob.ps[…]` and `remake` accept the symbols of a component's parameters, such as
+  `model.ou.θ` (#392).
+- `@components cells(kind)` compiles with `DynamicQuantities` loaded (#392).
 - On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
   store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
   `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under

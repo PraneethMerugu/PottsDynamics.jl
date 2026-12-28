@@ -95,6 +95,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   longer copy them to the stack of each work item. On an NVIDIA T4, the Graner–Glazier
   kernels use no stack. The effect on the time is not measured. Results do not change
   (#377, #380).
+- `gaussian` and `bounded_gaussian` use `cospi`, so that CUDA kernels hold no `Float64`. Normal
+  draws change in their last digits, and with them the trajectories of models that use them
+  (#392).
 - On CUDA, the kernels of the sweep, the lifecycle, the conversions and the batch observables are
   compiled with every call inlined, so their arguments no longer go through the stack of each
   work item. On an NVIDIA T4, together with the same change in LatticeFields, a batch ran 19

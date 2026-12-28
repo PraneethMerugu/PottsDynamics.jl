@@ -15,10 +15,11 @@
 `@components cells(kinds…) name = system`: an MTK system instantiated per cell;
 `@components model name = system`: one instance for the whole model (model variables and
 parameters, couplings to model-scope expressions such as `sum(volume for c in cells)`).
-The system is continuous (`D(x) ~ f`, cell or model ODEs) or discrete-time (clocked,
+The system is continuous (`D(x) ~ f`, or `D(x) ~ f + g * W` with `@brownians W`: cell or
+model ODEs, with noise) or discrete-time (clocked,
 `Shift`: Boolean and discrete networks, ticking after the ODEs of each period of its clock).
 Values are plain numbers: a system with `initialization_eqs`, `discrete_events`,
-`continuous_events`, `jumps`, `brownians`, `tstops` or `assertions` (also in a subsystem),
+`continuous_events`, `jumps`, `poissonians`, `tstops` or `assertions` (also in a subsystem),
 or whose quantities PottsDynamics reads (unknowns, parameters, discrete nodes, names the
 model reads as `comp.x`) are bound to expressions (`y(t) = 2k`, `k2 = 2k`,
 `initial_conditions = [y => 2k]`, a discrete `X(t) = !Y`), is rejected by name. Bindings of
@@ -160,6 +161,7 @@ function _bind_components(sys::PottsSystem)
     isempty(_p(sys, :components)) && return sys
     params = copy(_p(sys, :parameters))
     vars = copy(_p(sys, :variables))
+    brownians = copy(_p(sys, :brownians))
     odes = Equation[]
     # namespaced name (`clock₊m`) → the Potts quantity or expression it stands for
     names = Dict{Symbol, Any}()
@@ -187,8 +189,12 @@ function _bind_components(sys::PottsSystem)
     for comp in _p(sys, :components)
         _reject_ignored_features(comp)
         discrete = _is_discrete(comp.system)
+        noise = Set{Symbol}()                       # the component's brownians
         cs = if discrete
             _compile_discrete(comp)
+        elseif _has_noise(comp.system)
+            compiled, noise = _compile_noisy(comp.system)
+            compiled
         else
             ModelingToolkitBase.mtkcompile(comp.system)
         end
@@ -230,6 +236,12 @@ function _bind_components(sys::PottsSystem)
         # unless coupled
         for p in ModelingToolkitBase.parameters(cs)
             nm = Symbol(comp.name, :₊, SymbolicIndexingInterface.getname(p))
+            if SymbolicIndexingInterface.getname(p) in noise
+                w = brownian(nm)
+                push!(brownians, w)
+                local_sub[_unwrap(p)] = _unwrap(w)
+                continue
+            end
             push!(coupleable, nm)
             if haskey(couplings, nm)
                 names[nm] = _unwrap(couplings[nm])
@@ -339,9 +351,16 @@ function _bind_components(sys::PottsSystem)
         for o in ModelingToolkitBase.observed(cs)          # `comp.y` for an observed y
             oname = Symbol(comp.name, :₊, SymbolicIndexingInterface.getname(o.lhs))
             _check_internal_suffix("component observed quantity", oname)    # D-130
-            names[oname] = _unwrap(
+            y = _unwrap(
                 Symbolics.substitute(expand(o.rhs), local_sub; fold = Val(false))
             )
+            if isempty(_brownians_in(y))
+                names[oname] = y
+            else
+                unread[oname] = "`$oname` is defined by `$o`, which reads a brownian \
+                    (white noise), so it has no value at a time; read an unknown of the \
+                    component `$(comp.name)` instead"
+            end
         end
         for eq in ModelingToolkitBase.equations(cs)
             lhs = _unwrap(eq.lhs)
@@ -352,12 +371,22 @@ function _bind_components(sys::PottsSystem)
             rhs = _unwrap(
                 Symbolics.substitute(expand(eq.rhs), local_sub; fold = Val(false))
             )
-            comp.domain isa CellDomain && !isempty(comp.domain.kinds) &&
-                (
-                rhs = _unwrap(
-                    ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(rhs), 0.0)
-                )
-            )
+            # the drift and each noise amplitude are 0 in a cell of another kind (a zero
+            # drift stays a literal 0, which has every unit)
+            gate = if comp.domain isa CellDomain && !isempty(comp.domain.kinds)
+                y -> if SymbolicUtils._iszero(y)
+                    y
+                else
+                    _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
+                end
+            else
+                identity
+            end
+            f, gs = _split_noise_checked(rhs, () -> "component `$(comp.name)`: `$eq`")
+            rhs = gate(f)
+            for (w, g) in gs
+                rhs = _unwrap(Symbolics.wrap(rhs) + Symbolics.wrap(gate(g)) * w)
+            end
             push!(odes, D(Symbolics.wrap(x)) ~ Symbolics.wrap(rhs))
         end
     end
@@ -394,7 +423,7 @@ function _bind_components(sys::PottsSystem)
         _replace(sys; parameters = params, variables = vars, equations = rest)
     )
     bound = _replace(
-        sys; parameters = params, variables = vars,
+        sys; parameters = params, variables = vars, brownians,
         energies = mapped.energies, drives = mapped.drives,
         constraints = mapped.constraints, updates = mapped.updates, equations = [
             mapped.equations;
@@ -435,6 +464,7 @@ end
 # ignored.
 function _reject_ignored_features(comp)
     sys = comp.system
+    discrete = _is_discrete(sys)
     what(x) = first(join(string.(x), ", "), 200)
     for (field, items, why) in (
             (
@@ -456,18 +486,25 @@ function _reject_ignored_features(comp)
                 "write the jump as a Potts update with `rand()`",
             ),
             (
-                "brownians", ModelingToolkitBase.brownians(sys),
-                "PottsDynamics integrates cell ODEs deterministically; write the noise as \
-                    a Potts update with `rand()`",
+                # (a continuous component's are its noise, noise.jl)
+                "brownians", discrete ? ModelingToolkitBase.brownians(sys) : (),
+                "a discrete (clocked, `Shift`) component has no noise term; couple a \
+                    parameter to a draw (`@equations comp.p ~ randn()`)",
             ),
             (
                 "poissonians", _all_poissonians(sys),
                 "write the event count as a Potts update with `rand()`",
             ),
             (
-                "noise equations", _all_noise_eqs(sys),
-                "PottsDynamics integrates cell ODEs deterministically; write the noise as \
-                    a Potts update with `rand()`",
+                # (those of one flat continuous system are its noise)
+                "noise equations",
+                if discrete || !isempty(ModelingToolkitBase.get_systems(sys))
+                    _all_noise_eqs(sys)
+                else
+                    ()
+                end,
+                "an `SDESystem` is supported when it is continuous and has no subsystems; \
+                    in a hierarchy write the noise with `@brownians`",
             ),
             (
                 "constraints", ModelingToolkitBase.constraints(sys),
