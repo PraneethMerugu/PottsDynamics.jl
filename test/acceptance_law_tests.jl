@@ -51,7 +51,16 @@ using SciMLBase: ReturnCode
     elseif form === :nan
         @sweep Acceptance((exp(z) - 1) / z; temperature = T)      # 0 / 0
     elseif form === :overflow
-        @sweep Acceptance(exp(1000 * ΔH^2 + 1000); temperature = T)
+        @sweep Acceptance(exp(1000 * ΔH^2 + 1000); temperature = T)      # Inf
+    elseif form === :minus_overflow
+        @sweep Acceptance(-exp(1000 * ΔH^2 + 1000); temperature = T)     # -Inf
+    elseif form === :boltzmann
+        @sweep Acceptance(exp(-ΔH / temperature); temperature = T)
+    elseif form === :boltzmann_nan                  # NaN where `:boltzmann` is Inf
+        @sweep Acceptance(
+            ifelse(-ΔH / temperature > 710, (exp(z) - 1) / z, exp(-ΔH / temperature));
+            temperature = T
+        )
     end
 end
 
@@ -234,14 +243,33 @@ end
     end
 end
 
-@testitem "Acceptance(expr): a probability that is not finite fails the run" setup = [
+@testitem "Acceptance(expr): a NaN probability fails the run, ±Inf does not" setup = [
     AcceptanceSetup,
 ] tags = [:potts, :sweep_spec] begin
-    says = (:warn, r"the probability of the model's `Acceptance` law was not")
-    for form in (:nan, :overflow), T in (Float64, Float32),
-            alg in (SequentialCPM(), SequentialCPM(; skip_interior = true), CheckerboardCPM())
-        sol = @test_logs says match_mode = :any solve(law_problem(form; T), alg)
+    says = (:warn, r"the probability of the model's `Acceptance` law was NaN")
+    algs = (SequentialCPM(), SequentialCPM(; skip_interior = true), CheckerboardCPM())
+    for T in (Float64, Float32), alg in algs
+        sol = @test_logs says match_mode = :any solve(law_problem(:nan; T), alg)
         @test sol.retcode == ReturnCode.Unstable
+        # Inf accepts every copy, as 1 does, and -Inf none
+        law(form) = law_problem(form; T, volume_term = false)
+        ones_ = solve(remake(law(:constant); p = [:q => 1.0]), alg)
+        inf_ = solve(law(:overflow), alg)
+        @test inf_.retcode == ReturnCode.Success
+        @test inf_.stats.accepted == ones_.stats.accepted > 0
+        @test inf_.u[end].ownership == ones_.u[end].ownership
+        none = solve(law(:minus_overflow), alg)
+        @test none.retcode == ReturnCode.Success
+        @test none.stats.accepted == 0
+        # `exp(-ΔH / temperature)` with no `min`: Metropolis, also where it overflows
+        cold(form) = remake(law(form); p = [:T => 1.0e-3])
+        a, b = solve(cold(:metropolis), alg), solve(cold(:boltzmann), alg)
+        @test b.retcode == ReturnCode.Success
+        @test b.stats.accepted == a.stats.accepted > 0
+        @test b.u[end].ownership == a.u[end].ownership
+        # control: the run does reach copies where the formula overflows
+        c = @test_logs says match_mode = :any solve(cold(:boltzmann_nan), alg)
+        @test c.retcode == ReturnCode.Unstable
     end
 end
 
@@ -305,11 +333,18 @@ end
     )
     sols = solve(ens, alg, EnsembleBatched(); backend, trajectories = 4)
     @test map(s -> s.stats.accepted > 0, sols.u) == [false, true, false, true]
-    # a probability that is not finite reaches the status word
-    for form in (:nan, :overflow)
+    # a NaN probability reaches the status word; one that overflows to Inf accepts
+    cold(form) = remake(
+        law_problem(form; T = Float32, volume_term = false); p = [:T => 1.0e-3]
+    )
+    for p in (law_problem(:nan; T = Float32), cold(:boltzmann_nan))
         sol = with_logger(NullLogger()) do
-            solve(law_problem(form; T = Float32), alg; backend)
+            solve(p, alg; backend)
         end
         @test sol.retcode == ReturnCode.Unstable
     end
+    a, b = (solve(cold(f), alg; backend) for f in (:metropolis, :boltzmann))
+    @test b.retcode == ReturnCode.Success
+    @test b.stats.accepted == a.stats.accepted > 0
+    @test Array(b.u[end].ownership) == Array(a.u[end].ownership)
 end

@@ -3590,8 +3590,9 @@ function _check_geometry(x, N; energy = false, hex = false)
         if _is_cell_reduction(op)
             energy && throw(
                 PottsCompileError(
-                    "`$(_reduction_name(op))` is not available in energies (it is refreshed once per " *
-                        "MCS, so it has no ΔH); write the site term in the energy instead"
+                    "`$(_reduction_name(op))` is not available in energies (it is " *
+                        "refreshed once per MCS, so it has no ΔH); write the site " *
+                        "term in the energy instead"
                 )
             )
             return

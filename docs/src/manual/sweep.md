@@ -213,10 +213,11 @@ accepted(δ) = solve(remake(prob; p = [:δ => δ]), SequentialCPM(); save_everys
 ```
 
 - A value of 0 or less never accepts, and a value of 1 or more always accepts.
-- A value that is not finite stops the run with `ReturnCode.Unstable`. `exp(-ΔH / temperature)`
-  can overflow to `Inf` for a large negative `ΔH`, and `min(1, Inf)` is 1, so write
-  `min(1, exp(-ΔH / temperature))`. At `temperature = 0` the quotient can be `0 / 0`, which is
-  NaN: no special case for ``T = 0`` applies, unlike in Metropolis and Barker.
+  This includes `Inf`: `exp(-ΔH / temperature)` overflows to it at a large negative `ΔH`,
+  and the copy is accepted.
+- A NaN stops the run with `ReturnCode.Unstable`. At `temperature = 0` the quotient
+  `ΔH / temperature` can be `0 / 0`, which is NaN: no special case for ``T = 0``
+  applies, unlike in Metropolis and Barker.
 - There is no `offset` keyword: write the shift in the expression.
 - `sol.stats.accepted_energy_change` of a tracked run sums the energy change without the
   drives, while `ΔH` in the law contains them.

@@ -5,9 +5,9 @@
 # it runs through the field compiler and `CorePotts.FieldPhase` as a field does.
 #
 # The grid has unit spacing along `φ`. A length on the membrane is an arc length, so
-# `laplacian(m)` is `∂²m/∂s²` with `s = R φ`: `g · ∂²m/∂x²` on the grid, `g = 1 / (R Δφ)²`, and `R` the
-# radius of the disc of the cell's area. `g` is an input of the grid's system, filled once
-# per step (`CorePotts.MembraneFill`).
+# `laplacian(m)` is `∂²m/∂s²` with `s = R φ`: `g · ∂²m/∂x²` on the grid,
+# `g = 1 / (R Δφ)²`, and `R` the radius of the disc of the cell's area. `g` is an input of
+# the grid's system, filled once per step (`CorePotts.MembraneFill`).
 #
 # No term differentiates along the slots, but the stability bound of a face coefficient sums
 # `1 / h²` over both axes. The wide slot spacing leaves the angle's part alone, which halves

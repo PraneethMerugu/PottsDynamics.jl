@@ -174,7 +174,7 @@ function anneal(
         PottsSolveError(
             "anneal: the T = 0 copy dynamics stopped with retcode " *
                 "$(sol.retcode) after $(sol.stats.mcs) of $mcs MCS (a non-finite ΔH or " *
-                "acceptance probability; the " *
+                "a NaN acceptance probability; the " *
                 "run itself stops the same way); inspect the energy terms and initial \
                     volumes for singular values"
         )

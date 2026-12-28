@@ -224,7 +224,7 @@ end
         return nothing
     end
     q = _probability(law, p, T(dH), temperature)
-    if !_finite_probability(q)
+    if !_valid_probability(q)
         @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
         return nothing
     end
