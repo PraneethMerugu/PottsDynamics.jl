@@ -98,6 +98,12 @@ end
         ]
         @test eltype(z32) === Float32 && all(isfinite, z32) &&
             abs(sum(z32) / 2000) < 4 / sqrt(2000)
+        # Box–Muller of the draw's first two words, with the cosine of `2π u₂`
+        w = draw(key, 3, 1, stream_id("t.normal"))
+        for T in (Float32, Float64)
+            u1, u2 = CorePotts.uniform(T, w[1]), CorePotts.uniform(T, w[2])
+            @test CorePotts.gaussian(T, w) ≈ sqrt(-2 * log(u1)) * cos(2 * T(π) * u2)
+        end
         # bounded: the redraws stay on the address (local index = attempt), the bound holds
         status = zeros(UInt32, 1)
         b = [
@@ -161,6 +167,30 @@ end
                 PottsProblem(f, st, lat, (0, 6), gg_params()), alg; saveat = 1
             )
             @test sol.retcode == ReturnCode.Failure && sol.t[end] == 3
+        end
+        # a loop of `step!` on the CPU stops in the MCS that set the word, for every
+        # bit (#375)
+        for alg in (SequentialCPM(), CheckerboardCPM()), bit in (
+                    CorePotts.STATUS_DRAW_EXHAUSTED, CorePotts.STATUS_DRAW_NEGATIVE_SD,
+                    CorePotts.STATUS_FOLD_SIZE, CorePotts.STATUS_CONTACT_OVERFLOW,
+                )
+            function set(st, p, ctx, key, mcs, c)
+                mcs == 2 && (st.model[CorePotts.MODEL_STATUS][1] |= bit)
+                return nothing
+            end
+            g = CPMFunction(
+                gg_delta_H; temperature = gg_temperature,
+                phases = Phases(; after_mcs = (CellPhase(set),))
+            )
+            integ = init(
+                PottsProblem(g, st, lat, (0, 6), gg_params()), alg; save_everystep = false
+            )
+            @test_logs step!(integ, 2)
+            @test integ.retcode == ReturnCode.Default
+            @test_logs (:warn, r"the run failed at MCS 3") step!(integ, 4)
+            @test integ.t == 3 && integ.retcode == ReturnCode.Failure
+            # the end of the run warns no second time
+            @test_logs solve!(integ)
         end
         ok = PottsProblem(
             CPMFunction(gg_delta_H; temperature = gg_temperature),

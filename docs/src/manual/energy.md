@@ -209,7 +209,8 @@ On a GPU, the energy change of this term is not exact by default. See
   includes every cell that it touched during the MCS. In a round of events (`@divide`, `@remove`,
   `@create`, `@convert_sites`), it includes the neighbors from before and after the events. So choose
   `max_neighbors` larger than the number of neighbors at one time, with more margin in a tissue that
-  divides or loses cells.
+  divides or loses cells. On a GPU, a loop of `step!` reports it at the next read of the state or of
+  `integ.stats` ([Running a problem](@ref manual-problems)).
 
 !!! tip "3D: store a shape once per MCS"
     In 3D, `lag(eccentricity[owner], 1)` in a contact or site term computes the eigenvalues of a 3×3

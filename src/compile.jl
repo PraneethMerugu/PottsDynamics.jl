@@ -751,6 +751,7 @@ function _compile_bound(
         initialization
     )
     _check_discrete_slots(sys)
+    _check_brownians(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -3006,7 +3007,14 @@ function _paren_conditions(x)
     function walk(y, top)
         iscall(y) || return
         if _iscondition(y) && !top
-            reps[y] = Symbolics.unwrap(Symbolics.variable(Symbol("(", y, ")")))
+            # (of the condition's type: `ifelse` takes a `Bool` one only)
+            reps[y] = Symbolics.unwrap(
+                Symbolics.variable(Symbol("(", y, ")"); T = SymbolicUtils.symtype(y))
+            )
+        elseif operation(y) === ifelse             # its condition stands alone
+            foreach(
+                ((j, a),) -> walk(Symbolics.unwrap(a), j == 1), enumerate(arguments(y))
+            )
         else
             foreach(a -> walk(Symbolics.unwrap(a), false), arguments(y))
         end
@@ -3142,14 +3150,13 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             x = arguments(_unwrap(eq.lhs))[1]
             r = info(x).role
             if r === :cell
-                lower(
-                    eq.rhs, _cell_env(
-                        T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)
-                    )
+                env = _cell_env(
+                    T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)
                 )
             else
-                lower(eq.rhs, _model_env(T, rn; key = :key, extra = (:time => :tt,)))
+                env = _model_env(T, rn; key = :key, extra = (:time => :tt,))
             end
+            foreach(y -> lower(y, env), _noise_parts(eq.rhs))
         end
     end
     for d in _p(sys, :divisions)
