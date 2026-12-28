@@ -109,19 +109,26 @@ end
             @testset "$name" for name in sort!(collect(kernel_names()))
                 kernel = getfield(CP, name)
                 listed = haskey(INLINED_KERNELS, name)
-                bound = name === :block_kernel! ? 512 : get(INLINED_KERNELS, name, nothing)
-                limit = bound === nothing ? (;) : (; maxthreads = bound)
-                k = kernel(b)
-                @test (@inferred KA.compiler_options(k)) ===
-                    (listed ? (; limit..., inline...) : limit)
-                bytes(k)
-                @test bytes(k) == 0
+                # the options of `block_kernel!` depend on the device: they are checked on
+                # one in cuda_codegen_tests.jl
+                if name !== :block_kernel!
+                    bound = get(INLINED_KERNELS, name, nothing)
+                    limit = bound === nothing ? (;) : (; maxthreads = bound)
+                    k = kernel(b)
+                    @test (@inferred KA.compiler_options(k)) ===
+                        (listed ? (; limit..., inline...) : limit)
+                    bytes(k)
+                    @test bytes(k) == 0
+                end
                 # a static workgroup keeps CUDA.jl's `maxthreads`, its size
                 for s in (kernel(b, (64, 2)), kernel(b, (64, 2), (128, 128)))
                     @test (@inferred KA.compiler_options(s)) ===
                         (listed ? (; size..., inline...) : size)
                 end
             end
+
+            @test KA.compiler_options(CP.batched_phase_kernel!(b)) ===
+                (; maxthreads = 512, always_inline = true)
 
             ext = Base.get_extension(CP, :CorePottsCUDAExt)
             pairs = Test.detect_ambiguities(KA, CUDA.CUDACore, CP, ext; recursive = true)

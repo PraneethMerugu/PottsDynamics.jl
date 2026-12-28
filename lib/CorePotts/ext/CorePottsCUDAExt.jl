@@ -6,6 +6,8 @@ using CorePotts: CorePotts
 using CUDA: CUDA, CUDABackend
 using KernelAbstractions: KernelAbstractions, KernelInterface
 
+include("cuda_codegen.jl")      # `_phase_codegen`
+
 """
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: CUDA's
 resident blocks per multiprocessor for the kernel's registers and shared memory
@@ -35,14 +37,36 @@ end
 # The solo phase kernel runs blocks of 256 threads (`BLOCK_GROUP`). Declared as at most 512
 # threads, `ptxas` gives it at most 128 registers per thread instead of 255. Without the
 # bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the kernel of a
-# large model (an `interfaces` term on a periodic 288² lattice) for an L4. For a T4
-# (`sm_75`, CUDA_T4_RESULTS.md) and for `sm_80` it crashes on that model also with the bound.
+# large model (an `interfaces` term on a periodic 288² lattice) for an L4. Below `sm_86` (a
+# T4 is `sm_75`) it crashes on that kernel also with the bound, on the PTX of LLVM's
+# back-end; it compiles the PTX of NVIDIA's libNVVM (`_phase_codegen`, D-424).
 # Its calls are all inlined without `always_inline`: the PTX is the same with it.
 const PhaseKernel = KernelAbstractions.Kernel{
     CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
     KernelAbstractions.NDIteration.DynamicSize, typeof(CorePotts.gpu_block_kernel!),
 }
-KernelAbstractions.compiler_options(::PhaseKernel) = (; maxthreads = 512)
+
+# CUDA.jl's default code generator, and whether the user chose it (CUDACore's `codegen`
+# preference, "nvptx" too). CUDACore reads the preference when it is precompiled, so a
+# change of it precompiles CUDACore and this module again. Neither name is public in
+# CUDACore, hence the fallbacks.
+const DEFAULT_CODEGEN = if isdefined(CUDA.CUDACore, :default_codegen)
+    CUDA.CUDACore.default_codegen::Symbol
+else
+    :nvptx
+end
+const CODEGEN_CHOSEN = isdefined(CUDA.CUDACore, :Preferences) &&
+    CUDA.CUDACore.Preferences.has_preference(CUDA.CUDACore, "codegen")::Bool
+
+# This runs at every launch: the code generator is a value, so the options have one type,
+# and CUDA.jl caches the device's capability and the compiler's version.
+function KernelAbstractions.compiler_options(::PhaseKernel)
+    codegen = _phase_codegen(
+        CUDA.capability(CUDA.device()), CUDA.compiler_version(), DEFAULT_CODEGEN,
+        CODEGEN_CHOSEN
+    )
+    return (; maxthreads = 512, codegen)
+end
 
 # CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result go
 # through the stack of each thread (up to 7 kB in `_walk_regions!`). `always_inline` inlines
