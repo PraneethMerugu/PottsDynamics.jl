@@ -1089,7 +1089,7 @@ function _bstep!(B::_EnsembleBatch, K::Int = 1)
     # an ended trajectory leaves before a save would store it past its end
     _batch_reads(B, t + K) && _batch_poll!(B, B.observer)
     for r in B.running, _ in 1:K
-        _after_mcs!(integs[r], @inbounds B.attempts[r])
+        _after_mcs!(integs[r], @inbounds(B.attempts[r]), false)
     end
     _batch_frames_at!(B.frames, t + K)
     _drop_ended!(B)

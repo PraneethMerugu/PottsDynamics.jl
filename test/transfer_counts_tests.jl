@@ -80,19 +80,19 @@ host plan before it made (2, 18, 1098)."""
 transfer_division_counts(u0) = transfer_probe_counts()
 
 """Hand count of `current_state(integ)` (a host read point) for a model with a device
-lifecycle: one sync (`current_state`), the fold of the device lifecycle statistics
-(`_fold_lifecycle!`: one transfer of the `nacc` `Int32` accumulators), the fold of the
-checkerboard's copy counts (one transfer of its per-block `Int32` counters, `nblocks`), and
-the snapshot (one transfer per array leaf of the state, `sizeof` bytes each). `u0` is the
-problem's host state."""
+lifecycle: the sweep's status word (one transfer of 4 bytes, #375), one sync, the fold of
+the device lifecycle statistics (`_fold_lifecycle!`: one transfer of the `nacc` `Int32`
+accumulators), the fold of the checkerboard's copy counts (one transfer of its per-block
+`Int32` counters, `nblocks`), and the snapshot (one transfer per array leaf of the state,
+`sizeof` bytes each). `u0` is the problem's host state."""
 function transfer_read_counts(u0, nblocks, nacc)
     leaves = Any[
         u0.ownership, values(u0.cell)..., values(u0.site)...,
         values(u0.model)..., values(u0.history)...,
     ]
     return (
-        1, 2 + length(leaves),
-        (nacc + nblocks) * sizeof(Int32) + sum(sizeof, leaves),
+        1, 3 + length(leaves),
+        sizeof(UInt32) + (nacc + nblocks) * sizeof(Int32) + sum(sizeof, leaves),
     )
 end
 

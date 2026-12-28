@@ -111,6 +111,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `EnsembleThreads()` on a GPU runs at most 16 trajectories at once, and fewer on a large
   lattice. On an AMD Radeon 8060S, more at once took longer per trajectory. On an NVIDIA T4, the
   limit was the best at 128³ and 12 % slower than one trajectory at a time at 1024² (#379, #380).
+- A non-finite energy change under `SequentialCPM` now warns, as under `CheckerboardCPM`
+  (#375, #389).
 
 ### Fixed
 
@@ -123,6 +125,12 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `ArgumentError` (#378).
 - On a machine with several GPUs, `EnsembleThreads()`, the compile tasks of fields and the frame
   writer use the GPU that the caller selected, not the default one (#379).
+- On the CPU, a loop of `step!` now ends at the MCS that failed (`PAIR_STATUS`, `MODEL_STATUS`,
+  or `STATUS_NONFINITE`): `step!` warns and sets `integ.retcode`, and the next `step!` throws.
+  On a GPU, `current_state`, `checkpoint`, symbolic reads, `integ.stats`, `integ.sol` and
+  callback saves now report fatal status failures while `step!` stays sync-free (#375, #389).
+- `terminate!` and `maxiters` no longer mask a full contact row, a failed field solve, or a
+  same-MCS failure such as a non-finite energy change under `SequentialCPM` (#375, #389).
 
 ### Known issues
 
