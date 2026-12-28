@@ -369,9 +369,14 @@ function _bind_components(sys::PottsSystem)
             rhs = _unwrap(
                 Symbolics.substitute(expand(eq.rhs), local_sub; fold = Val(false))
             )
-            # the drift and each noise amplitude are 0 in a cell of another kind
+            # the drift and each noise amplitude are 0 in a cell of another kind (a zero
+            # drift stays a literal 0, which has every unit)
             gate = if comp.domain isa CellDomain && !isempty(comp.domain.kinds)
-                y -> _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
+                y -> if SymbolicUtils._iszero(y)
+                    y
+                else
+                    _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
+                end
             else
                 identity
             end

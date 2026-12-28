@@ -56,6 +56,39 @@ end
     @sweep Metropolis(; temperature = 5.0)
 end
 
+# Every lifecycle rule beside noise. The events have fixed times, so that their cells do not
+# depend on the copies: cell 2 (`other`) is removed, a new cell is created, cell 1 divides,
+# and the `cell` kind is left for some MCS. `z` has noise in every kind, `ou` in `cell`.
+@potts_model Events begin
+    @structural_parameters sys = ou()
+    @kinds medium cell other
+    @parameters V₀ = 25.0
+    @variables z(cell) = 1.0
+    @brownians W
+    @components cells(cell) ou = sys
+    @lattice Lattice((24, 24))
+    @energy cells => (volume - V₀)^2
+    @equations D(z) ~ -0.5 * z + 0.2 * W
+    @remove cells(other) when = mcs == 2
+    @create cell when = mcs == 4, at = Sphere((18.0, 18.0), 2.5), z => 2.0
+    @divide cells(cell) when = mcs == 6
+    @transition cells(cell) => other when = mcs == 9
+    @sweep Metropolis(; temperature = 2.0)
+end
+function events_problem(; kw...)
+    σ = zeros(Int32, 24, 24)
+    σ[4:9, 4:9] .= 1
+    σ[4:8, 15:19] .= 2
+    return PottsProblem(
+        Events(; name = :e), [ownership => σ, kind => [:cell, :other]], (0, 12);
+        seed = 6, capacity = 8, kw...
+    )
+end
+# what the noise and the lifecycle set, and no copy
+events_state(st) = map(
+    n -> Array(getproperty(st.cell, n)), (:z, :ou₊x, :kind, :generation)
+)
+
 """`m × m` cells of 5 × 5 sites, 8 apart; kinds alternate `cell`, `other` if `mixed`."""
 function squares(m; mixed = false)
     n = 8m
@@ -133,7 +166,8 @@ end
         # the same run by symbol and by name
         named = solve(remake(prob; p = [:ou₊θ => 0.25]), SequentialCPM())
         @test sol[h.ou.x] == named[:ou₊x]
-        # another model's symbol stays an error
+        # A symbol whose name is no parameter of this model is an error. Symbols are matched
+        # by name: `ou₊s` exists only in the component with noise.
         o = NoiseSetup.Host(; name = :h, sys = NoiseSetup.ou())
         @test occursin("ou₊s", message(() -> remake(prob; p = [o.ou.s => 1.0])))
     end
@@ -159,6 +193,11 @@ end
         @test mtkcompile(host(N.D(m) ~ -k * m + c * W)) isa CompiledPottsSystem
         e = message(() -> mtkcompile(host(N.D(m) ~ -k * m + b * W)))
         @test occursin("amplitude", e) && occursin("ou₊W", e)
+        # a zero drift has every unit, also under the kind condition; the amplitude is
+        # still checked
+        @test mtkcompile(host(N.D(m) ~ a * W)) isa CompiledPottsSystem
+        @test mtkcompile(host(N.D(m) ~ 0)) isa CompiledPottsSystem
+        @test occursin("amplitude", message(() -> mtkcompile(host(N.D(m) ~ b * W))))
     end
 end
 
@@ -317,6 +356,64 @@ end
     end
 end
 
+@testitem "noise: removed and created cells" setup = [NoiseSetup] tags = [
+    :potts, :symbolic, :noise,
+] begin
+    @testset "$(nameof(typeof(alg)))" for alg in (SequentialCPM(), CheckerboardCPM())
+        prob = NoiseSetup.events_problem()
+        sol = solve(prob, alg; saveat = 1)
+        at(m) = sol.u[findfirst(==(m), sol.t)].cell      # the state after `m` MCS
+        ξ(w, c, g, m) = NoiseSetup.normal(Float64, w, NoiseSetup.cell(c, g), m, 1; seed = 6)
+        # one MCS of `z` for cell `c`, whose generation at its start is `g`
+        next(z, c, g, m) = z - 0.5 * z + 0.2 * ξ(:W, c, g, m)
+        # cell 2 has noise until the rule removes it (after the ODEs of MCS 2) ...
+        @test at(2).volume[2] > 0 && at(3).volume[2] == 0
+        @test at(3).z[2] ≈ next(at(2).z[2], 2, 1, 2)
+        @test at(3).z[2] != at(2).z[2]
+        # ... and its free slot keeps its value
+        @test at(4).z[2] == at(3).z[2]
+        # the created cell takes the value of the rule, or the default of the component,
+        # and from the next MCS its own noise, under the generation of its slot
+        c = only(findall(i -> at(5).volume[i] > 0 && at(4).volume[i] == 0, 1:8))
+        g = at(5).generation[c]
+        @test g == at(4).generation[c] + 1
+        @test at(5).z[c] == 2 && at(5).ou₊x[c] == 1
+        @test at(6).z[c] ≈ next(2.0, c, g, 5)
+        @test at(6).ou₊x[c] ≈ 0.5 + 0.2 * ξ(:ou₊W, c, g, 5)
+        @test !(at(6).z[c] ≈ next(2.0, c, g + 1, 5))
+        # cell 1 keeps its generation and its noise beside these events
+        @test all(m -> at(m + 1).z[1] ≈ next(at(m).z[1], 1, 1, m), 0:5)
+    end
+end
+
+@testitem "noise and lifecycle events in a batch, on the host" setup = [NoiseSetup] tags = [
+    :potts, :symbolic, :noise,
+] begin
+    using PottsDynamics.CorePotts: CorePotts, KernelAbstractions
+    # (`solve` refuses `EnsembleBatched()` on the CPU, so the test builds the batch)
+    include(
+        joinpath(
+            @__DIR__, "..", "lib", "CorePotts", "test", "shared", "host_batch.jl"
+        )
+    )
+    @testset "$T, workgroup $G" for T in (Float64, Float32), G in (0, 64)
+        alg = CheckerboardCPM()
+        prob = NoiseSetup.events_problem(; T, ode_solver = EulerMaruyama(; substeps = 4))
+        probs = [remake(prob; replica = r) for r in 0:3]
+        B = host_batch(probs, alg; group = G, fuse = 4)
+        CorePotts._batch_solve!(B)
+        ends = [NoiseSetup.events_state(b.state) for b in B.integs]
+        for (q, b, e) in zip(probs, B.integs, ends)
+            solo = init(q, alg; save_start = false, save_everystep = false)
+            foreach(_ -> step!(solo), 1:12)
+            @test b.t == 12 && e == NoiseSetup.events_state(solo.state)
+            # the removal, the creation and the divisions took place
+            @test count(>(0), Array(b.state.cell.volume)) == 4
+        end
+        @test allunique(first.(ends))                    # each replica has its own noise
+    end
+end
+
 @testitem "noise: what is refused, by name" setup = [NoiseSetup] tags = [
     :potts, :symbolic, :noise,
 ] begin
@@ -470,6 +567,27 @@ end
                     @test all(n -> host(sol[n][end]) == host(solo[n][end]), names)
                 end
             end
+            # removed, created, divided and dormant cells, in single runs and in a batch
+            prob = NoiseSetup.events_problem(;
+                T = Float32, ode_solver = EulerMaruyama(; substeps = 4)
+            )
+            state(sol) = NoiseSetup.events_state(sol.u[end])
+            gpu, cpu = state(solve(prob, alg; backend, nosave...)),
+                state(solve(prob, alg; nosave...))
+            @test close(gpu[1], cpu[1]) && close(gpu[2], cpu[2])
+            @test gpu[3] == cpu[3] && gpu[4] == cpu[4]
+            batch = solve(
+                EnsembleProblem(prob), alg, EnsembleBatched(); trajectories = 4, backend,
+                nosave...
+            )
+            for sol in batch.u
+                solo = solve(
+                    remake(prob; replica = sol.prob.replica), alg; backend, nosave...
+                )
+                @test state(sol) == state(solo)
+                @test count(>(0), Array(sol.u[end].cell.volume)) == 4
+            end
+            @test allunique(first.(state.(batch.u)))
         else
             @test_skip "device (POTTS_GPU=metal|rocm)"
         end

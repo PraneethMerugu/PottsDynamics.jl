@@ -219,6 +219,13 @@ solve(prob_z, SequentialCPM(); save_everystep = false)[:z][end]
   `Adaptive` throw an `ArgumentError` for an equation with noise.
 - A run with the same seed and `substeps` gets the same noise in every algorithm and backend.
   Another `substeps` is another noise path.
+- The states can still differ slightly between the CPU and a GPU, because their floating-point
+  operations round differently. If an energy reads a variable with noise, such a difference can
+  change whether a copy is accepted, and from there the two trajectories separate. This is most
+  likely with `Float32`. Compare such runs by their statistics.
+- A step can make `x` negative, also where the exact solution stays positive. Write an amplitude
+  with a square root as `sqrt(max(x, 0))`. On the CPU, `sqrt(x)` of a negative `x` throws a
+  `DomainError`. More `substeps` make a negative value less likely, but do not exclude it.
 - `rand()` and `randn()` in a rate are not white noise: each is one number that is held over the
   MCS, so its effect depends on `mcs_duration`.
 - A brownian has no value at a time. An update, an energy or an `@observed` quantity cannot read

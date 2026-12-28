@@ -3512,6 +3512,10 @@ draw addressed by the seed, the cell, the MCS, the substep and the brownian, so 
 depend on the algorithm, the thread order or the backend. Another `substeps` gives another
 noise path.
 
+A step can make `x` negative, also where the exact solution stays positive. Write the
+amplitude `sqrt(x)` as `sqrt(max(x, 0))`: on the CPU, `sqrt` of a negative number throws a
+`DomainError`.
+
 # Keywords
 - `substeps::Int = 1`: the number of equal steps per MCS, at least 1.
 
