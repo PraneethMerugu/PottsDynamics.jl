@@ -174,6 +174,9 @@ least one minor release. Names marked experimental are exempt.
 - In `Float32` and `Float16` models, comparing an integer quantity (`id`, `kind`, `surface`,
   counts, …) with a float now widens to `Int64` so device kernels stay free of `Float64` without
   `2^24` rounding loss; fingerprints of `Float32` models with such comparisons change (#397).
+- `CheckerboardCPM()`, from CorePotts, now covers wide read/write footprints (over 7 sites in
+  2D, over 3 in 3D) with more `parts` and `region = 1`, fixing the `19%` (2D) / `25%` (3D)
+  kinetic slowdown of `region = 2` on large lattices (#398).
 
 ### Fixed
 
