@@ -71,7 +71,8 @@ end
 # carries the tables (`Problems.ParamsTables`), and with table reads but no tables the
 # values are `NaN`. `nothing` when the expression reads anything but scalar parameters and
 # tables, keeps a call that is not plain arithmetic (a registered operator such as
-# `laplacian`), or has more than `_MAXIND` distinct indicators; more than `_MAXEVALS`
+# `laplacian`), or has more than `_MAXIND` distinct indicators (`_assignments`: unless few
+# assignments of them can occur); more than `_MAXEVALS`
 # evaluations (assignments × indices) give `NaN`, no bound.
 struct CoefBound
     # one compiled function of the parameters per assignment
@@ -125,6 +126,7 @@ function _ivtree(u, params, ivars)
     f === min && return (:min, map(t, a)...)
     f === max && return (:max, map(t, a)...)
     f === abs && return (:abs, t(a[1]))
+    f === across && return (:across, t(a[1]))
     f === ifelse && return (:ifelse, _condtree(a[1], params, ivars), t(a[2]), t(a[3]))
     return (:any,)
 end
@@ -168,6 +170,7 @@ function _ival(t, p)
         return (max(b[1], now[1]), min(b[2], now[2]))
     end
     h === :any && return _IVANY
+    h === :across && return _ival(t[2], p)
     h === :ifelse && (
         a = (_ival(t[3], p), _ival(t[4], p));
         return (min(a[1][1], a[2][1]), max(a[1][2], a[2][2]))
@@ -394,6 +397,45 @@ const _PLAIN = (
     sign, mod, rem, clamp,
 )   # (`identity`: an irrational, `identity(Const(π))`)
 _plainop(f) = any(g -> f === g, _PLAIN)
+# an index tree that reads the other side of a face only takes the values its expression
+# takes at a site: the tree without the `:across` marks (a tree that reads both sides keeps
+# them: it has no value per site, `_site_vals`)
+function _one_sided(t)
+    t isa Tuple || return t
+    near(q) = q isa Tuple && q[1] !== :across && (q[1] === :in || any(near, q[2:end]))
+    near(t) && return t
+    strip(q) = q isa Tuple ? (q[1] === :across ? strip(q[2]) : map(strip, q)) : q
+    return strip(t)
+end
+# The 0/1 assignments of the indicators `inds` that a coefficient is evaluated at: every one
+# for at most `_MAXIND` indicators. For more, `x == 1` and `x == 2` exclude each other (a
+# biased membrane compares the kinds of both sides with each kind), so at most one equality
+# of an expression with a number holds; `nothing` when more than `2^_MAXIND` remain.
+function _assignments(inds)
+    n = length(inds)
+    n <= _MAXIND && return Iterators.product(ntuple(_ -> (0, 1), n)...)
+    # the indicators of which at most one holds: `(expression, numbers, indices)`; any other
+    # indicator (`numbers` empty) is a group of its own
+    groups = Tuple{Any, Vector{Float64}, Vector{Int}}[]
+    for (i, y) in enumerate(inds)
+        a = map(z -> unwrap_const(unwrap(z)), arguments(y))
+        k = operation(y) === (==) ? findfirst(z -> z isa Real, a) : nothing
+        k === nothing && (push!(groups, (y, Float64[], [i])); continue)
+        v = Float64(a[k])
+        # (`x == 1` and `x == 1.0` hold together: not in one group)
+        x = a[3 - k]
+        g = findfirst(q -> !isempty(q[2]) && !(v in q[2]) && isequal(q[1], x), groups)
+        if g === nothing
+            push!(groups, (x, [v], [i]))
+        else
+            (push!(groups[g][2], v); push!(groups[g][3], i))
+        end
+    end
+    prod(g -> 1.0 + length(g[3]), groups) <= 2^_MAXIND || return nothing
+    # per group: none of its indicators holds (0), or one
+    choices = Iterators.product((Int[0; g[3]] for g in groups)...)
+    return [[Int(i in c) for i in 1:n] for c in choices]
+end
 function _coef_bound(x, params, tabs = Dict{Any, String}(), ivars = (); box = ())
     u0 = unwrap(x)
     # the table reads, each a fresh variable; the `value_at` reads grouped by index
@@ -438,14 +480,15 @@ function _coef_bound(x, params, tabs = Dict{Any, String}(), ivars = (); box = ()
         return
     end
     walk(u0)
-    length(inds) <= _MAXIND || return nothing
+    assignments = _assignments(inds)
+    assignments === nothing && return nothing
     plain(y) = !iscall(y) || (_plainop(operation(y)) && all(plain, arguments(y)))
     args = Any[params; tvars]
     argidx = Dict{Any, Int}(unwrap(q) => i for (i, q) in enumerate(args))
     fs = Any[]
     read = Dict{String, Tuple{Float64, Float64}}()  # the intervals read
     inbox(v) = findfirst(b -> isequal(b[1], v), box)
-    for bits in Iterators.product(ntuple(_ -> (0, 1), length(inds))...)
+    for bits in assignments
         # an `ifelse` whose condition the indicators decide takes its arm (the condition is
         # a Bool); every other indicator is an arithmetic factor, 0 or 1
         u = isempty(inds) ? u0 : _arms(u0, inds, bits)
@@ -472,7 +515,7 @@ function _coef_bound(x, params, tabs = Dict{Any, String}(), ivars = (); box = ()
         push!(fs, _IvCoef(iv))
     end
     return CoefBound(
-        fs, reads, Any[_ivtree(k, params, ivars) for k in gkeys], string(x),
+        fs, reads, Any[_one_sided(_ivtree(k, params, ivars)) for k in gkeys], string(x),
         sort!([k => b for (k, b) in read]; by = first) |>
             v -> Tuple{String, Tuple{Float64, Float64}}[(first(q), last(q)) for q in v]
     )
@@ -500,8 +543,8 @@ function _arms(u, inds, bits)
 end
 
 # the multiplier of a diffusion term: the operator call replaced by its coefficient (1 for
-# Δ and Dx(Dx(c)), K for DivKGrad(K, c) and Dx(K Dx(c)))
-function _diffusion_coefficient(term)
+# Δ and Dx(Dx(c)), K for DivKGrad(K, c) and Dx(K Dx(c)), `K_f b` with a bias)
+function _diffusion_coefficient(term, xs)
     reps = Dict{Any, Any}()
     function walk(y)
         return iscall(y) && (
@@ -509,7 +552,7 @@ function _diffusion_coefficient(term)
             if f === laplacian
                 reps[y] = 1
             elseif f isa DivKGrad
-                reps[y] = arguments(y)[1]
+                reps[y] = _bound_coefficient(y, xs)
             elseif f isa Differential
                 (r = _raw_flux(y); reps[y] = r === nothing || r[1] === nothing ? 1 : r[1])
             else
@@ -525,7 +568,7 @@ end
 # operator replaced by 1), read at the row's own site, and the face coefficient `K` (1 for
 # `laplacian`, `K` of `DivKGrad(K, c)` or of `Dx(K Dx(c))`), read through face means of two
 # sites
-function _site_parts(term)
+function _site_parts(term, xs)
     reps, K = Dict{Any, Any}(), Any[]
     function walk(y)
         return iscall(y) && (
@@ -533,7 +576,7 @@ function _site_parts(term)
             if f === laplacian
                 (reps[y] = 1; push!(K, 1))
             elseif f isa DivKGrad
-                (reps[y] = 1; push!(K, arguments(y)[1]))
+                (reps[y] = 1; push!(K, _bound_coefficient(y, xs)))
             elseif f isa Differential
                 (
                     r = _raw_flux(y); reps[y] = 1;
@@ -560,18 +603,20 @@ struct RowTerms
     crossdiffusion::Vector{Tuple{CoefBound, Int}}   # coefficient, index of the other field
     # `m v_a` of an upwind advection term, its axis
     advection::Vector{Tuple{CoefBound, Int}}
+    # the bias part of a `DivKGrad(:face)` term: its multiplier m, `K_f (b(j, i) - b(i, j))`
+    bias::Vector{Tuple{CoefBound, CoefBound}}
 end
 function RowTerms()
     return RowTerms(
         CoefBound[], Tuple{CoefBound, CoefBound}[], CoefBound[],
         Tuple{CoefBound, Int}[], Tuple{CoefBound, Int}[],
-        Tuple{CoefBound, Int}[]
+        Tuple{CoefBound, Int}[], Tuple{CoefBound, CoefBound}[]
     )
 end
 function Base.copy(r::RowTerms)
     return RowTerms(
         copy(r.diffusion), copy(r.sitediffusion), copy(r.linear), copy(r.crosslinear),
-        copy(r.crossdiffusion), copy(r.advection)
+        copy(r.crossdiffusion), copy(r.advection), copy(r.bias)
     )
 end
 # a site-diffusion term's parts at `p`: max|m| max|K| (the independent bound) and the seen
@@ -606,6 +651,11 @@ table. Per rate field (one Jacobian row):
   coefficient `K` (1 for `laplacian`) independently, because a face mixes two sites'
   indices. For `M = diag(m) ≥ 0` and the symmetric `A`, `M A` is similar to `M^½ A M^½` on
   the rows with `m > 0`, so its spectrum is real and bounded by `max m · ρ(A)`.
+- `DivKGrad(:face)(K, b, c)`, a biased face: `K_f b` takes the place of `K`. Each column of
+  the term sums to zero with one negative entry, the diagonal `-Σ K_f b(i, j)/h²`, so the
+  discs of its columns give the same bound `4 max(K_f b) Σ_d 1/h_d²` (with a multiplier `m`,
+  `M A` has the eigenvalues of `A M`). The rows are not balanced: the dominance test below
+  adds `2 max|K_f (b(j, i) - b(i, j))| Σ_d 1/h_d²` to the off-diagonal sum.
 A coefficient with kind sets or comparisons (indicators, 0 or 1 per site) is evaluated at
 every 0/1 assignment of them: the largest magnitude enters `ρ`, the largest signed value
 the diagonal. An `ifelse` whose condition the indicators decide takes its arm. A coefficient
@@ -740,7 +790,7 @@ function _row_inputs(rows)
                         r.diffusion, first.(r.sitediffusion), last.(r.sitediffusion),
                         r.linear,
                         first.(r.crosslinear), first.(r.crossdiffusion),
-                        first.(r.advection),
+                        first.(r.advection), last.(r.bias),
                     )
                 ),
                 t in f.groups
@@ -808,7 +858,7 @@ function Problems.restrict_bound(b::StabilityBound, keep)
         [
             RowTerms(
                 r.diffusion, r.sitediffusion, r.linear,
-                cut(r.crosslinear), cut(r.crossdiffusion), r.advection
+                cut(r.crosslinear), cut(r.crossdiffusion), r.advection, r.bias
             )
                 for r in b.rows[i]
         ] for i in idx
@@ -917,6 +967,8 @@ function _steady_gain(b::StabilityBound, i, p)
             init = 0.0
         )
         best = s > 0 ? 1 / s : Inf
+        # (a biased face: the rows are not dominant)
+        isempty(r.bias) || return :advection
         if !isempty(r.advection)
             (s > 0 && all(f -> _constant(first(f)), r.advection)) || return :advection
             g = max(g, best)
@@ -1156,7 +1208,7 @@ function _loop_rows(b::StabilityBound)
                         r.diffusion, first.(r.sitediffusion), last.(r.sitediffusion),
                         r.linear,
                         first.(r.crosslinear), first.(r.crossdiffusion),
-                        first.(r.advection),
+                        first.(r.advection), last.(r.bias),
                     )
                 ),
                 (nm, _) in f.box
@@ -1270,7 +1322,7 @@ function bound_parts(b::StabilityBound, p)
                 short = sum(
                     (_constant(f) ? 1 : 2) * f(p) * sqrt(ih2[a])
                         for (f, a) in r.advection; init = 0.0
-                )
+                ) + 2 * sum(ih2) * sum(_sd(f, p) for f in r.bias; init = 0.0)
                 offd = Dmag * (s4 / 2 + _face_excess(b, i, p)) + cross + short
                 diag <= 0 && -diag >= offd || push!(coupled, b.keys[i])
             end
@@ -1311,7 +1363,7 @@ function bound_parts(b::StabilityBound, p)
                         r.diffusion, first.(r.sitediffusion), last.(r.sitediffusion),
                         r.linear,
                         first.(r.crosslinear), first.(r.crossdiffusion),
-                        first.(r.advection),
+                        first.(r.advection), last.(r.bias),
                     )
                 )
                 w = _why(f, p)
@@ -1557,6 +1609,25 @@ function _has_spatial(u)
     return any(x -> _has_spatial(unwrap(x)), arguments(u))
 end
 
+# the parameters by slot for the bounds, the clock's slot as a stand-in no coefficient reads
+function _bound_slots(cf::CompiledField)
+    return Any[
+        _isclock(q) ? unwrap(Symbolics.variable(:__clock_slot)) : q
+            for q in cf.params
+    ]
+end
+# the scalar inputs of `sys` with their keys and declared bounds
+function _input_intervals(cf::CompiledField, sys::PDESystem)
+    ivars = Tuple{Any, String, Tuple{Float64, Float64}}[]
+    for v in unwrap.(get_dvs(sys))
+        ModelingToolkitBase.isinput(v) || continue
+        op = _opof(v)
+        vk = get(cf.keys, op, nothing)
+        vk === nothing || length(vk) != 1 || push!(ivars, (v, only(vk), _input_bounds(v)))
+    end
+    return ivars
+end
+
 """
     stability_bound(cf::CompiledField, sys) -> StabilityBound
 
@@ -1579,10 +1650,7 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
     # the clock's slot is not a value fixed at bind (rule 3): as the time `t`,
     # a coefficient that reads it is a term the bound cannot see, and an `ifelse` gate on it
     # is bounded through both arms; a stand-in that no coefficient can read keeps the slots
-    params = Any[
-        _isclock(q) ? unwrap(Symbolics.variable(:__clock_slot)) : q
-            for q in cf.params
-    ]
+    params = _bound_slots(cf)
     states = Set(_states(cf.program))
     # state key → its term (inputs and aux are not rows)
     dvs = Dict{String, Any}()
@@ -1624,13 +1692,7 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
     )
     # the scalar inputs with their keys and declared bounds: an index expression's interval
     # is taken over these and over the current values a host-written input carries
-    ivars = Tuple{Any, String, Tuple{Float64, Float64}}[]
-    for v in unwrap.(get_dvs(sys))
-        ModelingToolkitBase.isinput(v) || continue
-        op = _opof(v)
-        vk = get(cf.keys, op, nothing)
-        vk === nothing || length(vk) != 1 || push!(ivars, (v, only(vk), _input_bounds(v)))
-    end
+    ivars = _input_intervals(cf, sys)
     box = _bound_box(cf, sys; ghost = true)      # (a velocity, a cross diffusion)
     # (a value at the site: a multiplier, a local coefficient)
     cbox = _bound_box(cf, sys; ghost = false)
@@ -1656,6 +1718,27 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
         iscall(l) && any(o -> isequal(o, operation(l)), auxops) &&
             (auxdefs[l] = unwrap(eq.rhs))
     end
+    xs = ivs[(end - N + 1):end]
+    # the bias part of the operator call `opc` with multiplier `m`, added to the
+    # alternatives: whether it has a bound
+    function add_bias!(alts, opc, m)
+        operation(opc) isa DivKGrad || return true
+        K, b = _divkgrad_args(opc)
+        skew = _bias_coefficient(K, b, xs)
+        skew === nothing && return true
+        cm = _coef_bound(m, params, tabs, ivars; box = cbox)
+        cs = _skew_bound(
+            skew, K, b, xs, x -> _coef_bound(x, params, tabs, ivars; box)
+        )
+        (cm === nothing || cs === nothing) && return false
+        foreach(r -> push!(r.bias, (cm, cs)), alts)
+        return true
+    end
+    function term_bias!(alts, term)
+        opc = _op_factor(unwrap(term))
+        opc === nothing && return true
+        return add_bias!(alts, opc, substitute(term, Dict(opc => 1); fold = Val(false)))
+    end
     for k in ks
         # one term added to every alternative of the row: `false` when the bound cannot see
         # it. A switch `ifelse(cond, a, b)` whose condition reads no unknown field (a gate
@@ -1665,16 +1748,18 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
         function add!(alts, term, class, depth)
             fs = [kk for (kk, v) in dvs if _reads(term, (_ref(v),))]
             if class == :Diffusion
-                c = _coef_bound(_diffusion_coefficient(term), params, tabs, ivars)
+                c = _coef_bound(_diffusion_coefficient(term, xs), params, tabs, ivars)
                 # (a coefficient that reads the coordinates: the interval bound)
                 c === nothing && return interval_term!(alts, term, depth)
+                term_bias!(alts, term) || return false
                 foreach(r -> push!(r.diffusion, c), alts)
             elseif class == :SiteDiffusion
-                parts = _site_parts(term)
+                parts = _site_parts(term, xs)
                 parts === nothing && return false
                 cm = _coef_bound(parts[1], params, tabs, ivars; box = cbox)
                 cK = facecoef(parts[2])
                 (cm === nothing || cK === nothing) && return false
+                term_bias!(alts, term) || return false
                 foreach(r -> push!(r.sitediffusion, (cm, cK)), alts)
             elseif class == :LinearLocal || class == :CrossLinear
                 length(fs) == 1 || return false
@@ -1685,7 +1770,9 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
                     c = if j === nothing
                         nothing
                     else
-                        _coef_bound(_diffusion_coefficient(term), params, tabs, ivars; box)
+                        _coef_bound(
+                            _diffusion_coefficient(term, xs), params, tabs, ivars; box
+                        )
                     end
                     c === nothing && return false
                     foreach(r -> push!(r.crossdiffusion, (c, j)), alts)
@@ -1789,13 +1876,14 @@ function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
                 K = if f === laplacian
                     1
                 elseif f isa DivKGrad
-                    arguments(opc)[1]
+                    _bound_coefficient(opc, xs)
                 else
                     (r = _raw_flux(opc); r[1] === nothing ? 1 : r[1])
                 end
                 cm = _coef_bound(m, params, tabs, ivars; box = cbox)
                 cK = facecoef(K)
                 (cm === nothing || cK === nothing) && return false
+                add_bias!(alts, opc, m) || return false
                 foreach(r -> push!(r.sitediffusion, (cm, cK)), alts)
                 return true
             end
@@ -1933,6 +2021,7 @@ function _face_coef_bound(K, dvs, frules, params, tabs, ivars, box, N::Int)
     c0 === nothing && return nothing
     reads = [kk for (kk, v) in dvs if _reads(K, (_ref(v),))]
     isempty(reads) && return c0
+    far = _across_reads(K)
     sym(c::Coef) = c.param == 0 ? c.value : c.value * params[c.param]
     out = c0
     # (a field that wraps on axis `a` has no face rule there)
@@ -1945,6 +2034,8 @@ function _face_coef_bound(K, dvs, frules, params, tabs, ivars, box, N::Int)
             (r.alpha.value == 0 && r.g.value == 0 && r.gfield == 0) && continue
             (r.gfield == 0 && !sitecoefs(r)) || return nothing
             c = dvs[kk]
+            # (a `:face` coefficient reads the ghost on one side only: no static bound)
+            any(q -> _reads(q, (_ref(c),)), far) && return nothing
             α, β, g = sym(r.alpha), sym(r.beta), sym(r.g)
             reps[c] = if r.beta.value == 0
                 2g / α - c
@@ -1980,6 +2071,15 @@ function _face_coef_bound(K, dvs, frules, params, tabs, ivars, box, N::Int)
     return out
 end
 
+# the `across(…)` terms of a coefficient
+function _across_reads(x)
+    out = Any[]
+    walk(u) = iscall(u) &&
+        (_is_across(u) ? push!(out, u) : foreach(a -> walk(unwrap(a)), arguments(u)))
+    walk(unwrap(x))
+    return out
+end
+
 # The state and aux fields with declared finite `bounds = (lo, hi)`, by key
 function _declared_fields(cf::CompiledField, sys::PDESystem)
     out = Tuple{String, Tuple{Float64, Float64}}[]
@@ -2002,7 +2102,7 @@ function _used_keys(rows, declared)
                         r.diffusion, first.(r.sitediffusion), last.(r.sitediffusion),
                         r.linear,
                         first.(r.crosslinear), first.(r.crossdiffusion),
-                        first.(r.advection),
+                        first.(r.advection), last.(r.bias),
                     )
                 ),
                 (k, _) in f.box

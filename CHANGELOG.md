@@ -90,6 +90,10 @@ least one minor release. Names marked experimental are exempt.
 - Noise in cell and model ODEs: `@brownians W` and `D(x) ~ f + g * W`, in `@potts_model` and
   in a component's `System`, or a flat `SDESystem` as a component. `EulerMaruyama(; substeps)`
   integrates it and is the default solver for equations with noise (#392, refs #175).
+- Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
+  with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
+  transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
+  #394).
 - A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
   and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
   count together against `max_neighbors` (experimental) (#215, #393).

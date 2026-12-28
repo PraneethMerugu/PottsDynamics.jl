@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-432`)
+# Decision Index (`D-001`–`D-433`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -78,6 +78,7 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 |---|---|---|
 | `D-256`–`D-270`, `D-301`, `D-303`–`D-325` | Field-compiler cutover (`MTKBase` W-lite, `ExplicitEuler`/`BackwardEuler`/`CrankNicolson`/`BDF2`/`QuasiSteady`, `LinearSolve` PCG/MG/Chebyshev, coarse masks `D-324`, `F4-16` dropped `D-321`) | **Active** (`D-256`–`D-309` confirmed by `D-286`; `D-317` & `D-320` deleted front end A's `@equations`/`@boundary` field syntax; pin-table re-freezes `D-258`–`D-265`, `D-303`–`D-319` are **Historical** after `D-274`/`D-275`). |
 | `D-276`, `D-278`, `D-315` | `MERKS` `:V₀ => 9.0` steady fix, `gpu_fc_op` isolation, coupled steady dot-product sync | **Active**. |
+| `D-433` | **Two-sided face coefficients with bias (`DivKGrad(:face)`, `across`) & per-cell conservation recipe** (#219.1, #177, #394): `DivKGrad(:face)(K, [b,] c)` reads both sides of a face with antisymmetric conservative flux, symmetric PCG/MG + skew defect correction (`RowOperator.skew` / GMRES in `QuasiSteady`); per-cell conservation recipe documented and tested | **Active** (maintainer-approved 2026-12-28 as a freeze exception; amends `D-388` and `D-393`). Tested on CPU, ROCm (faces, biased batches, device conservation, 0 `double`), and 28/28 CI; CUDA/Metal not run. |
 
 ## 5. Testing, CI, Performance Gates & Autonomy
 

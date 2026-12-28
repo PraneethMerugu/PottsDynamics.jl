@@ -244,7 +244,9 @@ function steady_sign(rhs, c)
             ops[u] = z
             return nothing
         elseif (f isa DivKGrad) && isequal(unwrap(a[end]), c)
-            ops[u] = z * a[1]
+            # (both sides of a `:face` coefficient at one site)
+            Ks = Any[Symbolics.wrap(_face_side(y, (), :own)) for y in a[1:(end - 1)]]
+            ops[u] = f.mean === :face ? z * prod(Ks) : z * a[1]
             return nothing
         elseif f === laplacian || f isa DivKGrad || f isa Advect || f isa Differential
             ops[u] = 0
