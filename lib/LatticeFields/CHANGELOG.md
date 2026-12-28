@@ -33,6 +33,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 ### Changed
 
 - `RowOperator` has a trailing field `skew` for biased two-sided face operators (#394).
+- On CUDA, the workgroup kernels of the PCG and multigrid solvers (`Schedule._workgroups!`) are
+  compiled with every call inlined. A `BackwardEuler` field model at 200² takes `0.736` to
+  `0.786` of the time on an NVIDIA T4 (#395).
 - On CUDA, the per-site kernels (field steps, clamps, copies, and the site phases of a batch) are
   compiled with every call inlined, so their arguments no longer go through the stack of each work
   item. On an NVIDIA T4, this change alone cut the time of a batch of the Merks models by 77 to

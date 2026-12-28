@@ -6,7 +6,7 @@ using CorePotts: CorePotts
 using CUDA: CUDA, CUDABackend
 using KernelAbstractions: KernelAbstractions, KernelInterface
 
-include("cuda_codegen.jl")      # `_phase_codegen`
+include("cuda_codegen.jl")      # `_sweep_codegen`
 
 """
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: CUDA's
@@ -25,6 +25,12 @@ function CorePotts._concurrent_groups(b::CUDABackend, obj, L, args...)
     return Int(n) * Int(units)
 end
 
+# the shape of a cell in the sweep: approximate division and square root in device code
+CUDA.@device_override @inline CorePotts._fast_div(a::Float32, b::Float32) =
+    CorePotts._approx_div(a, b)
+CUDA.@device_override @inline CorePotts._fast_sqrt(x::Float32) =
+    CorePotts._approx_sqrt(x)
+
 # The lanes of the allocation scan and the site walk. `ptxas` gives each kernel its own
 # registers per thread, and a block holds 65536 of them, so a kernel's largest block
 # depends on its code: a batch's lifecycle kernels, which slice each replica's arrays, hold
@@ -33,18 +39,6 @@ end
 function CorePotts._scan_lanes(b::CUDABackend, tile)
     return CorePotts._lanes_at_least(b, min(tile, 256))
 end
-
-# The solo phase kernel runs blocks of 256 threads (`BLOCK_GROUP`). Declared as at most 512
-# threads, `ptxas` gives it at most 128 registers per thread instead of 255. Without the
-# bound, `ptxas` 13.5 (every version that CUDA.jl 6.6 installs) crashes on the kernel of a
-# large model (an `interfaces` term on a periodic 288² lattice) for an L4. Below `sm_86` (a
-# T4 is `sm_75`) it crashes on that kernel also with the bound, on the PTX of LLVM's
-# back-end; it compiles the PTX of NVIDIA's libNVVM (`_phase_codegen`, D-424).
-# Its calls are all inlined without `always_inline`: the PTX is the same with it.
-const PhaseKernel = KernelAbstractions.Kernel{
-    CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
-    KernelAbstractions.NDIteration.DynamicSize, typeof(CorePotts.gpu_block_kernel!),
-}
 
 # CUDA.jl's default code generator, and whether the user chose it (CUDACore's `codegen`
 # preference, "nvptx" too). CUDACore reads the preference when it is precompiled, so a
@@ -58,15 +52,49 @@ end
 const CODEGEN_CHOSEN = isdefined(CUDA.CUDACore, :Preferences) &&
     CUDA.CUDACore.Preferences.has_preference(CUDA.CUDACore, "codegen")::Bool
 
-# This runs at every launch: the code generator is a value, so the options have one type,
-# and CUDA.jl caches the device's capability and the compiler's version.
-function KernelAbstractions.compiler_options(::PhaseKernel)
-    codegen = _phase_codegen(
+# The options of the kernels that run the sweep, solo and batched, one phase or a whole MCS.
+# One code generator for all of them: libNVVM and LLVM's back-end choose different
+# approximate instructions for the shape of a cell (libNVVM makes `1/√x` one instruction
+# where LLVM's back-end does not), so with both a batch would differ from its solo runs in
+# the last bits. libNVVM below `sm_86` only: there, `ptxas` 13.5 (every version that CUDA.jl
+# 6.6 installs) crashes on the PTX of LLVM's back-end for some large models (D-424).
+#
+# Three of them have at most 512 threads, so at most 128 registers per thread, not 255:
+# - the solo phase kernel, which runs blocks of 256 threads (`BLOCK_GROUP`): without the
+#   bound, `ptxas` 13.5 crashes on the kernel of a large model (an `interfaces` term on a
+#   periodic 288² lattice) also for an L4;
+# - the batched phase kernel, for the same reason;
+# - the batched whole-MCS kernel, which strides over the blocks of its replica in the
+#   largest workgroup that it holds: with the bound it holds 512 for every model (it may then
+#   spill), and without it a large model has more registers and a smaller workgroup, so more
+#   passes over the blocks.
+#
+# This runs at every launch: the code generator is a value, so the options of a kernel have
+# one type, and CUDA.jl caches the capability and the compiler's version.
+const BoundedSweep = Union{
+    typeof(CorePotts.gpu_block_kernel!), typeof(CorePotts.gpu_batched_phase_kernel!),
+    typeof(CorePotts.gpu_batched_mcs_kernel!),
+}
+const Sweep = Union{
+    BoundedSweep, typeof(CorePotts.gpu_fused_mcs_kernel!),
+    typeof(CorePotts.gpu_serial_kernel!), typeof(CorePotts.gpu_batched_serial_kernel!),
+}
+function _options(f::F) where {F}
+    F <: Sweep || return (;)
+    codegen = _sweep_codegen(
         CUDA.capability(CUDA.device()), CUDA.compiler_version(), DEFAULT_CODEGEN,
         CODEGEN_CHOSEN
     )
-    return (; maxthreads = 512, codegen)
+    return F <: BoundedSweep ? (; maxthreads = 512, codegen) : (; codegen)
 end
+
+# The calls of the solo phase kernel are all inlined without `always_inline`: the PTX is the
+# same with it.
+const PhaseKernel = KernelAbstractions.Kernel{
+    CUDABackend, KernelAbstractions.NDIteration.DynamicSize,
+    KernelAbstractions.NDIteration.DynamicSize, typeof(CorePotts.gpu_block_kernel!),
+}
+KernelAbstractions.compiler_options(k::PhaseKernel) = _options(k.f)
 
 # CUDA.jl compiles a call that Julia does not inline as a call, whose arguments and result
 # go through the stack of each thread (in `_walk_regions!`, up to 4,496 B in solo runs and
@@ -108,21 +136,11 @@ const InlinedKernel = KernelAbstractions.Kernel{
     <:KernelAbstractions.NDIteration._Size, <:InlinedFunction,
 }
 
-# The batched whole-MCS kernel strides over the blocks of its replica in the largest
-# workgroup that it holds. At most 512 threads, so at most 128 registers per thread, let it
-# hold 512 for every model (it may then spill): with `(;)`, a large model has more registers
-# and a smaller workgroup, so more passes over the blocks.
-const BATCHED_MCS_LIMIT = (; maxthreads = 512)
-_limit(f) = (;)
-_limit(::typeof(CorePotts.gpu_batched_mcs_kernel!)) = BATCHED_MCS_LIMIT
-# the bound of the solo phase kernel, for the same reason
-_limit(::typeof(CorePotts.gpu_batched_phase_kernel!)) = (; maxthreads = 512)
-
-# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `_limit`
+# CUDA.jl's own options (`maxthreads` of a static workgroup) win over `_options`
 function KernelAbstractions.compiler_options(k::InlinedKernel)
     KA = KernelAbstractions
     own = invoke(KA.compiler_options, Tuple{KA.Kernel{CUDABackend}}, k)
-    return (; _limit(k.f)..., own..., always_inline = true)
+    return (; _options(k.f)..., own..., always_inline = true)
 end
 
 # ---------------------------------------------------------------------------------------
