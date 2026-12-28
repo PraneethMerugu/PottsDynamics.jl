@@ -152,6 +152,15 @@ least one minor release. Names marked experimental are exempt.
   128³ and 79 % low at 256³. They are now summed in `Float64`, and the result is still a
   `Float32`. Trajectories do not change. The fingerprint of every `Float32` problem changes, so
   a `Float32` checkpoint saved before this change does not load (#383).
+- Population folds (`sum` and `mean` over `sites`, `cells` or `members`) in a `Float32` problem
+  no longer lose accuracy on large lattices. The mean of a constant site value was 1.7 % low at
+  128³ and 15 % high at 256³, and energies that read it had the same error. Results and
+  fingerprints of `Float32` models with such folds change. `Float64` models do not change. Such
+  a fold takes 7.3–7.5× as long on the CPU and 1.6–1.7× as long on ROCm (at 256³, 46 ms and
+  315 ms more per MCS) (#391).
+- `extend` and `@extend` refuse a base that writes out vectors (`centroid()`, `displacement(c)`,
+  `DirectedMotion`, …) on a lattice with another number of axes. Before, a 2D base on a 3D
+  lattice ignored the third axis without a message (#391).
 - On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
   store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
   `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under
