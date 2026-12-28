@@ -228,7 +228,7 @@ const _ANGLE_ONLY = (:pivot, :angle, :curvature)
 # Whether `x` reads the moment trackers (`m1`, `m2`): a centroid or a shape descriptor
 function _reads_moments(x)
     return _has_op(x, cell_centroid) || any(n -> _uses_builtin(x, n), _SHAPE_NAMES) ||
-        _has_op(x, ref_centroid) || _has_op(x, ref_separation)
+        _has_op(x, ref_centroid) || _has_op(x, ref_separation) || _reads_points(x)
 end
 
 # `orientation` is the angle of a 2D cell's major axis: refused on a 3D lattice
@@ -708,7 +708,16 @@ function _fold_per_length(sys::PottsSystem)
     marker = _unwrap(PER_LENGTH_SURFACE)
     surface_scale = Ref{Union{Nothing, Float64}}(nothing)
     found = Ref(false)
+    # `common_surface_area(a, b; per_length = true)`: the measure over the scale of its
+    # neighborhood (#247)
+    contact_scales = Dict{Symbol, Float64}()
     function fold(x)
+        x = _fold_contact_lengths(x) do r
+            found[] = true
+            get!(contact_scales, r) do
+                scale(r, "common_surface_area(a, b; per_length = true)")
+            end
+        end
         (:per_length, :surface) in _uses(x) || return x
         found[] = true
         surface_scale[] === nothing &&

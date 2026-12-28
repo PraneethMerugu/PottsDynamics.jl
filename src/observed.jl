@@ -158,8 +158,8 @@ function _observed_build(info::PottsModelInfo, c, T, x)
     # `neighbors` and `common_surface_area` (#172) read a contact table rebuilt from the
     # state's σ
     fr = if _reads_neighbors(e)
-        D = _neighbor_capacity(getfield(c, :sys); observed = true)
-        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, D), p, ctx, t)
+        tables = _contact_tables(getfield(c, :sys); observed = true)
+        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, tables), p, ctx, t)
     else
         f
     end

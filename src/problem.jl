@@ -1765,7 +1765,7 @@ function _initial_state(
     # contact folds (D-150)
     append!(cell, _contact_count_columns(c, σ, kinds, lat, ncell))
     # the contact table of `neighbors` and `contact` (#172), filled at init
-    append!(cell, _neighbor_columns(sys, T, getfield(c, :contact_spec), lat, ncell))
+    append!(cell, _neighbor_columns(sys, T, _contact_relations(c, lat), lat, ncell))
     _has_status_word(sys) && push!(model, CorePotts.MODEL_STATUS => zeros(UInt32, 1))
     isempty(_p(sys, :terminations)) || push!(model, CorePotts.TERMINATE => zeros(Int32, 1))
     if getfield(c, :needs_moments)

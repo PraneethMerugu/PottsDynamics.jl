@@ -1803,10 +1803,12 @@ end
 
 # Indices (into `_integrals(sys)`) of the integrals `integral(x)` read in the expressions
 # `xs`.
-function _integrals_read(xs, ints, jt = 0)
+function _integrals_read(xs, ints, tables = Dict{Symbol, Int}())
     out = Int[]
     for x in xs
-        jt == 0 || jt in out || !_reads_neighbors(x) || push!(out, jt)
+        isempty(tables) || for r in _contact_relations_read(x)
+            tables[r] in out || push!(out, tables[r])
+        end
         _walk(x) do y
             iscall(y) && operation(y) === cell_integral || return
             a = _integral_operand(arguments(y)[1])
@@ -1850,16 +1852,19 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     reduces, folds = _integral_reduces(c, T)
     s = getfield(c, :sys)
     ints = _integrals(s)
-    # the contact table of `neighbors` and `contact` (#172): one more refresh item, after
-    # the integrals, whose refresh rebuilds the table from σ; no update dirties it
-    table = _neighbor_capacity(s) > 0
-    if table
-        ints = Any[ints...; nothing]
-        reduces = Any[reduces...; CorePotts.ContactPhase(:contact)]
-        folds = Any[folds...; [Pair{Symbol, Any}[]]]
+    # the contact tables of `neighbors` and `common_surface_area` (#172), one per
+    # neighborhood read: more refresh items, after the integrals, whose refresh rebuilds a
+    # table from σ; no update dirties them
+    tables = Dict{Symbol, Int}()
+    for t in _contact_tables(s)
+        r = t.relation
+        # an element each: `[folds...; x]` would concatenate the entries of `folds`
+        ints = Any[ints..., nothing]
+        reduces = Any[reduces..., CorePotts.ContactPhase(r; table = r)]
+        folds = Any[folds..., Pair{Symbol, Any}[]]
+        tables[r] = length(ints)
     end
-    jt = length(ints)
-    rd(xs) = _integrals_read(xs, ints, table ? jt : 0)
+    rd(xs) = _integrals_read(xs, ints, tables)
     refresh(js) = _integral_refresh(T, rn, reduces, folds, js)
     order = _phase_order(s)
     groups = Dict{Symbol, Vector{Any}}(n => Any[] for n in order)

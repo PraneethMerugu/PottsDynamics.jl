@@ -2409,10 +2409,25 @@ function _relation_call(e)
     return e isa Expr && e.head === :call && length(e.args) == 2 && !_isparams(e.args[2])
 end
 
+# A keyword of a fold. `weights = w(n)` is written in the scope of the generator's variable
+# (#248), so it becomes a function of it, called once when the model is built.
+function _fold_keyword(a, gen)
+    a isa Expr && a.head === :kw && a.args[1] === :weights || return rewrite(a)
+    spec = length(gen.args) == 2 ? gen.args[2] : nothing
+    spec isa Expr && spec.head === :filter && (spec = spec.args[end])
+    n = spec isa Expr && spec.head === :(=) ? spec.args[1] : nothing
+    n isa Symbol || return rewrite(a)
+    return Expr(:kw, :weights, :($n -> $(rewrite(a.args[2]))))
+end
+
 function _rewrite_gather(fold, gen, params = nothing)
     P = :(PottsDynamics)
     body = gen.args[1]
-    kws = params === nothing ? () : (Expr(:parameters, map(rewrite, params.args)...),)
+    kws = if params === nothing
+        ()
+    else
+        (Expr(:parameters, (_fold_keyword(a, gen) for a in params.args)...),)
+    end
     plain = Expr(
         :call, :($P._plain_fold($fold)), kws...,
         Expr(:generator, map(rewrite, gen.args)...),
@@ -2446,10 +2461,7 @@ function _rewrite_gather(fold, gen, params = nothing)
     )
 end
 
-"""A named neighborhood declared in `@neighborhoods`."""
-struct RelationRef
-    name::Symbol
-end
+# a neighborhood by its name (`RelationRef`, vocabulary.jl) as a `contacts` domain
 ContactDomain(r::RelationRef) = ContactDomain(r.name)
 function (d::ContactDomain)(r::RelationRef; kws...)
     return ContactDomain(r.name, _per_length_kw("contacts", kws))

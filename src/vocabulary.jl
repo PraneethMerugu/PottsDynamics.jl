@@ -4482,14 +4482,17 @@ end
 members(cl, kinds::_KindArg...) = MembersDomain(cl, _flat_kinds(kinds))
 
 """
-    neighbors(r; medium = false, max_neighbors)
+    neighbors(r; medium = false, max_neighbors, relation)
 
 The fold domain of the distinct alive cells that touch the cell that reference `r` names
-over the contact neighborhood (#172), in increasing cell number. A reference of 0 or of a
-dead cell gives no elements. The generator's variable is the neighbor, a reference: `x[n]`,
-`kind[n]`, `common_surface_area(id, n)`. Bare names in the body keep naming the enclosing
-cell, as in a fold over a neighborhood:
-`sum(common_surface_area(id, n) * (u[n] - u) for n in neighbors(id))`.
+over the contact neighborhood (#172), in increasing cell number. `relation = name` takes the
+neighborhood `name` of `@neighborhoods` instead (#247): two cells then touch when one of its
+offsets joins them, and `common_surface_area(r, n)` and `contact_point(r, n)` in the body
+read the same neighborhood, unless they name another. A reference of 0 or of a dead cell
+gives no elements. The generator's variable is the neighbor, a reference: `x[n]`, `kind[n]`,
+`common_surface_area(id, n)`. Bare names in the body keep naming the enclosing cell, as in a
+fold over a neighborhood: `sum(common_surface_area(id, n) * (u[n] - u) for n in
+neighbors(id))`.
 
 By default the medium is not an element; `common_surface_area(r, 0)` is the interface with
 the medium. With `medium = true` the medium is one more element, the reference 0, first and
@@ -4525,17 +4528,19 @@ lists the removed cell. The neighbors come from a contact table rebuilt from σ 
 read (as `integral(x)` is), so they are exact there.
 `max_neighbors` (a positive integer; default 16 in 2D, 32 in 3D) is the number of neighbor
 cells a cell may have (the medium element does not count); the largest value among a
-model's reads applies. A cell with more fails the run with `ReturnCode.Failure` and a
-warning that names `max_neighbors`.
+model's reads over the same neighborhood applies. A cell with more fails the run with
+`ReturnCode.Failure` and a warning that names `max_neighbors`.
 """
 struct NeighborsDomain
     anchor::Any
     medium::Bool
     # 0: the lattice default
     max_neighbors::Int
+    relation::Symbol
 end
 function neighbors(
-        r; medium::Bool = false, max_neighbors::Union{Integer, Nothing} = nothing
+        r; medium::Bool = false, max_neighbors::Union{Integer, Nothing} = nothing,
+        relation = nothing
     )
     max_neighbors === nothing || max_neighbors > 0 || throw(
         ArgumentError(
@@ -4544,7 +4549,23 @@ function neighbors(
         )
     )
     return NeighborsDomain(
-        _unwrap(_symarg(r)), medium, max_neighbors === nothing ? 0 : Int(max_neighbors)
+        _unwrap(_symarg(r)), medium, max_neighbors === nothing ? 0 : Int(max_neighbors),
+        relation === nothing ? :contact : _table_relation("neighbors", relation)
+    )
+end
+"""A named neighborhood declared in `@neighborhoods`."""
+struct RelationRef
+    name::Symbol
+end
+# the neighborhood that a contact read names, by its name in `@neighborhoods`
+_table_relation(who, r::RelationRef) = r.name
+function _table_relation(who, r)
+    throw(
+        ArgumentError(
+            "`$who(…; relation = …)`: the relation is the name of a neighborhood that \
+                `@neighborhoods` declares, such as `relation = wide` with \
+                `@neighborhoods wide = Moore(2)`; got `$(repr(r))`"
+        )
     )
 end
 """
@@ -4557,7 +4578,55 @@ Symbolics.@register_symbolic neighbor_fold(n, a, b, c)
 cell_contact(a, b) = throw(ArgumentError(_GEOMETRY_DEFAULT("common_surface_area(a, b)")))
 Symbolics.@register_symbolic cell_contact(a, b)
 """
-    common_surface_area(a, b)
+`ContactRead(what, relation)`: the symbolic operation of a read of the contact table over
+the neighborhood `relation` (`Symbol("")`: not named, which is the neighborhood of an
+enclosing fold over `neighbors(a)`, or `contact`). `what` is `:measure` (`cell_contact` over
+another neighborhood), `:length` (the measure per unit length: `_fold_per_length` turns it
+into a measure times a number) or `:point` (`contact_point(a, b, k)`). Symbolic only.
+"""
+struct ContactRead
+    what::Symbol
+    relation::Symbol
+end
+const _FOLD_RELATION = Symbol("")
+_relation_of(q::ContactRead) = q.relation === _FOLD_RELATION ? :contact : q.relation
+Base.nameof(q::ContactRead) = q.what === :point ? :contact_point : :common_surface_area
+Base.show(io::IO, q::ContactRead) = print(io, nameof(q), "{", _relation_of(q), "}")
+function (q::ContactRead)(args...)
+    throw(ArgumentError(_GEOMETRY_DEFAULT("$(nameof(q))(a, b)")))
+end
+SymbolicUtils.promote_symtype(::ContactRead, args...) = Real
+function SymbolicUtils.promote_shape(::ContactRead, ::SymbolicUtils.ShapeT...)
+    return SymbolicUtils.ShapeVecT()
+end
+function _contact_read(what, relation, args...)
+    Threads.atomic_add!(_FOLDS_BUILT, 1)
+    who = what === :point ? "contact_point" : "common_surface_area"
+    r = relation === nothing ? _FOLD_RELATION : _table_relation(who, relation)
+    xs = map(x -> _unwrap(_symarg(x)), args)
+    return Symbolics.wrap(SymbolicUtils.term(ContactRead(what, r), xs...))
+end
+# `x`, the body or filter of a fold over the neighbors `n` of `anchor` in `relation`, with
+# the reads of the pair (anchor, n) that name no neighborhood at the fold's
+function _at_relation(x, anchor, n, relation::Symbol)
+    (relation === :contact || !(_unwrap(x) isa SymbolicUtils.BasicSymbolic)) && return x
+    sub = Dict{Any, Any}()
+    pair(p, q) = (isequal(p, anchor) && isequal(q, n)) ||
+        (isequal(q, anchor) && isequal(p, n))
+    _walk(_unwrap(x)) do y
+        iscall(y) || return
+        op, args = operation(y), map(_unwrap, arguments(y))
+        unnamed = op === cell_contact ||
+            (op isa ContactRead && op.relation === _FOLD_RELATION)
+        unnamed && pair(args[1], args[2]) || return
+        q = ContactRead(op === cell_contact ? :measure : op.what, relation)
+        sub[y] = SymbolicUtils.term(q, args...)
+    end
+    isempty(sub) && return x
+    return Symbolics.wrap(Symbolics.substitute(_unwrap(x), sub; fold = Val(false)))
+end
+"""
+    common_surface_area(a, b; per_length = false, relation)
 
 The shared interface of the cells that references `a` and `b` name: the sum of the
 contact neighborhood's weights over the links `(s, s′)` with `s` in `a` and `s′` in `b`.
@@ -4566,6 +4635,12 @@ On an unweighted neighborhood it is the number of contact links. It is symmetric
 cells that do not touch, a dead referent, or `a == b`. It is read where `neighbors` is
 (between sweeps, #172), from the same contact table: a cell keeps at most `max_neighbors`
 neighbors (default 16 in 2D, 32 in 3D), and a cell with more fails the run.
+
+`relation = name` reads the neighborhood `name` of `@neighborhoods` instead of the contact
+neighborhood (#247). Inside a fold over `neighbors(a; relation = name)`, the pair
+`(a, n)` reads the fold's neighborhood without the keyword. With `per_length = true` the
+value is divided by the lattice and neighborhood constant, as
+`surface(; per_length = true)`: a length in 2D and an area in 3D, in lattice units.
 
 In an `interfaces(k1, k2)` energy term, the bare `common_surface_area` (or
 `common_surface_area(a, b)`) is the same quantity for the term's pair `a`, `b`, read from
@@ -4579,17 +4654,48 @@ temperature) the name is refused (D-392). Between sweeps the bare name is refuse
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-function common_surface_area(a, b)
-    Threads.atomic_add!(_FOLDS_BUILT, 1)
-    return Symbolics.wrap(cell_contact(_symarg(a), _symarg(b)))
+function common_surface_area(a, b; per_length::Bool = false, relation = nothing)
+    if !per_length && relation === nothing
+        Threads.atomic_add!(_FOLDS_BUILT, 1)
+        return Symbolics.wrap(cell_contact(_symarg(a), _symarg(b)))
+    end
+    return _contact_read(per_length ? :length : :measure, relation, a, b)
 end
 function common_surface_area(args...; kws...)
     throw(
         ArgumentError(
             "`common_surface_area` takes two cell references, \
-                `common_surface_area(id, n)` (the medium is 0)"
+                `common_surface_area(id, n)` (the medium is 0), and the keywords \
+                `per_length` and `relation`"
         )
     )
+end
+"""
+    contact_point(a, b; relation)
+    contact_point(a, b, k; relation)
+
+The mean contact point of the cells that references `a` and `b` name (#245): the mean of the
+midpoints of the links `(s, s′)` with `s` in `a` and `s′` in `b`, each link counted once. It
+is `interface_centroid` of an `interfaces` term, read between sweeps: the mean is taken in
+the minimum image about `a`. The result has one component per lattice axis
+(`contact_point(a, b)[k]`), and the three-argument form is component `k`, in the convention
+of `centroid(c, k)`: lattice units, embedded on a hexagonal lattice, periodic axes wrapped.
+`contact_point(a, 0)` is the mean point of the interface with the medium.
+
+Cells that do not touch, a dead referent and `a == b` have no contact point: every component
+is 0, as for the centroid of a dead cell. Guard a read of a pair that may not touch with
+`common_surface_area(a, b) > 0`. It is read where `common_surface_area(a, b)` is, from the
+same table, and takes the same `relation`.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+contact_point(a, b, k; relation = nothing) =
+    _contact_read(:point, relation, a, b, Num(k))
+function contact_point(a, b; relation = nothing)
+    return Num[contact_point(a, b, k; relation) for k in 1:_lattice_dim()]
 end
 """A bare `common_surface_area` in a model body: in an `interfaces` term the `let` binds the
 built-in, which passes through; elsewhere it is this function, refused (#172)."""
@@ -4604,24 +4710,50 @@ function _bare_csa(::typeof(common_surface_area))
 end
 _bare_csa(x) = x
 
-# `fold(body(n) for n in neighbors(r) if cond(n))`
-function _neighbor_fold(fold, body, d::NeighborsDomain, cond; kws...)
+"""
+`neighbor_weighted(x, w, d)`: the body of `mean(x for n in neighbors(r); weights = w,
+default = d)` (#248): the value, its weight, and the mean of a zero total weight.
+"""
+neighbor_weighted(x, w, d) = throw(ArgumentError("a weighted `mean` is symbolic-only"))
+Symbolics.@register_symbolic neighbor_weighted(x, w, d)
+
+# `fold(body(n) for n in neighbors(r) if cond(n))`; `weights` is a function of the neighbor
+# (the macro makes it from `weights = …`), evaluated here
+function _neighbor_fold(
+        fold, body, d::NeighborsDomain, cond; weights = nothing, default = nothing, kws...
+    )
     op = nameof(fold)
     op in _POPULATION_FOLDS ||
         throw(ArgumentError("`$op` over `neighbors` is not supported; use one \
             of $_POPULATION_FOLDS"))
     opts = _fold_options(op, kws)
+    weighted = weights !== nothing || default !== nothing
+    weighted && op !== :mean && throw(
+        ArgumentError(
+            "`$op(… for n in neighbors(…))`: `weights` and `default` are keywords of `mean`"
+        )
+    )
+    weighted && (op = :weighted_mean)
+    over = d.relation === :contact ? (;) : (; relation = d.relation)
     Threads.atomic_add!(_FOLDS_BUILT, 1)
     op in (:argmax, :only) && Threads.atomic_add!(_CHECKED_BUILT, 1)
     name = Symbol(:nb_, _next_number!())
     n = _tag(
         _sym(name), Entity(
             :bound_cell, :n, nothing,
-            (; op, kinds = Int[], neighbors = d.max_neighbors, medium = d.medium, opts...)
+            (;
+                op, kinds = Int[], neighbors = d.max_neighbors, medium = d.medium, over...,
+                opts...,
+            )
         )
     )
-    b = body(n)
-    c = cond === nothing ? true : cond(n)
+    at(x) = _at_relation(x, _unwrap(d.anchor), _unwrap(n), d.relation)
+    b = at(body(n))
+    if weighted
+        w = weights === nothing ? 1 : at(weights(n))
+        b = neighbor_weighted(_symarg(b), _symarg(w), _symarg(something(default, 0)))
+    end
+    c = cond === nothing ? true : at(cond(n))
     _warn_unbound_neighbor_body(b, c, n, op)
     return _picked(neighbor_fold(n, d.anchor, b, c), n, b)
 end
@@ -4857,7 +4989,8 @@ const DSL = (;
     centroid = _centroid, displacement = _displacement, integral = _integral,
     dot = _dot, norm = _norm, normalize = _normalize, geomean, log1p_geomean, mean, var,
     window_mean = _window_mean, lag = _lag,
-    CellRef, alive, sibling, root, members, neighbors, common_surface_area, Fresh,
+    CellRef, alive, sibling, root, members, neighbors, common_surface_area,
+    contact_point, Fresh,
     created = CONVERT_CREATED, transfer,
     minimum_image = _minimum_image, separation = _separation, ismember,
     neighbor = _primed, angles = _angles, prev = _rel_prev, next = _rel_next,
