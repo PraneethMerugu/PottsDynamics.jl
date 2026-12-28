@@ -574,7 +574,8 @@ end
 
 """
 The default `parts` of a `d`-dimensional lattice: about 64 phases per MCS (8 in 2D, 4 in
-3D), the density that matched `SequentialCPM` kinetics in 2D and 3D.
+3D), the density that matched `SequentialCPM` kinetics in 2D and 3D. A model whose copies
+read and write farther than `default_parts(d) - 1` sites gets more (`_wide_parts`).
 """
 default_parts(N::Int) = max(2, round(Int, 64^(1 / N)))
 
@@ -583,10 +584,12 @@ default_parts(N::Int) = max(2, round(Int, 64^(1 / N)))
 # moments live, so the energy change of an accepted copy can be approximate. A notice at
 # `init`, silent with `verbose = false`; `maxlog` keeps it to one for all the trajectories
 # of an ensemble, and one per session. `b`, `k`: the side of a sub-region that the default
-# chose and the parts. Returns whether the run is such a run.
-function _live_pairs_notice(backend, region, ctx, b, k)
+# chose and the parts. An explicit `region` alone takes the default parts, so the notice
+# names `parts` too when they are others. Returns whether the run is such a run.
+function _live_pairs_notice(backend, region, ctx, b, k, N::Int)
     (region === nothing && !Exec.ishost(backend) && _contact_pairs(ctx) !== nothing) ||
         return false
+    keep = k == default_parts(N) ? "`region = $b`" : "`region = $b, parts = $k`"
     Exec.VERBOSE[] && @warn string(
         "CheckerboardCPM on a device at the default `region`, with a per-pair contact \
             store (an `interfaces` term): copies on neighboring cells, ",
@@ -595,7 +598,7 @@ function _live_pairs_notice(backend, region, ctx, b, k)
             (to rounding), pass a `region` with (parts - 1) × region at least about twice \
             the longest cell length: `CheckerboardCPM(; region = 3)` with the default \
             `parts` for 18-site cells in 2D, a slower run. To keep the default without \
-            this warning, pass `region = ", b, "`. See the docs page Known issues and \
+            this warning, pass ", keep, ". See the docs page Known issues and \
             https://github.com/PraneethMerugu/PottsDynamics.jl/issues/242. This warning \
             shows once"
     ) maxlog = 1
@@ -606,20 +609,55 @@ end
 # `region` and `parts`, or their defaults. Work items that run at once are `(k - 1) * b`
 # sites apart, at least the distance `need` that a copy with the proposal relation
 # `proposal` reads and writes (`min_read`: the read distance of the copy step's relations).
-function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, min_read)
+#
+# With neither given, the sub-regions are one site wide, because a wider one slows the
+# relaxation: with `region = 2` a droplet's half time was 19 % longer than that of
+# `SequentialCPM` in 2D and 29 % in 3D. A model that needs more than the default parts gives
+# gets more parts (`_wide_parts`), and a wider region only when those make too many phases.
+function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, switches, min_read)
     r, w = reach(f.footprint, proposal)
     r = max(r, min_read, _window(f.connectivity))
     need = max(r + w, 1)
     k = parts === nothing ? default_parts(N) : parts
     k >= 2 || throw(ArgumentError("CheckerboardCPM(; parts = $k): use at least 2"))
+    if region === nothing && parts === nothing && need > k - 1
+        wide = _wide_parts(need, N, switches * f.attempts, _sweep_passes(f.phases))
+        wide === nothing || return 1, wide, need
+    end
     b = region === nothing ? cld(need, k - 1) : region
     b >= 1 && (k - 1) * b >= need || throw(
         ArgumentError(
             "CheckerboardCPM(; region = $b, parts = $k): the model's copy footprint needs \
-                (parts - 1) × region ≥ $need"
+                (parts - 1) × region ≥ $need. Pass `region = $(cld(need, k - 1))` or more, \
+                or `parts = $(cld(need, max(b, 1)) + 1)` or more with \
+                `region = $(max(b, 1))`, or neither for the default layout"
         )
     )
     return b, k, need
+end
+
+# The smallest even number of parts k > `need` whose k^N phases divide into the `passes` of
+# a sub-MCS `Repeat`, or `nothing` when the k^N · `repeats` phases of the MCS (`repeats`:
+# `switches · attempts`) would reach 2^16, the limit of the draw addresses. Even, because
+# an odd k^N is divisible by no even count.
+function _wide_parts(need::Int, N::Int, repeats::Int, passes::Int)
+    k = need + 1 + iseven(need)
+    # k < 2^16 first: k^N cannot overflow
+    while k < 2^16 && k^N * repeats < 2^16
+        k^N % passes == 0 && return k
+        k += 2
+    end
+    return nothing
+end
+
+# the least common multiple of the counts of the `Repeat`s that split the sweep: each must
+# divide the phases of an MCS (`_check_repeat`)
+function _sweep_passes(phases::Phases)
+    n = 1
+    for r in phases.mcs
+        r isa Repeat && any(x -> x isa SweepPhase, r.entries) && (n = lcm(n, r.n))
+    end
+    return n
 end
 
 # `launch`: the sweep's run-constant kernel arguments `(; st, f, ctx, law, key)` (the
@@ -631,8 +669,8 @@ function CheckerboardCache(
         parts = nothing,
         switches = 1, min_read = 0, launch, p, arena = nothing
     ) where {N}
-    b, k, need = _region_parts(f, proposal, N; region, parts, min_read)
-    _live_pairs_notice(backend, region, launch.ctx, b, k)
+    b, k, need = _region_parts(f, proposal, N; region, parts, switches, min_read)
+    _live_pairs_notice(backend, region, launch.ctx, b, k, N)
     layout = BlockLayout(lat.dims, b, k)
     nbox = boxsize(layout)
     switches >= 1 ||

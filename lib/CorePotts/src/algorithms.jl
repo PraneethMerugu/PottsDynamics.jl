@@ -291,15 +291,27 @@ invasion, a 3D RPE sheet and the Act cell's persistence). In the project's Act-c
 - `proposal = nothing`: the proposal relation or law; `nothing` uses the problem's. With
   [`UnlikeNeighbor`](@ref), a target with no neighbor in another cell is a null attempt
   that still counts, as with `SequentialCPM`.
-- `parts = nothing`: sub-regions per block along each axis, at least 2. The default gives
-  about 64 phases per MCS: 8 in 2D and 4 in 3D. More parts mean fewer copies in flight at
-  once.
-- `region = nothing`: the side of a sub-region, in sites. The default is the smallest with
-  `(parts - 1) · region` at least the distance that a copy reads and writes around its
-  target, including the window of a windowed `Global` search. A smaller value throws an
-  `ArgumentError`.
+- `parts = nothing`: sub-regions per block along each axis, at least 2. More parts mean
+  fewer copies in flight at once. See "Default layout" for the default.
+- `region = nothing`: the side of a sub-region, in sites. `(parts - 1) · region` must be at
+  least the distance that a copy reads and writes around its target, including the window
+  of a windowed `Global` search. A smaller value throws an `ArgumentError`.
 - `switches = 1`: phases per sub-region per MCS, at least 1. Each phase makes
   `1/switches` of the sub-region's attempts.
+
+# Default layout
+Let `need` be the distance that a copy reads and writes around its target.
+
+- With neither `parts` nor `region`, `region = 1`. `parts` is 8 in 2D and 4 in 3D (64
+  phases per MCS) while `need` is at most 7 in 2D and 3 in 3D. For a larger `need` it is the
+  smallest even number above `need` whose `parts^d` phases can be split into the passes of
+  the model's [`Repeat`](@ref).
+- An MCS has fewer than 2^16 phases, `switches` and `attempts` included. Where the larger
+  `parts` would reach that limit, `parts` stays at 8 or 4 and `region` is the smallest that
+  covers `need`. The kinetics are then slower than those of `SequentialCPM`: with
+  `region = 2`, droplets took 19 % (2D) and 29 % (3D) longer to relax.
+- With only `parts`, `region` is the smallest that covers `need`. With only `region`,
+  `parts` is 8 in 2D and 4 in 3D.
 
 # Examples
 ```jldoctest

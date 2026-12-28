@@ -138,9 +138,11 @@ and a device, in one form (D-271, D-370). The user docstring is in
   `parts^d · switches · attempts` phases, and every phase is one launch on every backend.
   On the CPU a phase runs in workgroups of 256 blocks (`BLOCK_GROUP`); the items of one
   workgroup run in order on one task.
-- **Spacing.** `region` is the smallest with `(parts - 1) · region` at least the
-  distance that a copy reads and writes around its target (`reach(footprint, proposal)`,
-  the window of a windowed `Global` search included). So two work items never write the
+- **Spacing.** `(parts - 1) · region` is at least the distance `need` that a copy reads
+  and writes around its target (`reach(footprint, proposal)`, the window of a windowed
+  `Global` search included). By default `region = 1` and `parts` is 8 in 2D and 4 in 3D,
+  or for a larger `need` the smallest even number above it that a sub-MCS `Repeat` can
+  split; `region` grows only where the phases would reach 2^16 (`_region_parts`). So two work items never write the
   same site, and no item writes a site that another item's copy reads.
 - **Live reads.** Nothing locks a cell. Cell totals (volume, surface, moments, pieces,
   and the `@on_copy` cell columns that hold a sum of the written cell, whose self-reading

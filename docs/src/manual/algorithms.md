@@ -72,15 +72,27 @@ the scheme of Sultan et al. (arXiv 2312.09317).
 
 | Keyword | Default | Meaning |
 |:---|:---|:---|
-| `parts` | 8 in 2D, 4 in 3D (about 64 phases per MCS) | sub-regions per block along each axis; more parts put fewer copies in flight at once |
-| `region` | the smallest the model allows | the side of a sub-region, in sites |
+| `parts` | 8 in 2D, 4 in 3D (64 phases per MCS); more for a model with a wide read | sub-regions per block along each axis; more parts put fewer copies in flight at once |
+| `region` | 1 | the side of a sub-region, in sites |
 | `switches` | 1 | phases per sub-region per MCS; each makes 1/`switches` of the sub-region's attempts |
 
 The spacing between active sub-regions is `(parts - 1) · region`. By default it covers everything that
 a copy reads and writes around its target: in energies, drives, constraints, `@on_copy` updates and
-the temperature. A wider read therefore gives a wider `region`.
+the temperature. Where 8 or 4 `parts` are too few for that distance, the default takes more `parts`
+and keeps `region = 1`, because a wider `region` slows the kinetics.
 
-!!! details "What sets the default `region`"
+!!! details "What sets the default `parts`"
+    - The spacing must be at least the distance that a copy reads and writes. The defaults 8 and 4
+      cover a distance of up to 7 sites in 2D and 3 in 3D. For a larger distance, `parts` is the
+      smallest even number above it. A contact radius of 8 in 2D gives `parts = 10`.
+    - A sweep split by `repeat(n, …)` in `@schedule` (see [the order of one MCS](@ref manual-schedule))
+      raises `parts` further, until `n` divides `parts^d`.
+    - An MCS has fewer than 2^16 phases, with `switches` and the model's `attempts` counted. Where the
+      larger `parts` would reach that limit, `parts` stays at 8 or 4 and `region` grows instead. The
+      kinetics are then slower than those of `SequentialCPM`: in our droplet test with `region = 2`,
+      relaxation took 19 % longer in 2D and 29 % longer in 3D.
+    - An explicit `parts` alone gives the smallest `region` that covers the distance. An explicit
+      `region` alone keeps 8 or 4 `parts`, and `init` throws an error if they do not cover it.
     - An `@on_copy` neighbor write (`(x[n] ~ … for n in R(target))`, see
       [Updates](@ref manual-updates)) adds the radius of `R`. The spacing then covers the read plus
       the write distance, and at least twice the write distance.
