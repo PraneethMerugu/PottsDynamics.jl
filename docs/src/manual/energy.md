@@ -211,4 +211,5 @@ On a GPU, the energy change of this term is not exact by default. See
   refuses `window_mean(volume[owner], 2)` as it refuses `volume[owner]`.
 - **`interfaces`** needs an unweighted `contact` neighborhood. The model cannot have `@divide`,
   `@transition`, `@create`, `@remove` or `@convert_sites`. A cell that touches more than `max_neighbors`
-  cells stops the run with a message that names the keyword.
+  cells stops the run with a message that names the keyword. On a GPU, a loop of `step!` reports it at
+  the next read of the state or of `integ.stats` ([Running a problem](@ref manual-problems)).

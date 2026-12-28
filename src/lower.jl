@@ -1748,6 +1748,31 @@ function _fold_steps(ni, n, body, T, nsym, acc, cnt, v, site0)
     return failed, :($acc = $value), :($cnt == 1 ? $acc : ($raise; $failed)), ()
 end
 
+# The accumulator type of a population `sum` or `mean` in `T`, or `nothing` for a plain sum.
+# A Float32 sum over the sites of a 3D lattice grows until each addend is a few ulps of it,
+# and equal addends then round the same way every time: the mean of a constant 0.1 was
+# 15 % high at 256³. Float32 and Float16 sums are therefore double-single (`_ds_add`), in
+# Float32: Metal has no Float64. Float64 and Dual sums stay plain.
+_ds_type(T) = T === Float32 || T === Float16 ? Float32 : nothing
+
+# Add `v` to the double-single number `hi + lo`: Knuth's TwoSum of `hi` and `v`, then a
+# renormalization, so `hi` stays the sum rounded to nearest.
+@inline function _ds_add(hi::T, lo::T, v::T) where {T <: AbstractFloat}
+    s = hi + v
+    b = s - hi
+    e = ((hi - (s - b)) + (v - b)) + lo
+    h = s + e
+    return h, e - (h - s)
+end
+@inline _ds_add(hi::T, lo::T, v::Union{Integer, AbstractFloat}) where {T <: AbstractFloat} =
+    _ds_add(hi, lo, T(v))
+# a value of another number type (a Dual parameter in a Float32 problem): the plain sum
+@inline _ds_add(hi, lo, v) = (hi + v, lo)
+
+# The sum of a double-single fold. An infinite value has no finite error term and makes `hi`
+# NaN: the plain sum of the same values, taken beside it, is then the result (±Inf or NaN).
+@inline _ds_sum(hi, plain) = ifelse(isfinite(hi), hi, plain)
+
 # Fold over live cells (optionally of some kinds) or over all sites; the body sees the bound
 # cell/site as the implicit index (`volume`, `x`, `kind` refer to it).
 function _lower_population(args, env)
@@ -1821,7 +1846,19 @@ function _lower_population(args, env)
     # a count of sites can exceed `Int32`, a count of cells cannot
     C = ni.role === :bound_cell ? :Int32 : _site_int()
     init === nothing && (
-        (init, step, fin) = if op === :sum
+        (init, step, fin) = if op in (:sum, :mean) && _ds_type(T) !== nothing
+            A = _ds_type(T)
+            lo, plain = Symbol(:lo_, nsym), Symbol(:plain_, nsym)
+            extra = (:($lo = zero($A)), :($plain = zero($A)))
+            add = quote
+                ($acc, $lo) = PottsDynamics._ds_add($acc, $lo, $v)
+                $plain += $v
+            end
+            total = :(PottsDynamics._ds_sum($acc, $plain))
+            op === :mean && (total = :($cnt == 0 ? zero($A) : $total / $A($cnt)))
+            # a Float32 fold is in `T` already
+            :(zero($A)), add, A === T ? total : :($T($total))
+        elseif op === :sum
             :(zero($T)), :($acc += $v), acc
         elseif op === :mean
             :(zero($T)), :($acc += $v), :($cnt == 0 ? zero($T) : $acc / $T($cnt))

@@ -625,15 +625,30 @@ end
 
 The integrator of a [`PottsProblem`](@ref), a `SciMLBase.DEIntegrator`, made by `init`.
 
-`step!` enqueues one MCS without synchronizing; `step!(integrator, n, true)` lands on MCS
-`t + n`. A write into `integrator.u` takes effect from the next MCS; after one, call
-`derivative_discontinuity!(integrator, true)` so that the frozen mask and the field groups
-follow it.
+`step!` runs one MCS; `step!(integrator, n, true)` lands on MCS `t + n`. On a device it
+enqueues the MCS without synchronizing. A write into `integrator.u` takes effect from the
+next MCS; after one, call `derivative_discontinuity!(integrator, true)` so that the frozen
+mask and the field groups follow it.
 
 `check_error(integrator)` is the cheap read of the run's health inside a callback:
 `Success` while the run goes on, else the code that ended it. It reads a host field and
-does not synchronize; a device failure is found at the next synchronization (a save, a
-host read, the end of the run).
+does not synchronize.
+
+# Failures in a loop of `step!`
+A kernel cannot throw: it records a failure in a status word, for example a full row of the
+contact store, a non-finite energy change, or a draw or fold without a value.
+
+- On the CPU, `step!` reads the words after each MCS. The MCS that failed sets `retcode`
+  and warns, and the next `step!` throws an `ArgumentError`.
+- On a device, `step!` does not read them, because a read synchronizes. The run goes on
+  from a wrong state until the next host read point, which sets `retcode` and warns: a
+  save, [`current_state`](@ref), `checkpoint`, a read of `integrator.stats` or
+  `integrator.sol`, or the end of `solve!`. Read `integrator.stats` before
+  `check_error(integrator)` to check a run without a copy of its state. A frame of a
+  `FrameWritingCallback` and an array read from `integrator.u` are not host read points.
+
+A cell sum outside the range of its number type is no failure: the sum is stored as ±Inf
+and the run goes on. The host read points warn about it on every backend.
 
 # Fields
 - `t`: the current MCS.
@@ -1326,9 +1341,9 @@ end
 function _fire!(integ::PottsIntegrator, cb)
     at = _saveat_due(integ)
     at && (_check_status!(integ); _save!(integ))
-    cb.save_positions[1] && !at && _save!(integ)
+    cb.save_positions[1] && !at && (_check_status!(integ); _save!(integ))
     cb.affect!(integ)
-    cb.save_positions[2] && _save!(integ)
+    cb.save_positions[2] && (_check_status!(integ); _save!(integ))
     return nothing
 end
 # the MCS is a `saveat` time not saved yet (nothing is saved at an MCS before its callbacks
@@ -1443,7 +1458,8 @@ Return a host snapshot of the integrator's current state.
 The snapshot is independent of the live state on every backend (`Adapt.adapt(Array, …)`
 alone would alias host arrays). It synchronizes the device and is counted in
 `integ.stats`. It is a host read point: the device lifecycle's statistics and frozen-mask
-counts are folded into `integ.stats`. For a run with derivative parts, the fields of the
+counts are folded into `integ.stats`, and a failure recorded on the device sets
+`integ.retcode` with a warning. For a run with derivative parts, the fields of the
 snapshot carry them as `Dual`s. The live state is `integ.u`.
 
 # Arguments
@@ -1462,6 +1478,11 @@ volumes(current_state(integ))
 See also [`PottsIntegrator`](@ref).
 """
 function current_state(integ::PottsIntegrator)
+    _check_status!(integ)
+    return _host_state(integ)
+end
+# the snapshot without the status words (`_save!`, whose callers read them)
+function _host_state(integ::PottsIntegrator)
     _fold_all!(integ)
     snap = snapshot(_stats(integ), integ.backend, integ.state)
     # (a run with derivative parts: its fields as Duals)
@@ -1474,21 +1495,24 @@ function Base.getproperty(integ::PottsIntegrator, name::Symbol)
     name === :u && return getfield(integ, :state)
     name === :ps && return SymbolicIndexingInterface.ParameterIndexingProxy(integ)
     name === :tdir && return 1
-    name === :sol && return invokelatest(PottsSolution, integ)
-    # a read of `integ.stats` is a host read point on every backend: on a device the field
-    # groups' status words are read first, so `integ.stats.fields` counts every window so
-    # far, as `field_stats` does; then every count kept on the device or in per-block
-    # counters is folded in (`_fold_all!`; one synchronization on a device), so a read
-    # gives the same counts on every backend. The solver itself reads `_stats(integ)`
+    name === :sol && return invokelatest(_checked_solution, integ)
+    # a read of `integ.stats` is a host read point on every backend: the status words are
+    # read first (on a device the field groups' too, so `integ.stats.fields` counts every
+    # window so far, as `field_stats` does); then every count kept on the device or in
+    # per-block counters is folded in (`_fold_all!`; one synchronization on a device), so a
+    # read gives the same counts on every backend. The solver itself reads `_stats(integ)`
     name === :stats && _read_stats!(integ)
     return getfield(integ, name)
 end
+# (the status check reads `integ`'s properties, so `getproperty` calls it past an inference
+# barrier: in an inference cycle of the two, the type of `integ.backend` is lost, and `step!`
+# on the CPU keeps the device's dynamic loop over the field groups)
 function _read_stats!(integ)
-    Exec.ishost(getfield(integ, :backend)) ||
-        _read_statuses!(_stats(integ), getfield(integ, :ctx))
+    invokelatest(_check_status!, integ, nothing)
     _fold_all!(integ, nothing)
     return nothing
 end
+_checked_solution(integ) = (_check_status!(integ); PottsSolution(integ))
 # the host read point of the counts: a synchronization, then the lifecycle and conversion
 # statistics with the frozen-mask counts, the accepted energy change, the deferred
 # refusals and the copy counts folded into `integ.stats`. `count_stats` is the stats
@@ -1563,7 +1587,7 @@ end
 function _save!(integ::PottsIntegrator)
     push!(integ.saved_t, integ.t)
     l = integ.opts.save_idxs
-    u = current_state(integ)
+    u = _host_state(integ)
     # (a part of the state: its type follows the names given at run time, so the selection
     # is a dynamic call, kept out of the compiled MCS loop)
     push!(integ.saved_u, l === nothing ? u : invokelatest(_select, u, l))
@@ -1588,18 +1612,40 @@ function _phase_failed_code(stats::PottsStats)
     _fields_failed(stats.fields.code) && return stats.fields.code
     return SciMLBase.ReturnCode.Default
 end
-function _check_status!(integ::PottsIntegrator)
-    _status_failure!(integ, _model_status(_stats(integ), integ.state.model))
-    _check_pair_status!(integ)
-    _check_reduce_status!(_stats(integ), integ.state, integ.t, integ.backend)
+# The status words at a host read point. `count_stats` is charged for the transfers, as in
+# `_fold_all!`.
+function _check_status!(integ::PottsIntegrator, count_stats = _stats(integ))
+    _check_failures!(integ, count_stats)
+    _check_reduce_status!(count_stats, integ.state, integ.t, integ.backend)
     # the field groups' status words (on the host they are read after every window already)
     Exec.ishost(integ.backend) || _read_statuses!(_stats(integ), integ.ctx)
     (c = _phase_failed_code(_stats(integ))) != SciMLBase.ReturnCode.Default &&
-        integ.retcode == SciMLBase.ReturnCode.Default && (integ.retcode = c)
-    integ.alg isa CheckerboardCPM || return integ.retcode
-    st = _readback(_stats(integ), integ.cache.status)
-    _status_failure!(integ, st)
+        !_run_failed(integ.retcode) && (integ.retcode = c)
     return integ.retcode
+end
+# The words that fail the run: the contact store's, then the model's and the sweep's as one
+# (so a run with bits in both warns once and keeps one code)
+function _check_failures!(integ, count_stats)
+    _check_pair_status!(integ, count_stats)
+    st = _model_status(count_stats, integ.state.model)
+    integ.alg isa CheckerboardCPM && (st |= _readback(count_stats, integ.cache.status))
+    _status_failure!(integ, st)
+    return nothing
+end
+# After every MCS of a solo run on the CPU, where the words are host memory (three loads,
+# no allocation). On a device a read is a synchronization, so the host read points do it
+# (#375).
+function _check_host_failures!(integ)
+    Exec.ishost(integ.backend) && _check_failures!(integ, nothing)
+    return nothing
+end
+# Whether `code` is a failure. `Terminated` and `MaxIters` end a run too, but a failure that
+# is found after them replaces them.
+function _run_failed(code::SciMLBase.ReturnCode.T)
+    return !(
+        code == SciMLBase.ReturnCode.Default || code == SciMLBase.ReturnCode.MaxIters ||
+            SciMLBase.successful_retcode(code)
+    )
 end
 
 # A nonzero status word fails the run, with a warning naming each reason (once per run)
@@ -1614,15 +1660,19 @@ const _STATUS_REASONS = (
         table holds: give more slots (`maxdeg` of `empty_contacts`; in a Potts model, \
         `max_neighbors` of `neighbors(…)`)",
 )
-function _status_failure!(integ, st::UInt32)
+# (`t`: the MCS of the failure)
+function _status_failure!(integ, st::UInt32, t::Int = integ.t)
     st == 0 && return nothing
     code = _status_code(st)
-    if integ.retcode != code
-        why = [r for (bit, r) in _STATUS_REASONS if st & bit != 0]
-        isempty(why) && push!(why, "status word $(repr(st))")
-        @warn "the run failed at MCS $(integ.t): $(join(why, "; "))"
-    end
+    integ.retcode == code || _warn_failure(t, st)
     integ.retcode = code
+    return nothing
+end
+# (a function of its own: `step!` on the CPU reaches it, and it runs once per run)
+@noinline function _warn_failure(t::Int, st::UInt32)
+    why = [r for (bit, r) in _STATUS_REASONS if st & bit != 0]
+    isempty(why) && push!(why, "status word $(repr(st))")
+    @warn string("the run failed at MCS ", t, ": ", join(why, "; "))
     return nothing
 end
 # the return code of a nonzero status word: a non-finite energy change is SciML's `Unstable`
@@ -1664,8 +1714,12 @@ function _step!(integ::PottsIntegrator)
     return _after_mcs!(integ, attempts)
 end
 # The end of an MCS of `attempts` attempts: the clock, the counts, the stops, the
-# callbacks and the saves (`step!`; a batched MCS ends each of its runs with it)
-function _after_mcs!(integ::PottsIntegrator, attempts::Int)
+# callbacks and the saves (`step!`; a batched MCS ends each of its runs with it). `check`
+# reads the status words on the CPU (`_check_host_failures!`). A batch passes `false`: it
+# runs on a device (`EnsembleBatched` refuses the CPU), where no step reads them. The flag
+# matters for the tests' batches on the CPU: one launch runs several MCS there too, and a
+# check in each `_after_mcs!` would name the first of them.
+function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     # a field or adaptive ODE solve that failed ends the run
     (c = _phase_failed_code(_stats(integ))) != SciMLBase.ReturnCode.Default &&
         (integ.retcode = c)
@@ -1674,6 +1728,7 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int)
     _stats(integ).mcs += 1
     _stats(integ).attempts += attempts
     _drop_reached!(integ.opts.tstops, integ.t)
+    check && _check_host_failures!(integ)
     isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
     # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
@@ -1744,7 +1799,8 @@ function _sequential_sweep!(integ::PottsIntegrator, ctx, part::NTuple{2, Int})
     _compact_pairs_host!(integ.state.cell, _contact_pairs(ctx))
     _stats(integ).accepted = max(_stats(integ).accepted, 0) + acc
     tracked === nothing || (_stats(integ).accepted_energy_change += tracked)
-    status != 0 && (integ.retcode = _status_code(status))
+    # (the clock advances after the sweep)
+    _status_failure!(integ, status, integ.t + 1)
     return nothing
 end
 
@@ -2156,7 +2212,9 @@ end
 
 Step `integ` until MCS `integ.t + n` (`n` a whole number of MCS; with `stop_at_tdt`, a stop
 there is added too, as SciML's integrators do). It stops earlier when the run ends (a
-callback's `terminate!`, a failure).
+callback's `terminate!`, a failure). Test `integ.retcode` or `check_error(integ)` after it.
+On a device, read `integ.stats` first: a failure on the device is found at a host read
+point only ([`PottsIntegrator`](@ref)).
 """
 function CommonSolve.step!(integ::PottsIntegrator, dt, stop_at_tdt::Bool = false)
     n = _mcs(dt, "step!(integ, dt)")
@@ -2234,7 +2292,9 @@ function SciMLBase.terminate!(
         integ::PottsIntegrator,
         retcode = SciMLBase.ReturnCode.Terminated
     )
-    integ.retcode = retcode
+    # a failure keeps its code: a callback that stops the run in the MCS of a failure does
+    # not hide it (#375)
+    _run_failed(integ.retcode) || (integ.retcode = retcode)
     return integ
 end
 
@@ -2715,7 +2775,7 @@ struct _ReplicaProbFunc{F}
 end
 function (r::_ReplicaProbFunc)(prob, ctx)
     q = r.f(prob, ctx)
-    (q.seed == prob.seed && q.replica == prob.replica) || return q
+    (q.seed == prob.seed && q.replica == prob.replica) || return _check_stream(q, prob)
     return remake(
         q; replica = prob.replica + UInt32(ctx.sim_id), repeat = UInt32(
             ctx.repeat -

@@ -918,7 +918,7 @@ unit weights are integer counts. A weighted relation needs the `#ct_` columns of
 a row is full adds to `contact_overflow` and, when `st.model` has a status word
 ([`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS)), sets
 [`STATUS_CONTACT_OVERFLOW`](@ref CorePotts.STATUS_CONTACT_OVERFLOW) in it, which fails the
-run at the next host read.
+run (after the MCS on the CPU, at the next host read point on a device).
 
 # Arguments
 - `relation::Symbol = :contact`: the name of the relation in the run context.

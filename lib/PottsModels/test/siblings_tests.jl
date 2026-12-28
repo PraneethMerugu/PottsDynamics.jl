@@ -294,7 +294,10 @@ function sib_length(σ, c)
     return 4 * sqrt((sxx + syy) / 2 + sqrt(((sxx - syy) / 2)^2 + sxy^2))
 end
 # published model => the file that holds its sibling item, for siblings with their own file
-const SIBLING_FILES = Dict(:FortunaMigration => "fortuna_sibling_tests.jl")
+const SIBLING_FILES = Dict(
+    :FortunaMigration => "fortuna_sibling_tests.jl",
+    :PersistentMotion => "persistent_motion_tests.jl"
+)
 # published model => (sibling label, check); every check builds, self-checks and runs
 const SIBLINGS = Dict(
     :GranerGlazier => (
