@@ -35,7 +35,7 @@ Secretion and uptake helpers (`secrete`, `uptake`, at rims, contacts or centroid
 
 ## Intracellular models
 
-Stochastic per-cell components: noise (`@brownians`) and jumps (`JumpSystem`).
+Stochastic per-cell components: jumps (`JumpSystem`).
 
 ## Initial states and I/O
 

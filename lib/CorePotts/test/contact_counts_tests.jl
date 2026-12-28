@@ -98,6 +98,12 @@ end
         ]
         @test eltype(z32) === Float32 && all(isfinite, z32) &&
             abs(sum(z32) / 2000) < 4 / sqrt(2000)
+        # Box–Muller of the draw's first two words, with the cosine of `2π u₂`
+        w = draw(key, 3, 1, stream_id("t.normal"))
+        for T in (Float32, Float64)
+            u1, u2 = CorePotts.uniform(T, w[1]), CorePotts.uniform(T, w[2])
+            @test CorePotts.gaussian(T, w) ≈ sqrt(-2 * log(u1)) * cos(2 * T(π) * u2)
+        end
         # bounded: the redraws stay on the address (local index = attempt), the bound holds
         status = zeros(UInt32, 1)
         b = [

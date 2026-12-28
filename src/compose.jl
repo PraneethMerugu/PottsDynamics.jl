@@ -117,6 +117,7 @@ function ModelingToolkitBase.extend(
         lattice = _p(sys, :lattice),
         parameters = byname(_p(base, :parameters), _p(sys, :parameters)),
         variables = map(_settle_link_scope, byname(_p(base, :variables), svars)),
+        brownians = byname(_p(base, :brownians), _p(sys, :brownians)),
         relations = merge(
             _p(base, :relations), _p(sys, :relations)
         ),
@@ -386,6 +387,7 @@ function _name_categories(sys::PottsSystem)
         o -> (i = info(o.lhs); i === nothing || claim(i.name, "observed quantity")),
         _p(sys, :observed)
     )
+    foreach(w -> claim(info(w).name, "brownian"), _p(sys, :brownians))
     foreach(k -> k === :contact || claim(k, "neighborhood"), keys(_p(sys, :relations)))
     foreach(r -> claim(r.name, "relationship"), _p(sys, :relationships))
     for c in _p(sys, :components)
@@ -517,14 +519,16 @@ end
 """
     lookup(sys::PottsSystem, name::Symbol)
 
-The quantity called `name` in a model: a parameter, variable, observed quantity, kind
-(its number), neighborhood or relationship; `x′` for a site or field variable `x` is its
-value at the other site of a contact pair. `@extend` binds names with it.
+The quantity called `name` in a model: a parameter, variable, brownian, observed quantity,
+kind (its number), neighborhood or relationship; `x′` for a site or field variable `x` is
+its value at the other site of a contact pair. `@extend` binds names with it.
 """
 function lookup(sys::PottsSystem, name::Symbol)
     x = _lookup_primed(sys, name)
     x === nothing || return x
-    for x in Iterators.flatten((_p(sys, :parameters), _p(sys, :variables)))
+    for x in Iterators.flatten(
+            (_p(sys, :parameters), _p(sys, :variables), _p(sys, :brownians))
+        )
         info(x).name === name && return x
     end
     for o in _p(sys, :observed)
