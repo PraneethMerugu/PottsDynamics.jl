@@ -81,6 +81,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `checkpoint(sol)` makes a checkpoint from a solution so `checkpoint.(ens_sol.u)` gives one per
   trajectory of an ensemble, resumable with `prob_func` and `remake`, including in
   `EnsembleBatched` (#390).
+- `raise_status!`, status bits `STATUS_ODE_STEPS`, `STATUS_JUMP_EVENTS` and `STATUS_JUMP_RATE`
+  for generated solver code, and `exponential(T, word)` keeping relative precision near 0 in
+  `Float32` (#396).
 
 ### Changed
 
