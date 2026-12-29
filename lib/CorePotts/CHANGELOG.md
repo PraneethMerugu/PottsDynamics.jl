@@ -88,6 +88,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   / `empty_contacts(…; table, points)` (#123, #245, #247, #397).
 - `AcceptanceProbability`, `MembraneFill`, `membrane_scratch`, and `membrane_value` for model
   compilers (#217, #219, #399).
+- `CorePotts.CellSitePhase`, a model-compiler phase that runs one function per cell over all
+  sites of the cell with exact order-independent Int64 fixed-point `cell_sum` / `cell_max`
+  inside one launch (matching `CellReduce` bit for bit), batched by `EnsembleBatched` (#401).
 
 ### Changed
 

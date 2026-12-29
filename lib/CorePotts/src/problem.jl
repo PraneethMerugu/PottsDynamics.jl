@@ -1999,6 +1999,13 @@ function _site_items(ph::CellReduce, u0, backend)
     return exact ? n : _cr_runs(n, _cr_run_length(backend))
 end
 
+# a run of sites per work item in the build of the lists (`_build_cell_sites!`), and a
+# workgroup per cell slot (`_launch_cells!`)
+function _site_items(::CellSitePhase, u0, backend)
+    runs = _cr_runs(length(u0.ownership), _cr_run_length(backend))
+    return max(runs, CELL_LANES * ncells(u0))
+end
+
 # Statistics of a new run: `accepted_energy_change` is 0.0 when `f` tracks, else `nothing`;
 # `connectivity_deferred` is 0 when the model uses `Global`, else `nothing`.
 function _initial_stats(f)

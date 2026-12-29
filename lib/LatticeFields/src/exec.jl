@@ -28,7 +28,8 @@ using ThreadTeams: ThreadTeams
 
 RuntimeGeneratedFunctions.init(@__MODULE__)
 
-public HOST_GRAIN, COMPILE_ONLY, VERBOSE, compiling, ishost, backend_name, supports,
+public HOST_GRAIN, WEIGHT_GRAIN, host_launch_weighted!, COMPILE_ONLY, VERBOSE, compiling,
+    ishost, backend_name, supports,
     default_float, kernel_argument_bytes, launch_argument_bytes, launch_limit,
     register_float64!, float64_registered, FLOAT64_KERNELS, FLOAT64_ARRAY, host_launch!,
     launch!, compile!, compile_all!, Launch, Plan, walker, launch_batched!,
@@ -398,6 +399,102 @@ function _host_chunk!(body::B, n::Integer, chunk::Integer, c::Integer, args::A) 
         body(i, args...)
     end
     return nothing
+end
+
+"""
+    WEIGHT_GRAIN::Int
+
+The least weight that a thread takes at once in [`host_launch_weighted!`](@ref). A launch of
+at most this weight is a plain loop.
+"""
+const WEIGHT_GRAIN = 256
+
+"""
+    host_launch_weighted!(body, n, args, offsets, grain = WEIGHT_GRAIN)
+
+Run `body(i, args...)` for `i in 1:n` on the host, for few items of uneven and heavy work:
+[`host_launch!`](@ref) runs up to [`HOST_GRAIN`](@ref) items on one thread, whatever each
+costs.
+
+Item `i` has the weight `offsets[i + 1] - offsets[i]`, for example the sites of a cell. The
+items are split into shares of about equal weight, at least `grain`, and an idle thread
+takes the shares of a busy one, so items of equal weight may also differ in cost. An item is
+never split. A launch of at most `grain` in total, or with one thread, is a plain loop. A
+warm launch allocates nothing. In another team or `Threads.@threads` loop, the launch runs
+on the caller.
+
+# Arguments
+- `body`: a callable `body(i, args...)`.
+- `n`: the number of items.
+- `args`: the tuple of extra arguments passed to every call.
+- `offsets`: a vector of at least `n + 1` integers that does not decrease.
+- `grain`: the least weight of a share, at least 1.
+
+# Returns
+- `nothing`.
+
+# Examples
+```jldoctest
+julia> using LatticeFields
+
+julia> v = zeros(Int, 3);
+
+julia> LatticeFields.Exec.host_launch_weighted!((i, v) -> (v[i] = i; nothing), 3, (v,),
+                                                [1, 5001, 5001, 9001])
+
+julia> v
+3-element Vector{Int64}:
+ 1
+ 2
+ 3
+```
+"""
+function host_launch_weighted!(
+        body::B, n::Integer, args::A, offsets::AbstractVector{<:Integer},
+        grain::Integer = WEIGHT_GRAIN
+    ) where {B, A}
+    n > 0 || return nothing
+    length(offsets) > n || throw(
+        DimensionMismatch("$n items need $(n + 1) offsets, got $(length(offsets))")
+    )
+    grain >= 1 || throw(ArgumentError("the grain must be at least 1, got $grain"))
+    nt = Threads.nthreads()
+    weight = Int(offsets[n + 1]) - Int(offsets[1])
+    if nt == 1 || n == 1 || weight <= grain
+        _host_loop!(body, n, args)
+    else
+        # at most 16 shares per thread: enough to even out the cost
+        _host_weighted!(body, Int(n), args, offsets, max(Int(grain), cld(weight, 16nt)))
+    end
+    return nothing
+end
+@noinline function _host_weighted!(
+        body::B, n::Int, args::A, offsets::O, share::Int
+    ) where {B, A, O}
+    ns = cld(Int(offsets[n + 1]) - Int(offsets[1]), share)
+    ThreadTeams.foreach_range(ns; schedule = :steal, grain = 1) do lo, hi
+        for s in lo:hi
+            first = _share_start(offsets, n, (s - 1) * share)
+            last = s == ns ? n : _share_start(offsets, n, s * share) - 1
+            for i in first:last
+                body(i, args...)
+            end
+        end
+    end
+    return nothing
+end
+# the first item with a weight of at least `x` before it, or `n + 1` (a bisection)
+function _share_start(offsets, n::Int, x::Int)
+    lo, hi = 1, n + 1
+    while lo < hi
+        mid = (lo + hi) >>> 1
+        if Int(offsets[mid]) - Int(offsets[1]) < x
+            lo = mid + 1
+        else
+            hi = mid
+        end
+    end
+    return lo
 end
 
 # ---------------------------------------------------------------------------------------

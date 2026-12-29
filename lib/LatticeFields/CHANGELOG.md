@@ -29,6 +29,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   backend and replaces the field plots of the package `MakiePotts` (#352).
 - `Exec.launch_limit`, the most work items of a launch along one axis on a backend
   (experimental) (#378).
+- `Exec.host_launch_weighted!`, a work-stealing host launcher for few uneven heavy items,
+  balancing work by weight across threads (#401).
 
 ### Changed
 

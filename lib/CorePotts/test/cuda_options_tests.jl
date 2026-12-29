@@ -16,6 +16,7 @@ const INLINED_KERNELS = Set(
         :_replica_probe!, :_cv_prepare!, :_cv_middle!, :_cv_pre!, :_cv_wpart!,
         :_cv_cells!, :_cv_mark!, :_cv_root!, :_cv_tail!, :_pair_compact!,
         :observe_kernel!, :batch_stop_kernel!, :batch_terminate_kernel!,
+        :cell_sites_kernel!, :batched_cell_sites_kernel!,
     )
 )
 # the kernels of the sweep: their code generator depends on the compiler of the driver
