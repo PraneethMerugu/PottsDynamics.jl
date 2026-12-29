@@ -298,3 +298,36 @@ function cs_reduce_state(σ, v, nc, ::Type{T}) where {T}
     )
 end
 cs_reduce_phase() = CellSitePhase(:reduce, cs_reduce!)
+
+"""Whether the census is right at the end of each of 6 MCS with removals (MCS 2), divisions
+(MCS 3 and 5) and a creation (MCS 4), and each event changed the number of cells."""
+function cs_lifecycle_ok(::Type{T}, alg, backend) where {T}
+    d = (40, 40)
+    lat = Lattice(d)
+    σ, kinds = blocks(d, 6)
+    nc = length(kinds)
+    trigger(st, p, ctx, key, mcs, c) = mcs == 1 && c in (2, 5) ? EVENT_REMOVE :
+        mcs in (2, 4) && c % 3 == 0 ? EVENT_DIVIDE : EVENT_NONE
+    ball(st, p, ctx, key, mcs, j) = (mcs == 3, (T(20), T(20)), T(3.5))
+    create = CorePotts.CreateCells(ball; kinds = (2,), commit! = gg_commit!)
+    clear!(st, p, ctx, key, mcs, c) = (@inbounds st.cell.len[c] = Int32(0); nothing)
+    cen = cs_census_state(d, nc)
+    cell = merge(init_moments(σ, lat, nc), cen.cell)
+    st = with_capacity(initial_state(σ, kinds; cen.site, cell), nc + 15)
+    f = CPMFunction(
+        gg_delta_H; commit! = gg_commit!, temperature = gg_temperature,
+        lifecycle = Lifecycle(trigger; normal = AlongMinorAxis{T}(), create),
+        phases = Phases(; end_mcs = (CellPhase(clear!), cs_census_phase()))
+    )
+    prob = PottsProblem(f, st, lat, (0, 6), gg_params(T); seed = 3)
+    ig = init(prob, alg; backend, save_start = false, save_everystep = false)
+    live = Int[]
+    for _ in 1:6
+        step!(ig)
+        u = CorePotts.Adapt.adapt(Array, ig.state)
+        cs_census_ok(u; runs = ig.t) && u.cell.len == u.cell.volume || return false
+        push!(live, count(>(0), u.cell.len))
+    end
+    return live[2] == live[1] - 2 && live[3] > live[2] && live[4] == live[3] + 1 &&
+        live[5] > live[4]
+end

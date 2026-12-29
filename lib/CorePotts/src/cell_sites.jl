@@ -432,19 +432,25 @@ all of the cell's sites in the [`CellWork`](@ref) `w`.
 It serves solvers of site variables that share a sum over their cell: the sum is taken again
 at every stage, inside one launch. On a device each cell is one workgroup. On the CPU the
 cells spread over the threads by their number of sites. The site lists are built from the
-ownership at the start of the phase. A cell without sites is skipped. The phase makes 7
-launches and no host read, and a batch ([`EnsembleBatched`](@ref)) shares them between its
-trajectories.
+ownership at the start of the phase. The phase makes 7 launches and no host read, and a
+batch ([`EnsembleBatched`](@ref)) shares them between its trajectories. `f!` does not run
+for an empty slot, but on a device the slot still launches a workgroup, so the cost grows
+with the capacity.
 
 `f!` may write the site values of its own cell, its scratch and, in the lead lane, the
-values of cell `c`. It must not read site values of another cell that the phase writes. It
-must not throw: a solver that fails calls `raise_status!(w, status, bit)`, for example with
-[`STATUS_ODE_STEPS`](@ref CorePotts.STATUS_ODE_STEPS), and the run ends with
+values of cell `c`. In a loop over its positions, a lane may read an array that the phase
+writes only at its own sites. It must not read there the value of another site, of the same
+cell or of another one: on a device another lane or workgroup may be writing it. The
+reductions are the way to read the other sites of the cell.
+
+`f!` must not throw: a solver that fails calls `raise_status!(w, status, bit)`, for example
+with [`STATUS_ODE_STEPS`](@ref CorePotts.STATUS_ODE_STEPS), and the run ends with
 `ReturnCode.Failure`.
 
 # Arguments
-- `name::Symbol`: the name of the phase's lists and scratch in the run context. Two phases
-  with different scratch need different names.
+- `name::Symbol`: the name of the phase's lists and scratch in the run context. Two
+  different phases of a model need different names, else `init` throws an `ArgumentError`.
+  One phase may be listed several times.
 - `f!`: the cell function.
 
 # Keywords
@@ -475,8 +481,9 @@ struct CellSitePhase{K, F, S <: NamedTuple}
 end
 function CellSitePhase(name::Symbol, f!::F; scratch::NamedTuple = (;)) where {F}
     s = map(x -> x isa Tuple ? Part(x) : x, scratch)
-    return CellSitePhase{Symbol("#cell_sites_", name), F, typeof(s)}(f!, s)
+    return CellSitePhase{Symbol(_CELL_SITES, name), F, typeof(s)}(f!, s)
 end
+const _CELL_SITES = "#cell_sites_"           # before the name, in the run context
 
 # The lists and the scratch of a phase in one trajectory. In the run context it is host
 # data: a kernel gets `nothing` for it, and the phase passes the arrays that it needs.
@@ -492,6 +499,28 @@ function phase_context(ph::CellSitePhase{K}, st, p, backend) where {K}
     lists = _cell_site_lists(backend, st)
     return NamedTuple{(K,)}((_CellSiteCache(lists, scratch),))
 end
+# Two phases of one name would share one entry of the run context, the later one's
+function _check_cell_site_names(phases::Phases)
+    seen = Dict{String, Any}()
+    # `Any` vectors: Julia 1.13.4 compiles a loop over the tuples themselves to a trap for
+    # some orders, such as `(Repeat(2, ((a,), SweepPhase())), (b,), LifecyclePhase())`
+    steps = Any[phases.mcs..., phases.at_init]
+    for e in steps, t in (e isa Repeat ? Any[e.entries...] : Any[e])
+        t isa Tuple || continue
+        for ph in Any[t...]
+            ph isa CellSitePhase || continue
+            name = chopprefix(string(_context_key(ph)), _CELL_SITES)
+            get!(seen, String(name), ph) === ph || throw(
+                ArgumentError(
+                    "two different `CellSitePhase`s have the name `:$name`: give each its \
+                        own name, since the name holds the phase's lists and scratch"
+                )
+            )
+        end
+    end
+    return nothing
+end
+_context_key(::CellSitePhase{K}) where {K} = K
 _scratch_type(::Type{T}, st) where {T} = T
 _scratch_type(part::Part, st) = eltype(part(st))
 

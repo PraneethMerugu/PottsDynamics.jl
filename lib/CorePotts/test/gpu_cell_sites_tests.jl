@@ -7,6 +7,7 @@ using CorePotts: KernelAbstractions
 using SciMLBase: SciMLBase, ReturnCode, remake
 include(joinpath(@__DIR__, "..", "..", "..", "test", "shared", "devices.jl"))
 include("shared/gg_model.jl")
+include("shared/lifecycle.jl")
 include("shared/cell_sums.jl")
 include("shared/cell_sites.jl")
 on_backend(b, st) = CorePotts._to_backend(b, st)
@@ -98,6 +99,12 @@ end
         few, alg; backend = b, save_start = false, save_everystep = false
     )
     @test sol.retcode == ReturnCode.Failure
+end
+
+@testitem "device: cell sites: the lists after removals, divisions and a creation" setup = [
+    CP_gpu_cell_sites,
+] tags = [:corepotts, :gpu, :device, :gpu_only] begin
+    @test cs_lifecycle_ok(Float32, CheckerboardCPM(), PottsDevices.device_backend())
 end
 
 @testitem "device: cell sites: a batch equals its solo runs" setup = [

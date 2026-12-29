@@ -71,6 +71,13 @@ end
         end
     end
 
+    # the largest launch, which `init` checks: the runs of sites, or the lanes of the slots
+    items(σ, nc) = CP._site_items(
+        cs_census_phase(), initial_state(σ, ones(Int32, nc)), CS_NoAtomic64()
+    )
+    @test items(zeros(Int32, 100, 100), 3) == 100 * 100 ÷ CP._CR_RUN_DEVICE[]
+    @test items(zeros(Int32, 100, 100), 50) == 256 * 50
+
     # no cell slot: no launch; another capacity than that of the context: refused
     none = initial_state(zeros(Int32, 5, 5), Int32[])
     ph = cs_census_phase()
@@ -275,41 +282,51 @@ end
         @test CP._model_status(nothing, ig.state.model) == STATUS_ODE_STEPS
 
         # the lists after a removal, a creation and divisions, at the end of the same MCS
-        d = (40, 40)
-        σ, kinds = blocks(d, 6)
-        nc = length(kinds)
-        trigger(st, p, ctx, key, mcs, c) = mcs == 1 && c in (2, 5) ? EVENT_REMOVE :
-            mcs in (2, 4) && c % 3 == 0 ? EVENT_DIVIDE : EVENT_NONE
-        ball(st, p, ctx, key, mcs, j) = (mcs == 3, (20.0, 20.0), 3.5)
-        create = CP.CreateCells(ball; kinds = (2,), commit! = gg_commit!)
-        lat = Lattice(d)
-        cen = cs_census_state(d, nc)
-        st = CP.with_capacity(
-            initial_state(
-                σ, kinds; site = cen.site, cell = merge(init_moments(σ, lat, nc), cen.cell)
-            ), nc + 15
-        )
-        f = CPMFunction(
-            gg_delta_H; commit! = gg_commit!, temperature = gg_temperature,
-            lifecycle = Lifecycle(trigger; create),
-            phases = Phases(;
-                end_mcs = (
-                    CellPhase((st, p, ctx, key, mcs, c) -> (st.cell.len[c] = 0; nothing)),
-                    cs_census_phase(),
-                )
-            )
-        )
-        ig = init(PottsProblem(f, st, lat, (0, 6), gg_params(); seed = 3), alg; nosave...)
-        live = Int[]
-        for _ in 1:6
-            step!(ig)
-            u = ig.state
-            @test cs_census_ok(u; runs = ig.t) && u.cell.len == u.cell.volume
-            push!(live, count(>(0), u.cell.len))
-        end
-        @test live[2] == live[1] - 2 && live[3] > live[2] && live[4] == live[3] + 1
-        @test live[5] > live[4]
+        @test cs_lifecycle_ok(Float64, alg, CPU())
     end
+end
+
+@testitem "cell sites: two phases of one name are refused" setup = [
+    CP_cell_sites,
+] tags = [:corepotts, :cell_sites] begin
+    σ, nc = cs_cells((64, 50))
+    function start(phases)
+        prob = cs_ode_problem(Float64, (64, 50), cs_rk4_phase())
+        f = CPMFunction(gg_delta_H; temperature = gg_temperature, phases)
+        ig = init(remake(prob; f), SequentialCPM(); save_start = false)
+        step!(ig)
+        return ig
+    end
+    passes(a, b) = Phases(;
+        mcs = (Repeat(2, ((a,), SweepPhase())), (b,), LifecyclePhase())
+    )
+    N = (:site, :N)
+    a = CellSitePhase(:x, cs_euler!)
+    others = (
+        CellSitePhase(:x, cs_rk4!; scratch = (; x = N, k = N)),      # another scratch
+        CellSitePhase(:x, (w, st, p, ctx, key, mcs, c) -> nothing),  # another function
+    )
+    for b in others
+        for phases in (
+                Phases(; after_mcs = (a, b)), Phases(; before_mcs = (a,), end_mcs = (b,)),
+                Phases(; after_mcs = (a,), at_init = (b,)),
+            )
+            @test_throws "have the name `:x`" start(phases)
+            @test_throws ArgumentError start(phases)
+        end
+        @test_throws ArgumentError CorePotts._check_cell_site_names(passes(a, b))
+    end
+    # the check itself, on an order whose tuples Julia 1.13.4 cannot loop over
+    plain = CellPhase((st, p, ctx, key, mcs, c) -> nothing)
+    @test CorePotts._check_cell_site_names(passes(a, a)) === nothing
+    @test CorePotts._check_cell_site_names(passes(plain, a)) === nothing
+    # one phase listed twice, and two names, each with its own scratch
+    rk4, ros = cs_rk4_phase(), cs_ros_phase()
+    ig = start(Phases(; after_mcs = (rk4, ros, rk4), at_init = (ros,)))
+    st = cs_ode_state(Float64, σ, nc)
+    @test ig.retcode == ReturnCode.Default && all(isfinite, ig.state.site.N)
+    @test keys(CorePotts.phase_contexts(ig.f.phases, st, ig.p, CPU())) ==
+        (Symbol("#cell_sites_rk4"), Symbol("#cell_sites_ros"))
 end
 
 @testitem "cell sites: a batch equals its solo runs" setup = [CP_cell_sites] tags = [
