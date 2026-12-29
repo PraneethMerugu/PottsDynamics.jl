@@ -306,7 +306,10 @@ function CorePotts.PottsProblem(
         (spacing === nothing ? (;) : (; spacing))...,
         CorePotts.site_width_ctx(CorePotts.nsites(lat))...,
     )
-    f = _problem_function(c, T, spec, values, hctx, Dict{Any, Any}(); track)
+    f = _problem_function(
+        c, T, spec, values, hctx, Dict{Any, Any}(); track,
+        capacity = length(st.cell.kind)
+    )
     _check_field_substeps(f, p; tspan)
     _check_discretized(f, st)
     frozen = _frozen_mask(sys, st)
@@ -410,6 +413,13 @@ function _tangent(
     sys = getfield(c, :sys)
     ps = _p(sys, :parameters)
     first_seed = isempty(seeds) ? first(u0) : first(seeds)
+    isempty(_membranes(sys)) || throw(
+        ArgumentError(
+            "`$(first_seed.first)` holds derivative parts (ForwardDiff): model \
+                `$(nameof(c))` has a `@membrane`, which does not carry them. Take finite \
+                differences of the run"
+        )
+    )
     _has_fields(c) || throw(
         ArgumentError(
             string(
@@ -611,7 +621,8 @@ end
 # scalar type `T` and solvers `spec`, as a `CPMFunction` (construction, and `remake` with
 # solvers).
 function _problem_function(
-        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache; track::Tuple = ()
+        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache;
+        track::Tuple = (), capacity::Int = _MEMBRANE_NOMINAL
     )
     sys = getfield(c, :sys)
     # `track = (:references,)` (E4/E5): the dereference counters are compiled in; else
@@ -640,7 +651,7 @@ function _problem_function(
                     )
                 end
                 i1 = length(glog)
-                phases = _phases_parts(c, T, values, spec)
+                phases = _phases_parts(c, T, values, spec; capacity)
                 lifecycle = _with_ref_term(
                     () -> _lifecycle(c, T), _lifecycle_label(getfield(c, :sys))
                 )
@@ -653,10 +664,13 @@ function _problem_function(
                 )
                 i2 = length(glog)
                 connectivity = _connectivity_hooks(c, T)
+                # compiled last, and only for a symbolic law, so every other model compiles
+                # as before
+                acceptance = _acceptance(_p(sys, :sweep), T)
                 copy_step = [glog[(i0 + 1):i1]; glog[(i2 + 1):end]]
                 (;
                     delta_H, commit!, constraint, temperature, phases,
-                    lifecycle, total, delta_E, connectivity, copy_step,
+                    lifecycle, total, delta_E, connectivity, acceptance, copy_step,
                 )
             end
         end
@@ -770,7 +784,7 @@ function _problem_function(
     )
     return CorePotts.CPMFunction(
         fns.delta_H; fns.commit!, fns.constraint, fns.temperature,
-        phases, lifecycle, acceptance = _acceptance(_p(sys, :sweep), T),
+        phases, lifecycle, fns.acceptance,
         attempts = _p(sys, :sweep).attempts,
         footprint = getfield(c, :footprint),
         fingerprint = _code_hash(generated, h),
@@ -859,7 +873,10 @@ function CorePotts.remake_function(
     )
     values = _parameter_dict(c, prob.p)
     track = _track(track)
-    f = _problem_function(c, mi.T, spec, values, mi.ctx, mi.cache; track)
+    f = _problem_function(
+        c, mi.T, spec, values, mi.ctx, mi.cache; track,
+        capacity = length(prob.u0.cell.kind)
+    )
     # the policy's refusals at `remake`, as at the build
     _check_field_substeps(f, prob.p; prob.tspan)
     _check_discretized(f, prob.u0)
@@ -989,6 +1006,9 @@ function _check_kind_tables(sys::PottsSystem, p)
 end
 
 function _acceptance(s::SweepSpec, T)
+    s.law === :acceptance && return CorePotts.AcceptanceProbability(
+        _rgf(:((p, dH, temperature) -> $T($(lower(s.acceptance, _acceptance_env(T))))))
+    )
     if s.law === :barker
         return s.offset == 0 ? CorePotts.Barker() : CorePotts.Barker(T(s.offset))
     end
@@ -1721,6 +1741,9 @@ function _initial_state(
             else
                 push!(cell, i.name => (v isa AbstractArray ? T.(v) : fill(T(v), ncell)))
             end
+        elseif i.role === :membrane
+            s = given ? nothing : _membrane_starts(i)
+            push!(cell, i.name => _membrane_column(i, something(s, v), ncell, T))
         elseif i.role === :link
             continue                                   # link payloads, below
         elseif i.role === :model
@@ -1747,8 +1770,8 @@ function _initial_state(
     # operating-point values of algebraic variables (D-170), solved for unless `NoInit()`
     init.mode === :none || _check_drawn_conditions(c, opd)
     _initialize!(c, opd, σ, kinds, ncell, cell, model, pvals, init)
-    for x in _integrals(sys)
-        push!(cell, _integral_name(x) => zeros(T, ncell))
+    for y in _integrals(sys)
+        push!(cell, _reduction_column(y) => zeros(T, ncell))
     end
     if getfield(c, :uses_surface)
         push!(
@@ -1899,9 +1922,11 @@ function _initial_state(
     else
         capacity
     end
+    # (the grid of a membrane has at least one cell slot)
+    isempty(_membranes(sys)) || (cap = max(cap, 1))
     st = cap > ncell ? CorePotts.with_capacity(st, cap) : st
     st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)], T, lat)
-    return _reduce_layout(_convert_layout(st, c), c)
+    return _membrane_layout(_reduce_layout(_convert_layout(st, c), c), c, T)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -2163,10 +2188,10 @@ end
 
 # The scratch of the cell sums of stored integrals (`CorePotts.reduce_scratch`: exact
 # Int64 fixed-point sums), made where the state lives; a state that has it, or a model
-# without a stored integral, is returned as is
+# without a stored integral (`maximum` and `minimum` need none), is returned as is
 function _reduce_layout(st::CorePotts.CPMState, c::CompiledPottsSystem)
-    (isempty(_integrals(getfield(c, :sys))) || haskey(st.model, CorePotts.REDUCE_STATUS)) &&
-        return st
+    sums = any(y -> operation(y) === cell_integral, _integrals(getfield(c, :sys)))
+    (!sums || haskey(st.model, CorePotts.REDUCE_STATUS)) && return st
     sc = CorePotts.reduce_scratch(length(st.cell.kind))
     # zeros, where the state lives
     dev(a) = fill!(similar(st.ownership, eltype(a), size(a)), zero(eltype(a)))
@@ -2797,6 +2822,7 @@ Base.@nospecializeinfer function _remake_state_map(
         ),
         info.csys, info.solvers
     )
+    _check_membrane_capacity(info.csys, old, length(st.cell.kind))
     drawn = if keep
         _drawn_pre(info.csys, opd, st)
     else

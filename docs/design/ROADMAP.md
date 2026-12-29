@@ -126,7 +126,7 @@ The gaps and the items that carry them. State lives in the items below.
 | G10 | Analysis: skeleton branches and loops, percolation, a cluster graph on a pair predicate, sprout length and thickness, lineage trees | 05, 07, 08, 13 | P6.4d, P6.9 (R16) | closed: f3b22176 2026-11-22 (`skeleton_counts`, `percolates`, `pair_graph`, `sprout_length`, `sprout_thickness`, `lineage`, `clone_sizes` in `PottsModels.Analysis`). The device division log is W1.9 (`lineage(sol)`, D-373). |
 | G11a | Small folds: `argmax`, `only`, `var` | 07, 14c | P6.4a | W0.5 |
 | G11b | Division parts: a plane drawn from a set, a division side (`RandomSide`, `CanonicalSide`) and a `daughter` index (model-specs README §2.4) | 07, 08 | P6.4a, model-specs README §2.4 | W2.3 |
-| G12 | SBML import or a Catalyst extension | the Andasari conformance test only (optional) | none | verify the existing SBMLToolkit/Catalyst route (U6, #178), as D-030 names both (D-388). Off the critical path. The license limit of #178's preflight still applies: the Catalyst extension was dropped on 2026-10-17 (`research/field-compiler/build/HANDOFF-backup.md:51,104`, in the ecosystem tree), and D-256 keeps AGPL packages out of every `Project.toml` |
+| G12 | SBML import or a Catalyst extension | the Andasari conformance test only (optional) | none | **Shipped (`D-439`, #400, closes #178 / U6)**: zero-dependency `@components` route verified live for Catalyst (`ode_model`, `sde_model`, `jump_model`) and SBMLToolkit (`readSBML(..., ODESystemImporter())`) with pure-MTK tests and manual recipes; `D-256` kept (zero AGPL packages in any `Project.toml`) |
 
 ### Wave 0: independent of the lifecycle pipeline
 

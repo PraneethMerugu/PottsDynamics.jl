@@ -102,6 +102,15 @@ least one minor release. Names marked experimental are exempt.
   (experimental) (#245, #247, #248, #397).
 - `kind[a]`, `kind[b]` and `kind[pivot]` in link, angle and `interfaces` energies, and folds over
   static site values in `sites` energies (#233, #397).
+- `maximum(x)` and `minimum(x)` give the largest and smallest value of a site expression over a
+  cell's sites (#219, #399).
+- `@sweep Acceptance(expr; temperature = T)` takes the acceptance probability as an expression of
+  `ΔH`, `temperature` and parameters (`+Inf` accepts, `-Inf` rejects, `NaN` ends `Unstable`)
+  (#219, #399).
+- `@membrane` (experimental) couples a 1D periodic `PDESystem` to the outline of every cell of a
+  2D square lattice (#217, #399).
+- The manual shows how to put a Catalyst reaction network or an SBML file in every cell
+  (#178, #400).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
@@ -174,6 +183,11 @@ least one minor release. Names marked experimental are exempt.
 - In `Float32` and `Float16` models, comparing an integer quantity (`id`, `kind`, `surface`,
   counts, …) with a float now widens to `Int64` so device kernels stay free of `Float64` without
   `2^24` rounding loss; fingerprints of `Float32` models with such comparisons change (#397).
+- `CheckerboardCPM()`, from CorePotts, now covers wide read/write footprints (over 7 sites in
+  2D, over 3 in 3D) with more `parts` and `region = 1`, fixing the `19%` (2D) / `25%` (3D)
+  kinetic slowdown of `region = 2` on large lattices (#398).
+- Indexing a vector cell variable with a value that is neither a cell, a site, nor a literal
+  component is now an error (#217, #399).
 
 ### Fixed
 
@@ -216,6 +230,11 @@ least one minor release. Names marked experimental are exempt.
 - A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
   solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
   (#375, #389).
+- `@components` accepts a `complete`d ModelingToolkit system (such as from SBMLToolkit's
+  `readSBML`, refusing silent post-`complete` edits), SBML rate rules (`f ~ D(x)`) and linear
+  assignment rules (`0 ~ f - y`), and the mass-action jumps of Catalyst's `jump_model` (which
+  previously threw a `TypeError`), and refuses a bare `ReactionSystem` or `missing` parameter
+  default with an actionable message (#178, #400).
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
   `checkpoint` alongside a different `seed` or `replica` (#390).

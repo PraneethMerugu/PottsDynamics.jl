@@ -452,8 +452,9 @@ _batch_trait(x::HostPhase) = _BatchTrait(x, :refuse)
 _batch_trait(::Union{Nothing, SweepPhase}) = _SWEEP_ONLY
 _batch_trait(x::Union{SitePhase, CellPhase, ModelPhase, CopyPhase, HistoryPush}) =
     _BatchTrait(x, :batched; cost = 1)
-_batch_trait(x::Union{HistoryFill, CellReduce, ContactPhase, CellSitePhase}) =
-    _BatchTrait(x, :batched)
+_batch_trait(
+    x::Union{HistoryFill, CellReduce, ContactPhase, MembraneFill, CellSitePhase}
+) = _BatchTrait(x, :batched)
 
 """A phase that a batch runs once per replica, since these replicas cannot batch it."""
 struct _ReplicaPhase{P}
@@ -1214,6 +1215,13 @@ function _brun_phase!(B::_EnsembleBatch, ph::CellReduce{D, F, O}, part) where {D
     _count_launches!(B, n)
     return nothing
 end
+function _brun_phase!(B::_EnsembleBatch, ph::MembraneFill, part)
+    n = _membrane_fill!(
+        ph, _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B), B
+    )
+    _count_launches!(B, n)
+    return nothing
+end
 function _brun_phase!(B::_EnsembleBatch, ph::ContactPhase, part)
     _count_launches!(B, _contact_table!(ph, _batch_st(B), first(B.integs).ctx, B))
     return nothing
@@ -1922,7 +1930,7 @@ function _solo_blocks(p::PottsProblem, alg::CheckerboardCPM)
     min_read = _copy_step_reach(p, merge((; p.contact), p.relations))
     b, k, _ = _region_parts(
         p.f, relation(proposal_relation(_proposal(alg, p)), lat), length(lat.dims);
-        alg.region, alg.parts, min_read
+        alg.region, alg.parts, alg.switches, min_read
     )
     return nblocks(BlockLayout(lat.dims, b, k))
 end

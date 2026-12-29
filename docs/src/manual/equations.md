@@ -263,7 +263,7 @@ end
 
 [Limits](#Limits) lists what a definition cannot do.
 
-### Noise: `@brownians`
+### [Noise: `@brownians`](@id manual-noise)
 
 `@brownians W` declares a brownian, as in ModelingToolkit. A rate `D(x) ~ f + g * W` is then
 the stochastic differential equation `dx = f dt + g dW` in the Itô sense. `f` and `g` read what
@@ -310,7 +310,7 @@ solve(prob_z, SequentialCPM(); save_everystep = false)[:z][end]
 - A brownian has no value at a time. An update, an energy or an `@observed` quantity cannot read
   it.
 
-## Jumps: `JumpSystem`
+## [Jumps: `JumpSystem`](@id manual-jumps)
 
 A component can be a ModelingToolkit `JumpSystem`: reactions between whole numbers of molecules, or
 a Boolean network in continuous time (as in MaBoSS). [`PottsDynamics.SSA`](@ref) simulates it
@@ -412,7 +412,7 @@ sol[:q][end], sol[:g][end]
 | Keyword | Takes | Default |
 |:---|:---|:---|
 | `field_solver` | one field solver for every field (below) | `ExplicitEuler()` |
-| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `PottsDynamics.Rosenbrock23(; reltol, abstol)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](#Noise:-@brownians); `PottsDynamics.SSA()` for [jumps](#Jumps:-JumpSystem) |
+| `ode_solver` | `ExplicitEuler(; substeps)`, `PottsDynamics.RK4(; substeps)`, `PottsDynamics.Rosenbrock23(; reltol, abstol)`, `Adaptive(alg; kwargs...)`, `EulerMaruyama(; substeps)` | `ExplicitEuler()`, one step per MCS; `EulerMaruyama()` with [noise](@ref manual-noise); `PottsDynamics.SSA()` for [jumps](@ref manual-jumps) |
 | `solvers` | `[x => solver, …]`, per variable or component | — |
 
 | Field solver | Steps |
@@ -577,8 +577,11 @@ expression of the cell; the other parameters become model parameters `name₊p`,
 everywhere: `sol[model.name.x]`, `remake(prob; p = [model.name.p => 0.5])`.
 
 A system with `@brownians`, or a flat `SDESystem`, is a component with
-[noise](#Noise:-@brownians). In a cell of a kind without the component, its state does not
-change. Jumps (`JumpSystem`, `@poissonians`) are not supported.
+[noise](@ref manual-noise). A `JumpSystem` is a component with [jumps](@ref manual-jumps). In a
+cell of a kind without the component, its state does not change.
+
+A Catalyst reaction network or an SBML file becomes a component too:
+[Reaction networks and SBML files](@ref reaction-networks-sbml) gives the recipe.
 
 Discrete-time systems with a `ShiftIndex` clock (Boolean or discrete networks) tick once
 per MCS, or every `n` MCS with `ShiftIndex(Clock(n))`; continuous and discrete components
