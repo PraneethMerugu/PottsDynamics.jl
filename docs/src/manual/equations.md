@@ -5,7 +5,8 @@ A model can hold fields on the lattice, ODEs in every cell, and ODEs for the who
 - **Fields** are reaction–diffusion PDEs. Write a ModelingToolkit `PDESystem`, and couple it with
   `@fields` ([below](#Fields:-@fields)).
 - **Cell and model equations** go into `@equations`, in ModelingToolkit syntax with `D` as the time
-  derivative ([below](#Cell-and-model-ODEs-are-ModelingToolkit-systems)).
+  derivative ([below](#Cell-and-model-ODEs-are-ModelingToolkit-systems)). So do the equations of
+  [site variables](@ref manual-site-odes).
 - **Existing ModelingToolkit systems** plug in with `@components` ([below](#Components)).
 
 | Equation | Where | Meaning | Integrated by |
@@ -14,6 +15,7 @@ A model can hold fields on the lattice, ODEs in every cell, and ODEs for the who
 | `Shift(t, 1)(m) ~ g * m + q` | a `PDESystem` | a map: one application per MCS | `field_solver` (`ExplicitMap()`) |
 | `K ~ K₀ * (1 + 0.05 * u)` | a `PDESystem` | an aux field: its value from the others at every substep | — |
 | `D(x) ~ k₁ - k₂ * x` | `@equations`, `x(cell)` | one ODE per live cell | `ode_solver` |
+| `D(N) ~ k * free[owner]` | `@equations`, `N(site)` | one ODE per site of a cell, with live cell sums | `solvers` (no default) |
 | `D(g) ~ -g + count(true for c in cells)` | `@equations`, `g(model)` | one ODE for the model | `ode_solver` |
 | `y ~ volume / V₀` | `@equations`, `y(cell)` or `y(model)` | an algebraic variable (see below) | — |
 | `comp.p ~ volume / V₀` | `@equations`, a component parameter | a coupling (see below) | — |
@@ -235,7 +237,7 @@ The cell equations of a model are one ModelingToolkit `System`, the template of 
 its model equations another. Each goes through ModelingToolkit's `mtkcompile`, and PottsDynamics
 advances the simplified equations for every cell in one batched kernel.
 `PottsDynamics.ode_system(mtkcompile(sys), :cell)` returns the compiled system (`:model` for the model
-equations, `nothing` for a scope without equations). Quantities MTK cannot express, such as
+equations, `:site` for [site ODEs](@ref manual-site-odes), `nothing` for a scope without equations). Quantities MTK cannot express, such as
 `volume`, neighbor gathers, folds over cells and reads of other cells, appear in it as input
 parameters.
 
@@ -252,7 +254,8 @@ An algebraic equation `y ~ expr` defines a cell or model variable `y` by an expr
 - It has no value of its own. An operating-point entry `y => v` is the initial condition `y ~ v`: the
   variables of its definition that have no value are solved for
   ([Initialization equations](@ref manual-variables)).
-- Read `y` without an index. Write a fold over cells as `sum(y for c in cells)`.
+- Read `y` without an index. Only a [site ODE](@ref manual-site-odes) reads a cell variable `y` as
+  `y[owner]`. Write a fold over cells as `sum(y for c in cells)`.
 
 ```julia
 @equations begin
@@ -370,6 +373,145 @@ solve(prob_n, SequentialCPM(); save_everystep = false)[expressing.gene.N][end]
 - With `Float32`, rates down to about 10⁻⁹ events per MCS are simulated correctly. The choice between
   the jumps has 23 bits: a jump that has less than about 10⁻⁷ of the sum of the rates can occur too
   often, too rarely or never. Use `T = Float64` for such a model.
+
+## [Site ODEs](@id manual-site-odes)
+
+An equation `D(N) ~ rhs` of a site variable `N(site)` is one ODE per lattice site. Use it for
+quantities that stay at their site but share a pool of the cell, such as the bonds of focal
+adhesions. It has no diffusion: a quantity that spreads is a [field](#Fields:-@fields).
+
+A rate reads the pool through an algebraic cell variable. In this model each cell has `P`
+molecules, and the free ones bind at all of its sites:
+
+```@example equations
+@potts_model Binding begin
+    @kinds medium cell
+    @parameters begin
+        k = 0.01
+        P = 100.0
+    end
+    @variables begin
+        N(site) = 1.0                       # bound molecules at a site
+        free(cell)                          # algebraic: it has no equation `D(free) ~ …`
+    end
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    @equations begin
+        free ~ P - integral(N)
+        D(N) ~ k * free[owner]
+    end
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+one_cell = zeros(Int32, 20, 20); one_cell[4:8, 4:8] .= 1
+binding = PottsProblem(Binding(; name = :binding), [ownership => one_cell, kind => [:cell]], (0, 1);
+    solvers = [:N => PottsDynamics.Rosenbrock23(; reltol = 1e-5, abstol = 1e-6)])
+bound = solve(binding, SequentialCPM())[:N][end]
+(solved = bound[6, 6], exact = 4 - 3 * exp(-0.25))
+```
+
+**When a sum is live.** The solver takes many steps in one MCS, and binding at one site lowers the
+rate at the others. The two kinds of cell variable differ in this:
+
+- A **stored** cell variable, with a value of its own, is held over the MCS, as in every ODE here.
+- An **algebraic** cell variable is its definition. An `integral`, `maximum` or `minimum` of a
+  site-ODE unknown in it is computed again at every stage of the solver.
+
+With a stored pool (`S ~ integral(N)` in an update, `S[owner]` in the rate) the model above gives
+1.75 in place of 1.6636, and more steps do not help.
+
+**The solver.** There is no default, and `ode_solver` does not apply: `solvers` must name each
+site-ODE unknown.
+
+| Solver | Use |
+|:---|:---|
+| `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)` | the first choice: error control, and stiff rates |
+| `PottsDynamics.RK4(; substeps)` | smooth rates that are not stiff |
+| `ExplicitEuler(; substeps)` | comparison with a published explicit scheme |
+
+- All sites of a cell advance together, with one step size and one error estimate: the largest error
+  of a site. A cell with sites that change fast at different times needs many steps. Raise
+  `maxiters` (1000 attempts per MCS by default) for it.
+- `Rosenbrock23` includes the coupling of the sites through `integral` in its Jacobian. A pool that
+  binds very fast then costs few steps. It holds a `maximum` or `minimum` in the Jacobian.
+- The tolerance bounds the error of one step. For the model above, `reltol = abstol = 1e-6` gives an
+  error of 1.4 × 10⁻⁵ after 1 MCS, and `1e-8` an error below 10⁻⁶ (`T = Float64`).
+- `Adaptive`, `EulerMaruyama` and `PottsDynamics.SSA` are errors for a site ODE.
+- Unknowns that read each other, directly or through a sum, need the same solver.
+- A rate or a sum that is not finite ends the run with `ReturnCode.Failure`. So does a cell that does
+  not reach the end of the MCS. A solver clips a value only where you ask for it, with
+  `ExplicitEuler(; lower_bound)`.
+
+**Which sites.** Only the sites of cells are integrated. A site of the medium keeps its value, also
+when `rhs` is not zero there. For one kind only, write `ifelse(kind == cell, rhs, 0)`.
+
+**What a rate reads.** Site variables and fields, `kind`, `position`, `time`, parameters, model
+variables, stored and algebraic cell variables at `[owner]`, and other sites (`c[n]` in a gather).
+All of them are held over the MCS except `time`, the unknowns of the site and the live sums. An
+unknown at another site is an error: hold a copy in another site variable.
+
+`PottsDynamics.ode_system(mtkcompile(sys), :site)` is the ModelingToolkit system of one site.
+
+### Bonds under tension
+
+This model has the bonds of Rens and Merks (2020, [iScience 23:101488](https://doi.org/10.1016/j.isci.2020.101488),
+Eq. 11 and 12). Free integrins `N_a` bind at a site, and `N` bonds break as catch-slip bonds under the
+tension `φ`. One MCS is 10 s:
+
+```@example equations
+@potts_model Adhesions begin
+    @kinds medium cell
+    @parameters begin
+        γ = 0.01
+        N_m = 1.0e5                         # integrins of a cell
+        N_b = 390.0                         # the most bonds at a site
+        N₀ = 50.0                           # bonds of a new adhesion
+        φ_s = 4.02
+        φ_c = 7.76
+        s_max = 15.0                        # not in the paper: see below
+    end
+    @variables begin
+        N(site) = 0.0
+        φ(site) = 0.0                       # the tension at the site
+        N_a(cell)
+    end
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    s = min(φ / max(N, 1.0e-6), s_max)      # the tension of one bond
+    @equations begin
+        N_a ~ N_m - integral(N)
+        D(N) ~ ifelse(owner != 0,
+            γ * N_a[owner] * (1 - N / N_b) - (exp(s - φ_s) + exp(φ_c - s)) * N, 0)
+    end
+    @on_copy N[target] ~ ifelse(new != 0, N₀, 0)
+    @after_mcs N ~ ifelse(owner != 0, max(Pre(N), N₀), 0)
+    @schedule sweep, components, after_mcs
+    @sweep Metropolis(; temperature = 1.0, mcs_duration = 10.0)
+end
+adhesions = PottsProblem(Adhesions(; name = :adhesions),
+    [ownership => one_cell, kind => [:cell], :N => 50.0 .* one_cell, :φ => 300.0 .* one_cell], (0, 5);
+    solvers = [:N => PottsDynamics.Rosenbrock23(; reltol = 1e-3, abstol = 1e-3)])
+adhered = solve(adhesions, SequentialCPM())
+(retcode = adhered.retcode, bonds = round(maximum(adhered[:N][end])),
+    free = round(only(adhered[:N_a][end])))
+```
+
+- **The cap `s_max` is a regularization of this model.** It is not in the paper. Eq. 12 divides the
+  tension by `N`, so the rate is infinite when `N` goes to 0 under tension. The cap belongs in the
+  model, where a reader sees it. Check that your result does not depend on its value.
+- **The order of the phases matters.** By default the `@after_mcs` updates run before the ODEs. The
+  floor `N₀` must follow the bonds' 10 s, so `@schedule` puts `components` before `after_mcs`.
+- The example holds `φ` fixed. The tension model of the paper is not in it. At `φ = 300` the bonds
+  stay above the floor. At `φ = 1000` they break, and every site is at the floor `N₀`.
+
+### Site ODEs and the lifecycle
+
+- `@divide`: the sites keep `N`. Each daughter cell has its own sum over its sites, and a parameter
+  such as `P` applies to each. So a division doubles the total of the pool. When the total must be
+  shared, make it a cell variable and halve it (`@divide cells when = …, total => Halve()`).
+- `@remove` and `@transition`: the sites keep `N`. The ODE stops at a site of the medium, or of a kind
+  that the rate leaves out. To clear the value, write an update
+  (`@after_mcs N ~ ifelse(owner != 0, Pre(N), 0)`).
+- A copy does not move `N`. State in `@on_copy` what a site holds when it changes its cell.
 
 ## Solvers are part of the problem
 
@@ -712,7 +854,8 @@ These are errors when the model is built or compiled:
 | `@fields` | a name that the model already has; a domain that is not the lattice's; a `Bool` input that would be filled with numbers |
 | a model with fields | rate equations and maps together: write the map as a site update, `@after_mcs m ~ rhs` on a site variable |
 | `laplacian` | anywhere but in a `PDESystem` equation |
-| an algebraic variable `y ~ …` | a declared value other than zero (`y(cell) = 2.0`); an indexed read (`y[j]`, `y[new]`, `y[owner]`, `sum(y[c] for c in cells)`); a site or field variable as `y` |
+| an algebraic variable `y ~ …` | a declared value other than zero (`y(cell) = 2.0`); an indexed read (`y[j]`, `y[new]`, `sum(y[c] for c in cells)`), and `y[owner]` outside a site ODE; a site or field variable as `y` |
+| a site ODE `D(N) ~ …` | a bare cell quantity (`y`, `volume`, `integral(N)`); an unknown at another site (`N[n]`); noise; a problem without a solver for `N` |
 | the definition of `y` | `rand()` and `Pre`; an implicit form (`y + x ~ 1`); a cycle; two definitions of one variable; `D(y)` beside `y ~ …` |
 | an update or division rule | writing an algebraic `y`, or reading `Pre(y)` |
 | an operating-point entry `y => v` | a `y` whose definition reads only fixed variables ("overdetermined") |

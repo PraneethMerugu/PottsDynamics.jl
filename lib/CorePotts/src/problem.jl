@@ -1661,9 +1661,10 @@ const _STATUS_REASONS = (
         table holds: give more slots (`maxdeg` of `empty_contacts`; in a Potts model, \
         `max_neighbors` of `neighbors(…)`)",
     STATUS_ODE_STEPS => "an error-controlled ODE step did not reach the end of the MCS: \
-        its attempts ran out (`maxiters` of `Rosenbrock23`), a rate is not finite, or the \
-        solution goes to infinity. In `Float32` a stiff rate that reads `time` can also \
-        cause this late in a run, because the time is rounded: use `T = Float64`",
+        its attempts ran out (`maxiters` of `Rosenbrock23`), a rate or a sum over a cell \
+        is not finite (also with fixed steps), or the solution goes to infinity. In \
+        `Float32` a stiff rate that reads `time` can also cause this late in a run, \
+        because the time is rounded: use `T = Float64`",
     STATUS_JUMP_EVENTS => "a stochastic simulation reached its largest number of events in \
         one MCS (`max_events` of `SSA`)",
     STATUS_JUMP_RATE => "the rate of a jump was negative or not finite",

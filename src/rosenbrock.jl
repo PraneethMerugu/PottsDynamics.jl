@@ -4,9 +4,10 @@
 # LU factorization skips the entries that are zero by structure. No matrix, no array and no
 # type of a kernel holds model content (D-046).
 
-# The derivatives of the rates (already on the locals `vs`): `J[i, j]` and the time
-# derivative `dt[i]`. A call that Symbolics cannot see into (a gather, a fold, a read of
-# another cell, a draw) is a constant of the step when it reads no unknown and no time.
+# The derivatives of the rates (already on the locals `vs`): `J[i, j]` of rate `i` by
+# `vs[j]`, and the time derivative `dt[i]`. A call that Symbolics cannot see into (a gather,
+# a fold, a read of another cell, a draw) is a constant of the step when it reads no unknown
+# and no time.
 function _rate_derivatives(names, rates, vs)
     time = _unwrap(B.time)
     held = Dict{Any, Any}()                            # opaque call → its placeholder
@@ -47,14 +48,15 @@ function _rate_derivatives(names, rates, vs)
         return isempty(back) ? d :
             _unwrap(Symbolics.substitute(d, back; fold = Val(false)))
     end
-    n = length(vs)
-    return Any[derivative(i, vs[j]) for i in 1:n, j in 1:n],
-        Any[derivative(i, time) for i in 1:n]
+    return Any[derivative(i, v) for i in eachindex(rates), v in vs],
+        Any[derivative(i, time) for i in eachindex(rates)]
 end
+# (`name`: an unknown, or the text of another expression)
 function _no_derivative(name, x)
+    what = name isa Symbol ? "the rate of `$name`" : name
     throw(
         ArgumentError(
-            "`Rosenbrock23` needs the derivative of the rate of `$name`, and \
+            "`Rosenbrock23` needs the derivative of $what, and \
                 `$(_key_string(x))` has none in the unknowns or the time: use \
                 `Adaptive(alg)`, `PottsDynamics.RK4(; substeps)`, or register the \
                 derivative of the function with `Symbolics.@register_derivative`"
@@ -96,19 +98,20 @@ end
 # inverse 0, which would hide the rate from the error estimate: such a step is refused.)
 _w(i, j) = Symbol(:w_, i, :_, j)
 _d(i) = Symbol(:d_, i)
-function _lu_code!(code, nz)
+# (`w` and `d` name the entries and the inverse pivots of another matrix)
+function _lu_code!(code, nz; w::W = _w, d::D = _d) where {W, D}
     n = size(nz, 1)
     for k in 1:n
-        push!(code, :($(_d(k)) = inv($(_w(k, k)))))
+        push!(code, :($(d(k)) = inv($(w(k, k)))))
         for i in (k + 1):n
             nz[i, k] || continue
-            push!(code, :($(_w(i, k)) = $(_w(i, k)) * $(_d(k))))
+            push!(code, :($(w(i, k)) = $(w(i, k)) * $(d(k))))
             for j in (k + 1):n
                 nz[k, j] || continue
-                product = :($(_w(i, k)) * $(_w(k, j)))
+                product = :($(w(i, k)) * $(w(k, j)))
                 push!(
-                    code, nz[i, j] ? :($(_w(i, j)) = $(_w(i, j)) - $product) :
-                        :($(_w(i, j)) = -$product)
+                    code, nz[i, j] ? :($(w(i, j)) = $(w(i, j)) - $product) :
+                        :($(w(i, j)) = -$product)
                 )
                 nz[i, j] = true
             end
@@ -117,25 +120,22 @@ function _lu_code!(code, nz)
     return code
 end
 # the solution of `W x = r` in place of the locals `r`
-function _lu_solve!(code, nz, r)
+function _lu_solve!(code, nz, r; w::W = _w, d::D = _d) where {W, D}
     n = length(r)
     for i in 1:n, j in 1:(i - 1)
-        nz[i, j] && push!(code, :($(r[i]) = $(r[i]) - $(_w(i, j)) * $(r[j])))
+        nz[i, j] && push!(code, :($(r[i]) = $(r[i]) - $(w(i, j)) * $(r[j])))
     end
     for i in n:-1:1
         for j in (i + 1):n
-            nz[i, j] && push!(code, :($(r[i]) = $(r[i]) - $(_w(i, j)) * $(r[j])))
+            nz[i, j] && push!(code, :($(r[i]) = $(r[i]) - $(w(i, j)) * $(r[j])))
         end
-        push!(code, :($(r[i]) = $(r[i]) * $(_d(i))))
+        push!(code, :($(r[i]) = $(r[i]) * $(d(i))))
     end
     return code
 end
 
-# One MCS (`dt`) of error-controlled steps on locals `ys`, one loop per independent block of
-# equations. `rates` are symbolic, on the locals `vs`; `low` lowers an expression.
-function _rosenbrock_steps(
-        solver::Rosenbrock23, T, dt, ys, names, rates, vs, low::F, status
-    ) where {F}
+# The tolerances of `solver` against the rounding and the range of `T`
+function _check_tolerances(solver::Rosenbrock23, T)
     solver.reltol >= 10 * eps(float(T)) || throw(
         ArgumentError(
             "`Rosenbrock23(; reltol = $(solver.reltol))` is below the rounding of `$T`: \
@@ -149,6 +149,15 @@ function _rosenbrock_steps(
                 use an `abstol` of at least `$(floatmin(float(T)))` or `T = Float64`"
         )
     )
+    return nothing
+end
+
+# One MCS (`dt`) of error-controlled steps on locals `ys`, one loop per independent block of
+# equations. `rates` are symbolic, on the locals `vs`; `low` lowers an expression.
+function _rosenbrock_steps(
+        solver::Rosenbrock23, T, dt, ys, names, rates, vs, low::F, status
+    ) where {F}
+    _check_tolerances(solver, T)
     J, Jt = _rate_derivatives(names, rates, vs)
     nonzero = [!SymbolicUtils._iszero(x) for x in J]
     lowered = Any[low(r) for r in rates]
@@ -159,6 +168,17 @@ function _rosenbrock_steps(
                 [SymbolicUtils._iszero(x) ? nothing : low(x) for x in Jt[I]], status
             ) for I in _independent_blocks(_rate_reads(rates, vs))
         )...
+    )
+end
+
+# The derivative `x` as code of `T`, 0 where it is not finite or about to be
+function _usable(T, x)
+    x isa Number && return T(x)
+    largest = inv(eps(float(T)))^2
+    return :(
+        let d = $T($x)
+            abs(d) <= $largest ? d : $(zero(T))
+        end
     )
 end
 
@@ -179,13 +199,7 @@ function _rosenbrock_block(solver, T, dt, ys, rates, J, nonzero, Jt, status)
     # `x = 1e-300`), is taken as 0: it would hide the rate from the step and from its error
     # estimate. The method has order 2 with any matrix in the place of the Jacobian, so the
     # error control holds, and a system that is that stiff fails instead of standing still.
-    largest = inv(eps(float(T)))^2
-    usable(x) = x isa Number ? T(x) :
-        :(
-            let d = $T($x)
-                abs(d) <= $largest ? d : $(zero(T))
-        end
-        )
+    usable(x) = _usable(T, x)
     entries = [(i, j) for i in 1:n for j in 1:n if i == j || nonzero[i, j]]
     function scaled(i, j)
         w = _w(i, j)

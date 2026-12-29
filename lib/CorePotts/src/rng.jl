@@ -392,7 +392,9 @@ const STATUS_CONTACT_OVERFLOW = UInt32(16)
 """
 Status bit: an error-controlled ODE step of a phase did not reach the end of the MCS within
 its number of attempts, or its step size became too small to advance the time (a rate that
-is not finite does this).
+is not finite does this). A solver with fixed steps that shares a sum over a cell
+([`CellSitePhase`](@ref CorePotts.CellSitePhase)) sets it when a value or a sum is not
+finite.
 """
 const STATUS_ODE_STEPS = UInt32(32)
 """

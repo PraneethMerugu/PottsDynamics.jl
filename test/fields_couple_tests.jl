@@ -674,7 +674,7 @@ end
             e = cp_fresh_err(cp_a_model(line))
             @test occursin("@equations: `", e) && occursin(what, e) &&
                 occursin("is an equation of the field `c`", e) &&
-                occursin("`@equations` holds cell and model equations", e) &&
+                occursin("`@equations` holds site, cell and model equations", e) &&
                 occursin("using PottsDynamics.Fields", e) &&
                 occursin("`@fields c = pdesys", e) || (println(e); false)
         end

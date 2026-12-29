@@ -5,7 +5,7 @@ argument, that says where it lives:
 
 | Declaration | Scope | One value per | Typical use |
 |---|---|---|---|
-| `act(site) = 0.0` | site | lattice site | memory of protrusions, labels |
+| `act(site) = 0.0` | site | lattice site | memory of protrusions, labels, bonds (see [site ODEs](@ref manual-site-odes)) |
 | `c(..) = 0.0` in a `PDESystem` | field | lattice site, integrated by a PDE | chemicals (see [`@fields`](@ref manual-equations)) |
 | `m(..) = 0.0` in a `PDESystem` on an angle | membrane | angular bin of each cell | polarity (see [`@membrane`](@ref manual-membrane)) |
 | `V_target(cell) = 25.0` | cell | cell | target sizes, clocks, protein levels |

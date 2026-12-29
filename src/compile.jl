@@ -46,6 +46,7 @@ struct CompiledPottsSystem <: ModelingToolkitBase.AbstractSystem
     constraints::Vector{Constraint}
     updates::Dict{Tuple{Symbol, Symbol}, Vector{Update}}   # (phase, scope) → updates
     fields::Vector{Tuple{Any, Any}}                   # (field variable, rate)
+    site_odes::Vector{Tuple{Any, Any}}                # (site variable, rate), site_odes.jl
     cell_odes::Vector{Tuple{Any, Any}}                # (cell variable, rate)
     model_odes::Vector{Tuple{Any, Any}}               # (model variable, rate)
     divisions::Vector{DivideRule}
@@ -86,6 +87,7 @@ struct CompiledPottsSystem <: ModelingToolkitBase.AbstractSystem
     update_pops::Vector{Pair{Symbol, Any}}
     # model slots of folds in energies (D-041)
     energy_snapshots::Vector{Pair{Symbol, Any}}
+    site_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in site ODEs
     cell_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in cell ODEs
     # discrete components' ticks, folds hoisted
     discrete::Vector{DiscreteBlock}
@@ -1047,6 +1049,7 @@ function _compile_bound(
     # differential equations: fields (lattice PDEs) and per-cell ODEs
     fields = Tuple{Any, Any}[]
     field_aux = Tuple{Any, Any}[]                  # aux fields `K ~ rhs` (not stepped)
+    site_odes = Tuple{Any, Any}[]
     cell_odes = Tuple{Any, Any}[]
     model_odes = Tuple{Any, Any}[]
     derivatives = Dict{Symbol, Any}()
@@ -1093,7 +1096,16 @@ function _compile_bound(
                 )
             )
             derivatives[i.name] = eq
-            if i.role === :field || i.role === :site
+            if i.role === :site
+                # (the definitions of `y[owner]` are cell expressions, checked as algebraic
+                # equations)
+                own = _blank(eq.rhs, _calls(==(at_owner), eq.rhs))
+                _check_names(
+                    own, (_SITE_BUILTINS..., :time),
+                    "a site equation"; between_copies = true
+                )
+                push!(site_odes, (x, eq.rhs))
+            elseif i.role === :field
                 # `time` reads the field's own time `t` (the window's start plus `j h` per
                 # substep)
                 _check_names(
@@ -1294,6 +1306,7 @@ function _compile_bound(
                 for f in field_aux
         )...,
         (last(f) for f in cell_odes)..., (last(f) for f in model_odes)...,
+        (last(f) for f in site_odes)...,
         _p(sys, :sweep).temperature, tick_exprs...,
     ]
     # everything evaluated against the state: the copy-step expressions, then the sites
@@ -1516,6 +1529,13 @@ function _compile_bound(
     for fs in last(_integrals_folds(sys; observed = true)), sl in fs
         any(q -> q.first === sl.first, update_pops) || push!(update_pops, sl)
     end
+    site_ode_pops = Pair{Symbol, Any}[]
+    unknowns = Set{Symbol}(info(x).name for (x, _) in site_odes)
+    site_odes = Tuple{Any, Any}[
+        (x, _hoist_populations(r, site_ode_pops, gather_names, :__siteodepop))
+            for (x, r) in site_odes
+    ]
+    foreach(((x, r),) -> _check_site_folds(r, unknowns, info(x).name), site_odes)
     cell_ode_pops = Pair{Symbol, Any}[]
     cell_odes = Tuple{Any, Any}[
         (
@@ -1563,7 +1583,7 @@ function _compile_bound(
     sys = _wrap_payload(nameof(sys), fsys, getfield(sys, :part))
     compiled = CompiledPottsSystem(
         sys, cell_terms, cluster_terms, contact_terms, site_terms, drive,
-        _p(sys, :constraints), updates, fields, cell_odes, model_odes,
+        _p(sys, :constraints), updates, fields, site_odes, cell_odes, model_odes,
         _p(sys, :divisions), relationships, edge_terms, angle_terms, interface_terms,
         edge_vars,
         _p(sys, :link_rules), uses_surface, uses_clusters, uses_cluster_surface, uses_euler,
@@ -1572,7 +1592,7 @@ function _compile_bound(
         needs_moments, relations, contact_spec, proposal_spec, gather_names,
         Footprint(; read = radius_read, write = write_radius, source_read, source_write),
         scratch, schedule, pre_snapshots, update_pops, energy_snapshots,
-        cell_ode_pops, discrete, discrete_pops,
+        site_ode_pops, cell_ode_pops, discrete, discrete_pops,
         contact_trackers, authored, ode_systems, initialization, uses_pieces,
         uses_pieces_full, hex, uses_birth, field_specs, Dict{Any, Bool}()
     )
@@ -3083,7 +3103,7 @@ end
 function _eq_text(eq::Equation, kinds)
     s = string(_paren_conditions(eq.lhs), " ~ ", _paren_conditions(eq.rhs))
     # (the condition's stand-in prints quoted)
-    s = replace(s, r"var\"(\([^\"]*\))\"" => s"\1")
+    s = _live_text(replace(s, r"var\"(\([^\"]*\))\"" => s"\1"))
     kinds === nothing && return s
     return replace(
         s, r"kind(?:\(t\))? (==|!=|≠) (\d+)" =>
@@ -3250,6 +3270,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             _field_lhs(eq) === nothing || return
             x = arguments(_unwrap(eq.lhs))[1]
             r = info(x).role
+            r === :site && return _dry_lower_site_ode(x, eq.rhs, T, rn)
             if r === :cell
                 env = _cell_env(
                     T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)

@@ -22,6 +22,8 @@ function MTK.get_unit(
             typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
             typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
             typeof(PottsDynamics.membrane_read), typeof(PottsDynamics.membrane_at),
+            typeof(PottsDynamics.at_owner), typeof(PottsDynamics.live_integral),
+            typeof(PottsDynamics.live_maximum), typeof(PottsDynamics.live_minimum),
         }, args
     )
     return get_unit(args[1])
@@ -129,7 +131,11 @@ function _unit(label, x)
             nothing
         end
         msg === nothing && rethrow()
-        throw(PottsDynamics.PottsCompileError("units: in $label$msg"))
+        throw(
+            PottsDynamics.PottsCompileError(
+                PottsDynamics._live_text("units: in $label$msg")
+            )
+        )
     end
 end
 
