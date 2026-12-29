@@ -255,7 +255,7 @@ solver_nest(k) = k == 0 ? 1.0 : SolverDeep(solver_nest(k - 1))
     @kinds medium A
     @variables q(site) = 0.0
     @lattice Lattice((12, 12))
-    @energy cells => (volume - 9.0)^2 + 0.1 * volume * sum(q[n] for n in rel(40))
+    @energy cells => (volume - 9.0)^2 + 0.1 * volume * sum(weight * q[n] for n in rel(40))
     @sweep Metropolis(; temperature = 1.0)
 end
 

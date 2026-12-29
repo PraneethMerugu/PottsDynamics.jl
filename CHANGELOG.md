@@ -70,6 +70,10 @@ least one minor release. Names marked experimental are exempt.
 - Initial values in a `Float32` problem are computed in `Float64` from the rounded parameter
   values, then rounded once. The last bits of an initial value can change (#313).
 - KernelAbstractions 0.10 is required. The AMDGPU extension requires AMDGPU 2.13 (#316).
+- A fold that ignores the weights of a `Weighted` neighborhood is refused when the model is
+  built: every `count`, and a `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean` or
+  `log1p_geomean` that does not read `weight`. Before, such a fold gave every site the weight 1.
+  For a number of sites, declare an unweighted neighborhood with the same offsets (#402).
 
 ### Added
 
@@ -118,6 +122,10 @@ least one minor release. Names marked experimental are exempt.
 - A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
   and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
   count together against `max_neighbors` (experimental) (#215, #393).
+- `weight` in neighborhood folds, for example `sum(weight * c[n] for n in wd(site))` (#402).
+- `PottsDynamics.Bending(kinds...; modulus, reach)`: the bending energy of cell boundaries on 2D
+  square and hexagonal lattices, and its neighborhood `PottsDynamics.BendingPair(reach)`
+  (experimental) (#402).
 - The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
   which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
@@ -238,6 +246,14 @@ least one minor release. Names marked experimental are exempt.
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
   `checkpoint` alongside a different `seed` or `replica` (#390).
+- `minimum_image` of a difference that reads `position` or `direction` now wraps at the physical
+  length of the axis (`spacing[k] * dims[k]`) instead of the number of sites, fixing wrong wraps
+  when `@lattice spacing` differs from 1. Differences of `centroid` (and positions stored in
+  another variable) still wrap in sites; read `position` inside `minimum_image`, and divide
+  outside `minimum_image` rather than wrapping `position[1] / h - 3.0`. At `spacing != 1`, a sum
+  mixing `position` or `direction` with an unscaled `centroid`, `separation` or `displacement` is
+  refused (`position[k] - h * centroid(c, k)`). Hexagonal site defaults using `minimum_image` and
+  dimensional arguments under `DynamicQuantities` are also refused (#404).
 
 ### Known issues
 

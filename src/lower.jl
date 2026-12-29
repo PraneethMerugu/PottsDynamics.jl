@@ -148,6 +148,7 @@ function lower(x, env::LowerEnv)
         _ismember_or(Symbolics.wrap(args[1]), SymbolicUtils.unwrap_const(args[2])), env
     )
     op === gather && return _lower_gather(args, env)
+    op === bond_weight && return _lower_bond_weight(args[1], env)
     op === _connected && return _lower_connected(args, env)
     op === population && return _lower_population(args, env)
     op === neighbor_fold && return _lower_neighbor_fold(args, env)
@@ -279,6 +280,15 @@ function lower(x, env::LowerEnv)
     if op === axis_minimum_image
         k = _literal_axis("minimum_image", args[2])
         _PIECES_HEX[] && throw(PottsCompileError(_HEX_MINIMUM_IMAGE))
+        # the period is in the unit of `d`: a physical length when `d` reads `position`
+        # or `direction`, which carry the spacing, else sites, as `centroid` is
+        _check_image_units(args[1], k, _LATTICE_SPACING[])
+        _axis_spacing(_LATTICE_SPACING[], k) != 1 && _reads_physical_length(args[1]) &&
+            return :(
+            PottsDynamics._minimum_image_physical(
+                $(env.T), ctx, $(lower(args[1], env)), $k
+            )
+        )
         return :(
             PottsDynamics._minimum_image_axis(
                 $(env.T), ctx.lattice, $(lower(args[1], env)), $k
@@ -976,13 +986,92 @@ referents are alive."""
     return CorePotts.centroid_separation(T, cell, ctx.lattice, Int(a), Int(b))[k]
 end
 
-"""`d` on axis `k`: on a periodic axis of length L, `d − L round(d / L)` (the image nearest
-0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
+"""`d` on axis `k`, in sites: on a periodic axis of L sites, `d − L round(d / L)` (the image
+nearest 0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
 @inline function _minimum_image_axis(::Type{T}, lat, d, k) where {T}
     x = _tofloat(T, d)
     lat.periodic[k] || return x
     L = T(lat.dims[k])
     return x - L * round(x / L)
+end
+
+"""`_minimum_image_axis` of a difference of positions, whose period is the physical length
+`spacing[k] * dims[k]` of the axis."""
+@inline function _minimum_image_physical(::Type{T}, ctx, d, k) where {T}
+    x = _tofloat(T, d)
+    ctx.lattice.periodic[k] || return x
+    L = T(ctx.lattice.dims[k]) * T(ctx.spacing[k])
+    return x - L * round(x / L)
+end
+
+# Whether the value of `x` is built from `position` or `direction`, the two built-ins that
+# carry the lattice spacing. Any read of one, at any coefficient, makes the period of
+# `minimum_image` physical (`position[1] / h` too). A comparison and an index choose a
+# value; they are not part of it.
+function _reads_physical_length(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return false
+    i = info(x)
+    _is_quantity_call(i) && return i.role === :builtin && i.name in (:position, :direction)
+    iscall(x) || return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, _COMPARISONS) && return false
+    op === value_at && return _reads_physical_length(args[1])
+    return any(_reads_physical_length, args)
+end
+
+# the spacing of axis `k`: 1 without `@lattice spacing`
+_axis_spacing(spacing, k) = spacing === nothing ? 1 : get(Tuple(spacing), k, 1)
+
+# `d` of `minimum_image(d, k)` may not add a length and a number of sites: no period fits
+# both. Only a bare count is seen (`position[1] - centroid(1)`); a scaled one
+# (`h * centroid(1)`) is taken to be a length.
+function _check_image_units(d, k, spacing)
+    h = _axis_spacing(spacing, k)
+    (h != 1 && _adds_sites_to_length(d)) || return nothing
+    throw(
+        PottsCompileError(
+            "`minimum_image(d, $k)`: `d` adds `position` or `direction`, which are \
+                multiplied by the lattice's `spacing` ($h on axis $k), and `centroid`, \
+                `separation` or `displacement`, which count sites. Multiply the sites by \
+                the spacing, as in `minimum_image(position[$k] - $h * centroid(c, $k), $k)`"
+        )
+    )
+end
+# whether a sum in the value of `x` has a term that reads a physical length and a term that
+# is a bare number of sites
+function _adds_sites_to_length(x)
+    x = _unwrap(x)
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x) && !_is_quantity_call(info(x))) ||
+        return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, _COMPARISONS) && return false
+    op === value_at && return _adds_sites_to_length(args[1])
+    (op === (+) || op === (-)) && any(_reads_physical_length, args) &&
+        any(_is_site_count, args) && return true
+    return any(_adds_sites_to_length, args)
+end
+# whether `x` is `centroid`, `separation` or `displacement` with coefficient ±1, alone, in a
+# sum, or chosen by `ifelse`, `min` or `max`
+function _is_site_count(x)
+    x = _unwrap(x)
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, (cell_centroid, ref_centroid, ref_separation, copy_displacement)) &&
+        return true
+    if op === (*)
+        # a number is a constant here; any other factor, a parameter too, scales
+        scale, rest = 1, Any[]
+        for a in args
+            v = SymbolicUtils.unwrap_const(_unwrap(a))
+            v isa Number && !(v isa SymbolicUtils.BasicSymbolic) ? (scale *= v) :
+                push!(rest, a)
+        end
+        return isone(abs(scale)) && length(rest) == 1 && _is_site_count(only(rest))
+    end
+    op === ifelse && return any(_is_site_count, args[2:3])
+    (op isa ModelingToolkitBase.Pre || _is_history_op(op)) && return _is_site_count(args[1])
+    return any(f -> op === f, (+, -, abs, min, max)) && any(_is_site_count, args)
 end
 
 """Column `col` (an integral) summed over the alive members of cell `c`'s compartment
@@ -1935,8 +2024,19 @@ end
 function _gather_offsets(spec, env)
     spec isa ShellRelation && return :(length(CorePotts.shell_offsets(ctx.lattice))),
         :(CorePotts.shell_offsets(ctx.lattice))
-    rel = spec isa RelationRef ? spec.name : env.relname[spec]
+    rel = _gather_relation(spec, env)
     return :(length(ctx.$rel)), :(ctx.$rel.offsets)
+end
+# the context name of the relation of a gather, named or inline
+_gather_relation(spec, env) = spec isa RelationRef ? spec.name : env.relname[spec]
+# the loop variable of a gather over `nsym`, the number of its offset
+_gather_slot(nsym) = Symbol(:k_, nsym)
+
+# `weight` of a fold over `n` (`bond_weight`): the weight of the offset that gives `n`
+function _lower_bond_weight(n, env)
+    rel = _gather_relation(info(n).options.relation, env)
+    k = _gather_slot(nameof(_unwrap(n)))
+    return :($(env.T)(CorePotts.weight(ctx.$rel, $k)))
 end
 
 function _lower_gather(args, env)
@@ -1951,11 +2051,12 @@ function _lower_gather(args, env)
     nsym = Symbol(nameof(_unwrap(n)))
     # names derived from the (unique) bound variable: deterministic, so rebuilding a problem
     # yields the same generated function and never recompiles
-    acc, cnt, flag, x0, y, k, v, ins, anchor_site = map(
+    acc, cnt, flag, x0, y, v, ins, anchor_site = map(
         p -> Symbol(p, :_, nsym), (
-            :acc, :cnt, :zero, :x0, :y, :k, :v, :in, :anchor,
+            :acc, :cnt, :zero, :x0, :y, :v, :in, :anchor,
         )
     )
+    k = _gather_slot(nsym)
     op = ni.options.op
     init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, anchor_site)
     # the anchor is bound by name only for the folds that read it on failure

@@ -126,6 +126,7 @@ public PottsSolveError
 
 include("seeds.jl")
 include("draws.jl")
+include("bending.jl")
 include("vocabulary.jl")
 include("system.jl")
 include("macro.jl")
@@ -248,6 +249,8 @@ public lattice, paint!, LayoutState, new_cell!, assign!, owner, kindof, ncells, 
     core_lattice, LatticeSpec
 # measurements of a state beside `total_energy` (D-139)
 public boundary_lengths, anneal
+# the 2D bending energy and its weighted neighborhood
+public Bending, BendingPair
 # a named set of kinds declared in `@kinds` (`g = (k, …)`); for programmatic `PottsSystem(;
 # kind_classes)`
 public KindClass

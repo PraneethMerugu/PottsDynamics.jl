@@ -187,7 +187,8 @@ function _with_model_scope(f, c::CompiledPottsSystem)
     return Base.ScopedValues.with(
         f, _EULER_FULL => getfield(c, :euler_full_column),
         _PIECES_HEX => getfield(c, :pieces_hex),
-        _LATTICE_DIMS => Tuple(_p(getfield(c, :sys), :lattice).dims)
+        _LATTICE_DIMS => Tuple(_p(getfield(c, :sys), :lattice).dims),
+        _LATTICE_SPACING => _p(getfield(c, :sys), :lattice).spacing
     )
 end
 
@@ -201,6 +202,8 @@ _euler_column(name::Symbol) = name === :euler_full ? _EULER_FULL[] : name
 # (the window's box capacity)
 const _PIECES_HEX = Base.ScopedValues.ScopedValue{Bool}(false)
 const _LATTICE_DIMS = Base.ScopedValues.ScopedValue{Tuple}(())
+# The `spacing` of the lattice of the model being generated (the period of `minimum_image`)
+const _LATTICE_SPACING = Base.ScopedValues.ScopedValue{Any}(nothing)
 function _pieces_column(name::Symbol)
     if !_PIECES_HEX[]
         return name

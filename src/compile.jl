@@ -768,6 +768,8 @@ function _compile_bound(
     _check_discrete_slots(sys)
     _check_brownians(sys)
     sys = _expand_terminations(sys)
+    _check_bending(sys)
+    _check_weighted_folds(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -1674,6 +1676,7 @@ function _check_variable_defaults(sys::PottsSystem)
         # the quantities the default reads
         allowed = i.role === :cell ? (:kind, :id) : (:position,)
         for e in (d isa AbstractArray ? d : (d,))
+            _check_geometry(e, _p(sys, :lattice))
             _walk(e) do y
                 j = info(y)
                 j === nothing && return
@@ -2050,6 +2053,114 @@ function _check_static(x, what; exact = ())
                 cell terms, not in $what"))
     end
     return nothing
+end
+
+"""
+Call `f(x)` on every folded expression `x` of the model's statements; an error of `f` names
+the statement.
+"""
+function _each_statement(f::F, sys::PottsSystem) where {F}
+    for (items, exprs) in (
+                (_p(sys, :energies), e -> (e.expr,)), (_p(sys, :drives), d -> (d.expr,)),
+                (_p(sys, :constraints), c -> c.kind === :expr ? (c.expr,) : ()),
+                (_p(sys, :updates), u -> (u.eq.lhs, u.eq.rhs)),
+                (_p(sys, :equations), eq -> (eq.rhs,)),
+                (
+                    _p(sys, :divisions), d -> (
+                        d.when, _along_exprs(d)...,
+                        (r for (_, r) in d.rules if !(r isa Halve))...,
+                    ),
+                ),
+                (_p(sys, :transitions), r -> (r.when, last.(r.rules)...)),
+                (_p(sys, :removals), _retire_exprs), (_p(sys, :creates), _create_exprs),
+                (_p(sys, :terminations), r -> (r.when,)),
+                (_p(sys, :converts), _convert_exprs),
+                (_p(sys, :link_rules), r -> (r.when,)), (_p(sys, :discrete), b -> b.next),
+                (_p(sys, :observed), o -> (o.rhs,)),
+                (map(_BcsLine, _p(sys, :bcs)), b -> (b.eq.lhs, b.eq.rhs)),
+                ((_p(sys, :sweep),), s -> (s.temperature,)),
+            ), item in items
+        _located(() -> foreach(f, exprs(item)), sys, item)
+    end
+    return nothing
+end
+# the neighborhood of a fold: a named one by its value in the model
+function _fold_spec(sys::PottsSystem, spec)
+    spec isa RelationRef || return spec
+    return get(_p(sys, :relations), spec.name, _p(sys, :lattice).neighborhood)
+end
+
+# A fold over a weighted neighborhood (`Weighted`) gives each bond the weight 1 unless it
+# reads `weight`. `count` is therefore refused over one, and the folds of `_WEIGHED_FOLDS`
+# are when neither the body nor the filter reads `weight`; `any`, `all`, `argmax`, `only`
+# and `distinct` need no weights. This runs at `mtkcompile`, not when the fold is built: an
+# extension can replace a named neighborhood.
+const _WEIGHED_FOLDS =
+    (:sum, :mean, :maximum, :minimum, :prod, :var, :geomean, :log1p_geomean)
+function _check_weighted_folds(sys::PottsSystem)
+    lat = core_lattice(_p(sys, :lattice))
+    known = IdDict{Any, Bool}()
+    function weighted(spec)
+        spec isa ShellRelation && return false
+        s = _fold_spec(sys, spec)
+        return get!(() -> _is_weighted(s, lat), known, s)
+    end
+    check(x) = _walk(x) do y
+        (iscall(y) && operation(y) === gather) || return
+        n, _, body, cond = arguments(y)
+        op, spec = info(n).options.op, info(n).options.relation
+        (op === :count || op in _WEIGHED_FOLDS) && weighted(spec) || return
+        op !== :count && (_reads_bond(body, n) || _reads_bond(cond, n)) && return
+        throw(_unweighted_fold_error(op, spec))
+    end
+    return _each_statement(check, sys)
+end
+# whether the neighborhood `spec` has weights on `lat`; a neighborhood that `lat` refuses is
+# reported where it is resolved
+function _is_weighted(spec, lat)
+    r = try
+        CP.relation(spec, lat)
+    catch e
+        e isa ArgumentError || rethrow()
+        return false
+    end
+    return length(r) > 0 && CP.weight(r, 1) isa AbstractFloat
+end
+# whether `x` reads the weight of the bond to `n`, the bound site of the fold around it
+_reads_bond(x, n) =
+    any(y -> isequal(_unwrap(arguments(y)[1]), _unwrap(n)), _calls(==(bond_weight), x))
+function _unweighted_fold_error(op, spec)
+    named = spec isa RelationRef
+    nb = named ? "the weighted neighborhood `$(spec.name)`" : "a weighted neighborhood"
+    R = named ? spec.name : "R"
+    op === :count && return PottsCompileError(
+        "`count` over $nb would ignore its weights. For a weighted sum write \
+            `sum(weight for n in $R(site) if cond)`; for a number of sites declare an \
+            unweighted neighborhood with the same offsets"
+    )
+    return PottsCompileError(
+        "`$op` over $nb never reads `weight`, so it would ignore the weights. Write \
+            $(_weighted_form(op, R)), or declare an unweighted neighborhood with the same \
+            offsets"
+    )
+end
+# The weighted form of the fold `op`. A factor `weight` in the body of a product, variance
+# or geometric mean does not weight it, so these are written with sums.
+function _weighted_form(op, R)
+    over = "for n in $R(site)"
+    total = "sum(weight $over)"
+    return if op === :prod
+        "the weighted product `exp(sum(weight * log(x[n]) $over))`"
+    elseif op === :geomean
+        "the weighted geometric mean `exp(sum(weight * log(x[n]) $over) / $total)`"
+    elseif op === :log1p_geomean
+        "the weighted form `expm1(sum(weight * log1p(x[n]) $over) / $total)`"
+    elseif op === :var
+        "the weighted variance `sum(weight * (x[n] - m)^2 $over) / $total`, with \
+            the weighted mean `m = sum(weight * x[n] $over) / $total`"
+    else
+        "them into the fold, `$op(weight * x[n] $over)`"
+    end
 end
 
 # Link and angle terms evaluate the copy's after side with the after-copy `volume`,
@@ -2582,7 +2693,7 @@ function _check_terminations(sys::PottsSystem)
         _located(sys, r) do
             what = "a @terminate condition"
             _check_names(r.when, (:mcs,), what; between_copies = true)
-            _check_geometry(r.when, N; hex = _is_hex(sys))
+            _check_geometry(r.when, _p(sys, :lattice))
             _check_integral_pre_outside(r.when)
             _check_ref_sources(r.when, what)
             (r.when isa Bool || SymbolicUtils.symtype(_unwrap(r.when)) <: Bool) || throw(
@@ -2853,11 +2964,8 @@ function _leaves(x)
     return out
 end
 
-# Contact energies are summed over unordered pairs; an asymmetric expression is averaged
-# with its mirror (kind ↔ neighbor_kind, owner ↔ neighbor_owner, site ↔ neighbor_site).
-# Kind tables used in contact terms must be symmetric (checked against their values when the
-# problem is built), so their entries are compared up to index order.
-function _symmetrize(E)
+# the expression `E` of a pair read from its other side
+function _mirror_pair(E)
     swap = Dict(
         _unwrap(B.kind) => _unwrap(B.neighbor_kind), _unwrap(B.neighbor_kind) =>
             _unwrap(B.kind),
@@ -2866,7 +2974,15 @@ function _symmetrize(E)
         _unwrap(B.site) => _unwrap(B.neighbor_site), _unwrap(B.neighbor_site) =>
             _unwrap(B.site)
     )
-    M = Symbolics.substitute(E, swap; fold = Val(false), filterer = _outside_population)
+    return Symbolics.substitute(E, swap; fold = Val(false), filterer = _outside_population)
+end
+
+# Contact energies are summed over unordered pairs; an asymmetric expression is averaged
+# with its mirror (kind ↔ neighbor_kind, owner ↔ neighbor_owner, site ↔ neighbor_site).
+# Kind tables used in contact terms must be symmetric (checked against their values when the
+# problem is built), so their entries are compared up to index order.
+function _symmetrize(E)
+    M = _mirror_pair(E)
     flips = Dict{Any, Any}()
     _walk(M) do y
         if iscall(y) && operation(y) === value_at && length(arguments(y)) == 3 &&
@@ -3329,19 +3445,15 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         _located(
             () -> foreach(
                 x -> (
-                    lower(x, env); _check_geometry(
-                        x, length(_p(sys, :lattice).dims);
-                        hex = _is_hex(sys)
-                    )
+                    lower(x, env); _check_geometry(x, _p(sys, :lattice))
                 ), b.next
             ), sys, b
         )
     end
     # geometry axes, and names the lowering environments cannot rule out
-    N = length(_p(sys, :lattice).dims)
-    hex = _is_hex(sys)
+    lat = _p(sys, :lattice)
     for e in _p(sys, :energies)
-        _located(() -> _check_geometry(e.expr, N; energy = true, hex), sys, e)
+        _located(() -> _check_geometry(e.expr, lat; energy = true), sys, e)
     end
     for (x, items) in (
             (d -> d.expr, _p(sys, :drives)), (
@@ -3365,7 +3477,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         )
         foreach(
             i -> _located(
-                () -> foreach(y -> _check_geometry(y, N; hex), vcat(x(i))), sys,
+                () -> foreach(y -> _check_geometry(y, lat), vcat(x(i))), sys,
                 i
             ), items
         )
@@ -3373,10 +3485,10 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     # the conditions of the coupled PDESystems: a masked condition's predicate and value, a
     # face's value, are lowered in site scope at the field step
     for b in _p(sys, :bcs)
-        _located(() -> _check_geometry(b.rhs, N; hex), sys, _BcsLine(b))
+        _located(() -> _check_geometry(b.rhs, lat), sys, _BcsLine(b))
     end
     _located(
-        () -> _check_geometry(_p(sys, :sweep).temperature, N; hex), sys,
+        () -> _check_geometry(_p(sys, :sweep).temperature, lat), sys,
         _p(sys, :sweep)
     )
     # `integral(Pre(x))` is the block-start fold of an update block (D-042). Outside the
@@ -3404,7 +3516,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     )
     for o in _p(sys, :observed)
         _located(sys, o) do
-            _check_geometry(o.rhs, N; hex)
+            _check_geometry(o.rhs, lat)
             (_has_op(o.rhs, history_lag) || _has_op(o.rhs, history_window)) &&
                 throw(PottsCompileError("`lag(x, k)` and `window_mean` are not available \
                     in @observed; keep the lag in a variable updated @after_mcs"))
@@ -3487,7 +3599,6 @@ end
 # value or a face's value read CPM quantities at the field step
 _bcs_exprs(sys::PottsSystem) = Any[x for b in _p(sys, :bcs) for x in (b.lhs, b.rhs)]
 
-_is_hex(sys) = core_lattice(_p(sys, :lattice)).geometry isa CorePotts.Hexagonal
 
 function _energy_centroid_error(name)
     return PottsCompileError(
@@ -3654,7 +3765,8 @@ end
 
 """Axes of `centroid`/`displacement` and of the copy-scope `direction[k]` and
 `position[s][k]` must be literal lattice axes; `centroid` has no ΔH in energies."""
-function _check_geometry(x, N; energy = false, hex = false)
+function _check_geometry(x, lat::LatticeSpec; energy = false)
+    N, hex = length(lat.dims), lat.geometry isa CorePotts.Hexagonal
     _walk(x) do y
         iscall(y) || return
         op = operation(y)
@@ -3672,6 +3784,8 @@ function _check_geometry(x, N; energy = false, hex = false)
             (k isa Real && isinteger(k) && 1 <= k <= N) ||
                 throw(PottsCompileError("`$name`: axis `$k` is not an axis of the $(N)D \
                     lattice (a literal 1 to $N)"))
+            op === axis_minimum_image &&
+                _check_image_units(arguments(y)[1], Int(k), lat.spacing)
             return
         end
         if _is_cell_reduction(op)
