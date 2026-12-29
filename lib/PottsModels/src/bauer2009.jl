@@ -202,9 +202,9 @@ See also [`bauer2009_state`](@ref), [`bauer2009_fibers`](@ref), [`bauer2009_cord
             $(repr(chemotaxis))"
         )
     )
-    pull(c) = active[c] * χ_kind[kind[c]]
-    strength = chemotaxis === :gain ? ifelse(new != 0, pull(new), 0.0) :
-        ifelse(new != 0, pull(new), pull(old))
+    gained = active[new] * χ_kind[kind[new]]
+    lost = chemotaxis === :gain ? 0.0 : active[old] * χ_kind[kind[old]]
+    strength = ifelse(new != 0, gained, lost)
     @drive copy => -χ * strength * (V[target] - V[source])
 
     detached in (:contact, :center) || throw(
@@ -250,7 +250,7 @@ See also [`bauer2009_state`](@ref), [`bauer2009_fibers`](@ref), [`bauer2009_cord
             x_c ~ centroid(1)
             y_c ~ centroid(2)
             base ~ id == argmax(-x_c[c] for c in cells(endothelial))
-            # from the face of the wall, `x = 1.5`: a resting disc that touches it is attached
+            # from the face of the wall, x = 1.5: a resting disc at the wall is attached
             attached ~ minimum(x_c[c] for c in cells(endothelial)) - 1.5 <= sqrt(A_e / π)
             root_y ~ sum(base[c] * y_c[c] for c in cells(endothelial))
         end
