@@ -65,7 +65,7 @@ panels = [ #hide
     ("steep_s1101", "bound VEGF", (;)), #hide
 ] #hide
 for (k, (name, title, state)) in enumerate(panels) #hide
-    ax = Axis(fig[fldmd1(k, 2)...]; title, aspect = DataAspect()) #hide
+    ax = Axis(fig[fldmod1(k, 2)...]; title, aspect = DataAspect()) #hide
     panel!(ax, name; state...) #hide
 end #hide
 save("07_bauer2007_sprouts.png", fig) #hide
@@ -213,14 +213,15 @@ fig
 #         cells(matrix) => γ_m * (volume - A_rest)^2
 #         cells(fluid) => γ_f * (volume - A_rest)^2
 #     end
-#     migrates(c) = (kind[c] == tip) | ((kind[c] == proliferating) & (both > 0.5))
+#     wins = (kind[new] == tip) | ((kind[new] == proliferating) & (both > 0.5))
+#     loses = (kind[old] == tip) | ((kind[old] == proliferating) & (both > 0.5))
 #     chemotaxis in (:gain, :gain_or_loss) || throw(
 #         ArgumentError(
 #             "Bauer2007: `chemotaxis` must be :gain or :gain_or_loss, got \
 #             $(repr(chemotaxis))"
 #         )
 #     )
-#     counts = chemotaxis === :gain ? migrates(new) : migrates(new) | migrates(old)
+#     counts = chemotaxis === :gain ? wins : wins | loses
 #     @drive copy => ifelse(counts, μ * (V[target] - V[source]), 0.0)
 #     @constraint (kind[new] ∈ endothelial) |
 #         ((kind[new] == fluid) & (kind[old] ∈ endothelial) & (refill > 0.5))
@@ -389,7 +390,7 @@ end #hide
 # ### Does it match?
 #
 # Mostly not. Of 29 checks, 6 pass and 23 fail, and the three negative controls fail as they
-# must ([every verdict](@ref audit-bauer)).
+# must (every verdict is in the [audit](@ref audit-bauer)).
 #
 # **What agrees.** Sprouts with cells dividing at the base and 27 μm behind the tip are
 # equally fast. Neighboring sprouts fuse. A ten times stronger chemotaxis speeds the sprout

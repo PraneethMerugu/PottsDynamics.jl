@@ -182,14 +182,15 @@ See also [`bauer2007_state`](@ref), [`bauer2007_dims`](@ref),
         cells(matrix) => γ_m * (volume - A_rest)^2
         cells(fluid) => γ_f * (volume - A_rest)^2
     end
-    migrates(c) = (kind[c] == tip) | ((kind[c] == proliferating) & (both > 0.5))
+    wins = (kind[new] == tip) | ((kind[new] == proliferating) & (both > 0.5))
+    loses = (kind[old] == tip) | ((kind[old] == proliferating) & (both > 0.5))
     chemotaxis in (:gain, :gain_or_loss) || throw(
         ArgumentError(
             "Bauer2007: `chemotaxis` must be :gain or :gain_or_loss, got \
             $(repr(chemotaxis))"
         )
     )
-    counts = chemotaxis === :gain ? migrates(new) : migrates(new) | migrates(old)
+    counts = chemotaxis === :gain ? wins : wins | loses
     @drive copy => ifelse(counts, μ * (V[target] - V[source]), 0.0)
     @constraint (kind[new] ∈ endothelial) |
         ((kind[new] == fluid) & (kind[old] ∈ endothelial) & (refill > 0.5))
