@@ -246,6 +246,14 @@ least one minor release. Names marked experimental are exempt.
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
   `checkpoint` alongside a different `seed` or `replica` (#390).
+- `minimum_image` of a difference that reads `position` or `direction` now wraps at the physical
+  length of the axis (`spacing[k] * dims[k]`) instead of the number of sites, fixing wrong wraps
+  when `@lattice spacing` differs from 1. Differences of `centroid` (and positions stored in
+  another variable) still wrap in sites; read `position` inside `minimum_image`, and divide
+  outside `minimum_image` rather than wrapping `position[1] / h - 3.0`. At `spacing != 1`, a sum
+  mixing `position` or `direction` with an unscaled `centroid`, `separation` or `displacement` is
+  refused (`position[k] - h * centroid(c, k)`). Hexagonal site defaults using `minimum_image` and
+  dimensional arguments under `DynamicQuantities` are also refused (#404).
 
 ### Known issues
 
