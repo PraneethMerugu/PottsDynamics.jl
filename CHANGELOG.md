@@ -74,6 +74,9 @@ least one minor release. Names marked experimental are exempt.
   built: every `count`, and a `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean` or
   `log1p_geomean` that does not read `weight`. Before, such a fold gave every site the weight 1.
   For a number of sites, declare an unweighted neighborhood with the same offsets (#402).
+- `offset` and `boundary_normal` are now words of `@potts_model`: a parameter or variable with
+  one of these names is refused. Rename it. The keyword `offset` of `Metropolis` and `Barker`
+  is unchanged, but the short form `Metropolis(; offset)` needs `offset = name` (#406).
 
 ### Added
 
@@ -131,6 +134,12 @@ least one minor release. Names marked experimental are exempt.
   re-evaluated at every stage of the solver. `solvers` must name `ExplicitEuler`, `RK4` or
   `Rosenbrock23` for each unknown. `PottsDynamics.ode_system(sys, :site)` returns the
   ModelingToolkit system (#405).
+- `offset(n)` in neighborhood folds: the displacement from the fold's site to `n`, in the units
+  of `position`, for example `sum(offset(n)[1] for n in ball(site) if owner[n] != owner)`
+  (experimental) (#406).
+- `boundary_normal(s; reach)`: the unit outward normal, at site `s`, of the cell that owns `s`,
+  in updates, `@observed`, `@fields` inputs, drives, constraints, copy-scope temperatures and
+  on-copy updates. It is zero off the boundary, and energies refuse it (experimental) (#406).
 - The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
   which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
@@ -259,6 +268,10 @@ least one minor release. Names marked experimental are exempt.
   mixing `position` or `direction` with an unscaled `centroid`, `separation` or `displacement` is
   refused (`position[k] - h * centroid(c, k)`). Hexagonal site defaults using `minimum_image` and
   dimensional arguments under `DynamicQuantities` are also refused (#404).
+- `CheckerboardCPM` keeps enough distance between copies for a fold nested in another fold in a
+  drive, constraint, copy-scope temperature or on-copy update, and for such folds and neighbor
+  writes in systems joined by `extend`. The distance was too small, so copies that ran at the
+  same time could read sites that another one was changing (#406).
 
 ### Known issues
 

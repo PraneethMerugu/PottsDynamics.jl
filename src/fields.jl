@@ -985,7 +985,7 @@ function _fill_value(ex, env)
     return if ex === _DOMAIN_FILL
         :(CorePotts.in_domain(ctx.lattice, $(env.bind[:__site])))
     else
-        lower(ex, env)
+        _lower_site(ex, env)
     end
 end
 function _field_disc(sys::PottsSystem, T)
@@ -1789,7 +1789,7 @@ function _field_fill_phase(c::CompiledPottsSystem, T, live = Symbol[])
         _rgf(
             :(
                 (st, p, ctx, key, mcs, i) -> begin
-                    $(body...)
+                    $(_share_normals(body, (:i,))...)
                     return nothing
                 end
             )

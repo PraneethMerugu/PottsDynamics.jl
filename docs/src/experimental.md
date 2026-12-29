@@ -36,6 +36,8 @@ it belongs to, as experimental.
 | `contact_point` | The mean contact point of two cells. |
 | `Bending` | The 2D bending energy of the boundary of each cell ([Bending energy](@ref manual-bending)). |
 | `BendingPair` | The weighted neighborhood of a 2D bending energy. |
+| `offset` | In a neighborhood fold, the displacement from the fold's site to its neighbor `n` ([Offsets and boundary normals](@ref manual-boundary-normal)). |
+| `boundary_normal` | The unit outward normal at a site of the cell that owns it ([Offsets and boundary normals](@ref manual-boundary-normal)). |
 | `angles` | The energy domain of each chain member with both neighbors. |
 | `minor_length`, `eccentricity`, `orientation`, `polar_moment` | Cell shape descriptors, from the cell's moment tensor. `major_length` is public. |
 | `RandomSide`, `CanonicalSide` | The side of the division plane that the daughter takes. |
@@ -104,6 +106,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.AlongMinorAxis` | A division plane functor that divides across the cell's long axis. |
 | `CorePotts.ArithmeticMean` | The arithmetic mean, a fold of `neighborhood_mean`. |
 | `CorePotts.BatchObservable` | One number per trajectory, folded on the device while a batch runs. |
+| `CorePotts.boundary_normal` | The unit outward normal at a site, from an integer sum of offsets. |
 | `CorePotts.CanonicalSide` | The division side that a plane's normal fixes. |
 | `CorePotts.cell_shape` | Return CompuCell3D's shape descriptors of a cell, from the eigenvalues of its covariance. |
 | `CorePotts.CellPhase` | A phase that runs a function for every cell slot, in parallel. |

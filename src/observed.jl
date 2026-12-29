@@ -152,7 +152,7 @@ function _observed_build(info::PottsModelInfo, c, T, x)
         code = lower(e, _cell_env(T, :c, rn; mcs = :t))
         _CellValues{T}(_rgf(:((st, p, ctx, t, c) -> $code)))
     elseif scope === :site
-        code = lower(e, _site_env(T, :i, rn; mcs = :t))
+        code = _lower_site(e, _site_env(T, :i, rn; mcs = :t))
         _SiteValues(_rgf(:((st, p, ctx, t, i) -> $code)))
     else
         code = lower(e, _model_env(T, rn; mcs = :t))
@@ -786,7 +786,7 @@ function _field_inputs_at(info::PottsModelInfo, u, p, t, ins)
             f = lock(_OBSERVED_LOCK) do
                 get!(info.cache, (:field_input, ex)) do
                     code = _with_model_scope(
-                        () -> lower(
+                        () -> _lower_site(
                             ex,
                             _site_env(info.T, :i, getfield(c, :gather_names); mcs = :t)
                         ),

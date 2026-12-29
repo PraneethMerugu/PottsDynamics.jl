@@ -32,6 +32,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Added
 
+- `CorePotts.boundary_normal(T, σ, ctx, relation, i)`: the unit outward normal of a cell at a
+  site, from an integer sum of the offsets to the unlike sites (experimental) (#406).
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as

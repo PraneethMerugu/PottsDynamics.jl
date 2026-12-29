@@ -351,6 +351,51 @@ end
     @test_throws "units: in @after_mcs" mtkcompile(UnitWeight(; name = :u, bad = true))
 end
 
+# `offset(n)` is in lattice units, as `position` and `direction` are, and a boundary normal
+# has no unit: a coefficient in the unit of the energy fits both, and J·m fits neither
+@testitem "units: `offset` and `boundary_normal`" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    @potts_model UnitNormal begin
+        @structural_parameters begin
+            term = :normal
+            wrong = false
+        end
+        @kinds medium A
+        @parameters begin
+            λ = 1.0, [unit = u"J"]
+            T₀ = 4.0, [unit = u"J"]
+            μ = 1.0, [unit = wrong ? u"J*m" : u"J"]
+            c = 1.0, [unit = wrong ? u"mol" : u"m"]
+        end
+        @variables begin
+            gx(site) = 0.0, [unit = u"m"]
+            h(site) = 0.0
+        end
+        @lattice Lattice((16, 16); spacing = (0.5, 0.5))
+        @energy cells => λ * (volume - 16)^2
+        if term === :normal
+            @drive copy => μ * boundary_normal(source)[1]
+        elseif term === :offset
+            @drive copy => μ * sum(offset(n)[1] for n in Moore(1)(target))
+        elseif term === :position
+            @drive copy => μ * position[target][1]
+        else
+            @after_mcs begin
+                gx ~ c * (
+                    sum(offset(n)[1] for n in Moore(1)(site)) + boundary_normal()[2]
+                )
+                h ~ sum(offset(n)[1] for n in Moore(1)(site)) + boundary_normal()[1]
+            end
+        end
+        @sweep Metropolis(; temperature = T₀)
+    end
+    for term in (:normal, :offset, :position, :update)
+        @test mtkcompile(UnitNormal(; name = :u, term)) isa CompiledPottsSystem
+        @test_throws "units: " mtkcompile(UnitNormal(; name = :u, term, wrong = true))
+    end
+end
+
 @testitem "units: rates per unit of time (A-56)" setup = [UnitsSetup] tags = [
     :potts,
     :units,
