@@ -423,6 +423,14 @@ function _tangent(
                 differences of the run"
         )
     )
+    _has_live_fields(c, T) && throw(
+        ArgumentError(
+            "`$(first_seed.first)` holds derivative parts (ForwardDiff): the fields of \
+                model `$(nameof(c))` read an algebraic cell variable that changes during \
+                the field step, and the derivative of a cell sum is not computed. Take \
+                finite differences of the run"
+        )
+    )
     _has_fields(c) || throw(
         ArgumentError(
             string(

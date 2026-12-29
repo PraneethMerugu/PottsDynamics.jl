@@ -768,3 +768,47 @@ end
         @test isempty(Base.invokelatest(check_allocs, body, types))
     end
 end
+
+# The fill of the live inputs of `@fields` (src/field_sums.jl) runs at every site before
+# each substep, on the host and in the device kernel
+@testitem "QA: generated live field inputs are type stable and allocation free" setup =
+    [QaSetup] tags = [:potts, :qa] begin
+    include(joinpath(@__DIR__, "shared", "field_pde.jl"))
+    include(joinpath(@__DIR__, "shared", "live_field_models.jl"))
+    models = (
+        (FieldPool(; name = :qa), field_pool),
+        (WavePinning(; name = :qa), (; T) -> pinning_problem(5.0, 10.0; T)),
+        (FieldLife(; name = :qa), field_life_problem),
+        (FieldSums(; name = :qa, k = 3), (; T) -> field_sums(3; T)),
+        (FieldSums(; name = :qa, k = 6), (; T) -> field_sums(6; T)),
+    )
+    @testset "$T, $(nameof(make))" for T in (Float64, Float32), (sys, make) in models
+        prob = make(; T)
+        @test only(CorePotts._field_phases(prob.f.phases)).live !== nothing
+        solver = PottsDynamics.ExplicitEuler(; substeps = 5)
+        code = generated_code(sys; T, field_solver = solver)
+        # (the phases that write an input of the fields)
+        writes(e) = any(k -> occursin("$k[i] =", string(e)), keys(prob.u0.site))
+        fills = [
+            e for e in code.phases
+                if e isa Expr && e.head === :-> && occursin("__in", string(e)) && writes(e)
+        ]
+        ig = init(prob, SequentialCPM())
+        st, p, ctx = ig.state, ig.p, ig.ctx
+        args = (st, p, ctx, CorePotts.RNGKey(0), 0)
+        @test !isempty(fills)
+        for ex in fills
+            @test _qa_closure_heads(ex) == 0
+            T === Float32 && @test _qa_float64_literals(ex) == 0
+            fn = Core.eval(_QA_MOD, ex)
+            body = CorePotts._site_phase_body!
+            types = Tuple{typeof.((1, fn, args...))...}
+            reports = Base.invokelatest(
+                JET.report_opt, body, types;
+                target_modules = (CorePotts, PottsDynamics, _QA_MOD)
+            )
+            @test isempty(JET.get_reports(reports))
+            @test isempty(Base.invokelatest(check_allocs, body, types))
+        end
+    end
+end

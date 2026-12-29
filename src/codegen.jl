@@ -1909,6 +1909,16 @@ function _phases_parts(
     reads[:fields] = rd(
         Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
+    # the sums that the fields take again before each substep (field_sums.jl), and the other
+    # reductions of the fields of such a model, which are stale after the field step
+    stepped = _stepped_names(s)
+    of_fields(j) = ints[j] !== nothing && any(r -> r[1] in stepped, _reads(ints[j]))
+    owned = Any[
+        y for eq in _p(s, :equations) if pde(eq) for y in _calls(==(at_owner), eq.rhs)
+    ]
+    live = filter(of_fields, rd(owned))
+    setdiff!(reads[:fields], live)
+    after_fields = isempty(live) ? Int[] : setdiff(filter(of_fields, eachindex(ints)), live)
     reads[:components] = rd(
         Any[
             (eq.rhs for eq in _p(s, :equations) if !pde(eq))...,
@@ -2073,6 +2083,7 @@ function _phases_parts(
         pre[n] = sort!([j for j in stale if j in reads[n]])
         setdiff!(stale, pre[n])
         n === :components && union!(stale, setdiff(solved, resummed))
+        n === :fields && (setdiff!(stale, live); union!(stale, after_fields))
         if moves(n)
             stale = copy(all_ints)
             seg = ahead(k)
@@ -2100,7 +2111,15 @@ function _phases_parts(
     # fields after the synchronous updates (MTK equations advance with the MCS clock): the
     # CPM inputs, then one field phase per solver group (fields.jl)
     dt = Float64(_p(getfield(c, :sys), :sweep).mcs_duration)   # the run clock is Float64
-    fsteps, clamps = _field_phases(c, T, spec)
+    sums(exs) = Any[reduces[j] for j in rd(exs) if j in live]
+    fsteps, clamps = _field_phases(c, T, spec, sums)
+    if !isempty(owned)
+        # the hoisted folds of the live sums, once per field step; and at the start of a run
+        # the sums that the fields' inputs read, before the first fill
+        slots = unique(first, Pair{Symbol, Any}[sl for j in live for sl in folds[j]])
+        isempty(slots) || pushfirst!(fsteps, _slots_phase(T, slots, rn))
+        isempty(clamps) || (clamps = Any[refresh(rd(owned))..., clamps...])
+    end
     append!(groups[:fields], fsteps)
     append!(groups[:fields], _membrane_phases(c, T, spec, capacity))
     # cell then model ODEs (model ODEs see the cells' new values; D-077 N3), one phase per

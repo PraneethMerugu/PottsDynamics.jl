@@ -1227,8 +1227,29 @@ _reduction_op(op) = op === cell_maximum ? max : op === cell_minimum ? min : +
 # the text of a call for an error message: the user's names, not the registered ones
 _reduction_text(x) = replace(
     string(x), r"\S*cell_integral" => "integral", r"\S*cell_maximum" => "maximum",
-    r"\S*cell_minimum" => "minimum"
+    r"\S*cell_minimum" => "minimum", r"\b([\w₊]+)\(t(, [xyz])*\)" => s"\1"
 )
+
+# a fold over cells or sites `population(n, body, cond)` as a model writes it
+function _population_text(y)
+    n, body, cond = arguments(_unwrap(y))
+    i = info(n)
+    set = i.role === :bound_cell ? "cells" : "sites"
+    set = isempty(get(i.options, :kinds, ())) ? set : "$set(…)"
+    text(x) = _cpm_read_text(_unwrap(x))
+    where = SymbolicUtils.isconst(_unwrap(cond)) ? "" : " if $(text(cond))"
+    return _live_text("$(i.options.op)($(text(body)) for c in $set$where)")
+end
+# `x` with each such fold as a variable of that name, and a text of it without the quotes
+function _name_populations(x)
+    folds = _calls(==(population), x)
+    isempty(folds) && return x
+    named = Dict{Any, Any}(
+        y => _unwrap(Symbolics.variable(Symbol(_population_text(y)))) for y in folds
+    )
+    return Symbolics.substitute(x, named; fold = Val(false))
+end
+_plain_names(s) = replace(s, r"var\"([^\"]* for c in [^\"]*)\"" => s"\1")
 
 # `maximum(x)`, `minimum(x)` of one argument in a model body (`rewrite`): the cell's
 # reduction of a scalar model expression, and ordinary Julia for every other argument (a

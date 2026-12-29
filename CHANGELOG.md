@@ -140,6 +140,10 @@ least one minor release. Names marked experimental are exempt.
 - `boundary_normal(s; reach)`: the unit outward normal, at site `s`, of the cell that owns `s`,
   in updates, `@observed`, `@fields` inputs, drives, constraints, copy-scope temperatures and
   on-copy updates. It is zero off the boundary, and energies refuse it (experimental) (#406).
+- An input of `@fields` can read an algebraic cell variable, as in `pool => free[owner]` with
+  `free ~ P - integral(c)`. PottsDynamics takes the sum again before every substep, so a field
+  can share a pool with its cell, as in wave pinning. It needs `ExplicitEuler(; substeps = n)`
+  (#407).
 - The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
   which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
