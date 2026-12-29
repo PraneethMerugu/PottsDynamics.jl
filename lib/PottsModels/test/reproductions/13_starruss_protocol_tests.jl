@@ -170,8 +170,8 @@ end
             for s in P.SEGMENTS
     ]
     @test verdict["V5b"] == result(issorted(e[1:4]))
-    split = mean(num(r, "split_frames") for s in P.SEGMENTS for r in at("unit", s))
-    @test verdict["V14"] == result(split <= 0.01)
+    in_pieces = mean(num(r, "split_frames") for s in P.SEGMENTS for r in at("unit", s))
+    @test verdict["V14"] == result(in_pieces <= 0.01)
     bent = rows("relaxation.tsv")
     fit = relaxation_fit(num.(bent, "mcs"), num.(bent, "n12"))
     @test verdict["V1"] == result(
