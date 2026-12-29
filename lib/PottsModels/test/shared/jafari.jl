@@ -112,27 +112,28 @@ function field_step(n, V, kindmap; m, D_n, D_V = 37.5)
     return n, V
 end
 
-# the largest |ΔH − (energy after − energy before)| over sampled copies along a short run;
-# as `selfcheck`, with the host context of the problem (`pieces` needs its flood scratch)
-function delta_error(prob; n = 100)
+# the largest |ΔH − (energy after − energy before)| over every copy from the 8 neighbors in
+# the state `u`, and the numbers of copies that split a cell or join its pieces
+function delta_error(prob, u = prob.u0)
     ctx = PottsDynamics._host_ctx(prob)
-    sol = solve(prob, SequentialCPM(); saveat = 1)
-    σdims = size(prob.u0.ownership)
-    worst, tried = 0.0, 0
-    for u in sol.u, i in 1:n
-        t = CartesianIndices(σdims)[mod1(i * 7919 + 13, prod(σdims))]
-        x = Tuple(t)
-        y = mod1.(x .+ ((1, 0), (-1, 0), (0, 1), (0, -1))[mod1(i, 4)], σdims)
-        old, new = u.ownership[t], u.ownership[y...]
+    σ, before = u.ownership, total_energy(prob, u)
+    lin, dims = LinearIndices(σ), size(σ)
+    worst, tried, splits, joins = 0.0, 0, 0, 0
+    for t in CartesianIndices(σ), dx in -1:1, dy in -1:1
+        y = mod1.(Tuple(t) .+ (dx, dy), dims)
+        old, new = σ[t], σ[y...]
         old == new && continue
-        lin = LinearIndices(σdims)
-        prop = CorePotts.Proposal(lin[t], lin[y...], x, 1, old, new)
+        prop = CorePotts.Proposal(lin[t], lin[y...], Tuple(t), 1, old, new)
         a = deepcopy(u)
         a.ownership[t] = new
+        prob.f.delta_H(u, prob.p, prop, ctx)          # `commit!` stores the pieces it finds
         prob.f.commit!(a, prob.p, prop, ctx)
         dH = energy_change(prob, u, prop)
-        worst = max(worst, abs(dH - (total_energy(prob, a) - total_energy(prob, u))))
+        worst = max(worst, abs(dH - (total_energy(prob, a) - before)))
         tried += 1
+        change = [pieces4(a.ownership, c) - pieces4(σ, c) for c in (old, new) if c > 0]
+        splits += any(>(0), change)
+        joins += any(<(0), change)
     end
-    return (; worst, tried)
+    return (; worst, tried, splits, joins)
 end

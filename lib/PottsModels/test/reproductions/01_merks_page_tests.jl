@@ -681,7 +681,9 @@ function layout_problems(lines)
     return probs
 end
 const REPRODUCTIONS = dirname(PAGE)
-const SHOWCASE = ("01_merks.jl", "04_foam.jl", "09_cell_sorting.jl", "10_akeeb.jl")
+const SHOWCASE = (
+    "01_merks.jl", "04_foam.jl", "09_cell_sorting.jl", "10_akeeb.jl", "11a_jafari.jl",
+)
 """
 The code chunks of a Literate script that do not parse (empty when all do). Literate reads a
 line as markdown when it is a `#` alone or a `# ` comment, at any indentation.

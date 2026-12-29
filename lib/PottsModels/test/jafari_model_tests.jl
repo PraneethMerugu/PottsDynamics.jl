@@ -103,18 +103,24 @@ end
         sys, small_state(), (0, 3); capacity = 256,
         field_solver = ExplicitEuler(), seed = 2
     )
-    check = delta_error(remake(prob; p = [:D_n => 25.0]))
-    @test check.worst < 1.0e-9 && check.tried > 20
-    # Eqs 1 to 3 against the oracle, with a tumor cell in two pieces and every tumor kind
+    # every copy of a state with rough cells, some of which split a cell
+    rough = solve(remake(prob; p = [:D_n => 25.0]), SequentialCPM(); save_everystep = false)
+    check = delta_error(prob, rough.u[end])
+    @test check.worst < 1.0e-9 && check.tried > 1000 && check.splits > 10
+    # Eqs 1 to 3 against the oracle, with a tumor cell in three pieces and every tumor
+    # kind; a gap of one site lets a copy join two of the pieces
     σ, kinds = last.(small_state())
     t = findall(==(:migrating), kinds)
     σ[40:41, 33:34] .= t[1]
+    σ[43:44, 33:34] .= t[1]
     kinds[t] .= [:migrating, :proliferating, :quiescent, :necrotic]
     codes = [KIND[k] for k in kinds]
     targets = [k <= 3 ? 64.0 : 32.0 for k in codes]
     p2 = remake(prob; u0 = [ownership => σ, kind => kinds])
-    @test pieces4(σ, t[1]) == 2
+    @test pieces4(σ, t[1]) == 3
     @test total_energy(p2) ≈ hamiltonian(σ, codes, targets) rtol = 1.0e-12
+    check = delta_error(p2)
+    @test check.worst < 1.0e-9 && check.joins > 0
 end
 
 @testitem "JafariTumorAngiogenesis: the chemotaxis drives" setup = [JafariSetup] tags = [
