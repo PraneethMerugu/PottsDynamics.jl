@@ -46,6 +46,14 @@ elseif STAGE == "shell"
     println("S-S2 winner: ", P.shell_winner(rows))
 elseif STAGE == "pin"
     table(P.pin_table(JOBS, RES))
+elseif STAGE == "control"
+    # against the runs of the shell stage
+    other = P.jobs("shell"; chord = option("chord", "unit"))
+    at(kind, s) = [
+        deserialize(file(j)).result for j in other
+            if j.kind === kind && j.shell == option("shell", "n12") && j.segments == s
+    ]
+    table(P.control_table(JOBS, RES, at(:relax, 12), at(:track, 8)))
 elseif STAGE == "population"
     rows, summary = P.population_table(JOBS, RES; conventions = CONVENTIONS)
     table(rows)

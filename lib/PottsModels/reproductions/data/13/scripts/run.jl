@@ -7,7 +7,7 @@
 #       [--reps <n>] [--warmup <mcs>] [--measure <mcs>] [--lanes <n>]
 #
 # Stages, in the order of the plan: theta (S-S1), shell (S-S2 and S-S4), pin (S-S5),
-# population (S-S3, Fig 8 left), xi (Fig 8 right). `--chord` and `--shell` carry the choices
+# control (V2 and ω = 0), population (S-S3, Fig 8 left), xi (Fig 8 right). `--chord` and `--shell` carry the choices
 # of the earlier stages. Run evaluate.jl after each stage.
 #
 # One run per thread, longest first. `rocm` runs the seeds of a setting as one batch on the

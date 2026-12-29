@@ -130,6 +130,23 @@ pin_jobs(chord, shell) = [
     )
         for pin in ("frozen", "tether", "passive") for s in (12, 16) for seed in 1:5
 ]
+# Added on 2026-12-29, before any of its runs. V2 of the spec: the relaxation at a low
+# temperature, for which the paper gives no value (kT = 0.2, a quarter of its kT), against
+# the runs of S-S2. And the control of the propulsion, ω = 0, at s = 8
+control_jobs(chord, shell) = [
+    [
+        job(
+            :control, :relax; key = "cold", seed, chord, shell, segments = 12, kT = 0.2,
+            mcs = RELAX_MCS
+        ) for seed in 1:10
+    ];
+    [
+        job(
+            :control, :track; key = "passive", seed, chord, shell, segments = 8, ω = 0.0,
+            mcs = SINGLE_MCS
+        ) for seed in 1:15
+    ]
+]
 # S-S3: Fig 8 left under both lattice conventions. C2: 100 rods, the lattice follows the
 # density. C1: a fixed lattice, the number of rods follows
 # `reps`, `warmup` and `measure` default to the registered values; a run with others is
@@ -162,6 +179,7 @@ function jobs(stage; chord = "unit", shell = "n12", conventions = ("c2", "c1"), 
     stage == "theta" && return theta_jobs()
     stage == "shell" && return shell_jobs(chord)
     stage == "pin" && return pin_jobs(chord, shell)
+    stage == "control" && return control_jobs(chord, shell)
     stage == "population" && return population_jobs(chord, shell; conventions, kw...)
     stage == "xi" && return xi_jobs(chord, shell; kw...)
     throw(ArgumentError("unknown stage $stage"))
@@ -220,7 +238,9 @@ function problem(j; T = Float64, mcs = j.mcs)
     sys = system(j)
     op, placement = start(j, sys)
     extra = Any[]
-    j.kind === :psi && push!(extra, :ξ => j.ξ)
+    for k in (:ξ, :ω, :kT)
+        haskey(j, k) && push!(extra, k => j[k])
+    end
     lat = Lattice(dims(j); geometry = Hexagonal())
     rods = rod_segments(
         op[findfirst(p -> isequal(p.first, cluster), op)].second,
@@ -406,6 +426,29 @@ function pin_table(js, res)
             good = count((drift .<= sqrt(12)) .& folds)
             (; pin, s, drift = maximum(drift), folds = count(folds), good, pass = good >= 4)
         end for pin in ("frozen", "tether", "passive") for s in (12, 16)
+    ]
+end
+
+# V2: the mean bending energy over the last 1000 MCS of the relaxation, cold and at the
+# paper's temperature (`warm`, the runs of S-S2 with the same neighborhood); it passes when
+# the cold one is higher by more than 2 standard errors. The control: without propulsion the
+# speed over 1000 MCS is below a third of that with it (`driven`)
+function control_table(js, res, warm, driven)
+    late(r) = mean(r["E"][r["t"] .> RELAX_MCS - 1000])
+    cold = [late(r) for r in select(js, res; kind = :relax)]
+    hot = late.(warm)
+    se = sqrt(std(cold)^2 / length(cold) + std(hot)^2 / length(hot))
+    off = [speed(r, 1000) for r in select(js, res; kind = :track)]
+    on = [speed(r, 1000) for r in driven]
+    return [
+        (;
+            check = "V2", value = mean(cold), sd = std(cold), reference = mean(hot),
+            reference_sd = std(hot), pass = mean(cold) - mean(hot) > 2se,
+        ),
+        (;
+            check = "no propulsion", value = mean(off), sd = std(off), reference = mean(on),
+            reference_sd = std(on), pass = mean(off) < mean(on) / 3,
+        ),
     ]
 end
 
