@@ -600,23 +600,27 @@ end
     dev, cpu = FakeDevice(), CorePotts.KernelAbstractions.CPU()
     pairs, none = (; contact_pairs = ContactPairs(Moore(1))), (;)
     msg = r"contact store.*7 sites apart.*can be approximate.*`region = 1`.*/issues/242"
-    @test @test_logs (:warn, msg) _live_pairs_notice(dev, nothing, pairs, 1, 8)
+    @test @test_logs (:warn, msg) _live_pairs_notice(dev, nothing, pairs, 1, 8, 2)
     # the region that keeps the default is the one the default chose
     @test @test_logs (:warn, r"6 sites apart.*pass `region = 2`") _live_pairs_notice(
-        dev, nothing, pairs, 2, 4
+        dev, nothing, pairs, 2, 4, 3
     )
+    # parts other than the default ones are named with it: `region` alone would take the
+    # default parts, too few for the model
+    wide = r"9 sites apart.*pass `region = 1, parts = 10`"
+    @test @test_logs (:warn, wide) _live_pairs_notice(dev, nothing, pairs, 1, 10, 2)
     # one warning for the trajectories of an ensemble (one logger)
     @test_logs (:warn, msg) foreach(
-        _ -> _live_pairs_notice(dev, nothing, pairs, 1, 8), 1:64
+        _ -> _live_pairs_notice(dev, nothing, pairs, 1, 8, 2), 1:64
     )
     # no warning: an explicit region, a model without the store, the CPU
-    @test !(@test_logs _live_pairs_notice(dev, 1, pairs, 1, 8))
-    @test !(@test_logs _live_pairs_notice(dev, 3, pairs, 3, 8))
-    @test !(@test_logs _live_pairs_notice(dev, nothing, none, 1, 8))
-    @test !(@test_logs _live_pairs_notice(cpu, nothing, pairs, 1, 8))
+    @test !(@test_logs _live_pairs_notice(dev, 1, pairs, 1, 8, 2))
+    @test !(@test_logs _live_pairs_notice(dev, 3, pairs, 3, 8, 2))
+    @test !(@test_logs _live_pairs_notice(dev, nothing, none, 1, 8, 2))
+    @test !(@test_logs _live_pairs_notice(cpu, nothing, pairs, 1, 8, 2))
     # `verbose = false` of `init` is `Exec.VERBOSE[]` in its setup
     @test_logs Base.ScopedValues.with(
-        () -> _live_pairs_notice(dev, nothing, pairs, 1, 8), Exec.VERBOSE => false
+        () -> _live_pairs_notice(dev, nothing, pairs, 1, 8, 2), Exec.VERBOSE => false
     )
     # a CPU run at the default region
     st, lat = cp_state((30, 24), 5, Moore(1); degree = 16)

@@ -95,6 +95,20 @@ least one minor release. Names marked experimental are exempt.
   exactly in every cell on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
 - `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)`: an error-controlled stiff ODE
   solver in the cell/model kernel on CPU, GPU and in `EnsembleBatched` (#396, refs #175).
+- `@terminate when = cond, check_every = k` ends a run declaratively from the model with
+  `ReturnCode.Terminated` on CPU, GPU and in `EnsembleBatched` (experimental) (#123, #397).
+- `neighbors(c; relation = name)`, `common_surface_area(a, b; relation = name, per_length = true)`,
+  weighted `mean(x for n in neighbors(c); weights = w, default = d)`, and `contact_point(a, b)`
+  (experimental) (#245, #247, #248, #397).
+- `kind[a]`, `kind[b]` and `kind[pivot]` in link, angle and `interfaces` energies, and folds over
+  static site values in `sites` energies (#233, #397).
+- `maximum(x)` and `minimum(x)` give the largest and smallest value of a site expression over a
+  cell's sites (#219, #399).
+- `@sweep Acceptance(expr; temperature = T)` takes the acceptance probability as an expression of
+  `ΔH`, `temperature` and parameters (`+Inf` accepts, `-Inf` rejects, `NaN` ends `Unstable`)
+  (#219, #399).
+- `@membrane` (experimental) couples a 1D periodic `PDESystem` to the outline of every cell of a
+  2D square lattice (#217, #399).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
@@ -161,6 +175,17 @@ least one minor release. Names marked experimental are exempt.
   (#375, #389).
 - `EnsembleBatched` now logs once per session when an implicit or `QuasiSteady` field falls back
   to per-trajectory execution, naming `EnsembleThreads()` (#390).
+- A lagged shape descriptor (`lag(eccentricity, k)`, …) now reads a cached per-MCS ring instead
+  of decomposing the moment tensor per copy attempt (18–23× faster 3D ΔH). Checkpoints of such
+  models from earlier development versions do not load (#397).
+- In `Float32` and `Float16` models, comparing an integer quantity (`id`, `kind`, `surface`,
+  counts, …) with a float now widens to `Int64` so device kernels stay free of `Float64` without
+  `2^24` rounding loss; fingerprints of `Float32` models with such comparisons change (#397).
+- `CheckerboardCPM()`, from CorePotts, now covers wide read/write footprints (over 7 sites in
+  2D, over 3 in 3D) with more `parts` and `region = 1`, fixing the `19%` (2D) / `25%` (3D)
+  kinetic slowdown of `region = 2` on large lattices (#398).
+- Indexing a vector cell variable with a value that is neither a cell, a site, nor a literal
+  component is now an error (#217, #399).
 
 ### Fixed
 
@@ -189,6 +214,8 @@ least one minor release. Names marked experimental are exempt.
 - `setp`, `prob.ps[…]` and `remake` accept the symbols of a component's parameters, such as
   `model.ou.θ` (#392).
 - `@components cells(kind)` compiles with `DynamicQuantities` loaded (#392).
+- A model that reads both `integral(x)` and `neighbors(…)` or `common_surface_area(a, b)` now
+  builds without a `BoundsError` (#397).
 - On the CPU, a loop of `step!` now ends at the MCS that failed (a full row of the contact
   store of `interfaces(…)`, a non-finite energy change, or a draw or a fold without a value).
   `step!` warns and sets `integ.retcode`; the next `step!` throws. Before, under

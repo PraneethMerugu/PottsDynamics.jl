@@ -140,6 +140,7 @@ include("jumps.jl")
 include("rosenbrock.jl")
 include("fields.jl")
 include("field_components.jl")
+include("membrane.jl")
 include("field_vocabulary.jl")       # `using PottsDynamics.Fields`
 # names the docs teach, public and not exported (D-395): the field vocabulary, the time,
 # the time derivative and the name lookup of `@extend`
@@ -273,6 +274,8 @@ public updates, Every, count_contacts
 # the lifecycle rules of `@divide`, `@transition`, `@remove` and `@create`, for models built
 # without the macro
 public divide, transition, remove, create
+# the rule of `@terminate`, for models built without the macro
+public terminate
 
 # The session token (D-130, `_SESSION_TOKEN` in solvers.jl), made at every load: `__init__`
 # runs when PottsDynamics loads, never into the precompile image. It reads the clock and the

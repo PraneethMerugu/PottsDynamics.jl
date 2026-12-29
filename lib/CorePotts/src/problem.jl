@@ -573,6 +573,8 @@ Base.@kwdef mutable struct PottsStats
     # `skip_interior`, and without a window); under `CheckerboardCPM` brought up to date at
     # the host read points
     connectivity_deferred::Union{Nothing, Int} = nothing
+    # a `TerminatePhase` found its condition true in this MCS; `_after_mcs!` takes it
+    terminated::Bool = false
 end
 
 """
@@ -1648,7 +1650,8 @@ end
 
 # A nonzero status word fails the run, with a warning naming each reason (once per run)
 const _STATUS_REASONS = (
-    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf)",
+    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf), or the probability \
+        of the model's `Acceptance` law was NaN",
     STATUS_DRAW_EXHAUSTED => "a bounded randn(μ, σ; lower_bound) draw exhausted \
         its $MAX_DRAW_ATTEMPTS attempts",
     STATUS_DRAW_NEGATIVE_SD => "a bounded randn(μ, σ; lower_bound) draw was given σ < 0",
@@ -1736,6 +1739,15 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     check && _check_host_failures!(integ)
     isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
+    # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
+    if _stats(integ).terminated
+        _stats(integ).terminated = false
+        # a run that failed in this MCS or before is no normal end: on a device this is the
+        # first read of the status words in a loop of `step!`
+        _check_status!(integ)
+        integ.retcode == SciMLBase.ReturnCode.Default &&
+            (integ.retcode = SciMLBase.ReturnCode.Terminated)
+    end
     _past_maxiters(integ) && _maxiters!(integ)
     integ.opts.progress && integ.iter % integ.opts.progress_steps == 0 && _progress!(integ)
     return integ
@@ -1977,7 +1989,8 @@ function _check_site_launches(backend, f, u0, frozen)
 end
 # the work items of the longest launch of a phase over sites, 0 for a phase without one
 _site_items(ph, u0, backend) = 0
-_site_items(::Union{SitePhase, ContactPhase}, u0, backend) = length(u0.ownership)
+_site_items(::Union{SitePhase, ContactPhase, MembraneFill}, u0, backend) =
+    length(u0.ownership)
 _site_items(ph::Union{CopyPhase, HistoryPush}, u0, backend) = length(ph.src(u0))
 function _site_items(ph::CellReduce, u0, backend)
     n = length(u0.ownership)
@@ -2881,8 +2894,10 @@ function SymbolicIndexingInterface.set_state!(integ::PottsIntegrator, v, i::Stat
     end
     # the owner or kind decides which sites are frozen
     (i.scope === :cell && i.name === :kind) && refresh_frozen!(integ)
-    # a field written: its group's algorithm takes the new values as a start (`reset!`)
-    i.scope === :site && reset_fields!(integ.ctx)
+    # a field (or a membrane, a matrix of the cells) written: its group's algorithm takes the
+    # new values as a start (`reset!`)
+    (i.scope === :site || _state_array(integ.state, i) isa AbstractMatrix) &&
+        reset_fields!(integ.ctx)
     return v
 end
 function SymbolicIndexingInterface.set_parameter!(integ::PottsIntegrator, v, i)

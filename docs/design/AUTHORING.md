@@ -70,6 +70,7 @@ inner System). Everything the macro does is also available as the plain construc
 | `@initialization_equations` | conditions on initial cell and model values (`Vt ~ 2volume`, `D(x) ~ 0`), solved per cell before the first MCS (D-170) | `initialization_eqs` |
 | `@before_mcs`, `@after_mcs`, `@on_copy` | discrete updates as equations with `Pre` | discrete events |
 | `@divide`, `@remove`, `@create`, `@transition` | lifecycle rules | — |
+| `@terminate` | the end of the run: `@terminate when = cond, check_every = k` | — |
 | `@convert_sites` | a site conversion pass: single sites move from one cell to another, each with a probability (D-233) | — |
 | `@relationship`, `@link`, `@unlink` | cell–cell links | — |
 | `@components` | MTK subsystems (ODE, or discrete-time clocked `Shift` systems such as Boolean networks) coupled to the model | same |
@@ -1179,6 +1180,16 @@ end
     neighborhood that `surface` uses,
     `sum(common_surface_area(id, n) for n in neighbors(id)) + common_surface_area(id, 0)`
     equals `surface`.
+  - `relation = name` on `neighbors` and `common_surface_area` reads a neighborhood of
+    `@neighborhoods` other than `contact`, from a contact table of its own; in a fold, the
+    pair `(id, n)` reads the fold's neighborhood. `per_length = true` on
+    `common_surface_area` divides by the constant of `surface(; per_length = true)`.
+  - `mean(x for n in neighbors(id); weights = w, default = d)` is `Σ w x / Σ w`, and `d`
+    (0 if absent) when `Σ w` is 0.
+  - `contact_point(a, b)` and its component form `contact_point(a, b, k)` are the mean
+    contact point of two cells (the D-386 mean: minimum image about `a`, each link once),
+    and 0 without a contact. Its sums are a column of the contact table that only a model
+    that reads the name has.
   - They are read between sweeps only: cell updates and cell equations, lifecycle
     conditions, `@remove` destinations (`@remove … sites => heir` with
     `heir ~ argmax(common_surface_area(id, n) for n in neighbors(id))`, or the `argmax`

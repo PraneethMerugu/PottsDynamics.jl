@@ -832,7 +832,8 @@ end
             (Float64, CorePotts.Weighted(Moore(1), o -> 1 / sqrt(sum(abs2, o))), true),
         )
         cols = PottsDynamics._contact_columns(
-            CorePotts.empty_contacts(4, 2; T), T, CorePotts.relation(rel, lat0)
+            (; relation = :contact, slots = 4, points = false), T,
+            CorePotts.relation(rel, lat0), 2, 2
         )
         @test haskey(cols, Symbol("#ct_acc")) == scratch
         @test haskey(cols, :contact_nbr)

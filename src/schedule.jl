@@ -50,7 +50,7 @@ function _reads!(
     p = pre || op isa ModelingToolkitBase.Pre
     nl = nonlocal || op === gather || op === population || op === value_at ||
         op === laplacian
-    ii = inint || op === cell_integral
+    ii = inint || _is_cell_reduction(op)
     foreach(a -> _reads!(out, a, p, nl, ii; integral_pre), arguments(x))
     return out
 end
@@ -58,14 +58,14 @@ _reads(x) = _reads!(Tuple{Symbol, Bool, Bool}[], x)
 # The reads that order an update block and decide its snapshots (see `_reads!`).
 _block_reads(x) = _reads!(Tuple{Symbol, Bool, Bool}[], x; integral_pre = false)
 
-# Whether `x` reads a variable through `Pre` inside an `integral`.
+# The reduction (`"integral"`, `"maximum"`, `"minimum"`) that reads a variable through `Pre`
+# in `x`, or `nothing`.
 function _integral_pre(x)
-    found = Ref(false)
-    _walk(x) do y
-        iscall(y) && operation(y) === cell_integral &&
-            any(r -> r[2], _reads(arguments(y)[1])) && (found[] = true)
+    for y in _calls(_is_cell_reduction, x)
+        any(r -> r[2], _reads(arguments(y)[1])) &&
+            return _reduction_name(operation(y))
     end
-    return found[]
+    return nothing
 end
 
 # A symbolic stand-in read as a stored array `st.<scope>.name` (role :site/:cell/:model).
@@ -95,7 +95,7 @@ function _to_snapshots(x, snap::Dict{Symbol, Any}, self)
         end
         key === nothing || (inint ? push!(inside, y) : (sub[y] = key))
         iscall(y) &&
-            foreach(a -> visit(a, inint || operation(y) === cell_integral), arguments(y))
+            foreach(a -> visit(a, inint || _is_cell_reduction(operation(y))), arguments(y))
         return
     end
     visit(x, false)
@@ -105,7 +105,7 @@ function _to_snapshots(x, snap::Dict{Symbol, Any}, self)
     # a term both outside and inside an integral: shield the integrals from the substitution
     ints = Dict{Any, Any}()
     _walk_all(x) do y
-        iscall(y) && operation(y) === cell_integral && !haskey(ints, y) &&
+        iscall(y) && _is_cell_reduction(operation(y)) && !haskey(ints, y) &&
             (ints[y] = _unwrap(_sym(Symbol(:__integral_, length(ints) + 1))))
     end
     y = _unwrap(Symbolics.substitute(x, ints; fold = Val(false)))
@@ -141,7 +141,7 @@ function _hoist_populations(
     function visit(y)
         y = _unwrap(y)
         (y isa SymbolicUtils.BasicSymbolic && iscall(y)) || return
-        operation(y) === cell_integral && return
+        _is_cell_reduction(operation(y)) && return
         operation(y) === population && push!(pops, y)
         return foreach(visit, arguments(y))
     end
@@ -172,7 +172,7 @@ function _hoist_populations(
     )
 end
 function _outside_integrals(ex)
-    return !(iscall(ex) && operation(ex) === cell_integral) &&
+    return !(iscall(ex) && _is_cell_reduction(operation(ex))) &&
         SymbolicUtils.default_substitute_filter(ex)
 end
 
@@ -225,19 +225,20 @@ end
 # values) and bare (new values) has no single refresh point: reject it.
 function _check_integral_pre(sys, u::Update, writers)
     _walk(u.eq.rhs) do y
-        iscall(y) && operation(y) === cell_integral || return
+        iscall(y) && _is_cell_reduction(operation(y)) || return
         rs = filter(r -> haskey(writers, r[1]), _reads(arguments(y)[1]))
         pres = unique(first(r) for r in rs if r[2])
         bares = unique(first(r) for r in rs if !r[2])
         (isempty(pres) || isempty(bares)) && return
+        f = _reduction_name(operation(y))
         _located(sys, u) do
             throw(
                 PottsCompileError(
-                    "`$(replace(string(y), r"\S*cell_integral" => "integral"))` " *
+                    "`$(_reduction_text(y))` " *
                         "reads $(join(pres, ", ")) through `Pre` (the values before the " *
                         "block) and $(join(bares, ", ")) bare (the block's new values), " *
-                        "all written in the same block; split it into `integral(…Pre…)` \
-                            and `integral(…)` terms, or keep `Pre(x)` in a site variable \
+                        "all written in the same block; split it into `$f(…Pre…)` \
+                            and `$f(…)` terms, or keep `Pre(x)` in a site variable \
                             (`xp ~ Pre(x)`) and fold that"
                 )
             )

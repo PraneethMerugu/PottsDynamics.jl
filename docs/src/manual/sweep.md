@@ -6,6 +6,7 @@
 |---|---|
 | `Metropolis(; temperature = T)` | accept if ``\Delta H \le 0``, else with probability ``e^{-\Delta H/T}`` |
 | `Barker(; temperature = T)` | accept with probability ``1/(1 + e^{\Delta H/T})`` |
+| `Acceptance(expr; temperature = T)` | accept with probability `expr`, an expression of `ΔH`, `temperature` and parameters ([your own law](@ref manual-sweep-acceptance)) |
 | `temperature = Tk[kind]` | a temperature per kind (or any cell expression); the copy uses `combine` of the source and target cells' values, and the medium never contributes |
 | `combine = min` | how the two temperatures combine (default `min`); a named function or a callable struct, not an anonymous function (below) |
 | `offset = ε` | shift ``\Delta H`` to ``\Delta H - \varepsilon`` in either law: Metropolis accepts if ``\Delta H \le \varepsilon``, else with probability ``e^{-(\Delta H - \varepsilon)/T}``; Barker with probability ``1/(1 + e^{(\Delta H - \varepsilon)/T})``. Morpheus's yield `Y` is `offset = -Y` |
@@ -96,7 +97,8 @@ then the fields over a quarter of the MCS, four times.
 - Each pass makes its own share of the MCS's copy attempts: with `SequentialCPM` the
   attempts `(j−1)·N÷n+1 … j·N÷n` of the `N`, with `CheckerboardCPM` the block phases
   `(j−1)·P÷n+1 … j·P÷n` of the MCS's `P` (so `n` must divide `P`: `parts^d · switches`,
-  64 by default in 2D and 3D). With nothing between the passes, the copies are exactly those
+  64 by default in 2D and 3D; a model with a wide read gets more `parts`, chosen so that `n`
+  divides `P`). With nothing between the passes, the copies are exactly those
   of one plain sweep (on the CPU when the phases run inline).
 - Fields inside the repeat step `mcs_duration / n` per pass (their substep count follows).
 - A repeat holds the sweep, `fields`, `after_mcs`, `operators` and `@convert_sites` passes;
@@ -174,6 +176,55 @@ prob = PottsProblem(sorting, op, (0, 50); seed = 1)
 ratio(law) = (sol = solve(prob, SequentialCPM(; acceptance = law); save_everystep = false); sol.stats.accepted / sol.stats.attempts)
 (metropolis = ratio(Metropolis()), barker = ratio(Barker()))
 ```
+
+## [Your own law: `Acceptance`](@id manual-sweep-acceptance)
+
+`Acceptance(expr; temperature = T)` accepts a copy with the probability `expr`. The
+expression reads three things only:
+
+- `ΔH`, the energy change of the copy. It includes the work of the `@drive` terms.
+- `temperature`, the temperature of the copy: the `temperature` keyword, after `combine`.
+- the model's parameters. `remake` and `setp` change them without new code.
+
+Any other name (`volume`, `mcs`, `rand()`, a variable) is an error at build that names it.
+Put such a dependence in `temperature` or in a drive.
+
+This law accepts every copy that costs at most `δ`, then falls linearly to 0:
+
+```@example sweep
+@potts_model LinearLaw begin
+    @kinds medium cell
+    @parameters begin
+        T = 4.0
+        δ = 1.0
+    end
+    @lattice Lattice((30, 30); neighborhood = Moore(1))
+    @energy begin
+        Volume(cell; target = 25.0, strength = 1.0)
+        contacts => 2.0 * (kind != neighbor_kind)
+    end
+    @sweep Acceptance(ifelse(ΔH <= δ, 1.0, 1 - (ΔH - δ) / temperature); temperature = T)
+end
+
+@named linearlaw = LinearLaw()
+op = layout(Tiling((5, 5); region = (6:25, 6:25), spacing = 0, kinds = [:cell]), linearlaw)
+prob = PottsProblem(linearlaw, op, (0, 50); seed = 1)
+accepted(δ) = solve(remake(prob; p = [:δ => δ]), SequentialCPM(); save_everystep = false).stats.accepted
+(strict = accepted(0.0), loose = accepted(5.0))
+```
+
+- A value of 0 or less never accepts, and a value of 1 or more always accepts.
+  This includes `Inf`: `exp(-ΔH / temperature)` overflows to it at a large negative `ΔH`,
+  and the copy is accepted.
+- A NaN stops the run with `ReturnCode.Unstable`. At `temperature = 0` the quotient
+  `ΔH / temperature` can be `0 / 0`, which is NaN: no special case for ``T = 0``
+  applies, unlike in Metropolis and Barker.
+- There is no `offset` keyword: write the shift in the expression.
+- `sol.stats.accepted_energy_change` of a tracked run sums the energy change without the
+  drives, while `ΔH` in the law contains them.
+- An `acceptance` keyword of the algorithm replaces the law, but `MetropolisHastings()` is an
+  error: its correction applies to the Boltzmann form ``e^{-\Delta H/T}`` only.
+- With units, `ΔH` and `temperature` have the unit of energy, and `expr` has no unit.
 
 ## A temperature per kind
 

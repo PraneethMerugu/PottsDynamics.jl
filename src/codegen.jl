@@ -1723,6 +1723,13 @@ function _connectivity_hooks(c::CompiledPottsSystem, T)
     )
 end
 
+# The expression of `@sweep Acceptance(…)`: a function of the parameters `p`, the energy
+# change and the copy's temperature
+_acceptance_env(T) = LowerEnv(
+    T, :acceptance, Dict{Symbol, Any}(:ΔH => :dH, :temperature => :temperature),
+    Dict{Any, Symbol}()
+)
+
 # The copy temperature: a copy-scope expression, or a cell-scope one evaluated for the
 # gaining and losing cells and combined (`combine`, default `min`); the medium never
 # contributes (CompuCell3D/Morpheus convention).
@@ -1759,9 +1766,9 @@ end
 # ---------------------------------------------------------------------------------------
 # Phases: synchronous updates, field equations, per-cell ODEs
 
-"""The phases recomputing every stored `integral(x)` (or every one, with `observed = true`):
-the hoisted folds (`_integral_hoist`), then one `CellReduce` per integral (the site
-expression `x` summed over each cell)."""
+"""The phases recomputing every stored `integral(x)`, `maximum(x)` and `minimum(x)` (or every
+one, with `observed = true`): the hoisted folds (`_integral_hoist`), then one `CellReduce`
+for each (the site expression `x` reduced over each cell)."""
 function _integral_phases(c::CompiledPottsSystem, T; observed = false)
     reduces, folds = _integral_reduces(c, T; observed)
     return _integral_refresh(
@@ -1776,10 +1783,11 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
     ints, folds = _integrals_folds(getfield(c, :sys); observed)
     return Any[
             CorePotts.CellReduce(
-                (:cell, _integral_name(x)),
-                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(x, env))))
+                (:cell, _reduction_column(y)),
+                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(arguments(y)[1], env))));
+                op = _reduction_op(operation(y))
             )
-            for x in ints
+            for y in ints
         ],
         folds
 end
@@ -1803,13 +1811,15 @@ end
 
 # Indices (into `_integrals(sys)`) of the integrals `integral(x)` read in the expressions
 # `xs`.
-function _integrals_read(xs, ints, jt = 0)
+function _integrals_read(xs, ints, tables = Dict{Symbol, Int}())
     out = Int[]
     for x in xs
-        jt == 0 || jt in out || !_reads_neighbors(x) || push!(out, jt)
+        isempty(tables) || for r in _contact_relations_read(x)
+            tables[r] in out || push!(out, tables[r])
+        end
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a = _integral_operand(arguments(y)[1])
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            a = _stored_reduction(y)
             j = findfirst(z -> isequal(z, a), ints)
             j === nothing || j in out || push!(out, j)
         end
@@ -1844,22 +1854,28 @@ end
 # just after it. The MCS order lists them as `@schedule` places them, adjacent phases merged
 # into one tuple: the default order is `(before, SweepPhase(), after, LifecyclePhase(),
 # end)` with today's tuples, so a model without `@schedule` compiles to today's `step!`.
-function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
+function _phases_parts(
+        c::CompiledPottsSystem, T, values, spec::SolverSpec;
+        capacity::Int = _MEMBRANE_NOMINAL
+    )
     rn = getfield(c, :gather_names)
     cand = nothing
     reduces, folds = _integral_reduces(c, T)
     s = getfield(c, :sys)
     ints = _integrals(s)
-    # the contact table of `neighbors` and `contact` (#172): one more refresh item, after
-    # the integrals, whose refresh rebuilds the table from σ; no update dirties it
-    table = _neighbor_capacity(s) > 0
-    if table
-        ints = Any[ints...; nothing]
-        reduces = Any[reduces...; CorePotts.ContactPhase(:contact)]
-        folds = Any[folds...; [Pair{Symbol, Any}[]]]
+    # the contact tables of `neighbors` and `common_surface_area` (#172), one per
+    # neighborhood read: more refresh items, after the integrals, whose refresh rebuilds a
+    # table from σ; no update dirties them
+    tables = Dict{Symbol, Int}()
+    for t in _contact_tables(s)
+        r = t.relation
+        # an element each: `[folds...; x]` would concatenate the entries of `folds`
+        ints = Any[ints..., nothing]
+        reduces = Any[reduces..., CorePotts.ContactPhase(r; table = r)]
+        folds = Any[folds..., Pair{Symbol, Any}[]]
+        tables[r] = length(ints)
     end
-    jt = length(ints)
-    rd(xs) = _integrals_read(xs, ints, table ? jt : 0)
+    rd(xs) = _integrals_read(xs, ints, tables)
     refresh(js) = _integral_refresh(T, rn, reduces, folds, js)
     order = _phase_order(s)
     groups = Dict{Symbol, Vector{Any}}(n => Any[] for n in order)
@@ -1880,7 +1896,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     # population folds through slots)
     reads = Dict{Symbol, Vector{Int}}(n => Int[] for n in order)
     reads[:fields] = rd(
-        Any[eq.rhs for eq in _p(s, :equations) if pde(eq)]
+        Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
     reads[:components] = rd(
         Any[
@@ -1898,7 +1914,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
                 (d.when for d in _p(s, :divisions))...,
                 (r for d in _p(s, :divisions) for (_, r) in d.rules if !(r isa Halve))...,
                 (x for d in _p(s, :divisions) for x in _along_exprs(d))...,
-                _event_rule_exprs(s)...,
+                _event_rule_exprs(s; terminations = false)...,
             ]
         )
     )
@@ -2058,6 +2074,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     dt = Float64(_p(getfield(c, :sys), :sweep).mcs_duration)   # the run clock is Float64
     fsteps, clamps = _field_phases(c, T, spec)
     append!(groups[:fields], fsteps)
+    append!(groups[:fields], _membrane_phases(c, T, spec, capacity))
     # cell then model ODEs (model ODEs see the cells' new values; D-077 N3), one phase per
     # solver (`_ode_groups`; one group unless `solvers` sets a variable apart), after the
     # population folds their rates read. Several groups in a scope, or cell ODEs that read
@@ -2101,16 +2118,19 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     boundary = refresh(eachindex(ints))
     finish = groups[:end_mcs]
     append!(finish, boundary)
+    append!(finish, _shape_now_phases(getfield(c, :sys), T; new = false))
     for (n, _) in sort!(collect(_history_depths(getfield(c, :sys))); by = first)
         scope = _history_scope(getfield(c, :sys), n)
         births = scope === :cell ? _history_births(n) : nothing
-        push!(finish, CorePotts.HistoryPush(n => (scope, _history_source(n)); births))
+        source = scope === :cell ? _cell_ring_source(n) : (scope, n)
+        push!(finish, CorePotts.HistoryPush(n => source; births))
     end
     # the clock that energies read their lags at, after the pushes (D-399)
     clock = _energy_lags(getfield(c, :sys)) ? Any[_clock_phase(1)] : Any[]
     append!(finish, clock)
+    append!(finish, _terminate_phases(c, T))
     # each phase that makes cells fills the new cells' rings (D-399)
-    fills = _history_fills(getfield(c, :sys))
+    fills = _history_fills(getfield(c, :sys), T)
     lifefills = isempty(_p(s, :divisions)) && isempty(_p(s, :creates)) ? Any[] : fills
     # the `@convert_sites` passes (R8, D-233), compiled last (a model without them compiles
     # as before)
@@ -2214,6 +2234,19 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     return phases, cand
 end
 
+# The `@terminate` conditions, one phase per cadence, at the end of the MCS: `mcs` is the
+# number of completed MCS there, as in an `@observed` quantity of the saved state
+function _terminate_phases(c::CompiledPottsSystem, T)
+    rules = _p(getfield(c, :sys), :terminations)
+    env = _model_env(T, getfield(c, :gather_names); mcs = :ˍn)
+    return map(sort!(unique(r.check_every for r in rules))) do every
+        codes = [lower(r.when, env) for r in rules if r.check_every == every]
+        cond = foldl((a, b) -> :($a || $b), codes)
+        body = :(ˍn = mcs + 1; $cond)
+        CorePotts.TerminatePhase(_rgf(:((st, p, ctx, key, mcs) -> $body)); every)
+    end
+end
+
 # The MCS clock of energy lags (D-399): `st.history.#clock` set to `mcs + shift`. At the
 # boundary (`shift = 1`) it becomes the next MCS's `mcs`; at the start of a run (`0`) the
 # first MCS's.
@@ -2233,14 +2266,32 @@ function _clock_phase(shift::Int)
 end
 # The fills of the cell rings of `sys` (`CorePotts.HistoryFill`), run after each phase that
 # makes cells: a new cell's lags read its value at birth until its first push (D-399)
-function _history_fills(sys::PottsSystem)
+function _history_fills(sys::PottsSystem, T)
     return Any[
-        CorePotts.HistoryFill(
-            n => (:cell, _history_source(n)); filled = _history_filled(n)
-        )
-            for (n, _) in sort!(collect(_history_depths(sys)); by = first)
-            if _history_scope(sys, n) === :cell
+        _shape_now_phases(sys, T; new = true)...,
+        (
+            CorePotts.HistoryFill(n => _cell_ring_source(n); filled = _history_filled(n))
+                for (n, _) in sort!(collect(_history_depths(sys)); by = first)
+                if _history_scope(sys, n) === :cell
+        )...,
     ]
+end
+# One cell phase that computes the lagged moment descriptors into their rings' sources
+# (`_history_now`), before the push at the MCS boundary; with `new`, before a fill: only of
+# the cells made since the last fill. No phase in a model that lags none.
+function _shape_now_phases(sys::PottsSystem, T; new::Bool)
+    rings = sort!(filter!(_shape_ring, collect(keys(_history_depths(sys)))))
+    isempty(rings) && return Any[]
+    h(n) = Expr(:., :(st.history), QuoteNode(n))
+    # bounds: c ≤ ncells, the length of the source, the stamp and the generations
+    stores = map(rings) do r
+        x = _shape_call(_history_source(r), T, :c)
+        store = :(@inbounds $(h(_history_now(r)))[c] = $x)
+        fresh = :(@inbounds $(h(_history_filled(r)))[c] != st.cell.generation[c])
+        new ? :($fresh && ($store)) : store
+    end
+    body = :((st, p, ctx, key, mcs, c) -> $(Expr(:block, stores..., :(return nothing))))
+    return Any[CorePotts.CellPhase(_rgf(body))]
 end
 
 # D-101: when the phase right before the lifecycle in the MCS order is a cell
@@ -2528,6 +2579,7 @@ const _CELL_HELPER_READS = Dict{String, Tuple{Vararg{Symbol}}}(
         (:volume, :anchor, :m1),
     "PottsDynamics._displacement_axis" => (:volume, :anchor, :m1),
     ("CorePotts.$n" => (:volume, :m1, :m2) for n in _SHAPE_NAMES)...,
+    "PottsDynamics._shape_lag" => (:volume, :m1, :m2, :generation),
     "CorePotts.cluster_of" => (:cluster,)
 )
 # (the reference helpers `PottsDynamics._deref_*`, `_sibling`, `_birth` are not listed: code
@@ -3773,6 +3825,7 @@ function _cell_default_inits(c::CompiledPottsSystem, T)
     inits = Any[]
     for x in _p(getfield(c, :sys), :variables)
         i = info(x)
+        i.role === :membrane && push!(inits, _membrane_init(i, T, kenv))
         i.role === :cell || continue
         val = if get(i.options, :reference, false) === true
             :(Int32($(Int(i.default))))

@@ -9,12 +9,10 @@
 const SII = SymbolicIndexingInterface
 
 """Definitions of `@observed` names, substituted (recursively) into observed expressions."""
-function _expand_observed(csys::CompiledPottsSystem, x)
-    isempty(_p(getfield(csys, :sys), :observed)) && return x
-    sub = Dict{Any, Any}(
-        _unwrap(o.lhs) => _unwrap(o.rhs)
-            for o in _p(getfield(csys, :sys), :observed)
-    )
+_expand_observed(csys::CompiledPottsSystem, x) = _expand_observed(getfield(csys, :sys), x)
+function _expand_observed(sys::PottsSystem, x)
+    isempty(_p(sys, :observed)) && return x
+    sub = Dict{Any, Any}(_unwrap(o.lhs) => _unwrap(o.rhs) for o in _p(sys, :observed))
     for _ in 1:(length(sub) + 1)
         y = Symbolics.substitute(x, sub; fold = Val(false))
         isequal(y, x) && return y
@@ -37,9 +35,13 @@ function _observed_scope(x)
     )
     x, _ = _strip_populations(_unwrap(x))
     # an integral is a cell quantity, whatever site expression it sums
-    ints = _calls(==(cell_integral), x)
+    ints = _calls(_is_cell_reduction, x)
     x = _blank(x, ints)
-    scope = !isempty(ints) || _has_op(x, cell_centroid) ? :cell : :model
+    scope = if !isempty(ints) || _has_op(x, cell_centroid) || _has_op(x, membrane_read)
+        :cell
+    else
+        :model
+    end
     # a contact fold (D-150)
     (:contact_count in (r for (r, _) in _uses(x))) && (scope = :cell)
     for v in _bare_vars(x)
@@ -160,17 +162,17 @@ function _observed_build(info::PottsModelInfo, c, T, x)
     # `neighbors` and `common_surface_area` (#172) read a contact table rebuilt from the
     # state's σ
     fr = if _reads_neighbors(e)
-        D = _neighbor_capacity(getfield(c, :sys); observed = true)
-        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, D), p, ctx, t)
+        tables = _contact_tables(getfield(c, :sys); observed = true)
+        (u, p, ctx, t) -> f(_fresh_contacts(T, u, ctx, tables), p, ctx, t)
     else
         f
     end
     # integrals of the state itself (not the stored refresh)
-    return if _has_op(e, cell_integral)
+    return if _has_cell_reduction(e)
         # observed-only integrals (D-120) have no stored column: computed here, with the
         # rest
         ph = _integral_phases(c, T; observed = true)
-        names = [_integral_name(x) for x in _integrals(getfield(c, :sys); observed = true)]
+        names = [_reduction_column(y) for y in _integrals(getfield(c, :sys); observed = true)]
         (u, p, t) -> fr(_fresh_integrals(T, u, p, hctx, t, ph, names), p, hctx, t)
     else
         (u, p, t) -> fr(u, p, hctx, t)
@@ -279,7 +281,9 @@ end
 
 # Declared state variables are SII variables (settable with `setu`/`integ[x] = v`);
 # built-ins and expressions are observed (read-only).
-const _STATE_SCOPE = (cell = :cell, site = :site, field = :site, model = :model)
+const _STATE_SCOPE = (
+    cell = :cell, site = :site, field = :site, model = :model, membrane = :cell,
+)
 _state_var(v) = (i = info(v); i !== nothing && haskey(_STATE_SCOPE, i.role))
 function _state_index(sys::PottsModelInfo, x)
     x = _localize(getfield(sys.csys, :sys), x)

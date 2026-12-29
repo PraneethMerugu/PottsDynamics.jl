@@ -170,6 +170,7 @@ function _resolve_solvers(
                 )
             )
     ]
+    rings = _membrane_names(sys)
     fgpairs, fsolver = Pair{Any, Any}[], field_solver
     if isempty(fields)
         # a model whose only fields are aux fields (`K ~ rhs`) evaluates them once per MCS,
@@ -263,6 +264,7 @@ function _resolve_solvers(
                 _jump_component(r) === nothing ? _ode_solver(s) : jumps, scope
         )
     end
+    foreach(n -> resolved[n] = ExplicitEuler(), rings)
     given = Pair{Any, Any}[
         k => v
             for (k, v) in (
@@ -305,7 +307,7 @@ function _resolve_solvers(
     end
     fgnamed = copy(named)
     for (k, s) in given,
-            n in _solver_keys(_localize(sys, k; strict = true), [fields; odes], nameof(sys))
+            n in _solver_keys(_localize(sys, k; strict = true), [fields; odes; rings], nameof(sys))
 
         n in fgnamed && throw(
             ArgumentError(
@@ -358,17 +360,20 @@ function _resolve_solvers(
                 )
             )
             _check_ode_init(s, "`solvers`: `$n`")
+        elseif n in rings
+            _check_membrane_solver(sys, n, s)
         else
             throw(
                 ArgumentError(
                     "`solvers`: `$n` is not integrated (no `D($n) ~ …` equation); the " *
                         "keys are the integrated variables " *
-                        "$(join(("`$m`" for m in sort!([fields; odes])), ", "))"
+                        "$(join(("`$m`" for m in sort!([fields; odes; rings])), ", "))"
                 )
             )
         end
         resolved[n] = n in odes ? _ode_solver(s) : s
     end
+    _check_membrane_solvers(sys, resolved)
     _check_jump_solvers(c, resolved)
     _check_noise_solvers(c, resolved)
     _check_adaptive_draws(c, resolved)
@@ -464,6 +469,12 @@ function _resolve_discretized(
                 "` (`x ~ masked(cond, v)`), which the fused lattice fields apply, also to ",
                 "the initial state; leave `discretization` out"
             )
+        )
+    )
+    isempty(_membranes(sys)) || throw(
+        ArgumentError(
+            "`discretization = $(repr(disc))`: model `$(nameof(sys))` has a `@membrane`, \
+                which runs with the fused lattice fields only; leave `discretization` out"
         )
     )
     field_solver === nothing && throw(
