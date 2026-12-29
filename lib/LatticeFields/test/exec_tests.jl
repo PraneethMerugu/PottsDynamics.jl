@@ -220,6 +220,62 @@ end
     end
 end
 
+# Few heavy items (`host_launch_weighted!`): each runs once whatever the weights, and the
+# items spread over the threads by their weights and by the time they take
+@testitem "Exec: host_launch_weighted!" setup = [LF_exec] tags = [
+    :latticefields, :exec,
+] begin
+    @testset "Exec: host_launch_weighted!" begin
+        offsets(w) = cumsum([1; w])
+        hits(n, w, grain...) = (
+            c = zeros(Int, n);
+            Exec.host_launch_weighted!(visit!, n, (c,), offsets(w), grain...); c
+        )
+        for w in (
+                    [1000], fill(1257, 36), zeros(Int, 50),
+                    [zeros(Int, 30); 5000; zeros(Int, 9)],
+                    [5000; zeros(Int, 40)], [i % 7 == 0 ? 3000 : i % 5 for i in 1:500],
+                    ones(Int, 3000),
+                ), g in ((), (1,), (10^6,))
+            @test all(==(1), hits(length(w), w, g...))
+            @test all(==(1), hits(length(w), Int32.(w), g...))
+        end
+        c = zeros(Int, 3)
+        # fewer items than offsets; no item
+        Exec.host_launch_weighted!(visit!, 2, (c,), [1, 9000, 18000, 27000])
+        Exec.host_launch_weighted!(visit!, 0, (c,), Int[])
+        @test c == [1, 1, 0]
+        o = [1, 2, 3]
+        @test_throws DimensionMismatch Exec.host_launch_weighted!(visit!, 3, (c,), o)
+        @test_throws ArgumentError Exec.host_launch_weighted!(visit!, 2, (c,), o, 0)
+
+        # the live items at the front of many empty ones, and one slow item among them
+        n = 4000
+        w = [i <= 40 ? 1000 : 0 for i in 1:n]
+        function busy!(i, on, w)
+            w[i] == 0 && return nothing
+            t = time_ns()
+            while time_ns() - t < (i == 1 ? 10_000_000 : 500_000)
+            end
+            on[i] = Threads.threadid()
+            return nothing
+        end
+        on = zeros(Int, n)
+        o = offsets(w)
+        Exec.host_launch_weighted!(busy!, n, (on, w), o)
+        nt = Threads.nthreads()
+        @test all(>(0), on[1:40]) && (nt == 1 || length(unique(on[1:40])) > 1)
+        # an unweighted launch keeps them on one thread
+        Exec.host_launch!(busy!, n, (on, w))
+        @test length(unique(on[1:40])) == 1
+
+        run(c, o) = @allocated Exec.host_launch_weighted!(visit!, n, (c,), o)
+        c = zeros(Int, n)
+        run(c, o)
+        @test run(c, o) == 0
+    end
+end
+
 # a backend that counts work items in 32 bits, as ROCm
 @testitem "Exec: launches and solvers past their site limits are refused" setup = [
     LF_exec,

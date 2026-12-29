@@ -1975,13 +1975,9 @@ end
 # (`Exec.Launch`).
 function _check_site_launches(backend, f, u0, frozen)
     Exec.launch_limit(backend) === nothing && return nothing
-    phases = f.phases
-    for e in (phases.mcs..., phases.at_init), t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            n = _site_items(ph, u0, backend)
-            Exec._check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
-        end
+    for ph in _all_phases(f.phases)
+        n = _site_items(ph, u0, backend)
+        Exec._check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
     end
     frozen === nothing || frozen_kinds(f.sys) === nothing ||
         Exec._check_launch(backend, length(u0.ownership), "the refresh of the frozen mask")
@@ -1997,6 +1993,13 @@ function _site_items(ph::CellReduce, u0, backend)
     # a float sum takes a run of sites per work item (`_CrPart`)
     exact = ph.op !== (+) || eltype(ph.dst(u0)) <: Integer
     return exact ? n : _cr_runs(n, _cr_run_length(backend))
+end
+
+# a run of sites per work item in the build of the lists (`_build_cell_sites!`), and a
+# workgroup per cell slot (`_launch_cells!`)
+function _site_items(::CellSitePhase, u0, backend)
+    runs = _cr_runs(length(u0.ownership), _cr_run_length(backend))
+    return max(runs, CELL_LANES * ncells(u0))
 end
 
 # Statistics of a new run: `accepted_energy_change` is 0.0 when `f` tracks, else `nothing`;

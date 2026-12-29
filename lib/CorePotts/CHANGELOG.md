@@ -88,6 +88,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   / `empty_contacts(…; table, points)` (#123, #245, #247, #397).
 - `AcceptanceProbability`, `MembraneFill`, `membrane_scratch`, and `membrane_value` for model
   compilers (#217, #219, #399).
+- `CorePotts.CellSitePhase`, a model-compiler phase that runs one function per cell over all
+  sites of the cell with exact order-independent Int64 fixed-point `cell_sum` / `cell_max`
+  inside one launch (matching `CellReduce` bit for bit), batched by `EnsembleBatched` (#401).
 
 ### Changed
 
@@ -166,6 +169,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that gives a
   `checkpoint` with another `seed` or `replica` (#390).
+- `init` of an MCS order that mixes a `Repeat` with other phase tuples, such as
+  `(Repeat(2, ((a,), SweepPhase())), (b,), LifecyclePhase())`, no longer crashes Julia 1.13.4
+  with an illegal instruction (#403).
 
 ### Known issues
 

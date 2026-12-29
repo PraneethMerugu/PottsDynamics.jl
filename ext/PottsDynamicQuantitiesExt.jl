@@ -29,8 +29,8 @@ end
 function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
-            typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.ref_centroid),
-            typeof(PottsDynamics.ref_separation),
+            typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
         }, args
     )
     return UNITLESS

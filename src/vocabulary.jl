@@ -1058,7 +1058,14 @@ gather(n, a, b, c) = throw(ArgumentError("`gather` is symbolic-only"))
 """
 population(n, b, c) = throw(ArgumentError("`population` is symbolic-only"))
 
+"""
+`bond_weight(n)`: `weight` in the body or the filter of a `gather` over `n`, the weight of
+the offset from the fold's anchor to `n` (1 in an unweighted neighborhood).
+"""
+bond_weight(n) = throw(ArgumentError("`weight` of a fold is symbolic-only"))
+
 Symbolics.@register_symbolic gather(n, a, b, c)
+Symbolics.@register_symbolic bond_weight(n)
 Symbolics.@register_symbolic population(n, b, c)
 """`cell_centroid(k)`: coordinate `k` of the current cell's centroid (cell scope)."""
 cell_centroid(k) = throw(ArgumentError("`cell_centroid` is symbolic-only"))
@@ -1729,9 +1736,28 @@ function _gather(fold, body, a::Around, cond = nothing; adjacency = nothing, kws
     end
     op in (:argmax, :only) && Threads.atomic_add!(_CHECKED_BUILT, 1)
     n = _tag(_sym(Symbol(:n_, _next_number!())), Entity(:bound, :n, nothing, opts))
-    b = body(n)
-    c = cond === nothing ? true : cond(n)
+    b = _bind_weight(op, a.relation, body(n), n)
+    c = cond === nothing ? true : _bind_weight(op, a.relation, cond(n), n)
     return _picked(gather(n, a.anchor, b, c), n, b)
+end
+
+# `x`, the body or the filter of a fold over a neighborhood, with `weight` as the weight of
+# the fold's bond to `n`. Bound to `n`, it stays apart from the `weight` of the pair of a
+# contact term around the fold, and from the one of a fold inside this one, whose own
+# `weight` is bound before this one's.
+function _bind_weight(op, relation, x, n)
+    _uses_builtin(x, :weight) || return x
+    what = relation isa ShellRelation ? "`shell(…)`" :
+        op === :distinct ? "`distinct`" : nothing
+    what === nothing || throw(
+        ArgumentError(
+            "`weight` in a fold is the weight of the bond to `n` in a neighborhood that \
+                `@neighborhoods` declares; $what has no weights. Fold over the weighted \
+                neighborhood with `sum`, `mean`, `maximum` or `minimum` instead"
+        )
+    )
+    w = Dict{Any, Any}(_unwrap(B.weight) => _unwrap(bond_weight(n)))
+    return Symbolics.wrap(Symbolics.substitute(_unwrap(x), w; fold = Val(false)))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -4269,6 +4295,74 @@ function Aspherity(kinds::_KindArg...; target, strength = 1)
     S = d == 2 ? 2 * sqrt(π * B.volume) : 4 * π * (3 * B.volume / (4 * π))^(2 / 3)
     return cells(kinds...) => strength * (_surface(; per_length = true) - target * S)^2
 end
+"""
+    Bending(kinds...; modulus, reach = 5)
+
+The 2D bending energy ``B ∮ κ^2 ds`` of the boundary of every cell of `kinds` (without
+`kinds`, of every cell), with `modulus = B`:
+
+`Bending(cell; modulus = B, reach = 5)` ≡
+
+```julia
+contacts(bending_pair_5) =>
+    weight * (ifelse(kind == cell, B, 0.0) + ifelse(neighbor_kind == cell, B, 0.0))
+```
+
+`bending_pair_5` is the neighborhood [`BendingPair`](@ref)`(5)`, which the term adds to the
+model. `reach` is a literal: 5 or 6 on a square lattice, 5 on a hexagonal one.
+
+- **The energy is counted per cell**, as in `Volume` and `Surface`. A wall between two cells
+  of `kinds` bounds both, so it feels the modulus `2B`; a wall between a cell and the
+  medium, or a cell that is not of `kinds`, feels `B`.
+- **Large moduli freeze the walls.** Keep the modulus that a wall feels, divided by the
+  temperature, at or below 7.5 (reach 5) or 15 (reach 6). In a tissue the limit on `B` is
+  half of that.
+- `modulus` is a number, a parameter or an expression of the cell: `B[kind]` for a kind
+  vector, or a cell variable `kb` for a modulus per cell. Each cell's own value is used on
+  its side of a wall.
+- The weights are in lattice units, so `B` has the unit of an energy and stands for energy
+  times site length: divide a modulus in J·m by the length of a site.
+
+```julia
+@energy begin
+    Volume(cell; target = 100.0, strength = 1.0)
+    Bending(cell; modulus = B, reach = 5)
+end
+```
+
+3D lattices, a `spacing` that differs between the axes and other reaches are refused.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function Bending(kinds::_KindArg...; modulus, reach = 5)
+    reach isa Integer && reach in _BENDING_REACHES || throw(
+        ArgumentError(
+            "`Bending(…; reach = $reach)`: no bending weights of reach $reach; `reach` is \
+                a literal, 5 or 6 on a square lattice and 5 on a hexagonal one"
+        )
+    )
+    ks = _flat_kinds(kinds)
+    0 in ks && throw(
+        ArgumentError("`Bending(…)` cannot include the medium kind; list only cell kinds")
+    )
+    _uses_builtin(modulus, :weight) && throw(
+        ArgumentError(
+            "`Bending(…; modulus = $modulus)`: the term multiplies the modulus by the \
+                bending weights itself; give a modulus that does not read `weight`"
+        )
+    )
+    own(k) = isempty(ks) ? k != 0 : foldl(|, [k == j for j in ks])
+    # the modulus of the cell on each side of the pair
+    here = _cellvars_at_owner(_unwrap(modulus))
+    there = _mirror_pair(here)
+    return CONTACTS(_bending_name(reach)) => B.weight * (
+        ifelse(own(B.kind), Symbolics.wrap(here), 0.0) +
+            ifelse(own(B.neighbor_kind), Symbolics.wrap(there), 0.0)
+    )
+end
 # `AspherityConstraint` was renamed `Aspherity` in v0.5 (D-394)
 function _old_aspherity_constraint(args...; kw...)
     throw(
@@ -5367,6 +5461,7 @@ const DSL = (;
     pieces = PIECES, distinct = DISTINCT,
     Volume, Surface, Adhesion, Chemotaxis, saturating, saturating_linear,
     HomophilicAdhesion, HeterophilicAdhesion, AdditiveAdhesion, Aspherity,
+    Bending, BendingPair,
     AspherityConstraint = _old_aspherity_constraint,
     DirectedMotion, ExternalPotential, Haptotaxis, FreezeMotion,
     principal_axis = _no_principal_axis, major_axis = _major_axis, minor_axis = _minor_axis,

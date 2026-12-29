@@ -440,15 +440,8 @@ end
         c == 0 && continue
         w = _cr_value(f, eltype(dst), part, st, p, ctx, key, mcs, i)
         if !isfinite(w)
-            bit = if isnan(w)
-                Int32(1)
-            elseif w > 0
-                Int32(2)
-            else
-                Int32(4)
-            end
             # (rare: no local form)
-            Atomix.@atomic sc.flag[c] |= bit
+            Atomix.@atomic sc.flag[c] |= _nonfinite_flag(w)
         elseif !iszero(w)
             b = max(b, _cr_biased(w))
         end
@@ -456,6 +449,9 @@ end
     _cr_exp_flush!(sc, cur, b)
     return nothing
 end
+
+# the flag of a value that is not finite: NaN 1, Inf 2, -Inf 4
+@inline _nonfinite_flag(w) = isnan(w) ? Int32(1) : w > 0 ? Int32(2) : Int32(4)
 
 # the fixed-point term of value `w` at scale `e` (0 for a zero or non-finite value)
 @inline function _cr_term(w, e)
@@ -499,27 +495,24 @@ end
 # bounds: as above, for the paired (hi, lo) accumulator columns
 @inline _cr_acc(sc, c, ::Val{true}) = @inbounds _PairedArray(sc.lo, sc.hi)[c]
 
+# The sum of a cell in type `T` from the flags of its values that are not finite, its
+# largest biased exponent `b` and its fixed-point sum `acc`
+@inline function _cr_result(::Type{T}, flags::Int32, b::Int32, acc::Int64, L::Int) where {T}
+    if flags != 0
+        (flags & Int32(1) != 0 || flags & Int32(6) == Int32(6)) && return T(NaN)
+        return flags & Int32(2) != 0 ? T(Inf) : T(-Inf)
+    end
+    b == 0 && return zero(T)
+    W = _cr_work(T)
+    return T(ldexp(W(acc), -_cr_shift(W, b, L)))
+end
+
 @inline function _cr_final_body!(c, dst, L, sc, paired::Val, col::UInt32, part::Val)
     T = _part_type(eltype(dst))
     fl = @inbounds sc.flag[c]
-    b = @inbounds sc.exp[c]
-    v = if fl != 0
-        if fl & Int32(1) != 0 || fl & Int32(6) == Int32(6)
-            T(NaN)
-        elseif fl & Int32(2) != 0
-            T(Inf)
-        else
-            T(-Inf)
-        end
-    elseif b == 0
-        zero(T)
-    else
-        W = _cr_work(T)
-        s = T(ldexp(W(_cr_acc(sc, c, paired)), -_cr_shift(W, b, L)))
-        # finite terms, sum out of T's range: the bit and the column's position
-        isinf(s) && Atomix.@atomic sc.status[1] max ((col << 8) | STATUS_SUM_RANGE)
-        s
-    end
+    v = _cr_result(T, fl, @inbounds(sc.exp[c]), _cr_acc(sc, c, paired), L)
+    # finite terms, sum out of T's range: the bit and the column's position
+    fl == 0 && isinf(v) && Atomix.@atomic sc.status[1] max ((col << 8) | STATUS_SUM_RANGE)
     # bounds: c ≤ capacity = length(dst)
     @inbounds dst[c] = _set_part(@inbounds(dst[c]), part, v)
     return nothing

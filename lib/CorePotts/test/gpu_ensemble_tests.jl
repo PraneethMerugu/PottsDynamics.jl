@@ -166,11 +166,7 @@
                 cell = (; g = zeros(Float32, n)), model = (; m = zeros(Float32, 1)),
                 history = (; u_hist = history_buffer(u, 3))
             )
-            # The Repeat order holds the site and copy phases. On Julia 1.13.4, `init` of
-            # some Repeat orders of these phases reaches an `unreachable` in
-            # `phase_contexts` or `_field_phases` (fields.jl), on any backend, without a
-            # batch and on `main` (2c6646b98): `(Repeat(2, (ph, SweepPhase())),
-            # LifecyclePhase())` among them. Pre-existing, reported separately.
+            # the last order: `init` of it crashed Julia 1.13.4 (`_order_phases`, phases.jl)
             site_copy, rest = (ph[1], ph[2]), (ph[3], ph[4])
             for phases in (
                     Phases(; after_mcs = ph, end_mcs = end_ph),
@@ -179,6 +175,9 @@
                             Repeat(2, (site_copy, SweepPhase())), LifecyclePhase(), rest,
                             end_ph,
                         )
+                    ),
+                    Phases(;
+                        mcs = (Repeat(2, (ph, SweepPhase())), LifecyclePhase(), end_ph)
                     ),
                 )
                 f = CPMFunction(gg_delta_H; temperature = gg_temperature, phases)
