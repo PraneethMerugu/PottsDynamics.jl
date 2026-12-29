@@ -26,6 +26,10 @@
 #   10⁵ MCS), so the pilot fits nothing.
 # - ε = V_T/V_d (Eq 13); its error is that of V_T over V_d.
 #
+# - `bias_y`, the mean of sin θ, is a control: nothing in the model favors a side, so it must
+#   be 0. It was added on 2026-12-29, after `CheckerboardCPM` on the CPU was found to drift
+#   to +y. It gives no verdict. The CPU runs use `SequentialCPM`, which does not drift.
+#
 # Verdicts (`pass`, `fail`, or `unresolved` when the error is too large to tell):
 #
 # | Row | Target | Band |
@@ -165,6 +169,7 @@ function analyze_set(runs, every; fit = false)
     vd, cn = map(speed, Π, N), [speed(r.Π, r.cn) for r in runs]
     vx = [(x[end][1] - x[1][1]) / ((length(x) - 1) * every) for x in N]
     b = [Analysis.heading_histogram(p).bias for p in Π]
+    side = [Analysis.heading_histogram(p; direction = (0.0, 1.0)).bias for p in Π]
     lags = lag_grid(length(first(N)))
     msd = Analysis.mean_squared_displacement(N; lags)
     f = fit ? Analysis.directed_furth_fit(every .* lags, msd) :
@@ -173,7 +178,8 @@ function analyze_set(runs, every; fit = false)
         n = length(runs), V_d = mean(vd), V_d_se = se(vd), V_d_cn = mean(cn),
         V_T = mean(vx), V_T_se = se(vx), eps = mean(vx) / mean(vd),
         eps_se = se(vx) / mean(vd), bias = mean(b), bias_se = se(b), S = f.S, D = f.D,
-        P = f.P, V_T_fit = f.V_T, t_taxis = f.t_taxis,
+        P = f.P, V_T_fit = f.V_T, t_taxis = f.t_taxis, bias_y = mean(side),
+        bias_y_se = se(side),
     )
     velocities = map(lags) do l
         v = Analysis.velocity_components(Π, N, l; dt = every)

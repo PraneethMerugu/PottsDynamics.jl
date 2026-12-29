@@ -12,8 +12,9 @@
 # the record from them. A dirty checkout is refused, except with `--trial`, which runs 2
 # replicates of 1500 MCS.
 #
-# `--backend cpu` runs the same problems, solver, precision and seeds on the CPU's threads,
-# without a GPU: about 13 to 19 ms per MCS and thread.
+# `--backend cpu` runs the same problems and seeds on the CPU's threads, with `SequentialCPM`
+# in Float64: about 9 to 15 ms per MCS and thread. `CheckerboardCPM` is not used there,
+# because on the CPU its cells drift to +y.
 #
 # On a Radeon 8060S a batch of 72 runs takes about 0.15 ms per MCS and run: about 4 minutes
 # for a pilot batch and 2.5 to 3 hours for a full one.
@@ -39,7 +40,7 @@ end
 
 # One run on the CPU, recorded as `EnsembleBatched` records: every `every` MCS
 function record(prob, every)
-    integ = init(prob, CheckerboardCPM(); save_start = false, save_everystep = false)
+    integ = init(prob, SequentialCPM(); save_start = false, save_everystep = false)
     ts, rows = Int[], NTuple{7, Float32}[]
     for t in 1:prob.tspan[2]
         step!(integ)
@@ -88,7 +89,8 @@ function main(args)
     stem = joinpath(mkpath(out), (trial ? "trial_" : "") * "$(tier)_$φ")
     isfile(stem * ".toml") && return println("run.jl: $stem is done")
 
-    prob = P.problem(φ, tmax)
+    cpu = o["backend"] == "cpu"
+    prob = P.problem(φ, tmax; T = cpu ? Float64 : Float32)
     function prob_func(prob, ctx)
         j, k = fldmod1(ctx.sim_id, reps)
         _, λ, μ = sets[j]
@@ -97,7 +99,6 @@ function main(args)
         )
     end
     t0 = time()
-    cpu = o["backend"] == "cpu"
     runs = (cpu ? cpu_runs : gpu_runs)(prob, prob_func, length(sets) * reps, every)
     wall = time() - t0
     serialize(
@@ -111,7 +112,8 @@ function main(args)
         "tier" => string(tier), "phi" => φ, "runs" => length(runs), "mcs" => tmax,
         "every" => every, "wall_s" => round(wall; digits = 1),
         "commit" => git("rev-parse", "HEAD"),
-        "dirty" => dirty, "trial" => trial, "julia" => string(VERSION),
+        "dirty" => dirty, "trial" => trial,
+        "solver" => cpu ? "SequentialCPM, Float64" : "CheckerboardCPM, Float32", "julia" => string(VERSION),
         "device" => cpu ? "$(strip(Sys.cpu_info()[1].model)), $(Threads.nthreads()) threads" :
             Base.invokelatest(() -> AMDGPU.HIP.name(AMDGPU.device())), "date" => string(today()),
     )

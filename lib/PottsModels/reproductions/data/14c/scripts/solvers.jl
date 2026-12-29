@@ -6,7 +6,7 @@
 #       lib/PottsModels/reproductions/data/14c/scripts/solvers.jl <solver> <record dir>
 #
 # <solver> is `sequential` (`SequentialCPM`, Float64) or `checkerboard` (`CheckerboardCPM`,
-# Float32, as the pilot). 40 cells per condition take about 9 minutes on 10 threads.
+# Float32, the solver of the GPU batches). 40 cells per condition take about 9 minutes on 10 threads.
 using PottsDynamics
 include(joinpath(@__DIR__, "protocol.jl"))
 const P = DalCastelProtocol
@@ -26,7 +26,7 @@ function solver_rows(io, alg, T; cells = 17:56)      # 1:16 were a first look
             ny = x(c -> c.r_ny), vc = x(c -> c.volume), vn = x(c -> c.r_vn),
         )
         r = P.analyze_set([P.stationary(obs, 0.05)], EVERY).row
-        row = join((μ, k, r.V_d, r.V_d_cn, r.V_T, r.bias), '\t')
+        row = join((μ, k, r.V_d, r.V_d_cn, r.V_T, r.bias, r.bias_y), '\t')
         lock(() -> (println(io, row); flush(io)), lk)
     end
     return nothing
@@ -37,6 +37,6 @@ alg, T = Dict(
     "sequential" => (SequentialCPM(), Float64), "checkerboard" => (CheckerboardCPM(), Float32)
 )[solver]
 open(joinpath(record, "solver_$solver.tsv"), "w") do io
-    println(io, "mu\tcell\tV_d\tV_d_cn\tV_T\tbias")
+    println(io, "mu\tcell\tV_d\tV_d_cn\tV_T\tbias\tbias_y")
     solver_rows(io, alg, T)
 end
