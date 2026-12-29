@@ -204,9 +204,12 @@ Each of these is an `ArgumentError` that names the table and the entry, and sugg
 
 Parameters, variables and fields can carry units as ModelingToolkit metadata,
 `λ = 1.0, [unit = u"J"]`. When the package DynamicQuantities is loaded, compiling the model
-checks that every energy term, update and equation is dimensionally consistent. Built-in
-quantities (`volume`, `surface`, distances) are in lattice units. Without DynamicQuantities
-the units are ignored.
+checks that every energy term, update, equation and `@terminate` condition is dimensionally
+consistent. Built-in quantities (`volume`, `surface`, distances, and between sweeps
+`common_surface_area` and `contact_point`) are in lattice units, so they have no unit here. A
+weighted `mean` over `neighbors(…)` has the unit of its values, which its `default` must share.
+Not checked are the filter of a fold (`if …`), and the unit of its `weights`. Without
+DynamicQuantities the units are ignored.
 
 A parameter also takes ModelingToolkit's metadata `tunable`, `bounds` and `description`:
 

@@ -11,6 +11,12 @@ using KernelAbstractions: KernelAbstractions
 CorePotts._pin!(b::ROCBackend, a::Array) = (KernelAbstractions.pagelock!(b, a); nothing)
 CorePotts._unpin!(::ROCBackend, a::Array) = (AMDGPU.Mem.unpin(pointer(a)); nothing)
 
+# the shape of a cell in the sweep: approximate division and square root in device code
+AMDGPU.Device.@device_override @inline CorePotts._fast_div(a::Float32, b::Float32) =
+    CorePotts._approx_div(a, b)
+AMDGPU.Device.@device_override @inline CorePotts._fast_sqrt(x::Float32) =
+    CorePotts._approx_sqrt(x)
+
 """
 The workgroups of `L` lanes that the device runs at once for the compiled kernel: HIP's
 resident workgroups per compute unit for the kernel's registers and workgroup memory

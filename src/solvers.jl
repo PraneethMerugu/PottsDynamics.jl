@@ -4,7 +4,7 @@
 # model carries no solver; the algorithms carry none either (D-046). A different scheme is a
 # different problem: `remake(prob; field_solver = …)` rebuilds `f` (problem.jl).
 
-const _ODESolver = Union{ExplicitEuler, RK4, EulerMaruyama, Adaptive}
+const _ODESolver = Union{ExplicitEuler, RK4, EulerMaruyama, Rosenbrock23, SSA, Adaptive}
 
 """
     SolverSpec
@@ -32,6 +32,20 @@ struct SolverSpec
 end
 
 _solver_name(x) = info(x).name
+
+# Unknowns that change by one random source (the jumps of a component, a brownian) take one
+# solver. `solver_of` maps a source to its first unknown and that one's solver; `why` tells
+# what the unknowns share.
+function _share_solver!(solver_of, source::Symbol, x::Symbol, solver, why)
+    y, first_solver = get!(solver_of, source, (x, _canonical(solver)))
+    first_solver == _canonical(solver) || throw(
+        ArgumentError(
+            "`$y` and `$x` $why, so they need one solver; got `$first_solver` and \
+                `$(_canonical(solver))`"
+        )
+    )
+    return nothing
+end
 
 # The field solvers (one place): a field takes a LatticeFields field algorithm as
 # its `field_solver` or `solvers` entry, lowered by the field compiler (`_field_groups`); a
@@ -100,7 +114,7 @@ Resolve the solver keywords against compiled model `c`:
   solver given explicitly;
 - `ode_solver` (default `ExplicitEuler()`, one step per MCS, or `EulerMaruyama()` for the
   equations of a scope with noise) integrates every cell and model ODE that `solvers` does
-  not name;
+  not name; the jumps of a component take `SSA()`, or the `ode_solver` when it is an `SSA`;
 - `solvers = [x => solver, …]` keys integrated variables (the Potts variable, the MTK
   component variable `comp.x`, or the name `:x`/`Symbol("comp₊x")`), or a component
   system (all its integrated unknowns): an ODE unknown takes any `ode_solver`, a field one
@@ -210,7 +224,8 @@ function _resolve_solvers(
     ode_solver isa Union{Nothing, _ODESolver} || throw(
         ArgumentError(
             "`ode_solver` takes `ExplicitEuler(; substeps)`, \
-                `EulerMaruyama(; substeps)`, `PottsDynamics.RK4(; substeps)` or \
+                `EulerMaruyama(; substeps)`, `PottsDynamics.RK4(; substeps)`, \
+                `PottsDynamics.Rosenbrock23(; …)`, `PottsDynamics.SSA(; max_events)` or \
                 `Adaptive(alg; …)`; \
                 got $(repr(ode_solver))"
         )
@@ -242,7 +257,12 @@ function _resolve_solvers(
     )
     for scope in (getfield(c, :cell_odes), getfield(c, :model_odes))
         s = ode_solver === nothing ? _default_ode_solver(scope) : ode_solver
-        foreach(((x, _),) -> resolved[_solver_name(x)] = _ode_solver(s), scope)
+        # (the jumps of a component are no ODEs: an ODE solver does not apply to them)
+        jumps = s isa SSA ? s : SSA()
+        foreach(
+            ((x, r),) -> resolved[_solver_name(x)] =
+                _jump_component(r) === nothing ? _ode_solver(s) : jumps, scope
+        )
     end
     foreach(n -> resolved[n] = ExplicitEuler(), rings)
     given = Pair{Any, Any}[
@@ -333,8 +353,9 @@ function _resolve_solvers(
             s isa _ODESolver || throw(
                 ArgumentError(
                     "`solvers`: `$n` takes `ExplicitEuler(; substeps)`, \
-                        `EulerMaruyama(; substeps)`, `PottsDynamics.RK4(; substeps)` or \
-                        `Adaptive(alg; …)`; \
+                        `EulerMaruyama(; substeps)`, `PottsDynamics.RK4(; substeps)`, \
+                        `PottsDynamics.Rosenbrock23(; …)`, \
+                        `PottsDynamics.SSA(; max_events)` or `Adaptive(alg; …)`; \
                         got $(repr(s))"
                 )
             )
@@ -353,6 +374,7 @@ function _resolve_solvers(
         resolved[n] = n in odes ? _ode_solver(s) : s
     end
     _check_membrane_solvers(sys, resolved)
+    _check_jump_solvers(c, resolved)
     _check_noise_solvers(c, resolved)
     _check_adaptive_draws(c, resolved)
     canonical = join(
@@ -646,7 +668,7 @@ end
 The ODE unknowns `odes` (`(x, rate)` pairs, in model order) grouped by solver (by canonical
 string, the fingerprint's: equal specifications built afresh share a phase, and solvers
 that differ, a closure's captures included, do not), in order of first appearance: each
-group is one phase. Every rate
+group is one phase. The jumps of each component are a group of their own. Every rate
 sees the state at the start of the step (Jacobi): with one group the phase writes
 the variables directly; with several, each writes scratch `x__ode` and one publish per
 scope copies them back after all groups ran (`_ode_scratch`).
@@ -655,7 +677,7 @@ function _ode_groups(odes, spec::SolverSpec)
     groups = Tuple{String, Any, Vector{Tuple{Any, Any}}}[]
     for (x, r) in odes
         s = spec.resolved[_solver_name(x)]
-        k = _canonical(s)
+        k = s isa SSA ? string(_canonical(s), ";", _jump_component(r)) : _canonical(s)
         j = findfirst(g -> g[1] == k, groups)
         if j === nothing
             push!(groups, (k, s, Tuple{Any, Any}[(x, r)]))
@@ -738,6 +760,13 @@ _ode_scratch_name(n::Symbol) = Symbol(n, :__ode)
 _canonical(s::AbstractFieldAlgorithm) = LatticeFields.Problems.canonical(s)
 _canonical(s::RK4) = "RK4(substeps=$(s.substeps))"
 _canonical(s::EulerMaruyama) = "EulerMaruyama(substeps=$(s.substeps))"
+_canonical(s::SSA) = "SSA(max_events=$(s.max_events))"
+function _canonical(s::Rosenbrock23)
+    return "Rosenbrock23(reltol=$(s.reltol),abstol=$(s.abstol),maxiters=$(s.maxiters))"
+end
+# whether a solver reports a failure in the model's status word
+_has_status_word(spec::SolverSpec) =
+    any(s -> s isa Union{SSA, Rosenbrock23}, values(spec.resolved))
 function _canonical(s::Adaptive)
     alg = _canonical_solver_part(s.alg, "the algorithm")
     kw = sort!(

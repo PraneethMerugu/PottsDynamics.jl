@@ -573,6 +573,8 @@ Base.@kwdef mutable struct PottsStats
     # `skip_interior`, and without a window); under `CheckerboardCPM` brought up to date at
     # the host read points
     connectivity_deferred::Union{Nothing, Int} = nothing
+    # a `TerminatePhase` found its condition true in this MCS; `_after_mcs!` takes it
+    terminated::Bool = false
 end
 
 """
@@ -1658,6 +1660,13 @@ const _STATUS_REASONS = (
     STATUS_CONTACT_OVERFLOW => "a cell touched more cells than its row of the contact \
         table holds: give more slots (`maxdeg` of `empty_contacts`; in a Potts model, \
         `max_neighbors` of `neighbors(…)`)",
+    STATUS_ODE_STEPS => "an error-controlled ODE step did not reach the end of the MCS: \
+        its attempts ran out (`maxiters` of `Rosenbrock23`), a rate is not finite, or the \
+        solution goes to infinity. In `Float32` a stiff rate that reads `time` can also \
+        cause this late in a run, because the time is rounded: use `T = Float64`",
+    STATUS_JUMP_EVENTS => "a stochastic simulation reached its largest number of events in \
+        one MCS (`max_events` of `SSA`)",
+    STATUS_JUMP_RATE => "the rate of a jump was negative or not finite",
 )
 # (`t`: the MCS of the failure)
 function _status_failure!(integ, st::UInt32, t::Int = integ.t)
@@ -1730,6 +1739,15 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     check && _check_host_failures!(integ)
     isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
+    # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
+    if _stats(integ).terminated
+        _stats(integ).terminated = false
+        # a run that failed in this MCS or before is no normal end: on a device this is the
+        # first read of the status words in a loop of `step!`
+        _check_status!(integ)
+        integ.retcode == SciMLBase.ReturnCode.Default &&
+            (integ.retcode = SciMLBase.ReturnCode.Terminated)
+    end
     _past_maxiters(integ) && _maxiters!(integ)
     integ.opts.progress && integ.iter % integ.opts.progress_steps == 0 && _progress!(integ)
     return integ

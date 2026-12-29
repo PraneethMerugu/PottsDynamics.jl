@@ -141,7 +141,7 @@ end
     if kind_case === :cluster_gather
         @energy clusters(A) => sum(1.0 for n in Moore(1)(40))
     elseif kind_case === :site_gather
-        @energy sites => sum(1.0 for n in Moore(1)(site))
+        @energy sites => sum(1.0 for n in Moore(1)(site) if owner[n] != 0)
     elseif kind_case === :cell_medium
         @energy cells(medium) => volume
     end

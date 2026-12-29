@@ -16,10 +16,11 @@
 `@components model name = system`: one instance for the whole model (model variables and
 parameters, couplings to model-scope expressions such as `sum(volume for c in cells)`).
 The system is continuous (`D(x) ~ f`, or `D(x) ~ f + g * W` with `@brownians W`: cell or
-model ODEs, with noise) or discrete-time (clocked,
+model ODEs, with noise), a `JumpSystem` (symbolic rates and affects, simulated exactly by
+`SSA`; also a system of `@poissonians`) or discrete-time (clocked,
 `Shift`: Boolean and discrete networks, ticking after the ODEs of each period of its clock).
 Values are plain numbers: a system with `initialization_eqs`, `discrete_events`,
-`continuous_events`, `jumps`, `poissonians`, `tstops` or `assertions` (also in a subsystem),
+`continuous_events`, `tstops` or `assertions` (also in a subsystem),
 or whose quantities PottsDynamics reads (unknowns, parameters, discrete nodes, names the
 model reads as `comp.x`) are bound to expressions (`y(t) = 2k`, `k2 = 2k`,
 `initial_conditions = [y => 2k]`, a discrete `X(t) = !Y`), is rejected by name. Bindings of
@@ -30,6 +31,11 @@ struct ComponentSpec
     name::Symbol
     system::Any
     domain::Union{CellDomain, Symbol}           # a cell domain, or `:model`
+    function ComponentSpec(name, system, domain)
+        # (here, as ModelingToolkitBase cannot walk a jump that holds a Julia function)
+        _check_jump_functions(name, system)
+        return new(name, system, domain)
+    end
 end
 
 function _mtkname(x)
@@ -118,6 +124,7 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
             )
         )
     end
+    fend(r::TerminateRule) = keep(r, TerminateRule(f(r.when), r.check_every))
     fl(r::LinkRule) = keep(r, LinkRule(r.relationship, r.action, f(r.when), r.every))
     fo(o::Equation) = keep(o, Equation(o.lhs, _unwrap(f(o.rhs))))
     function fb(b::DiscreteBlock)
@@ -161,6 +168,7 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
         equations = map(fq, _p(sys, :equations)), divisions = map(fv, _p(sys, :divisions)),
         transitions = map(ft, _p(sys, :transitions)),
         removals = map(fr, _p(sys, :removals)), creates = map(fk, _p(sys, :creates)),
+        terminations = map(fend, _p(sys, :terminations)),
         link_rules = map(fl, _p(sys, :link_rules)), observed = map(fo, _p(sys, :observed)),
         discrete = map(fb, _p(sys, :discrete)), converts = map(fcv, _p(sys, :converts)),
         membranes = map(fm, _p(sys, :membranes)),
@@ -374,6 +382,34 @@ function _bind_components(sys::PottsSystem)
                     component `$(comp.name)` instead"
             end
         end
+        # the drift, each noise amplitude and each jump rate are 0 in a cell of another kind
+        # (a zero drift stays a literal 0, which has every unit)
+        gate = if comp.domain isa CellDomain && !isempty(comp.domain.kinds)
+            y -> if SymbolicUtils._iszero(y)
+                y
+            else
+                _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
+            end
+        else
+            identity
+        end
+        if _has_jumps(comp.system)
+            bind(x) = Symbolics.substitute(x, local_sub; fold = Val(false))
+            sides = Dict{Any, Any}()                 # unknown → the sum of its jump terms
+            for (k, (rate, affects)) in enumerate(_component_jumps(comp, cs, expand))
+                j = Symbolics.wrap(_jump_symbol(comp.name, k))
+                r = Symbolics.wrap(gate(_unwrap(bind(rate))))
+                for (u, new) in affects
+                    e = jump_event(j, r, Symbolics.wrap(_unwrap(bind(new))))
+                    sides[u] = haskey(sides, u) ? sides[u] + e : e
+                end
+            end
+            for u in map(_unwrap, ModelingToolkitBase.unknowns(cs))
+                haskey(sides, u) &&
+                    push!(odes, D(Symbolics.wrap(local_sub[u])) ~ sides[u])
+            end
+            continue
+        end
         for eq in ModelingToolkitBase.equations(cs)
             lhs = _unwrap(eq.lhs)
             (iscall(lhs) && operation(lhs) isa Differential) ||
@@ -383,17 +419,6 @@ function _bind_components(sys::PottsSystem)
             rhs = _unwrap(
                 Symbolics.substitute(expand(eq.rhs), local_sub; fold = Val(false))
             )
-            # the drift and each noise amplitude are 0 in a cell of another kind (a zero
-            # drift stays a literal 0, which has every unit)
-            gate = if comp.domain isa CellDomain && !isempty(comp.domain.kinds)
-                y -> if SymbolicUtils._iszero(y)
-                    y
-                else
-                    _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
-                end
-            else
-                identity
-            end
             f, gs = _split_noise_checked(rhs, () -> "component `$(comp.name)`: `$eq`")
             rhs = gate(f)
             for (w, g) in gs
@@ -443,7 +468,8 @@ function _bind_components(sys::PottsSystem)
         ],
         divisions = mapped.divisions, transitions = mapped.transitions,
         removals = mapped.removals, creates = mapped.creates,
-        converts = mapped.converts, membranes = mapped.membranes,
+        terminations = mapped.terminations, converts = mapped.converts,
+        membranes = mapped.membranes,
         link_rules = mapped.link_rules, observed = mapped.observed,
         discrete = blocks, sweep = mapped.sweep,
         sources = merge(_p(sys, :sources), mapped.sources), components = Any[]
@@ -494,8 +520,10 @@ function _reject_ignored_features(comp)
                     as a Potts update (`@after_mcs`)",
             ),
             (
-                "jumps", ModelingToolkitBase.jumps(sys),
-                "write the jump as a Potts update with `rand()`",
+                # (a component without a clock simulates them, jumps.jl)
+                "jumps", discrete ? ModelingToolkitBase.jumps(sys) : (),
+                "a discrete (clocked, `Shift`) component has no jumps; put them in a \
+                    component of their own",
             ),
             (
                 # (a continuous component's are its noise, noise.jl)
@@ -504,8 +532,9 @@ function _reject_ignored_features(comp)
                     parameter to a draw (`@equations comp.p ~ randn()`)",
             ),
             (
-                "poissonians", _all_poissonians(sys),
-                "write the event count as a Potts update with `rand()`",
+                "poissonians", discrete ? _all_poissonians(sys) : (),
+                "a discrete (clocked, `Shift`) component has no jumps; put them in a \
+                    component of their own",
             ),
             (
                 # (those of one flat continuous system are its noise)

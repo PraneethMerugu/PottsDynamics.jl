@@ -321,6 +321,26 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   refuse them as well: a cell that takes the sites and divides or changes kind in the same
   MCS does so in a second round, when its row still lists the removed cell.
 
+  **Another neighborhood.** `neighbors(r; relation = far)` and
+  `common_surface_area(a, b; relation = far)` read the neighborhood `far` of `@neighborhoods`
+  instead of the contact neighborhood. In the body of a fold over
+  `neighbors(id; relation = far)`, `common_surface_area(id, n)` reads `far` without the
+  keyword. `common_surface_area(a, b; per_length = true)` is a length (an area in 3D) in
+  lattice units, with the same constant as `surface(; per_length = true)`.
+
+  **Weighted mean.** `mean(x[n] for n in neighbors(id); weights = w, default = d)` is
+  `Σ w x / Σ w`. The weight `w` is an expression of the neighbor `n`. When the total weight is
+  0, for example without neighbors, the value is `d` (0 if `default` is absent), read in the
+  scope around the fold. `default` also applies to a `mean` without `weights`.
+
+  **Contact point.** `contact_point(a, b)` is the mean midpoint of the contact links of two
+  cells, as a vector, and `contact_point(a, b, k)` is its component `k`, in the coordinates
+  of `centroid(c, k)`. Each link counts once, also on a weighted neighborhood. On periodic
+  axes the mean is taken around cell `a` and wrapped into the lattice. `contact_point(a, 0)`
+  is the point of the interface with the medium. Cells that do not touch give 0 in every
+  component, so test `common_surface_area(a, b) > 0` first when a pair may be apart. A reference
+  of 0 is the medium: `contact_point(id, best)` with `best = 0` is the medium's point.
+
   ```@example updates
   @potts_model LateralSignal begin
       @kinds medium A

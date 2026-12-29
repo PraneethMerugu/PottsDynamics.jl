@@ -208,3 +208,104 @@ end
         st.cell, st.ownership, cp, lat, first(props), zeros(UInt32, 1), Val(true)
     )
 end
+
+@testitem "contact pairs: link offsets on a short periodic axis" setup = [
+    CP_grouped,
+] tags = [:corepotts, :contact_pairs, :interfaces] begin
+    # The offset 3 on a periodic axis of 5 sites reaches the site at -2. The kernels read a
+    # link's offset from the resolved store, which keeps the minimum images.
+    spec = Stencil([(3, 0), (-3, 0), (0, 1), (0, -1)])
+    images = Set([(-2, 0), (2, 0), (0, 1), (0, -1)])
+    @testset "$b" for (b, moved) in (
+            (Periodic(), true), ((Periodic(), Closed()), true),
+            ((Closed(), Periodic()), false), (Closed(), false),
+        )
+        lat = Lattice((5, 12); boundary = b)
+        rel = relation(spec, lat)
+        cp = relation(ContactPairs(spec), lat)
+        @test (Set(cp.relation.offsets) == images) == moved
+        moved || @test cp.relation.offsets == rel.offsets
+        @test typeof(relation(cp, lat)) === typeof(cp)
+        @test relation(cp, lat).relation === cp.relation
+        # the same neighbors, and each stored offset the minimum image of its link
+        ok(r) = all(1:nsites(lat)) do i
+            x = coordinates(lat, i)
+            all(1:length(r)) do k
+                a, b = shift(lat, x, rel.offsets[k]), shift(lat, x, r.offsets[k])
+                a == b && (!a[1] || min_image(lat, a[2], x) == Int.(r.offsets[k]))
+            end
+        end
+        @test ok(cp.relation)
+        # control: the relation's own offsets are not all minimum images there
+        @test ok(rel) == !moved
+
+        # the commit and the interface leaves against link-by-link sums
+        n = 6
+        σ = rand(Xoshiro(3), Int32(0):Int32(n), size(lat))
+        m = init_moments(σ, lat, n)
+        s = contact_pair_state(σ, lat, spec, n; degree = n, anchor = m.anchor)
+        st = initial_state(σ, fill(1, n); cell = merge(m, s.cell), model = s.model)
+        nbad = ndiff = 0
+        for prop in gp_copies(σ, lat, rel)
+            u, ref = deepcopy(st.cell), deepcopy(st.cell)
+            words = zeros(UInt32, 1), zeros(UInt32, 1)
+            CorePotts._commit_pairs!(
+                u, σ, cp.relation, lat, prop, words[1], Val(false)
+            )
+            ref_commit!(ref, σ, rel, lat, prop, words[2], Val(false))
+            nbad += u != ref || words[1] != words[2]
+            nb = CorePotts._store_neighbors(σ, lat, cp.relation, prop.x)
+            fr = (; o = prop.old, w = prop.new, nb)
+            for q in 1:n
+                (q == prop.old || q == prop.new || prop.new == 0) && continue
+                D = zeros(Int, 2)
+                links = 0
+                for o in rel.offsets
+                    inside, y = shift(lat, prop.x, o)
+                    inside && σ[linear_index(lat, y)] == q || continue
+                    D .+= min_image(lat, y, prop.x)
+                    links += 1
+                end
+                want = (Int32(links), (Int32(D[1]), Int32(D[2])))
+                nbad += CorePotts._copy_links(fr, cp.relation, prop.new, q) != want
+                ndiff += CorePotts._copy_links(fr, rel, prop.new, q) != want
+            end
+        end
+        @test nbad == 0
+        @test (ndiff > 0) == moved
+    end
+end
+
+@testitem "contact pairs: a periodic axis of twice an offset's length" setup = [
+    CP_grouped,
+] tags = [:corepotts, :contact_pairs, :interfaces] begin
+    # On 4 sites the offsets 2 and -2 have one image, 2. The images of (2, 1) and (-2, -1),
+    # (2, 1) and (2, -1), are not each other's negations, but both ends of a link see it.
+    lat = Lattice((4, 30))
+    spec = Stencil([(2, 1), (-2, -1)])
+    cp = relation(ContactPairs(spec), lat)
+    @test Set(cp.relation.offsets) == Set([(2, 1), (2, -1)])
+    n = 6
+    σ = zeros(Int32, size(lat))
+    for c in 1:n
+        σ[2:3, (4c):(4c + 3)] .= c
+    end
+    m = init_moments(σ, lat, n)
+    s = contact_pair_state(σ, lat, spec, n; degree = n, anchor = m.anchor)
+    st = initial_state(σ, fill(1, n); cell = merge(m, s.cell), model = s.model)
+    p = gg_params()
+    prob(spec) = PottsProblem(
+        GG, st, lat, (0, 5), p; relations = (; contact_pairs = ContactPairs(spec))
+    )
+    @test init(prob(spec), SequentialCPM(); save_start = false) isa Any
+    # the commit against link by link: every column, the sums included
+    nbad, ncopy, _ = gp_compare(deepcopy(st), lat, spec, Val(false))
+    @test nbad == 0 && ncopy > 50
+    # control: a relation that one end of a link does not see is refused, on this axis too
+    for one_way in (Stencil([(2, 1)]), Stencil([(1, 0)]), Stencil([(2, 1), (-1, -1)]))
+        @test_throws "not symmetric" contact_pair_state(σ, lat, one_way, n; degree = n)
+        @test_throws "not symmetric" init(
+            prob(one_way), SequentialCPM(); save_start = false
+        )
+    end
+end

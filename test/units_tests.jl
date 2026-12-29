@@ -42,6 +42,7 @@ end
     @variables begin
         c(field) = 0.0, [unit = u"mol"]
         m(cell) = 0.0, [unit = u"mol"]
+        r(model) = 0.0, [unit = u"mol"]
     end
     @lattice Lattice((8, 8))
     @energy cells => λ * (volume - 16)^2
@@ -75,6 +76,18 @@ end
         @equations D(m) ~ -m
     elseif kind_case === :divide_good_logic
         @divide cells(A) when = (m > integral(c)) & !(volume < 4)
+    elseif kind_case === :terminate_bad_unit
+        @terminate when = r > μ
+    elseif kind_case === :terminate_good_unit
+        @terminate when = (sum(m for c in cells) > r) & (mcs > 3)
+    elseif kind_case === :contact_good_unit
+        @after_mcs m ~ mean(
+            m[n] for n in neighbors(id); weights = common_surface_area(id, n), default = m
+        ) * contact_point(id, 0, 1) * common_surface_area(id, 0; per_length = true)
+    elseif kind_case === :contact_bad_unit
+        @after_mcs m ~ sum(μ * common_surface_area(id, n) for n in neighbors(id))
+    elseif kind_case === :contact_bad_default
+        @after_mcs m ~ mean(m[n] for n in neighbors(id); weights = 1.0, default = μ)
     end
     @sweep Metropolis(; temperature = T)
 end
@@ -242,6 +255,12 @@ end
         @test unit_compile(:eq_good_rate) isa CompiledPottsSystem             # per MCS
         # `&`, `!` of conditions
         @test unit_compile(:divide_good_logic) isa CompiledPottsSystem
+        # `@terminate` (#123), and the contact reads: lattice units (#247, #248, #245)
+        @test unit_refuses(:terminate_bad_unit)          # mol vs m
+        @test unit_compile(:terminate_good_unit) isa CompiledPottsSystem
+        @test unit_compile(:contact_good_unit) isa CompiledPottsSystem
+        @test unit_refuses(:contact_bad_unit)            # m ≠ mol
+        @test unit_refuses(:contact_bad_default)         # the mean in mol, its default in m
         # `m - Pre(m)` in mol
         @test mtkcompile(UnitPreDiff(; name = :pd)) isa CompiledPottsSystem
     end

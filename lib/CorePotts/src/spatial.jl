@@ -852,7 +852,7 @@ end
 # Contact table (device)
 
 """
-    empty_contacts(maxdeg, ncell; T = Float32) -> NamedTuple
+    empty_contacts(maxdeg, ncell; T = Float32, table = :contact, points = 0) -> NamedTuple
 
 Return an empty contact table to merge into the cell state, filled by
 [`ContactPhase`](@ref).
@@ -867,6 +867,11 @@ The columns are:
   means `maxdeg` is too small; which bonds were dropped then depends on the order.
 - The `#ct_` columns: the scratch of a weighted relation's exact sums, in integer weight
   units.
+- `#contact_point[r, c]` (with `points = N`): the sums of the contact points, read by
+  `CorePotts.contact_position`. Slot `k` has `N + 1` rows from `(k - 1) * (N + 1) + 1` on:
+  the sum of `2δ + d` over its links, with `δ` the minimum-image offset of the link's site
+  from the anchor of `c` and `d` the step to the other site, then the number of links. Slot
+  `maxdeg + 1` is the medium.
 
 # Arguments
 - `maxdeg::Integer`: the number of neighbor slots per cell.
@@ -874,28 +879,65 @@ The columns are:
 
 # Keywords
 - `T::Type = Float32`: the element type of the measures.
+- `table::Symbol = :contact`: the name of the table. Another name gives columns of other
+  names (`CorePotts.contact_columns`), so a state can hold a table for each of several
+  relations.
+- `points::Integer = 0`: the number of lattice axes, to add the `#contact_point` column.
 
 # Returns
 - `NamedTuple`: the columns above.
 
 See also [`ContactPhase`](@ref), [`contact_slot`](@ref).
 """
-function empty_contacts(maxdeg::Integer, ncell::Integer; T::Type = Float32)
-    return (;
-        contact_nbr = zeros(Int32, maxdeg, ncell),
-        contact_measure = zeros(T, maxdeg, ncell),
-        contact_medium = zeros(T, ncell), contact_overflow = zeros(Int32, ncell),
-        _CT_ACC => zeros(Int64, maxdeg + 1, ncell), _CT_LO =>
-            zeros(UInt32, maxdeg + 1, ncell),
-        _CT_HI => zeros(Int32, maxdeg + 1, ncell),
+function empty_contacts(
+        maxdeg::Integer, ncell::Integer; T::Type = Float32, table::Symbol = :contact,
+        points::Integer = 0
+    )
+    names = contact_columns(table)
+    arrays = (
+        zeros(Int32, maxdeg, ncell), zeros(T, maxdeg, ncell), zeros(T, ncell),
+        zeros(Int32, ncell), zeros(Int64, maxdeg + 1, ncell),
+        zeros(UInt32, maxdeg + 1, ncell), zeros(Int32, maxdeg + 1, ncell),
+    )
+    t = NamedTuple{values(names)[1:7]}(arrays)
+    points == 0 && return t
+    sums = zeros(Int32, (points + 1) * (maxdeg + 1), ncell)
+    return merge(t, NamedTuple{(names.point,)}((sums,)))
+end
+"""
+    contact_columns(table = :contact) -> NamedTuple
+
+The names of the columns of contact table `table` ([`empty_contacts`](@ref)): `nbr`,
+`measure`, `medium`, `overflow`, the scratch `acc`, `lo` and `hi` of a weighted relation,
+and `point`. For the table `:contact` they are `contact_nbr`, `contact_measure`,
+`contact_medium`, `contact_overflow`, `#ct_acc`, `#ct_lo`, `#ct_hi` and `#contact_point`.
+"""
+function contact_columns(table::Symbol = :contact)
+    table === :contact && return _ContactColumns(
+        (
+            :contact_nbr, :contact_measure, :contact_medium, :contact_overflow, _CT_ACC,
+            _CT_LO, _CT_HI, Symbol("#contact_point"),
+        )
+    )
+    # the scratch columns keep the `#ct_` prefix (`_is_scratch_column`)
+    s(k) = Symbol("#ct_", table, "_", k)
+    n(k) = Symbol("#", table, "_contact_", k)
+    return _ContactColumns(
+        (
+            n("nbr"), n("measure"), n("medium"), n("overflow"), s("acc"), s("lo"), s("hi"),
+            n("point"),
+        )
     )
 end
+const _ContactColumns = NamedTuple{
+    (:nbr, :measure, :medium, :overflow, :acc, :lo, :hi, :point),
+}
 const _CT_ACC = Symbol("#ct_acc")         # row maxdeg + 1: the medium
 const _CT_LO = Symbol("#ct_lo")
 const _CT_HI = Symbol("#ct_hi")
 
 """
-    ContactPhase(relation = :contact)
+    ContactPhase(relation = :contact; table = :contact)
 
 Construct a phase that rebuilds the contact table of [`empty_contacts`](@ref) from `σ` on
 the device.
@@ -915,6 +957,9 @@ run (after the MCS on the CPU, at the next host read point on a device).
 # Arguments
 - `relation::Symbol = :contact`: the name of the relation in the run context.
 
+# Keywords
+- `table::Symbol = :contact`: the name of the table (`empty_contacts(…; table)`).
+
 See also [`empty_contacts`](@ref).
 
 !!! warning "Experimental"
@@ -922,10 +967,15 @@ See also [`empty_contacts`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct ContactPhase{R} end
-ContactPhase(relation::Symbol = :contact) = ContactPhase{relation}()
+struct ContactPhase{R, C} end       # `C`: the values of `contact_columns`
+function ContactPhase(relation::Symbol = :contact; table::Symbol = :contact)
+    return ContactPhase{relation, values(contact_columns(table))}()
+end
 
-@inline function _contact_body!(i, nbr, measure, medium, overflow, σ, lat, r, u, sc, status)
+# `pt`: `nothing`, or the contact-point sums and the cells' anchors
+@inline function _contact_body!(
+        i, nbr, measure, medium, overflow, σ, lat, r, u, sc, status, pt
+    )
     # bounds: i ≤ nsites = length(σ); a ≤ capacity, the columns of nbr and measure
     a = @inbounds σ[i]
     return if a != 0
@@ -939,6 +989,7 @@ ContactPhase(relation::Symbol = :contact) = ContactPhase{relation}()
             w = _wt(u, r, k, eltype(measure))
             if b == 0
                 _ct_add!(u, sc, medium, a, maxdeg + 1, a, w)
+                _pt_add!(pt, lat, x, (@inbounds r.offsets[k]), maxdeg + 1, a)
                 continue
             end
             slot = 0
@@ -957,9 +1008,51 @@ ContactPhase(relation::Symbol = :contact) = ContactPhase{relation}()
                 _set_status!(status, STATUS_CONTACT_OVERFLOW)
             else
                 _ct_add!(u, sc, measure, CartesianIndex(slot, a), slot, a, w)
+                _pt_add!(pt, lat, x, (@inbounds r.offsets[k]), slot, a)
             end
         end
     end
+end
+
+# The link from site `x` of cell `a` over the step `d`, into the point sums of slot `slot`:
+# twice the offset of its midpoint from the anchor of `a`, and one link. Integers, so the
+# sums do not depend on the order.
+@inline _pt_add!(::Nothing, lat, x, d, slot, a) = nothing
+@inline function _pt_add!(pt::NamedTuple, lat::Lattice{N}, x, d, slot, a) where {N}
+    δ = min_image(lat, x, anchor(pt, a, Val(N)))
+    r = (slot - 1) * (N + 1)
+    S = pt.sums
+    # bounds: slot ≤ maxdeg + 1, so r + N + 1 ≤ the rows of the sums; a ≤ capacity
+    ntuple(Val(N)) do e
+        @inbounds Atomix.@atomic S[r + e, a] += (2 * δ[e] + d[e]) % Int32
+        nothing
+    end
+    @inbounds Atomix.@atomic S[r + N + 1, a] += Int32(1)
+    return nothing
+end
+
+"""
+    contact_position(T, sums, cell, lattice, a, slot) -> NTuple{N, T}
+
+Return the mean contact point of cell `a` in slot `slot` of a contact table with the
+`#contact_point` column `sums` ([`empty_contacts`](@ref)), as a Cartesian position in the
+convention of [`centroid_position`](@ref): the mean midpoint of the links, each counted once
+whatever its weight. The mean is taken in the minimum image about the anchor of `a`, then
+wrapped into the lattice on periodic axes. A slot without links gives zeros.
+"""
+@inline function contact_position(
+        ::Type{T}, sums, cell, l::Lattice{N}, a, slot
+    ) where {T, N}
+    r = (slot - 1) * (N + 1)
+    # bounds: a is a cell id ≤ capacity; slot ≤ maxdeg + 1 (`contact_slot`, or the medium)
+    n = @inbounds sums[r + N + 1, a]
+    n > 0 || return ntuple(_ -> zero(T), Val(N))
+    A = anchor(cell, a, Val(N))
+    x = ntuple(Val(N)) do e
+        y = T(A[e]) + T(@inbounds sums[r + e, a]) / T(2 * Int(n))
+        l.periodic[e] ? mod(y - one(T), T(l.dims[e])) + one(T) : y
+    end
+    return embed(l, x)
 end
 
 # a weight into the table: an atomic add, or its units into row `s` of column `a` of the
@@ -993,12 +1086,15 @@ function (ph::ContactPhase)(st, p, ctx, key, mcs, backend)
     return _contact_table!(ph, st, ctx, backend)
 end
 # the launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`)
-function _contact_table!(::ContactPhase{R}, st, ctx, launcher) where {R}
+function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     c = st.cell
+    names = _ContactColumns(C)
     rel = getfield(ctx, R)
     n = length(st.ownership)
-    u = _units_for(eltype(c.contact_measure), rel, n, _launcher_backend(launcher))
-    u === nothing || haskey(c, _CT_ACC) || throw(
+    nbr, measure = getfield(c, names.nbr), getfield(c, names.measure)
+    medium, overflow = getfield(c, names.medium), getfield(c, names.overflow)
+    u = _units_for(eltype(measure), rel, n, _launcher_backend(launcher))
+    u === nothing || haskey(c, names.acc) || throw(
         ArgumentError(
             string(
                 "the contact table (`ContactPhase`) over the weighted relation `", R,
@@ -1011,53 +1107,75 @@ function _contact_table!(::ContactPhase{R}, st, ctx, launcher) where {R}
     sc = if u === nothing
         nothing
     else
-        (; acc = getfield(c, _CT_ACC), lo = getfield(c, _CT_LO), hi = getfield(c, _CT_HI))
+        (;
+            acc = getfield(c, names.acc), lo = getfield(c, names.lo),
+            hi = getfield(c, names.hi),
+        )
     end
-    _device_fill!(launcher, c.contact_nbr, 0)
-    _device_fill!(launcher, c.contact_measure, 0)
-    _device_fill!(launcher, c.contact_medium, 0)
-    _device_fill!(launcher, c.contact_overflow, 0)
+    pt = if haskey(c, names.point)
+        (; sums = getfield(c, names.point), c.anchor)
+    else
+        nothing
+    end
+    _device_fill!(launcher, nbr, 0)
+    _device_fill!(launcher, measure, 0)
+    _device_fill!(launcher, medium, 0)
+    _device_fill!(launcher, overflow, 0)
+    pt === nothing || _device_fill!(launcher, pt.sums, 0)
     _run_launch!(
         launcher, _contact_body!,
         n,
         (
-            c.contact_nbr, c.contact_measure, c.contact_medium,
-            c.contact_overflow, st.ownership, ctx.lattice, rel, u, sc,
-            _model_status_word(st.model),
+            nbr, measure, medium, overflow, st.ownership, ctx.lattice, rel, u, sc,
+            _model_status_word(st.model), pt,
         )
     )
     if u !== nothing
         _run_launch!(
-            launcher, _contact_fold_body!, size(c.contact_measure, 2),
-            (c.contact_measure, c.contact_medium, sc, u)
+            launcher, _contact_fold_body!, size(measure, 2), (measure, medium, sc, u)
         )
     end
     _run_launch!(
-        launcher, _contact_sort_body!, size(c.contact_nbr, 2),
-        (c.contact_nbr, c.contact_measure)
+        launcher, _contact_sort_body!, size(nbr, 2),
+        (nbr, measure, pt === nothing ? nothing : pt.sums, _pt_rows(ctx.lattice))
     )
-    return u === nothing ? 6 : 7
+    return 6 + (u !== nothing) + (pt !== nothing)
 end
+_pt_rows(::Lattice{N}) where {N} = Val(N + 1)
 
 # cell a's row in increasing neighbor number (an insertion sort of its filled slots, which
 # precede the empty ones), so a fold over the row runs in an order that does not depend
 # on the order of the insertions
-@inline function _contact_sort_body!(a, nbr, measure)
+@inline function _contact_sort_body!(a, nbr, measure, S, rows)
     D = size(nbr, 1)
     # bounds: j, k ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both
     for j in 2:D
         b = @inbounds nbr[j, a]
         b == 0 && break
         m = @inbounds measure[j, a]
+        s = _pt_get(S, rows, j, a)
         k = j
         while k > 1 && (@inbounds nbr[k - 1, a]) > b
             @inbounds nbr[k, a] = nbr[k - 1, a]
             @inbounds measure[k, a] = measure[k - 1, a]
+            _pt_set!(S, rows, k, a, _pt_get(S, rows, k - 1, a))
             k -= 1
         end
         @inbounds nbr[k, a] = b
         @inbounds measure[k, a] = m
+        _pt_set!(S, rows, k, a, s)
     end
+    return nothing
+end
+# the `M` point sums of slot `k` of cell `a`, or `nothing` without them
+@inline _pt_get(::Nothing, ::Val{M}, k, a) where {M} = nothing
+@inline function _pt_get(S, ::Val{M}, k, a) where {M}
+    # bounds: k ≤ the slots of the table and a ≤ its cells, so k·M ≤ the rows of S
+    return ntuple(e -> (@inbounds S[(k - 1) * M + e, a]), Val(M))
+end
+@inline _pt_set!(::Nothing, ::Val{M}, k, a, s) where {M} = nothing
+@inline function _pt_set!(S, ::Val{M}, k, a, s) where {M}
+    ntuple(e -> (@inbounds S[(k - 1) * M + e, a] = s[e]; nothing), Val(M))   # as `_pt_get`
     return nothing
 end
 

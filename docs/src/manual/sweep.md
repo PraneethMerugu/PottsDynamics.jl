@@ -97,7 +97,8 @@ then the fields over a quarter of the MCS, four times.
 - Each pass makes its own share of the MCS's copy attempts: with `SequentialCPM` the
   attempts `(j−1)·N÷n+1 … j·N÷n` of the `N`, with `CheckerboardCPM` the block phases
   `(j−1)·P÷n+1 … j·P÷n` of the MCS's `P` (so `n` must divide `P`: `parts^d · switches`,
-  64 by default in 2D and 3D). With nothing between the passes, the copies are exactly those
+  64 by default in 2D and 3D; a model with a wide read gets more `parts`, chosen so that `n`
+  divides `P`). With nothing between the passes, the copies are exactly those
   of one plain sweep (on the CPU when the phases run inline).
 - Fields inside the repeat step `mcs_duration / n` per pass (their substep count follows).
 - A repeat holds the sweep, `fields`, `after_mcs`, `operators` and `@convert_sites` passes;

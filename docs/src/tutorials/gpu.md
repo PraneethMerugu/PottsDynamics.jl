@@ -52,10 +52,9 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
           `CheckerboardCPM(; region = 3)`, on 256 × 256, passed.
         - Two failures are in a timing test that shared the GPU with other tests. It was not repeated
           on a quiet GPU.
-    - **Tesla T4**, the same day, with the changed kernels: all 66 GPU test items of CorePotts
-      passed, and so did the 4 tests that had crashed. The rest is not complete: 29 of 82 items of
-      PottsDynamics ran, 2 of 18 of LatticeFields and 1 of 26 of LatticePDE. The only failures
-      were the 3 above and one faulty new test, which is corrected.
+    - **Tesla T4**, 28 December 2026, with the changed kernels: all 68 GPU test items of CorePotts
+      (7,599 checks), all 18 of LatticeFields, all 26 of LatticePDE, and all 82 of PottsDynamics
+      passed (with the single `interfaces` default-`region` check below `sm_86` marked broken).
     - **L4**, 26 December 2026, with an earlier version of the batch code: the same groups of tests
       passed. The current code did not run on an L4.
     - No other NVIDIA GPU was tested, and no run used two or more GPUs.
@@ -66,9 +65,11 @@ comes back to the host. So `sol[:volume]`, `pottsplot(sol)` and your own analysi
 !!! details "The code generator on older NVIDIA GPUs (T4, A100)"
     On NVIDIA GPUs older than `sm_86`, such as the T4 (`sm_75`) and the A100 (`sm_80`), `ptxas` 13.5
     crashes on the kernel of the model above. So with a CUDA compiler of 13.5 or later, CorePotts
-    compiles one kernel there with NVIDIA's libNVVM (`codegen = :nvvm`). It is the kernel of a single
-    run with one launch per checkerboard phase. **CUDA.jl 6.6 calls this option experimental.** It ran
-    on a T4. For the A100 it was only compiled.
+    compiles all kernels of the checkerboard sweep there with NVIDIA's libNVVM (`codegen = :nvvm`),
+    for single runs and for batches. One generator for all of them keeps a batch equal to its single
+    runs, bit for bit, at `region = 3`. **CUDA.jl 6.6 calls this option experimental.** It ran on a
+    T4. For the A100 it was only compiled. On `sm_86` and newer GPUs, CUDA.jl's default compiles
+    these kernels.
 
     Your own choice always wins. To turn libNVVM off, set the preference of CUDACore to `"nvptx"`,
     then restart Julia:

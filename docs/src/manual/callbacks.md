@@ -50,6 +50,46 @@ The run stopped at MCS 120 with return code `Terminated`. The `condition` sees `
 MCS just completed) and `u`, a view of the state; keep conditions cheap, since they run
 after every MCS.
 
+## [End a run from the model](@id manual-terminate)
+
+A stop condition that belongs to the model can be written in the model with `@terminate`
+(experimental). It needs no callback, and it runs on the device and in a batched ensemble:
+
+```@example callbacks
+@potts_model Clearance begin
+    @kinds medium cell
+    @parameters left = 3.0
+    @lattice Lattice((30, 30); neighborhood = Moore(1))
+    @energy begin
+        Volume(cell; target = 0.0, strength = 1.0)
+        contacts => 8.0 * (kind != neighbor_kind)
+    end
+    @terminate when = count(true for c in cells(cell)) <= left
+    @sweep Metropolis(; temperature = 10.0)
+end
+
+@named clearance = Clearance()
+op = layout(Tiling((5, 5); region = (6:25, 6:25), spacing = 1, kinds = [:cell]), clearance)
+stopped = solve(PottsProblem(clearance, op, (0, 200); seed = 1), SequentialCPM())
+stopped.t[end], stopped.retcode
+```
+
+- The condition is one Boolean expression of model variables, parameters, `mcs` and folds over
+  the cells. `mcs` is the number of completed MCS. A condition with a random draw, a lag,
+  `Pre(…)` or a contact read (`neighbors`, `common_surface_area`, `contact_point`) is refused.
+  For a draw, a lag or a contact read, write the value to a model variable in `@after_mcs` and
+  test that.
+- The run ends at the MCS boundary where the condition is first true, after the callbacks and
+  saves of that MCS, with return code `Terminated`. The final state is saved.
+- The condition is first tested after the first MCS. A run whose initial state meets it
+  therefore still runs one MCS (or `check_every` MCS).
+- A run that fails in the same MCS ends with the code of the failure, such as `Failure` for a
+  cell with too many neighbors, not with `Terminated`.
+- `@terminate when = cond, check_every = 10` tests the condition every 10 MCS. Each test reads
+  one flag back from the device, so a larger `check_every` can make a GPU run faster.
+- A model can have more than one `@terminate`, and `@extend` keeps those of the base model. The
+  run ends when one of them is true. In a batch, each trajectory ends at its own MCS.
+
 ## Write frames to disk
 
 `FrameWritingCallback` writes states to disk while the run continues. Use it for long or
