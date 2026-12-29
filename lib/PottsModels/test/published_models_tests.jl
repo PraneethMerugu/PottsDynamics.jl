@@ -114,6 +114,13 @@ end
                     :β => 0.5; :bulk => 1.0; :periodic => 1.0; :T => 1.0
                 ],
             ),
+            (
+                "Bauer 2009 sprout", Bauer2009(; name = :bauer, lattice = (48, 40)),
+                bauer2009_state(;
+                    lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+                ),
+                (; capacity = 64, field_solver = BackwardEuler()),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

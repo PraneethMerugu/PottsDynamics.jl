@@ -10,8 +10,8 @@ module PottsModels
 
 using PottsDynamics: PottsDynamics, @potts_model, Closed, DiscreteCallback, Lattice,
     Metropolis, Moore, NeighborOrder, Periodic,
-    RandomPlane, VonNeumann, kind, major_length, ownership, terminate!
-using PottsDynamics.Layouts: Border, Center, Circle, Eden, Fill, Group, InsertUntil,
+    RandomPlane, UnlikeNeighbor, VonNeumann, kind, major_length, ownership, terminate!
+using PottsDynamics.Layouts: Border, Center, Circle, Eden, Fibers, Fill, Group, InsertUntil,
     Interior, Objects, Point, RandomPoints, Scattered, Sphere, Splits, Tiling, Voronoi,
     layout, overlay
 # for the compile workload (end of this file)
@@ -24,13 +24,14 @@ using SciMLBase: ReturnCode
 
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
-    ShearedFoam, FortunaMigration, PersistentMotion
+    ShearedFoam, FortunaMigration, PersistentMotion, Bauer2009
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
     merks_layout, merks2006_layout,
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
-    fortuna_state
+    fortuna_state, bauer2009_cords, bauer2009_dims, bauer2009_fibers,
+    bauer2009_observables, bauer2009_state
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -50,6 +51,7 @@ include("akeeb.jl")
 include("foam.jl")
 include("fortuna.jl")
 include("persistent_motion.jl")
+include("bauer2009.jl")
 
 include("benchmarks/openvt_analysis.jl")
 

@@ -445,6 +445,13 @@ function device_lifecycle_published(T)
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
         ),
+        :Bauer2009 =>
+            () -> PottsProblem(
+            Bauer2009(; name = :b, lattice = (48, 40)),
+            bauer2009_state(;
+                lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+            ), (0, 8); T, capacity = 64, field_solver = BackwardEuler()
+        ),
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(
