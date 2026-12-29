@@ -1650,7 +1650,8 @@ end
 
 # A nonzero status word fails the run, with a warning naming each reason (once per run)
 const _STATUS_REASONS = (
-    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf)",
+    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf), or the probability \
+        of the model's `Acceptance` law was NaN",
     STATUS_DRAW_EXHAUSTED => "a bounded randn(μ, σ; lower_bound) draw exhausted \
         its $MAX_DRAW_ATTEMPTS attempts",
     STATUS_DRAW_NEGATIVE_SD => "a bounded randn(μ, σ; lower_bound) draw was given σ < 0",
@@ -1988,13 +1989,21 @@ function _check_site_launches(backend, f, u0, frozen)
 end
 # the work items of the longest launch of a phase over sites, 0 for a phase without one
 _site_items(ph, u0, backend) = 0
-_site_items(::Union{SitePhase, ContactPhase}, u0, backend) = length(u0.ownership)
+_site_items(::Union{SitePhase, ContactPhase, MembraneFill}, u0, backend) =
+    length(u0.ownership)
 _site_items(ph::Union{CopyPhase, HistoryPush}, u0, backend) = length(ph.src(u0))
 function _site_items(ph::CellReduce, u0, backend)
     n = length(u0.ownership)
     # a float sum takes a run of sites per work item (`_CrPart`)
     exact = ph.op !== (+) || eltype(ph.dst(u0)) <: Integer
     return exact ? n : _cr_runs(n, _cr_run_length(backend))
+end
+
+# a run of sites per work item in the build of the lists (`_build_cell_sites!`), and a
+# workgroup per cell slot (`_launch_cells!`)
+function _site_items(::CellSitePhase, u0, backend)
+    runs = _cr_runs(length(u0.ownership), _cr_run_length(backend))
+    return max(runs, CELL_LANES * ncells(u0))
 end
 
 # Statistics of a new run: `accepted_energy_change` is 0.0 when `f` tracks, else `nothing`;
@@ -2892,8 +2901,10 @@ function SymbolicIndexingInterface.set_state!(integ::PottsIntegrator, v, i::Stat
     end
     # the owner or kind decides which sites are frozen
     (i.scope === :cell && i.name === :kind) && refresh_frozen!(integ)
-    # a field written: its group's algorithm takes the new values as a start (`reset!`)
-    i.scope === :site && reset_fields!(integ.ctx)
+    # a field (or a membrane, a matrix of the cells) written: its group's algorithm takes the
+    # new values as a start (`reset!`)
+    (i.scope === :site || _state_array(integ.state, i) isa AbstractMatrix) &&
+        reset_fields!(integ.ctx)
     return v
 end
 function SymbolicIndexingInterface.set_parameter!(integ::PottsIntegrator, v, i)

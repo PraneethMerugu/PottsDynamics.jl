@@ -1387,7 +1387,7 @@ end
 end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
 @components cells(tumor) grn = grn                          # MTK discrete (clocked, `Shift`) System
 @components cells(tumor) stoch = JumpSystem(...)            # symbolic jumps, `SSA`
-@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml")
+@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml", ODESystemImporter())
 ```
 
 **Implemented (D-038).**

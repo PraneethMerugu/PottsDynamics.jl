@@ -120,6 +120,12 @@ const DCSURFACE = _tag(
     _sym(:δcluster_surface),
     Entity(:delta, :cluster_surface, nothing, (;))
 )
+# The two quantities of the expression of `@sweep Acceptance(expr; temperature)`, bound there
+# only: the copy's energy change (drives and biases included) and its temperature
+const ACCEPT_DH = _tag(_sym(:ΔH), Entity(:acceptance, :ΔH, nothing, (;)))
+const ACCEPT_TEMPERATURE = _tag(
+    _sym(:temperature), Entity(:acceptance, :temperature, nothing, (;))
+)
 # not deltas: the cell's moment-tensor descriptors after the copy (not additive)
 const DMAJOR = _tag(_sym(:δmajor_length), Entity(:delta, :major_length, nothing, (;)))
 const DMINOR = _tag(_sym(:δminor_length), Entity(:delta, :minor_length, nothing, (;)))
@@ -653,6 +659,7 @@ const SCOPE_KEYWORDS = SCOPES
 # What a quantity of role `role` is, in a message: `a link variable`, `a field`
 function _role_noun(role::Symbol)
     role === :field && return "a field"
+    role === :membrane && return "a membrane quantity"
     role in SCOPES && return "a $role variable"
     role === :param && return "a parameter"
     role === :kindtable && return "a kind table"
@@ -662,7 +669,8 @@ function _role_noun(role::Symbol)
 end
 # A declared quantity written `x(t)`, a scoped variable or a built-in input: one leaf of an
 # expression (walks never descend into its call of `t`).
-_is_quantity_call(i) = i !== nothing && (i.role in SCOPES || i.role === :builtin)
+_is_quantity_call(i) =
+    i !== nothing && (i.role in SCOPES || i.role === :builtin || i.role === :membrane)
 
 """
 `variable(x, scope; default, guess, options...)`: tag an `x(t)` variable with its scope.
@@ -1154,6 +1162,49 @@ Folds that draw `rand()`, and folds nested inside a fold that reads the site, st
 """
 cell_integral(x) = throw(ArgumentError("`integral` is symbolic-only"))
 Symbolics.@register_symbolic cell_integral(x)
+"""
+`maximum(x)` and `minimum(x)`: the largest and the smallest value of the site expression `x`
+over the cell's sites (cell scope). They are `integral(x)` with another reduction: they are
+read in the same places, and refreshed at the same points (`integral`'s rules for `Pre(x)`
+and for folds in `x` hold too). A NaN at any site of the cell gives NaN. A slot without a
+cell has no sites and reads the identity of the reduction: `-Inf` for `maximum`, `Inf` for
+`minimum`.
+"""
+cell_maximum(x) = throw(ArgumentError("`maximum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_maximum(x)
+"""The smallest value of `x` over the cell's sites: see `cell_maximum`."""
+cell_minimum(x) = throw(ArgumentError("`minimum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_minimum(x)
+
+# The reductions of a site expression over a cell's sites. They share one path: a stored
+# cell column per distinct (operation, operand), with one refresh order.
+_is_cell_reduction(op) = op === cell_integral || op === cell_maximum || op === cell_minimum
+_has_cell_reduction(x) = !isempty(_calls(_is_cell_reduction, x))
+# the name a user writes, and the operation of the `CellReduce`
+_reduction_name(op) =
+    op === cell_maximum ? "maximum" : op === cell_minimum ? "minimum" : "integral"
+_reduction_op(op) = op === cell_maximum ? max : op === cell_minimum ? min : +
+# the text of a call for an error message: the user's names, not the registered ones
+_reduction_text(x) = replace(
+    string(x), r"\S*cell_integral" => "integral", r"\S*cell_maximum" => "maximum",
+    r"\S*cell_minimum" => "minimum"
+)
+
+# `maximum(x)`, `minimum(x)` of one argument in a model body (`rewrite`): the cell's
+# reduction of a scalar model expression, and ordinary Julia for every other argument (a
+# vector of components, a tuple, numbers) and for a function of the user's own
+function _extremum(f::F, x...; kws...) where {F}
+    (f === maximum || f === minimum) && length(x) == 1 && only(x) isa Num ||
+        return f(x...; kws...)
+    isempty(kws) || throw(
+        ArgumentError(
+            "`$(nameof(f))(x)` over a cell's sites takes no keywords; got \
+                `$(first(keys(kws)))`"
+        )
+    )
+    return f === maximum ? cell_maximum(only(x)) : cell_minimum(only(x))
+end
+
 """`cluster_integral_sum(y)`: `y = cell_integral(x)` summed over the alive members of the
 current cell's compartment cluster (`integral(x; over = cluster)`, E7)."""
 function cluster_integral_sum(y)
@@ -1192,8 +1243,11 @@ function _integral_over(x, over)
 end
 # named by content (`_symkey`), not by Symbolics' hash, which differs between builds
 # (D-107), of the operand as stored (its site-independent folds read from slots, D-110)
-function _integral_name(x)
-    return Symbol(:integral_, string(_fnv64(_symkey(_integral_operand(x))); base = 62))
+_integral_name(x) = _reduction_column(cell_integral, x)
+function _reduction_column(op, x)
+    return Symbol(
+        _reduction_name(op), :_, string(_fnv64(_symkey(_integral_operand(x))); base = 62)
+    )
 end
 
 """`history_lag(x, k)`: `x` at the end of the MCS `k` before the current one."""
@@ -1310,6 +1364,38 @@ _nonzero(x::Real) = !iszero(x)
 _nonzero(x::Bool) = x
 Symbolics.@register_symbolic _nonzero(x)::Bool
 
+"""`membrane_read(m, k)`: bin `k` of the membrane quantity `m` of the current cell."""
+membrane_read(m, k) = throw(ArgumentError("`membrane_read` is symbolic-only"))
+"""
+`membrane_at(m, s, c)`: the membrane quantity `m` of cell `c` in the bin of site `s`, seen
+from the centroid of `c`.
+"""
+membrane_at(m, s, c) = throw(ArgumentError("`membrane_at` is symbolic-only"))
+Symbolics.@register_symbolic membrane_read(m, k)
+Symbolics.@register_symbolic membrane_at(m, s, c)
+
+# `m[k]` (a literal bin), `m[target]` (the bin of a site in the cell `new`) and
+# `m[site, cell]`. Any other index is refused: a number computed in the model would name
+# neither
+function _membrane_index(m::Num, i, c = B.new)
+    e = info(m)
+    n, k = e.options.bins, _unwrap_number(i)
+    if k isa Integer && !(k isa Bool) && c === B.new
+        1 <= k <= n || throw(
+            ArgumentError("`$(e.name)[$k]`: the membrane quantity `$(e.name)` has bins 1:$n")
+        )
+        return membrane_read(m, Int(k))
+    end
+    _sort(i) === :site && _sort(c) === :cell && return membrane_at(m, i, c)
+    throw(
+        ArgumentError(
+            "`$(e.name)[$i$(c === B.new ? "" : ", $c")]`: a membrane quantity is read as a \
+                literal bin, `$(e.name)[3]`, or at a site in a drive, `$(e.name)[target]` \
+                (the bin of `target` in the cell `new`) or `$(e.name)[target, old]`"
+        )
+    )
+end
+
 """`random_uniform(n)`: the `n`-th authored draw of a model, uniform in (0, 1)."""
 random_uniform(n) = throw(ArgumentError("`random_uniform` is symbolic-only"))
 Symbolics.@register_symbolic random_uniform(n)
@@ -1329,7 +1415,8 @@ _rand() = random_uniform(Num(_draw_number!()))
 """`x[i...]` inside a model: indexing of symbolic quantities, `getindex` otherwise."""
 # a Bool quantity (a node of a discrete component) read at a cell stays a Bool
 function _index(x::Num, i)
-    (
+    role(x) === :membrane && return _membrane_index(x, i)
+    return (
         _no_class_index(i);
         if SymbolicUtils.symtype(Symbolics.unwrap(x)) <: Bool
             _nonzero(value_at(x, i))
@@ -1339,7 +1426,23 @@ function _index(x::Num, i)
     )
 end
 # the vector at a cell/site
-_index(x::QuantityVector, i::Num) = Num[value_at(c, i) for c in x.components]
+# (a component index that is not a literal would read a cell slot of that number)
+function _index(x::QuantityVector, i::Num)
+    (_sort(i) !== :unknown || _is_ref(i) || _plain_index(i)) || throw(
+        ArgumentError(
+            "`$(x.name)[$i]`: an index of the vector `$(x.name)` is a literal component, \
+                `$(x.name)[2]`, or a cell or site, `$(x.name)[new]`; `$i` is neither. \
+                To choose a component by a value, write `ifelse` over the components"
+        )
+    )
+    return Num[value_at(c, i) for c in x.components]
+end
+# `m[site, cell]` of a membrane quantity
+function _index(x::Num, i, j)
+    role(x) === :membrane && return _membrane_index(x, i, j)
+    _no_class_index(i, j)
+    return getindex(x, i, j)
+end
 _index(x::QuantityVector, i::Integer) = x.components[i]
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
@@ -2445,12 +2548,12 @@ live. On a device at the default `region`, work items about one cell apart read 
 moments of neighboring cells while those cells change, so the energy change is
 relatively exact only to about 10 % of the term's own energy change (about 1 % of the
 total on a 256² tiling of 18-site cells). `CheckerboardCPM(; region = 3)` keeps the work
-items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about
-10 times the device time on that lattice. `init` warns once per session about a device
-run at the default `region`; an explicit `region` silences the warning. `region = 3` is
-measured for these 18-site cells with the default `parts`: for larger or elongated
-cells, `(parts - 1) * region` must cover about two cell lengths. To keep the default
-spacing, pass the value that the warning prints (1 for most 2D models).
+items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about 10
+times the device time on that lattice. `init` warns once per session about a device run
+at the default `region`; an explicit `region` silences the warning. `region = 3` is
+measured for these 18-site cells with the default `parts`: for larger or elongated cells,
+`(parts - 1) * region` must cover about two cell lengths. To keep the default spacing,
+pass what the warning prints (`region = 1` for most 2D models).
 
 # Arguments
 - `k1`, `k2`: kinds or kind classes; the medium (kind 0) is not allowed.
@@ -3785,18 +3888,78 @@ struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}
     offset::O                 # `float` of the given value
     mcs_duration::M           # `float` of the given value
     attempts::Int             # copy attempts per mobile site per MCS
+    # `law === :acceptance`: the probability, an expression of `ACCEPT_DH`,
+    # `ACCEPT_TEMPERATURE` and parameters; `nothing` for a built-in law
+    acceptance::Any
     # D-126: the `offset`, `combine`, `mcs_duration` and `attempts` checks live here, in
     # that order, so a hand-built `SweepSpec` passed to `PottsSystem(; sweep)` is checked as
     # `@sweep` checks it
     function SweepSpec(
-            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1
+            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1,
+            acceptance = nothing
         )
         o = _sweep_offset(offset)
         _sweep_combine(combine)
         md = _sweep_mcs_duration(mcs_duration)
         k = _sweep_attempts(attempts)
-        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k)
+        _sweep_acceptance(law, acceptance, o)
+        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k, acceptance)
     end
+end
+# The expression belongs to the law `:acceptance`, and reads `ΔH`, `temperature` and
+# parameters only (its names are checked against the model in `mtkcompile`)
+function _sweep_acceptance(law, acceptance, offset)
+    (law === :acceptance) == (acceptance !== nothing) || throw(
+        ArgumentError(
+            "`SweepSpec`: the law `:acceptance` has a probability expression, and no \
+                other law has one; got `$law` with $(repr(acceptance))"
+        )
+    )
+    acceptance === nothing && return nothing
+    offset == 0 || throw(
+        ArgumentError("`@sweep Acceptance(…)` takes no `offset`; write the shift in the \
+            expression, `ΔH - offset`")
+    )
+    acceptance isa Real || _unwrap(acceptance) isa SymbolicUtils.BasicSymbolic || throw(
+        ArgumentError(
+            "`@sweep Acceptance(expr; temperature = T)`: `expr` is an expression of `ΔH`, \
+                `temperature` and parameters that gives the acceptance probability, not a \
+                function; got $(repr(acceptance))::$(typeof(acceptance))"
+        )
+    )
+    bad = _acceptance_misread(acceptance)
+    bad === nothing || throw(ArgumentError(_acceptance_read_message(bad)))
+    return nothing
+end
+# The first thing in `x` that an acceptance law may not read, as text, or `nothing`. A name
+# is a quantity's; a call is a fold, a draw or a helper that reads the state.
+function _acceptance_misread(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return nothing
+    SymbolicUtils.isconst(x) && return nothing
+    i = info(x)
+    if i !== nothing
+        i.role in (:acceptance, :param, :kindtable) && return nothing
+        return string(i.name)
+    end
+    iscall(x) || return string(nameof(x))
+    op = operation(x)
+    # the package's own operations read the state (an entry of a table does not); any
+    # other is a function of numbers
+    op isa Function && op !== value_at && parentmodule(op) === @__MODULE__() &&
+        return _is_cell_reduction(op) ? _reduction_name(op) :
+        op === random_uniform ? "rand()" : string(nameof(op))
+    op isa SymbolicUtils.BasicSymbolic && return string(op)
+    for a in arguments(x)
+        bad = _acceptance_misread(a)
+        bad === nothing || return bad
+    end
+    return nothing
+end
+function _acceptance_read_message(name)
+    return "`@sweep Acceptance(…)`: the acceptance probability reads `$name`; it may read \
+        `ΔH`, `temperature` and parameters only. A term that depends on the copy or the \
+        state belongs in `ΔH` (`@energy`, `@drive`) or in `temperature`"
 end
 # an integer of at least 1; a fraction of an MCS is a `repeat` of `@schedule`
 function _sweep_attempts(attempts)
@@ -3926,6 +4089,34 @@ function sweep_spec(
     # `offset`, `combine`, `mcs_duration` and `attempts` are checked by the constructor, in
     # that order
     return SweepSpec(law, temperature, combine, offset, mcs_duration, attempts)
+end
+
+"""
+    acceptance_spec(expr; temperature, combine = min, mcs_duration = 1.0, attempts = 1)
+
+The `SweepSpec` built by `@sweep Acceptance(expr; temperature = T)` (`law = :acceptance`):
+a copy is accepted with the probability `expr`, an expression of `ΔH`, `temperature` (the
+copy's temperature, the value of the keyword) and parameters. Any other name is an
+`ArgumentError` that names it. The other keywords are those of [`sweep_spec`](@ref).
+"""
+function acceptance_spec(
+        expr...; temperature, combine = min, mcs_duration = 1.0, attempts = 1, kwargs...
+    )
+    haskey(kwargs, :offset) && _sweep_acceptance(:acceptance, 1.0, 1.0)     # throws
+    isempty(kwargs) || throw(
+        ArgumentError(
+            "`@sweep Acceptance(…)`: unknown keyword(s) " *
+                "$(join(("`$k`" for k in keys(kwargs)), ", ")); it takes `temperature`, " *
+                "`combine`, `mcs_duration` and `attempts`"
+        )
+    )
+    length(expr) == 1 || throw(
+        ArgumentError("`@sweep Acceptance(expr; temperature = T)` takes one expression, \
+            the acceptance probability; got $(length(expr))")
+    )
+    return SweepSpec(
+        :acceptance, temperature, combine, 0.0, mcs_duration, attempts, only(expr)
+    )
 end
 
 # ---------------------------------------------------------------------------------------
@@ -5459,3 +5650,21 @@ end
 # parameters, compared exactly at registration (the collision guard)
 const _DERIVATIONS = Dict{Any, Any}()
 const _DERIVATIONS_LOCK = ReentrantLock()
+
+"""
+    MembraneSpec
+
+A `@membrane` line: the PDESystem `source` on `(t, φ)` as given, its unknowns `names` with
+`bins` angular bins each, and its input bindings `inputs` (input, site expression, element
+type). `eqs`, `dvs` and `ps` are the system written on the grid of bins and cell slots
+(`membrane.jl`).
+"""
+struct MembraneSpec
+    names::Vector{Symbol}
+    bins::Int
+    source::Any
+    eqs::Vector{Equation}
+    dvs::Vector{Any}
+    ps::Vector{Any}
+    inputs::Vector{Tuple{Symbol, Any, Type}}
+end

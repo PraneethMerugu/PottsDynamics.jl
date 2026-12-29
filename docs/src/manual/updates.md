@@ -418,6 +418,35 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   still add the weights themselves, so a weighted `surface` tracker matches a recount from
   the sites only to within that bound per division; compare them with a tolerance, not for
   equality.
+- **`maximum(x)` and `minimum(x)`** give the largest and the smallest value of a site
+  expression over the cell's sites. They are stored and refreshed as `integral(x)` is, so the
+  same places accept them (updates, `@observed`, cell and model equations, a copy-scope
+  temperature) and the same places refuse them (drives, energies, constraints and `@on_copy`).
+  A cell with no sites has no value to compare: `maximum(x)` is then `-Inf` and `minimum(x)`
+  is `Inf`. Guard a rule that can meet a dead cell with `volume > 0`. A NaN in `x` makes the
+  cell's value NaN. With several arguments, or on numbers, both names keep their Julia
+  meaning. They are not differentiated: a run with `ForwardDiff.Dual` numbers is refused.
+- **A bounding box on a periodic axis** needs distances from a point of the cell, because
+  positions jump at the edge of the lattice. Measure each site from the centroid with
+  `minimum_image`. The width counts sites, so add 1. It is correct while the cell spans less
+  than half the axis:
+
+  ```@example updates
+  @potts_model BoundingBox begin
+      @kinds medium cell
+      @lattice Lattice((20, 20); boundary = Periodic(), neighborhood = Moore(1))
+      @energy Volume(cell; target = 12.0, strength = 1.0)
+      @observed width(cell) ~ maximum(minimum_image(position[1] - centroid(owner, 1), 1)) -
+          minimum(minimum_image(position[1] - centroid(owner, 1), 1)) + 1
+      @sweep Metropolis(; temperature = 1.0)
+  end
+
+  @named box = BoundingBox()
+  σ = zeros(Int32, 20, 20)
+  σ[[19, 20, 1, 2], 8:10] .= 1                     # 4 sites wide, across the edge
+  prob = PottsProblem(box, [ownership => σ, kind => [:cell]], (0, 1); seed = 1)
+  PottsDynamics.observe(prob, :width)
+  ```
 - **`@convert_sites` compound writes** (`x[to] += e`, `m += e`) add `e` once per converted
   site, as an exact sum per target. Every `e` reads the state from before the pass's writes:
   an `e` may not read a variable that the pass writes (refused when the model is built). The

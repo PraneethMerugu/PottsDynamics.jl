@@ -187,7 +187,7 @@ are not the same.
 | Python steppable updating `cell.dict` | a cell variable `x(cell)` and `@before_mcs x ~ …` or `@after_mcs x ~ …` ([order](@ref coming-from-cc3d-order)) | Converted: an update writes all cells at once, and a Python loop sees the cells it already changed |
 | Python steppable changing `targetVolume` | `V_target(cell)` in the volume term, updated in `@before_mcs` or `@after_mcs` | Converted |
 | Steppable `frequency` | `@before_mcs Every(n) …` acts at the same point; `@after_mcs Every(n) …` and `@divide cells(k) Every(n) …` act one MCS later ([order](@ref coming-from-cc3d-order)) | Converted |
-| SBML / RoadRunner ODEs per cell | a ModelingToolkit `System` in `@components cells(k) name = sys`, with `ode_solver = Adaptive(alg)` | Closest: another solver. RoadRunner advances at each `timestep()` call, and PottsDynamics.jl advances `mcs_duration` in every MCS |
+| SBML / RoadRunner ODEs per cell | the SBML file as a component, `@components cells(k) name = sys` ([recipe](@ref reaction-networks-sbml)), with `ode_solver = Adaptive(alg)` | Closest: another solver. RoadRunner advances at each `timestep()` call, and PottsDynamics.jl advances `mcs_duration` in every MCS |
 | `stop_simulation` | `@terminate when = cond` in the model ([end a run](@ref manual-terminate)), or `DiscreteCallback(cond, terminate!)` | Converted |
 | Parameter scans | `remake` and `EnsembleProblem` | Converted |
 

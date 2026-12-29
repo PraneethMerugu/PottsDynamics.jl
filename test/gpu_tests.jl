@@ -264,7 +264,7 @@
                 observed = true
             )
         )
-        @test !hasproperty(uf.cell, PottsDynamics._integral_name(xo))
+        @test !hasproperty(uf.cell, PottsDynamics._reduction_column(xo))
         # at the MCS boundary
         @test Array(solf[:o][end]) ≈ perf(i -> wf[i] * mvf)
         # model-scope ODEs and a model component (single-item kernel)

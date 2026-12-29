@@ -30,7 +30,8 @@ const _MODE_NAMES = Dict(
     :angle => "an angle term (`angles(rel) => …`)",
     :interface => "an interfaces term (`interfaces(k1, k2) => …`)",
     :edge_update => "a link update (`@before_mcs`/`@after_mcs` writing a link variable)",
-    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)"
+    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)",
+    :acceptance => "the acceptance probability (`@sweep Acceptance(…)`)"
 )
 
 _unwrap(x) = Symbolics.unwrap(x)
@@ -222,11 +223,12 @@ function lower(x, env::LowerEnv)
             )
         )
     end
-    if op === cell_integral
+    (op === membrane_read || op === membrane_at) && return _lower_membrane(op, args, env)
+    if _is_cell_reduction(op)
         haskey(env.bind, :__cell) ||
-            throw(PottsCompileError("`integral(x)` is per cell: use it in cell updates, \
-                division conditions or observed quantities"))
-        col = _integral_name(args[1])
+            throw(PottsCompileError("`$(_reduction_name(op))(x)` is per cell: use it in \
+                cell updates, division conditions or observed quantities"))
+        col = _reduction_column(op, args[1])
         return :($(_cellread(env))(st.cell.$col, $(env.bind[:__cell])))
     end
     # the E7 geometry helpers (D-243)
@@ -470,6 +472,8 @@ end
 function _lower_named(x, i::Entity, env::LowerEnv)
     r = i.role
     r === :param && return :(p.$(i.name))
+    # `ΔH` and `temperature` of `@sweep Acceptance(…)`, bound in its environment only
+    r === :acceptance && return env.bind[i.name]
     r === :kindtable &&
         throw(PottsCompileError("kind table `$(i.name)` must be indexed by kinds, e.g. \
             `$(i.name)[kind, neighbor_kind]`"))
@@ -515,6 +519,12 @@ function _lower_named(x, i::Entity, env::LowerEnv)
                 cell updates, division conditions or observed quantities"))
         return :($(env.T)($(_cellread(env))(st.cell.$(i.name), $(env.bind[:__cell]))))
     end
+    r === :membrane && throw(
+        PottsCompileError(
+            "`$(i.name)` is a membrane quantity with $(i.options.bins) bins: write a bin \
+                `$(i.name)[k]`, or `$(i.name)[target]` in a drive"
+        )
+    )
     throw(PottsCompileError("cannot lower `$x` (role $r)"))
 end
 
@@ -712,8 +722,8 @@ function _history_walk!(names, y)
     if iscall(y)
         op = operation(y)
         args = arguments(y)
-        if op === cell_integral || op === cluster_integral_sum
-            throw(_history_refusal("`integral(…)`"))
+        if _is_cell_reduction(op) || op === cluster_integral_sum
+            throw(_history_refusal("`$(_reduction_name(op))(…)`"))
         elseif op === value_at && length(args) == 2 && _is_history_index(args[2])
             # `x[owner]`, `volume[a]`: the index is the term's own cell or site
             return _history_walk!(names, _unwrap(args[1]))
@@ -803,14 +813,21 @@ end
 # the first lag of a window sum, promoted as the sum's `+` promotes it
 @inline _window_start(x) = x + zero(x)
 
-"""Distinct site expressions `x` of `integral(x)` in the model's statements, as stored
-(`_integral_operand`): those read by a statement other than `@observed`, and with
-`observed = true` also those read only by `@observed`, after them."""
+"""Distinct cell reductions (`integral(x)`, `maximum(x)`, `minimum(x)`) in the model's
+statements, as calls `op(x)` with `x` the site expression as stored (`_integral_operand`):
+those read by a statement other than `@observed`, and with `observed = true` also those read
+only by `@observed`, after them."""
 # Observed-only integrals have no cell column (D-120). The stored ones keep the order of the
 # full gather, so models without observed-only integrals keep their layout and fingerprint.
 _integrals(sys::PottsSystem; observed = false) = first(_integrals_folds(sys; observed))
 
-# The stored operands and, per operand, the slots of its hoisted folds (`_integral_hoist`).
+# a cell reduction with its operand as stored, and its column
+function _stored_reduction(y)
+    return _unwrap(operation(y)(Symbolics.wrap(_integral_operand(arguments(y)[1]))))
+end
+_reduction_column(y) = _reduction_column(operation(y), arguments(y)[1])
+
+# The stored reductions and, for each, the slots of its hoisted folds (`_integral_hoist`).
 function _integrals_folds(sys::PottsSystem; observed = false)
     out = Any[]
     folds = Vector{Pair{Symbol, Any}}[]
@@ -833,8 +850,8 @@ function _integrals_folds(sys::PottsSystem; observed = false)
     stored = Any[]
     for x in Any[head..., tail...]
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a = first(_integral_hoist(arguments(y)[1]))
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            a = _stored_reduction(y)
             any(z -> isequal(z, a), stored) || push!(stored, a)
         end
     end
@@ -842,13 +859,16 @@ function _integrals_folds(sys::PottsSystem; observed = false)
         new = Any[]
         newfolds = Vector{Pair{Symbol, Any}}[]
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a, fs = _integral_hoist(arguments(y)[1])
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            fs = last(_integral_hoist(arguments(y)[1]))
+            a = _stored_reduction(y)
             any(z -> isequal(z, a), out) || any(z -> isequal(z, a), new) ||
                 (push!(new, a); push!(newfolds, fs))
         end
-        # canonical within a statement (D-107)
-        perm = sortperm(map(_symkey, new))
+        # canonical within a statement (D-107): by operand, then by operation
+        perm = sortperm(
+            map(y -> (_symkey(arguments(y)[1]), _reduction_name(operation(y))), new)
+        )
         append!(out, new[perm])
         append!(folds, newfolds[perm])
     end

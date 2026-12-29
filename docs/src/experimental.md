@@ -24,6 +24,7 @@ it belongs to, as experimental.
 | `@schedule` | The order of one MCS ([`@schedule`](@ref manual-schedule)). Only `@schedule fields, sweep` is public; every other form is experimental. |
 | `@create` | A rule that creates cells when a condition holds. |
 | `@convert_sites` | A site conversion pass: single sites move from one cell to another, each with a probability. |
+| `@membrane` | A quantity per angular bin of each cell, with a 1D periodic PDE ([`@membrane`](@ref manual-membrane)). |
 | `@terminate` | Ends the run when a condition of the model holds ([`@terminate`](@ref manual-terminate)). |
 | `transfer` | In `@convert_sites`, moves an amount of a cell variable from `from` to `to`, once per entity and pass. |
 | `created` | In a `@convert_sites` write, true for the conversion that made `to`. |

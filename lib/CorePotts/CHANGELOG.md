@@ -86,6 +86,11 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `Float32` (#396).
 - `TerminatePhase` (experimental), `PottsStats.terminated`, and `ContactPhase(relation; table)`
   / `empty_contacts(…; table, points)` (#123, #245, #247, #397).
+- `AcceptanceProbability`, `MembraneFill`, `membrane_scratch`, and `membrane_value` for model
+  compilers (#217, #219, #399).
+- `CorePotts.CellSitePhase`, a model-compiler phase that runs one function per cell over all
+  sites of the cell with exact order-independent Int64 fixed-point `cell_sum` / `cell_max`
+  inside one launch (matching `CellReduce` bit for bit), batched by `EnsembleBatched` (#401).
 
 ### Changed
 
@@ -138,6 +143,11 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   CUDA.jl 6.6) compiles all sweep kernels on GPUs older than `sm_86`, such as the T4 and the
   A100. A `codegen` preference that you set still holds (#395).
 - A lattice axis of `2^30` sites or more is an `ArgumentError` (#395).
+- `CheckerboardCPM()` now covers a wide read/write footprint (over 7 sites in 2D, over 3 in 3D)
+  with more `parts` and `region = 1` instead of widening `region`, fixing the `19%` (2D) and
+  `25%` (3D) kinetic slowdown of `region = 2` on large lattices. Runs of such wide-footprint
+  models change; pass explicit `region` and `parts` to keep the previous layout. Errors and
+  notices for wide footprints now name `parts` (#398).
 
 ### Fixed
 

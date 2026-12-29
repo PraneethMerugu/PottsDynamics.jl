@@ -1723,6 +1723,13 @@ function _connectivity_hooks(c::CompiledPottsSystem, T)
     )
 end
 
+# The expression of `@sweep Acceptance(…)`: a function of the parameters `p`, the energy
+# change and the copy's temperature
+_acceptance_env(T) = LowerEnv(
+    T, :acceptance, Dict{Symbol, Any}(:ΔH => :dH, :temperature => :temperature),
+    Dict{Any, Symbol}()
+)
+
 # The copy temperature: a copy-scope expression, or a cell-scope one evaluated for the
 # gaining and losing cells and combined (`combine`, default `min`); the medium never
 # contributes (CompuCell3D/Morpheus convention).
@@ -1759,9 +1766,9 @@ end
 # ---------------------------------------------------------------------------------------
 # Phases: synchronous updates, field equations, per-cell ODEs
 
-"""The phases recomputing every stored `integral(x)` (or every one, with `observed = true`):
-the hoisted folds (`_integral_hoist`), then one `CellReduce` per integral (the site
-expression `x` summed over each cell)."""
+"""The phases recomputing every stored `integral(x)`, `maximum(x)` and `minimum(x)` (or every
+one, with `observed = true`): the hoisted folds (`_integral_hoist`), then one `CellReduce`
+for each (the site expression `x` reduced over each cell)."""
 function _integral_phases(c::CompiledPottsSystem, T; observed = false)
     reduces, folds = _integral_reduces(c, T; observed)
     return _integral_refresh(
@@ -1776,10 +1783,11 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
     ints, folds = _integrals_folds(getfield(c, :sys); observed)
     return Any[
             CorePotts.CellReduce(
-                (:cell, _integral_name(x)),
-                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(x, env))))
+                (:cell, _reduction_column(y)),
+                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(arguments(y)[1], env))));
+                op = _reduction_op(operation(y))
             )
-            for x in ints
+            for y in ints
         ],
         folds
 end
@@ -1810,8 +1818,8 @@ function _integrals_read(xs, ints, tables = Dict{Symbol, Int}())
             tables[r] in out || push!(out, tables[r])
         end
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a = _integral_operand(arguments(y)[1])
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            a = _stored_reduction(y)
             j = findfirst(z -> isequal(z, a), ints)
             j === nothing || j in out || push!(out, j)
         end
@@ -1846,7 +1854,10 @@ end
 # just after it. The MCS order lists them as `@schedule` places them, adjacent phases merged
 # into one tuple: the default order is `(before, SweepPhase(), after, LifecyclePhase(),
 # end)` with today's tuples, so a model without `@schedule` compiles to today's `step!`.
-function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
+function _phases_parts(
+        c::CompiledPottsSystem, T, values, spec::SolverSpec;
+        capacity::Int = _MEMBRANE_NOMINAL
+    )
     rn = getfield(c, :gather_names)
     cand = nothing
     reduces, folds = _integral_reduces(c, T)
@@ -1885,7 +1896,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     # population folds through slots)
     reads = Dict{Symbol, Vector{Int}}(n => Int[] for n in order)
     reads[:fields] = rd(
-        Any[eq.rhs for eq in _p(s, :equations) if pde(eq)]
+        Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
     reads[:components] = rd(
         Any[
@@ -2063,6 +2074,7 @@ function _phases_parts(c::CompiledPottsSystem, T, values, spec::SolverSpec)
     dt = Float64(_p(getfield(c, :sys), :sweep).mcs_duration)   # the run clock is Float64
     fsteps, clamps = _field_phases(c, T, spec)
     append!(groups[:fields], fsteps)
+    append!(groups[:fields], _membrane_phases(c, T, spec, capacity))
     # cell then model ODEs (model ODEs see the cells' new values; D-077 N3), one phase per
     # solver (`_ode_groups`; one group unless `solvers` sets a variable apart), after the
     # population folds their rates read. Several groups in a scope, or cell ODEs that read
@@ -3813,6 +3825,7 @@ function _cell_default_inits(c::CompiledPottsSystem, T)
     inits = Any[]
     for x in _p(getfield(c, :sys), :variables)
         i = info(x)
+        i.role === :membrane && push!(inits, _membrane_init(i, T, kenv))
         i.role === :cell || continue
         val = if get(i.options, :reference, false) === true
             :(Int32($(Int(i.default))))

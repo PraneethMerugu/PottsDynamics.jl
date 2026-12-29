@@ -18,8 +18,11 @@ _same(a, b) = DQ.dimension(a) == DQ.dimension(b)
 
 # unit rules for PottsDynamics' symbolic operations
 function MTK.get_unit(
-        ::Union{typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral)},
-        args
+        ::Union{
+            typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
+            typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
+            typeof(PottsDynamics.membrane_read), typeof(PottsDynamics.membrane_at),
+        }, args
     )
     return get_unit(args[1])
 end
@@ -27,6 +30,8 @@ function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
             typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
+            typeof(PottsDynamics.axis_minimum_image),
         }, args
     )
     return UNITLESS
@@ -90,6 +95,14 @@ function _zero_free(x)
             _isunitless(u) || throw(ValidationError(", in $op, [$u] is not dimensionless."))
         end
         return args[1]
+    end
+    # `atan(y, x)`: two quantities of one unit give an angle, which has none
+    if op === atan && length(args) == 2
+        if !any(_iszeroconst, args)
+            u, v = get_unit(args[1]), get_unit(args[2])
+            _same(u, v) || throw(ValidationError(", in atan, units [$u] and [$v] differ."))
+        end
+        return _with_unit(UNITLESS, SymbolicUtils.symtype(x))
     end
     # keep the condition (it must be unitless)
     if op === ifelse && length(args) == 3
@@ -160,6 +173,19 @@ function PottsDynamics._check_units(sys::PottsSystem)
             )
         end
     end
+    # the acceptance probability: `ΔH` and `temperature` have the unit of H
+    accept = PottsDynamics._p(sys, :sweep).acceptance
+    if accept !== nothing
+        H = first_term === nothing ? UNITLESS : first_term[2]
+        sub = Dict{Any, Any}(
+            x => _with_unit(H, SymbolicUtils.symtype(x)) for x in Symbolics.unwrap.(
+                    (PottsDynamics.ACCEPT_DH, PottsDynamics.ACCEPT_TEMPERATURE)
+                )
+        )
+        label = "@sweep Acceptance($accept)"
+        x = Symbolics.substitute(Symbolics.unwrap(accept), sub; fold = Val(false))
+        _require(label, _unit(label, x), UNITLESS, "the acceptance probability")
+    end
     for u in PottsDynamics._p(sys, :updates)
         label = PottsDynamics._describe(u)
         _literal_zero(u.eq.rhs) ||
@@ -218,6 +244,13 @@ function PottsDynamics._check_units(sys::PottsSystem)
                 _require(label, _unit(label, r), _unit(label, x), "the rule \
                     for $(info(x).name)")
         end
+    end
+    # an input of a `@membrane` PDESystem that declares a unit takes an expression of it
+    for m in PottsDynamics._p(sys, :membranes), (k, x, _) in m.inputs
+        label = "the input `$k` of $(PottsDynamics._membrane_label(m))"
+        u = _unit(label, x)
+        want = PottsDynamics._membrane_input_unit(m, k)
+        want === nothing || _literal_zero(x) || _require(label, u, want, "the expression")
     end
     for r in PottsDynamics._p(sys, :terminations)
         label = PottsDynamics._describe(r)

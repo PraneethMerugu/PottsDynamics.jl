@@ -68,7 +68,8 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
   `parameters`, `variables`, `brownians`, `relations`, `energies`, `drives`,
   `constraints`, `updates`, `equations`, `initialization_eqs`, `divisions`,
-  `transitions`, `removals`, `creates`, `terminations`, `converts`, `relationships`,
+  `transitions`, `removals`, `creates`, `terminations`, `converts`, `membranes`,
+  `relationships`,
   `link_rules`, `observed`, `components`, `discrete`, `bcs`, `schedule`, `structural`,
   `sources`, `metadata` and `bindings`.
 
@@ -104,6 +105,8 @@ Base.@kwdef struct PottsPart
     terminations::Vector{TerminateRule} = TerminateRule[]
     # `@convert_sites` passes (R8, D-233), in declaration order
     converts::Vector{ConvertSpec} = ConvertSpec[]
+    # `@membrane` lines, in declaration order
+    membranes::Vector{MembraneSpec} = MembraneSpec[]
     relationships::Vector{RelationshipSpec} = RelationshipSpec[]
     link_rules::Vector{LinkRule} = LinkRule[]
     # `@observed name ~ expr`: the inner System's observed equations
@@ -318,7 +321,7 @@ sys = compose(model, [PottsDynamics.component(:decay, decay, model)])
 See also [`PottsDynamics.couple`](@ref), [`PottsDynamics.wrap_system`](@ref).
 """
 function component(name::Symbol, sys::ModelingToolkitBase.System, model::PottsSystem)
-    return wrap_system(name, sys, nothing, _component_part(model))
+    return wrap_system(name, _written_system(name, sys), nothing, _component_part(model))
 end
 
 """
@@ -1133,27 +1136,35 @@ end
 # e.g. noise equations, into the flattened system)
 _hierarchy(s) = something(ModelingToolkitBase.get_parent(s), s)
 
-# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
-function _inner_diff(I, ref)
+# What an MTK System holds, by name, without its events, guesses, poissonians and noise
+# equations: `label => accessor`. MTK's accessors are recursive, so a subsystem's content is
+# included.
+function _system_contents()
     M = ModelingToolkitBase
-    names(xs) = Set(string.(collect(xs)))
-    # MTK's accessors are recursive: a subsystem's content is in both; a top-level extra
-    # differs
-    checks = (
+    return (
         "unknowns" => M.unknowns, "equations" => M.equations, "parameters" => M.parameters,
         "observed equations" => M.observed, "initialization equations" =>
             M.initialization_equations,
         "initial conditions" =>
             s -> (string(k) * " => " * string(v) for (k, v) in M.initial_conditions(s)),
         "bindings" => s -> (string(k) * " = " * string(v) for (k, v) in M.bindings(s)),
-        "continuous events" => M.continuous_events, "discrete events" => M.discrete_events,
         "jumps" =>
             M.jumps,
-        "brownians" => M.brownians, "tstops" => _all_tstops, "poissonians" =>
-            s -> _all_poissonians(_hierarchy(s)),
-        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)), "constraints" =>
-            M.constraints, "costs" => _nonzero_costs,
+        "brownians" => M.brownians, "tstops" => _all_tstops,
+        "constraints" => M.constraints, "costs" => _nonzero_costs,
         "assertions" => s -> (string(k) * " => " * string(v) for (k, v) in M.assertions(s)),
+    )
+end
+# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
+function _inner_diff(I, ref)
+    M = ModelingToolkitBase
+    names(xs) = Set(string.(collect(xs)))
+    # a subsystem's content is in both; a top-level extra differs
+    checks = (
+        _system_contents()..., "continuous events" => M.continuous_events,
+        "discrete events" => M.discrete_events,
+        "poissonians" => s -> _all_poissonians(_hierarchy(s)),
+        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)),
     )
     diff = String[]
     for (label, f) in checks
@@ -1539,7 +1550,7 @@ end
 
 const _STATEMENT_FIELDS = (
     :energies, :drives, :constraints, :updates, :divisions, :transitions, :removals,
-    :creates, :terminations, :converts, :relationships, :link_rules, :discrete,
+    :creates, :terminations, :converts, :membranes, :relationships, :link_rules, :discrete,
 )
 
 # What a composed component (a `compose` component, or a subsystem built from a Potts
@@ -1632,13 +1643,7 @@ function _component_systems(components)
     out = ModelingToolkitBase.AbstractSystem[]
     for c in components
         c isa ComponentSpec && c.system isa ModelingToolkitBase.AbstractSystem || continue
-        push!(
-            out, if nameof(c.system) === c.name
-                c.system
-            else
-                Symbolics.rename(c.system, c.name)
-            end
-        )
+        push!(out, _component_system(c.name, c.system))
     end
     return out
 end
@@ -2353,6 +2358,16 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             v.fresh == 0 ? "" : " (fresh kind $(v.fresh))", ", at ", v.at, ", p = ", v.p
         )
     end
+    for m in _membranes(sys)
+        println(
+            io, "  membrane ", join(("$n[1:$(m.bins)]" for n in m.names), ", "), " = ",
+            nameof(m.source), isempty(m.inputs) ? "" :
+                " ($(join(("$k => $ex" for (k, ex, _) in m.inputs), ", ")))"
+        )
+        foreach(
+            e -> println(io, "    equation ", e), ModelingToolkitBase.get_eqs(m.source)
+        )
+    end
     for b in _p(sys, :bcs)
         println(io, "  bc      ", b)
     end
@@ -2363,7 +2378,9 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
         println(io, "  schedule ", join(_p(sys, :schedule), ", "))
     println(
         io, "  sweep: ", _p(sys, :sweep).law,
-        "(temperature = ", _p(sys, :sweep).temperature, ")"
+        "(", _p(sys, :sweep).acceptance === nothing ? "" :
+            "$(_p(sys, :sweep).acceptance); ",
+        "temperature = ", _p(sys, :sweep).temperature, ")"
     )
     s = inner(sys)
     print(

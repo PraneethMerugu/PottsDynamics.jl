@@ -3,7 +3,8 @@
 
 @testsetup module UnitsSetup
 using PottsDynamics, Test
-using PottsDynamics: CorePotts
+using PottsDynamics: CorePotts, Fields
+using PottsDynamics.Fields: laplacian, Differential, @parameters, @variables
 isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "devices.jl"))
 using DynamicQuantities: @u_str
 
@@ -138,6 +139,86 @@ end
     @equations D(m) ~ -k * m
     @sweep Metropolis(; temperature = T)
 end
+
+# `maximum(x)`, `minimum(x)` have the unit of `x`; the acceptance probability has none, with
+# `ΔH` and `temperature` in the unit of H
+@potts_model UnitLaw begin
+    @structural_parameters case = :good
+    @kinds medium A
+    @parameters begin
+        λ = 1.0, [unit = u"J"]
+        δ = 1.0, [unit = u"J"]
+        μ = 1.0, [unit = u"m"]
+        T = 4.0, [unit = u"J"]
+    end
+    @variables begin
+        c(field) = 0.0, [unit = u"mol"]
+        m(cell) = 0.0, [unit = u"mol"]
+    end
+    @lattice Lattice((8, 8))
+    @energy cells => λ * (volume - 16)^2
+    if case === :extremum_bad
+        @after_mcs m ~ maximum(c) * μ
+    else
+        @after_mcs m ~ maximum(c) - minimum(c)
+    end
+    if case === :law_shift_bad
+        @sweep Acceptance(exp(-(ΔH - μ) / temperature); temperature = T)
+    elseif case === :law_energy_bad
+        @sweep Acceptance(ΔH - δ; temperature = T)
+    elseif case === :law_metre_bad
+        @sweep Acceptance(ΔH / μ; temperature = T)
+    elseif case === :temperature_bad
+        @sweep Acceptance(0.5; temperature = μ)
+    else
+        @sweep Acceptance(
+            ifelse(ΔH <= δ, 1.0, max(0, 1 - (ΔH - δ) / temperature));
+            temperature = T
+        )
+    end
+end
+
+# a membrane quantity in mol, fed by a site variable in mol
+@potts_model UnitMembrane begin
+    @structural_parameters begin
+        sys = nothing
+        case = :good
+    end
+    @kinds medium A
+    @parameters begin
+        E = 1.0, [unit = u"J"]
+        μ = 1.0, [unit = u"J/mol"]
+        T = 4.0, [unit = u"J"]
+    end
+    @variables begin
+        c(site) = 0.0, [unit = u"mol"]
+        w(site) = 0.0, [unit = u"m"]
+        q(cell) = 0.0, [unit = u"mol"]
+    end
+    @lattice Lattice((12, 12))
+    @membrane m[1:8] = sys (s => c)
+    @energy contacts => E * (kind != neighbor_kind)
+    if case === :drive_bad
+        @drive copy => E * m[target]
+    elseif case === :atan_bad
+        @drive copy => E * atan(c[target], w[target])
+    elseif case === :update_bad
+        @after_mcs q ~ E * m[1]
+    else
+        @drive copy => μ * m[target] + E * atan(c[target], c[source])
+        @after_mcs q ~ m[1] + m[2]
+    end
+    @sweep Metropolis(; temperature = T)
+end
+function unit_ring(input = u"mol")
+    @parameters φ ks = 1.0 [unit = u"mol" / input]
+    @variables m(..) = 0.0 [unit = u"mol"] s(..) [input = true, unit = input]
+    M, S = m(Fields.t, φ), s(Fields.t, φ)
+    return Fields.PDESystem(
+        [Differential(Fields.t)(M) ~ laplacian(M) + ks * S - M], [], [], [Fields.t, φ],
+        [M, S], [ks]; name = :ring
+    )
+end
 include(joinpath(@__DIR__, "shared", "export_visible.jl"))
 end
 
@@ -257,4 +338,29 @@ end
     @testset "units: rates per unit of time (A-56)" begin
         @test mtkcompile(UnitRate(; name = :r)) isa CompiledPottsSystem
     end
+end
+
+@testitem "units: maximum, minimum and the acceptance probability" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    compile(case) = mtkcompile(UnitLaw(; name = :u, case))
+    @test compile(:good) isa PottsDynamics.CompiledPottsSystem
+    for case in (
+            :extremum_bad, :law_shift_bad, :law_energy_bad, :law_metre_bad,
+            :temperature_bad,
+        )
+        @test_throws "units: " compile(case)
+    end
+    @test_throws "the acceptance probability has units" compile(:law_energy_bad)
+end
+
+@testitem "units: a membrane quantity, its inputs and atan" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    compile(case; sys = unit_ring()) = mtkcompile(UnitMembrane(; name = :u, sys, case))
+    @test compile(:good) isa PottsDynamics.CompiledPottsSystem
+    for case in (:drive_bad, :atan_bad, :update_bad)
+        @test_throws "units: " compile(case)
+    end
+    @test_throws "the input `s`" compile(:good; sys = unit_ring(u"m"))
 end

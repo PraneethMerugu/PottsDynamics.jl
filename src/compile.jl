@@ -327,13 +327,16 @@ end
 function _check_names(x, allowed, what; between_copies::Bool = false)
     # an integral's operand is a site expression, lowered in site scope: checked there (the
     # owner reads of `integral(x; over = cluster)`'s operand, `volume[owner]`, D-243)
-    ints = _calls(==(cell_integral), x)
+    ints = _calls(_is_cell_reduction, x)
     for y in ints
         _check_names(
-            arguments(y)[1], _SITE_BUILTINS, "the site expression of `integral`"
+            arguments(y)[1], _SITE_BUILTINS,
+            "the site expression of `$(_reduction_name(operation(y)))`"
         )
     end
     x = _blank(x, ints)
+    # `m[target]` of a membrane quantity is lowered with the copy's `new`: refuse it by name
+    :new in allowed || _check_membrane_sites(x, what)
     # neighbor folds and `common_surface_area` (#172) read the contact table, exact between
     # sweeps
     between_copies || !_reads_neighbors(x) || throw(
@@ -914,6 +917,7 @@ function _compile_bound(
         _located(
             () -> (
                 _check_names(d.expr, _PROPOSAL_BUILTINS, "a drive");
+                _check_membrane_reads(d.expr, "a drive"; drive = true);
                 _check_ref_sources(d.expr, "drives")
             ),
             sys,
@@ -932,7 +936,8 @@ function _compile_bound(
     _located(
         () -> (
             _check_copy_geometry(_p(sys, :sweep).temperature, "the @sweep temperature");
-            _check_ref_sources(_p(sys, :sweep).temperature, "the @sweep temperature")
+            _check_ref_sources(_p(sys, :sweep).temperature, "the @sweep temperature");
+            _check_acceptance(sys)
         ),
         sys, _p(sys, :sweep)
     )
@@ -986,6 +991,12 @@ function _compile_bound(
                 :proposal
             else
                 i = info(lhs)
+                i === nothing || i.role !== :membrane || throw(
+                    PottsCompileError(
+                        "`$(i.name)` is a membrane quantity; only its equation in \
+                            `@membrane` changes it, not an update"
+                    )
+                )
                 (i !== nothing && i.role in SCOPES) ||
                     throw(PottsCompileError("update target `$lhs` is not a declared \
                         variable"))
@@ -1135,6 +1146,13 @@ function _compile_bound(
                             "`kind => k` or an expression of one"
                     )
                 )
+                i = info(x)
+                i === nothing || i.role !== :membrane || throw(
+                    PottsCompileError(
+                        "@divide: `$(i.name)` is a membrane quantity; the daughter copies \
+                            the parent's bins, and no rule sets them"
+                    )
+                )
                 _is_ref_var(x) || continue
                 r isa Halve && throw(
                     PottsCompileError(
@@ -1217,7 +1235,8 @@ function _compile_bound(
     # an `interfaces` term reads the moments and keeps the contact-point sums about the
     # moment anchors
     needs_moments = !isempty(_p(sys, :divisions)) || !isempty(relationships) ||
-        !isempty(converts) || !isempty(interface_terms) || any(
+        !isempty(converts) || !isempty(interface_terms) || !isempty(_membranes(sys)) ||
+        any(
         geometric, Any[
             (e.expr for e in _p(sys, :energies))..., (
                 d.expr
@@ -1296,7 +1315,7 @@ function _compile_bound(
             o.rhs
                 for o in _p(sys, :observed)
         )...,
-        convert_exprs...,
+        convert_exprs..., _membrane_exprs(sys)...,
     ]
     for x in scanned, n in _ANGLE_ONLY
         _uses_builtin(x, n) && throw(_angle_only_error(n, "`$(Symbolics.wrap(x))`"))
@@ -1522,6 +1541,7 @@ function _compile_bound(
     discrete = DiscreteBlock[hoisted(b) for b in _p(sys, :discrete)]
 
     _dry_lower(sys, gather_names, fields, cell_odes)
+    _check_membranes(sys, gather_names)
     _check_algebraic_lowering(sys, gather_names)
     fieldsys, field_specs = _check_fields(sys, gather_names)
     isempty(_p(sys, :schedule)) || _placed_schedule(_p(sys, :schedule), _convert_names(sys))
@@ -2447,7 +2467,8 @@ end
 # lifecycle, which maintains no gathers, folds, integrals, histories, bounded draws or cell
 # references for it
 const _ALONG_REFUSED = Any[
-    gather, population, cell_integral, cluster_integral_sum, history_lag, history_window,
+    gather, population, cell_integral, cell_maximum, cell_minimum, cluster_integral_sum,
+    history_lag, history_window,
     random_normal_above, cell_alive, cluster_sibling, as_ref, ref_centroid, ref_separation,
 ]
 """
@@ -3240,7 +3261,11 @@ _describe_text(x, ::Any) = _describe_text(x)
 function _describe_text(r::LinkRule)
     return "@$(r.action) $(r.relationship)$(_cadence_string(r.every)) when = $(r.when)"
 end
-_describe_text(s::SweepSpec) = "@sweep temperature = $(s.temperature)"
+function _describe_text(s::SweepSpec)
+    s.law === :acceptance &&
+        return "@sweep Acceptance($(s.acceptance); temperature = $(s.temperature))"
+    return "@sweep temperature = $(s.temperature)"
+end
 function _describe_text(b::DiscreteBlock)
     return "@components $(b.scope === :model ? "model" : "cells") $(b.name) (discrete)"
 end
@@ -3494,12 +3519,13 @@ Implemented by the DynamicQuantities extension; without it (or without units) a 
 _check_units(sys) = nothing
 
 function _check_integral_pre_outside(x, E::Type{<:Exception} = PottsCompileError)
-    _integral_pre(x) && throw(
+    f = _integral_pre(x)
+    f === nothing || throw(
         E(
-            "`integral(Pre(x))` is only available in update blocks, where it folds the " *
+            "`$f(Pre(x))` is only available in update blocks, where it folds the " *
                 "values before the block; elsewhere `Pre(x)` is the stored value. Keep " *
-                "it in a cell variable updated in the block (`s ~ integral(Pre(x))`), or \
-                    write `integral(x)`"
+                "it in a cell variable updated in the block (`s ~ $f(Pre(x))`), or \
+                    write `$f(x)`"
         )
     )
     return nothing
@@ -3509,13 +3535,45 @@ end
 # updates, both sides, at every accepted copy (D-129); σ changes with each accepted copy,
 # while an integral is refreshed only between sweeps.
 function _check_copy_integral(x, what; when = "every copy attempt")
-    _has_op(x, cell_integral) && throw(
+    ys = _calls(_is_cell_reduction, x)
+    isempty(ys) && return nothing
+    f = _reduction_name(operation(first(ys)))
+    throw(
         PottsCompileError(
-            "`integral` is not available in $what: they are evaluated at $when, while an " *
-                "integral is refreshed only between sweeps. Keep it in a cell variable " *
-                "updated @before_mcs (`s ~ integral(x)`) and read `s[new]`, `s[old]`"
+            "`$f` is not available in $what: they are evaluated at $when, while " *
+                "$(f == "integral" ? "an integral" : "`$f(x)`") is refreshed only " *
+                "between sweeps. Keep it in a cell variable " *
+                "updated @before_mcs (`s ~ $f(x)`) and read `s[new]`, `s[old]`"
         )
     )
+end
+
+# The probability of `@sweep Acceptance(…)` against the model: its parameters are the
+# model's, and no declared name hides behind `ΔH` or `temperature`, which it reads as the
+# copy's
+function _check_acceptance(sys::PottsSystem)
+    s = _p(sys, :sweep)
+    s.law === :acceptance || return nothing
+    declared = Dict{Symbol, Any}(info(x).name => x for x in _p(sys, :parameters))
+    _walk(s.acceptance) do y
+        i = info(y)
+        (i !== nothing && i.role in (:param, :kindtable)) || return
+        haskey(declared, i.name) ||
+            throw(PottsCompileError(_acceptance_read_message(i.name)))
+    end
+    for x in Iterators.flatten((_p(sys, :parameters), _p(sys, :variables)))
+        n = info(x).name
+        n === :ΔH || (n === :temperature && !isequal(_unwrap(s.temperature), _unwrap(x))) ||
+            continue
+        throw(
+            PottsCompileError(
+                "`@sweep Acceptance(…)` reads `$n` as the copy's own, and the model " *
+                    "declares another `$n`; rename the declared one"
+            )
+        )
+    end
+    # the lowering environment holds nothing else, so what it lowers reads nothing else
+    lower(s.acceptance, _acceptance_env(Float64))
     return nothing
 end
 
@@ -3660,6 +3718,7 @@ end
 # `centroid(c, k)` and `separation` in copy scope: drives read them before the copy
 # (D-330); constraints, on-copy updates and the temperature do not
 function _check_copy_geometry(x, what)
+    _check_membrane_reads(x, what)
     for (op, name) in ((ref_centroid, "centroid(c, k)"), (ref_separation, "separation"))
         _has_op(x, op) && throw(
             PottsCompileError(
@@ -3675,6 +3734,7 @@ end
 # so the error names the helper: `centroid(c, k)` and `separation` (no ΔH, D-032 until R7)
 # and `integral(x; over = cluster)` (refreshed once per MCS, as `integral`)
 function _check_energy_geometry(E)
+    _check_membrane_reads(E, "energies (a copy moves the centroid, so it has no ΔH)")
     _has_op(E, ref_centroid) && throw(_energy_centroid_error("centroid"))
     _has_op(E, ref_separation) && throw(_energy_centroid_error("separation"))
     _has_op(E, cluster_integral_sum) && throw(
@@ -3708,11 +3768,12 @@ function _check_geometry(x, N; energy = false, hex = false)
                     lattice (a literal 1 to $N)"))
             return
         end
-        if op === cell_integral
+        if _is_cell_reduction(op)
             energy && throw(
                 PottsCompileError(
-                    "`integral` is not available in energies (it is refreshed once per " *
-                        "MCS, so it has no ΔH); write the site term in the energy instead"
+                    "`$(_reduction_name(op))` is not available in energies (it is " *
+                        "refreshed once per MCS, so it has no ΔH); write the site " *
+                        "term in the energy instead"
                 )
             )
             return
