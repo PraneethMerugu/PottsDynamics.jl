@@ -18,7 +18,7 @@
 # finished run of the same commit and job, and stops when they differ. A run refuses a
 # dirty tree. `--dry-run` prints the number of runs and their cost under SequentialCPM, and
 # runs nothing; `--load` is the slowdown of a run when every thread is busy (1.7 at 16
-# threads on rocm-pc). `--pilot <mcs>` runs the first job of every setting
+# threads on an AMD Ryzen AI Max+ 395). `--pilot <mcs>` runs the first job of every setting
 # for that many MCS, prints its cost, and writes nothing.
 #
 # The kinetics check of CheckerboardCPM against SequentialCPM is benchmark/kinetics/rods.jl;

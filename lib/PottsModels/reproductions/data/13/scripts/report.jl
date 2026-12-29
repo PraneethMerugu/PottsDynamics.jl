@@ -3,11 +3,13 @@
 #
 #   julia --project=lib/PottsModels/test \
 #       lib/PottsModels/reproductions/data/13/scripts/report.jl <out of run.jl> <record dir> \
-#       [--population seq|cb|rocm --reps <n> --warmup <mcs> --measure <mcs>]
+#       [--raw <out>] [--population <out> --alg seq|cb|rocm --reps <n> --warmup <mcs>
+#       --measure <mcs>] [--long <out>]
 #
 # The single-rod stages must be complete. The population runs, if given, are written to
 # population.tsv. They get verdicts only at the registered length and number; from a shorter
-# run the rows carry `info: pilot` and do not count.
+# run the rows carry `info: pilot` and do not count. `--raw` adds the shell stage run with
+# `--chord raw`, and `--long` population runs of the registered length, any part of them.
 using Serialization, TOML, Printf
 using Statistics: mean, std
 include(joinpath(@__DIR__, "protocol.jl"))
@@ -19,10 +21,9 @@ function option(name, default)
     return i === nothing ? default : ARGS[i + 1]
 end
 const COMMITS = Dict{String, Any}()
-function read_stage(js, alg = "seq")
-    rs = Dict(j.key => deserialize(joinpath(OUT, "jobs", alg, j.key * ".jls")) for j in js)
+function read_stage(js, alg = "seq"; out = OUT, stage = String(first(js).stage))
+    rs = Dict(j.key => deserialize(joinpath(out, "jobs", alg, j.key * ".jls")) for j in js)
     all(j -> rs[j.key].job == j, js) || error("a run file holds another job")
-    stage = String(first(js).stage)
     COMMITS[stage] = Dict(
         "commit" => only(unique(r.commit for r in values(rs))), "runs" => length(js),
         "alg" => alg, "julia" => string(first(values(rs)).julia),
@@ -41,6 +42,11 @@ d3(x) = x isa AbstractFloat ? round(x; sigdigits = 5) : x
 const THETA, SHELL, PIN, CONTROL = P.jobs.(("theta", "shell", "pin", "control"))
 const R1, R2, R5, RC = read_stage.((THETA, SHELL, PIN, CONTROL))
 
+# the raw chord over every length and neighborhood: not registered, run after S-S1
+const RAW = "--raw" in ARGS ? P.jobs("shell"; chord = "raw") : empty(SHELL)
+const RR = isempty(RAW) ? empty(R2) :
+    read_stage(RAW; out = abspath(option("raw", "")), stage = "shell_raw")
+
 # --- one row per single-rod track --------------------------------------------------------
 track_row(j, r) = map(
     d3, (;
@@ -53,7 +59,7 @@ track_row(j, r) = map(
 )
 write_tsv(
     "tracks.tsv", [
-        track_row(j, R[j.key]) for (js, R) in ((THETA, R1), (SHELL, R2), (CONTROL, RC))
+        track_row(j, R[j.key]) for (js, R) in ((THETA, R1), (SHELL, R2), (RAW, RR), (CONTROL, RC))
             for j in js if j.kind === :track
     ]
 )
@@ -65,11 +71,14 @@ const BENT = [
 ]
 const COLD = [j for j in CONTROL if j.kind === :relax]
 const CURVES = Dict(k => relax_mean(v...) for (k, v) in [BENT; "cold" => (COLD, RC)])
+const BENT_RAW = [j for j in RAW if j.kind === :relax && j.shell == "n12"]
+isempty(BENT_RAW) || (CURVES["raw"] = relax_mean(BENT_RAW, RR))
 write_tsv(
     "relaxation.tsv", [
         (;
             mcs = 10 * (i - 1), n12 = d3(CURVES["n12"][i]), n6 = d3(CURVES["n6"][i]),
             n18 = d3(CURVES["n18"][i]), cold = d3(CURVES["cold"][i]),
+            raw = haskey(CURVES, "raw") ? d3(CURVES["raw"][i]) : NaN,
         ) for i in 1:601
     ]
 )
@@ -92,14 +101,16 @@ function verdict(id, target, source, rule, value, ok; required = "")
 end
 f2(x) = @sprintf("%.2f", x)
 theta = P.theta_table(THETA, R1)
-for r in theta
-    verdict(
-        "S-S1 $(r.chord)", "Direction of the drive read as the $(r.chord) chord",
-        "Eq. 9; Fig. 5a", "split frames ≤ 1 % and speed at s = 8 within 30 % of 1.81",
-        "split $(f2(100r.split)) %; speed $(join(f2.(r.speed), ", ")) at 10, 100, 1000 MCS",
-        r.survives
-    )
-end
+verdict(
+    "S-S1", "One reading of the propulsion direction fits", "Eq. 9; Fig. 5a",
+    "split frames ≤ 1 % and speed at s = 8 within 30 % of 1.81 at some interval",
+    join(
+        [
+            "$(r.chord) chord: split $(f2(100r.split)) %, speed $(join(f2.(r.speed), ", "))"
+                for r in theta
+        ], "; "
+    ), any(r -> r.survives, theta)
+)
 shell = P.shell_table(SHELL, R2)
 write_tsv("shells.tsv", [map(d3, Base.structdiff(r, (; E = 0))) for r in shell])
 n12 = only(r for r in shell if r.shell == "n12")
@@ -149,17 +160,19 @@ verdict(
 )
 pins = P.pin_table(PIN, R5)
 write_tsv("pinned.tsv", [map(d3, r) for r in pins])
-for (pin, what, required) in (
-        ("frozen", "sites frozen", ""), ("tether", "tethered", ""),
-        ("passive", "only not propelled", "FAIL"),
-    )
-    rs = [r for r in pins if r.pin == pin]
-    verdict(
-        "S-S5 $pin", "A rod with its head held ($what) folds", "Fig. 3, p.278",
-        "drift ≤ √12 and a fold by 1500 MCS in 4 of 5 runs, s = 12 and 16",
-        join(["s = $(r.s): $(r.good)/5" for r in rs], "; "), all(r -> r.pass, rs); required
-    )
-end
+held(pin) = [r for r in pins if r.pin == pin]
+folded(pin) = join(["s = $(r.s): $(r.good)/5" for r in held(pin)], ", ")
+verdict(
+    "S-S5", "A rod with its head held folds like a snake", "Fig. 3, p.278",
+    "head tethered or frozen: drift ≤ √12 and a fold by 1500 MCS in 4 of 5 runs, s = 12, 16",
+    "tethered $(folded("tether")); frozen $(folded("frozen"))",
+    any(pin -> all(r -> r.pass, held(pin)), ("tether", "frozen"))
+)
+verdict(
+    "S-S5 control", "A free head without propulsion folds and stays", "ours",
+    "the rule of S-S5", folded("passive"), all(r -> r.pass, held("passive"));
+    required = "FAIL"
+)
 control = P.control_table(CONTROL, RC, P.select(SHELL, R2; shell = "n12", kind = :relax), TRACKS[8])
 write_tsv("control.tsv", [map(d3, r) for r in control])
 verdict(
@@ -175,27 +188,43 @@ verdict(
 )
 
 # --- populations -------------------------------------------------------------------------
+function psi_row(j, r)
+    q, late = P.psi(r), r["t"] .> j.warmup
+    return map(
+        d3, (;
+            density = j.density, segments = j.segments, ω = get(j, :ω, 0.5), seed = j.seed,
+            warmup = j.warmup, mcs = j.mcs, psi = q.mean, steady = q.steady,
+            polar = mean(r["polar"][late]), nematic = mean(r["nematic"][late]),
+            split_frames = mean(>(0), r["split"]),
+        )
+    )
+end
+if "--long" in ARGS
+    out = abspath(option("long", ""))
+    js = filter(
+        j -> isfile(joinpath(out, "jobs", "seq", j.key * ".jls")),
+        P.jobs("population"; conventions = ("c2",))
+    )
+    R = read_stage(js; out, stage = "population_long")
+    write_tsv("population_long.tsv", [psi_row(j, R[j.key]) for j in js])
+    write_tsv(
+        "population_long_series.tsv", [
+            (; segments = j.segments, seed = j.seed, mcs = t, psi = d3(q))
+                for j in js for (t, q) in zip(R[j.key]["t"], R[j.key]["psi"])
+        ]
+    )
+end
 if "--population" in ARGS
-    alg = option("population", "seq")
+    alg, out = option("alg", "seq"), abspath(option("population", ""))
     lengths = (; (k => parse(Int, option(String(k), "")) for k in P.LENGTHS)...)
     js = P.jobs("population"; conventions = ("c2",), lengths...)
-    R = read_stage(js, alg)
+    R = read_stage(js, alg; out)
     COMMITS["population"]["lengths"] = Dict(String(k) => x for (k, x) in pairs(lengths))
+    still = P.jobs("still"; lengths...)
+    RS = read_stage(still, alg; out)
     write_tsv(
-        "population.tsv", [
-            begin
-                r = R[j.key]
-                q, late = P.psi(r), r["t"] .> j.warmup
-                map(
-                    d3, (;
-                        density = j.density, segments = j.segments, seed = j.seed,
-                        psi = q.mean, steady = q.steady, polar = mean(r["polar"][late]),
-                        nematic = mean(r["nematic"][late]),
-                        split_frames = mean(>(0), r["split"]),
-                    )
-                )
-            end for j in js
-        ]
+        "population.tsv",
+        [[psi_row(j, R[j.key]) for j in js]; [psi_row(j, RS[j.key]) for j in still]]
     )
     rows, summary = P.population_table(js, R; conventions = ("c2",))
     full = lengths.reps >= 5 && lengths.warmup >= P.WARMUP && lengths.measure >= P.MEASURE

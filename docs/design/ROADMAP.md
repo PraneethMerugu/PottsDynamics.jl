@@ -94,7 +94,7 @@ sorting, 10 Akeeb and 15 OpenVT (reproduction pages in `lib/PottsModels/reproduc
 | Bauer 2007 | 07 | Not started (P6.8). `Rod`, `Fibers`, the shape form of `InsertUntil` and jittered `Tiling` done (f3b22176). | the pipeline (W1); G1a; G3 (W0.4, `UnlikeNeighbor`); G11a (the tip as an `argmax`); G11b; G2 only for per-cell uptake | 2 |
 | Jafari Nivlouei 2021 (item 11) | 11a | Not started (P6.10). Pair tables (F5), Boolean components, periodic fields and `pieces` exist. Andasari 2012 only as an ODE conformance test. Reverse engineering done 2026-11-27; assumptions adopted (D-346). | G1a; the existing count trackers for the contact fractions (no G6, D-346) | 2 |
 | Zajac 2000/2003 | 12 | Not started as a model (P6.7). A reconstruction. Its mechanisms are merged: `interfaces(k, k)` (G4b, #224, #231, #239, D-386) and `neighbors` with `common_surface_area` (G6, #234, D-392). | the model build; #242 for exact energy changes on a device at the default `region` | 5 |
-| Starruß 2007 | 13 | Not started as a model (P6.6). Its mechanisms are merged: ordered relationships, angle terms and drive reads (4c9f8264, D-329, D-330), rods, chains and the cluster graph (f3b22176). Angle terms run on every algorithm: the D-329 refusal was removed in 1d0951196 (D-363), and `CheckerboardCPM` reads other cells live on the CPU and the device (D-370). | the model build only | 4 |
+| Starruß 2007 | 13 | Built, provisional (P6.6, #113): model, single-rod record 2026-12-29 (2 of 10 checks pass) and page `13_starruss.jl`; the cluster runs are a pilot. Its mechanisms are merged: ordered relationships, angle terms and drive reads (4c9f8264, D-329, D-330), rods, chains and the cluster graph (f3b22176). Angle terms run on every algorithm: the D-329 refusal was removed in 1d0951196 (D-363), and `CheckerboardCPM` reads other cells live on the CPU and the device (D-370). | the FULL cluster runs (S-S3) and the stiffness scan; `benchmark/kinetics/rods.jl` before they go to a GPU | 4 |
 
 FBCA (08a, 08b) left this table on 2026-12-09: it is deferred until after the paper
 (D-387, #202). See "Deferred until after the paper" below.
@@ -1194,6 +1194,8 @@ gaps close, in the waves of "Paper models (toward 1.0)" at the top.
 A first line in each item gives its state.
 
 - **P6.6** myxobacteria (Starruß):
+  - (2026-12-29) Built, provisional: `StarrussMyxobacteria`, the complete single-rod record
+    and the page (2 of 10 checks pass). The cluster runs of Fig. 8 have a pilot only.
   - (2026-11-24) Merged: ordered chains, `prev`/`next`/`rank`/`linked` and `angles(rel)`
     energies, 4c9f8264 (D-329); drive reads of referenced centroids, 4c9f8264 (D-330);
     `Chain`-style layouts as `Chains` and `Rod(; link)`, f3b22176. Not built: the model. Angle

@@ -200,8 +200,8 @@ setting(j) = Base.structdiff(j, (; seed = 0, key = ""))
 dims(j) = j.kind === :psi ? starruss_dims(j.segments, j.density; rods = j.rods) : BOX
 sites(j) = prod(dims(j))
 occupied(j) = 12 * j.segments * (j.kind === :psi ? j.rods : 1)
-# Seconds of one SequentialCPM run alone on one thread, from the pilot of 2026-12-25 on
-# rocm-pc (Ryzen AI Max+ 395): 49 ns per site and 463 ns per occupied site and MCS
+# Seconds of one SequentialCPM run alone on one thread, from a pilot of 2026-12-25 on
+# an AMD Ryzen AI Max+ 395: 49 ns per site and 463 ns per occupied site and MCS
 cost(j) = j.mcs * (49 * sites(j) + 463 * occupied(j)) / 1.0e9
 
 # ------------------------------------------------------------------------------------------

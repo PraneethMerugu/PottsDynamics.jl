@@ -139,3 +139,51 @@ end
     rows, summary = P.population_table(js, curve(j -> 0.3))
     @test !all(q -> q.pass, rows) && summary[1].rms > 0.2
 end
+
+@testitem "Starruß record: the verdicts follow from its tables" setup = [
+    StarrussProtocolSetup,
+] tags = [:pottsmodels, :reproductions] begin
+    using TOML
+    dir = joinpath(pkgdir(PottsModels), "reproductions", "data", "13", "record-2026-12-29")
+    function rows(file)
+        l = split.(readlines(joinpath(dir, file)), '\t'; keepempty = true)
+        @test allequal(length.(l))
+        return [Dict(zip(l[1], r)) for r in l[2:end]]
+    end
+    num(r, k) = parse(Float64, r[k])
+    verdict = Dict(r["id"] => r["result"] for r in rows("verdicts.tsv"))
+    result(ok) = ok ? "PASS" : "FAIL"
+    tracks = rows("tracks.tsv")
+    at(chord, s) = [
+        r for r in tracks if r["stage"] == "shell" && r["chord"] == chord &&
+            r["shell"] == "n12" && r["segments"] == string(s)
+    ]
+    @test all(length(at(chord, s)) == 15 for chord in ("unit", "raw") for s in P.SEGMENTS)
+    prov = TOML.parsefile(joinpath(dir, "provenance.toml"))
+    speed(s) = mean(num(r, "speed$(prov["speed_interval_mcs"])") for r in at("unit", s))
+    near(v) = all(s -> abs(v(s) / P.FIG5A[s] - 1) <= 0.1, keys(P.FIG5A))
+    @test verdict["V4a"] == result(near(speed))
+    @test near(s -> P.FIG5A[s])                          # control: the paper's own values
+    @test verdict["V4b"] == result(issorted(speed.(P.SEGMENTS[2:end]); rev = true))
+    e = [
+        mean(filter(!isnan, [num(r, "efficiency$(prov["path_length"])") for r in at("unit", s)]))
+            for s in P.SEGMENTS
+    ]
+    @test verdict["V5b"] == result(issorted(e[1:4]))
+    split = mean(num(r, "split_frames") for s in P.SEGMENTS for r in at("unit", s))
+    @test verdict["V14"] == result(split <= 0.01)
+    bent = rows("relaxation.tsv")
+    fit = relaxation_fit(num.(bent, "mcs"), num.(bent, "n12"))
+    @test verdict["V1"] == result(
+        fit.r² >= 0.9 && num(bent[end], "n12") < 0.15 * num(bent[1], "n12")
+    )
+    # a pilot has no verdict, and says so
+    pilot = rows("population.tsv")
+    @test all(r -> num(r, "warmup") < P.WARMUP, pilot)
+    @test all(startswith(verdict[k], "info: pilot") for k in ("V8", "V9", "V10", "V11", "V13"))
+    # what a public page must not name
+    page = joinpath(dirname(dirname(dir)), "..", "13_starruss.jl")
+    for f in [page; readdir(dir; join = true)]
+        @test !occursin(r"/home/|/tmp/|rocm-pc|docs/references", read(f, String))
+    end
+end
