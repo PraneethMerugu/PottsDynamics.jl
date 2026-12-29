@@ -218,14 +218,15 @@ end
 @testitem "Bauer2009: the center rule of the recruitment" setup = [Bauer2009Setup] tags = [
     :pottsmodels, :core,
 ] begin
-    # the center of the base cell is 9.0 sites from the wall, or 9.5
+    # the center of the base cell is 9.0 sites from the face of the wall (x = 1.5), or 9.5;
+    # the radius of a resting cell is 9.03
     Y = SMALL[2]
     @potts_model BlockedCenter begin
-        @extend base = PottsModels.Bauer2009(; lattice = SMALL)
+        @extend base = PottsModels.Bauer2009(; lattice = SMALL, detached = :center)
         @parameters mobile = 0.0
         @constraint mobile > 0.5
     end
-    for (x, n) in ((2:18, 0), (2:19, 1))
+    for (x, n) in ((2:19, 0), (2:20, 1))
         σ = zeros(Int32, SMALL)
         σ[1, :] .= 1:Y
         σ[x, 12:25] .= Y + 1
@@ -239,6 +240,13 @@ end
         @test length(found) == n
         n == 1 && @test only(found) in (18, 19)
     end
+    # the start touches the wall, so it holds the vessel back
+    start = bauer2009_state(; lattice = SMALL, fibers = falses(SMALL))
+    prob = PottsProblem(
+        BlockedCenter(; name = :c), start, (0, 5); field_solver = BackwardEuler()
+    )
+    u = solve(prob, SequentialCPM(); save_everystep = false).u[end]
+    @test !any(==(STALK), u.cell.kind) && u.model.attached[1] == 1
 end
 
 @testitem "Bauer2009: degradation" setup = [Bauer2009Setup] tags = [

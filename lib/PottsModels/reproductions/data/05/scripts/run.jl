@@ -85,6 +85,8 @@ function run_job(job, dir, trial)
         # the arrival ends a run only after 14 h, when every other target has been read
         arrival > 0 && t >= 840 && break
     end
+    # `step!` throws after a failed MCS, but not for the last one
+    string(integ.retcode) in ("Default", "Success") || error("$(key(job)): $(integ.retcode)")
     if job.rep == 1
         u = integ.u
         # 0 fluid, 1 matrix, 2 to 4 the endothelial kinds; and the endothelial cells, each

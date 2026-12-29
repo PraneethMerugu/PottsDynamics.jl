@@ -21,6 +21,20 @@
 # - with `:center`, one run of 4 h: the tip at 78 μm, 19 cells.
 # No parameter value was changed after these runs.
 
+# Amendment of 2026-12-29, after a first screen and a first full tier, before the second:
+# - Defect. `detached = :center` measured the distance of the base cell from the center of
+#   the wall column and not from its face. The start (9.5 against the radius 9.03) counted
+#   as detached while it touched the wall, so that a cell was recruited in the first MCS of
+#   every run. It was found because a sprout without recruitment did not move at all. The
+#   distance is now taken from the face.
+# - Both tiers run again in full, with the same seeds, rules, targets and tolerances. The
+#   first results are in `superseded-2026-12-29/`: they are not evidence for the model.
+# - The first tier showed that some rows can pass without content: in every run at every ρ
+#   the sprout had a branch at 14 h, and the tip had reached the far face, which caps the
+#   speed at 11.1 μm/h. Some tip cells were lost there, and counted as a tip at the wall. A
+#   lost tip now keeps its last distance. The rows V6c, V7c and V14b were added. No row was
+#   removed or loosened. These changes were chosen with the first results known.
+
 const HOUR = 60                             # MCS: 1 MCS = 1 min (p. 5)
 const PIXEL = 0.5538                        # μm per site
 const RHOS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.975)
@@ -138,8 +152,10 @@ const COMPARISONS = [
     ("V1d speed falls from 2 h to 14 h", "every step down", "Fig. 1A"),
     ("V6a density of the fastest sprout", "0.3 to 0.4", "Fig. 2A"),
     ("V6b speed at ρ = 0.35 over ρ = 0.8", "> 1.3", "Fig. 2A"),
+    ("V6c density of the fastest sprout at 5 h", "0.3 to 0.4", "Fig. 2A"),
     ("V7a density with the most branches", "0.15 to 0.3", "Fig. 2B"),
     ("V7b runs with a branch at ρ ≥ 0.4", "≤ 10 %", "p. 9"),
+    ("V7c the peak of V7a is above every ρ ≥ 0.4", "a strict maximum", "Fig. 2B"),
     ("V10a 90° over 0°, ρ = 0.4", "0.4 to 0.75, p < 0.05", "Fig. 4"),
     ("V10b 90° below 0°, ρ = 0.6", "ratio < 1, p < 0.05", "Fig. 4"),
     ("V10c no effect of the angle, ρ = 0.2", "p > 0.05", "Fig. 4"),
@@ -147,6 +163,7 @@ const COMPARISONS = [
     ("V12a degradation, ρ = 0.7", "speed +20 % to +55 %", "Fig. 6"),
     ("V12b degradation, ρ = 0.2", "speed falls", "Fig. 6"),
     ("V14 branches with degradation, ρ = 0.4", "in ≥ 1 run", "Fig. 7C"),
+    ("V14b more runs with a branch than without", "more", "Fig. 7C"),
     ("V15 half of the full speed at χ", "7e5 to 1e6", "Fig. 8"),
     ("V16a speed rises with kT", "0.25 < 2.5 < 11", "p. 15"),
     ("V16b no migration at J_em = 200", "advance < 10 μm", "Table 3"),

@@ -36,11 +36,16 @@ end
     @test all(after .<= before) && all(σ[after .!= before] .== Y + 1)
 
     # a free run: exact volumes and pieces, and new cells from the wall
-    start = bauer2009_state(;
-        lattice = SMALL, fibers = bauer2009_fibers(0.4; lattice = SMALL)
+    # with the VEGF gradient of the paper's domain: a steeper one pulls cells apart
+    start = Dict{Any, Any}(
+        bauer2009_state(;
+            lattice = SMALL, fibers = bauer2009_fibers(0.4; lattice = SMALL)
+        )
     )
+    start[:V] .*= SMALL[1] / 300
+    start[:S] = 0.035 * SMALL[1] / 300
     prob = PottsProblem(
-        Bauer2009(; name = :b, lattice = SMALL), start, (0, 200);
+        Bauer2009(; name = :b, lattice = SMALL), collect(start), (0, 200);
         T = Float32, capacity = 64, field_solver = BackwardEuler(), seed = 4
     )
     sol = solve(prob, alg; backend, saveat = [200], save_start = false)

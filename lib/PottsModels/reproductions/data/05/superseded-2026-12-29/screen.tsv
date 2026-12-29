@@ -1,0 +1,15 @@
+candidate	speed at 2 h (μm/h)	speed at 10 h (μm/h)	speed at 14 h (μm/h)	thickness at 7.8 h (μm)	cell length at 7.8 h (μm)	cells at 2 h	cells at 4 h	recruited by 14 h	misses	state
+order2_gain_or_loss_contact	10.52	6.438	6.814	4.913	17.65	1.25	1.25	1.0	7	
+order2_gain_or_loss_center	16.61	15.56	2.245	18.65	29.9	9.75	16.75	57.0	5	
+order2_gain_contact	1.8	0.2631	0.1681	6.546	12.74	1.0	1.0	0.0	7	
+order2_gain_center	11.28	13.26	8.109	24.78	30.88	9.0	17.5	57.25	5	
+order1_gain_or_loss_contact	25.54	15.56	11.12	1.901	66.18	1.75	2.0	1.0	7	
+order1_gain_or_loss_center	31.5	15.56	5.202	9.648	41.65	9.5	16.25	47.5	7	
+order1_gain_contact	8.722	2.104	1.78	3.209	28.11	1.0	1.0	0.0	7	
+order1_gain_center	21.53	15.56	11.12	16.27	38.21	9.25	16.25	50.0	5	
+order3_gain_or_loss_contact	0.0	0.0	0.0	7.638	9.968	1.0	1.0	0.0	8	
+order3_gain_or_loss_center	8.03	11.24	11.12	19.57	17.3	5.25	11.75	43.75	4	chosen
+order3_gain_contact	-0.2769	-0.06922	-0.04945	8.758	9.692	1.0	1.0	0.0	8	
+order3_gain_center	5.261	8.916	9.761	24.59	19.21	5.0	11.0	42.5	5	
+full_pieces	11.49	6.133	6.685	4.189	22.36	1.25	1.25	0.75	6	reported
+fluid_matrix	7.822	3.932	3.817	4.768	31.45	1.75	1.75	0.75	7	reported

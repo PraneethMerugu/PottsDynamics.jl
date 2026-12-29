@@ -22,7 +22,12 @@ end
 at(s, x, h) = (i = findfirst(==(round(Int, h * HOUR)), s.mcs); i === nothing ? NaN : x[i])
 
 function quantities(s)
-    advance = s.tip_x .- s.tip_x[1]
+    # a tip cell that is gone keeps its last distance
+    tip = collect(s.tip_x)
+    for i in 2:length(tip)
+        tip[i] == 0 && (tip[i] = tip[i - 1])
+    end
+    advance = tip .- tip[1]
     q = Pair{Symbol, Float64}[]
     for h in (2, 4, 5, 6, 8, 10, 12, 14)
         push!(q, Symbol(:speed_, h) => at(s, advance, h) / h)
@@ -124,6 +129,12 @@ function verdicts(r, record)
     best = grid[argmax(speed)]
     compare!("V6a density of the fastest sprout", "0.35", "$best ($(fmt(maximum(speed))) \
         μm/h)", 0.3 <= best <= 0.4)
+    early = [mean(r(arm(ρ), :speed_5)) for ρ in grid]
+    first_best = grid[argmax(early)]
+    compare!(
+        "V6c density of the fastest sprout at 5 h", "0.35",
+        "$first_best ($(fmt(maximum(early))) μm/h)", 0.3 <= first_best <= 0.4
+    )
     ratio = mean(r(arm(0.35), :speed_14)) / mean(r(arm(0.8), :speed_14))
     compare!("V6b speed at ρ = 0.35 over ρ = 0.8", "1.6", fmt(ratio), ratio > 1.3)
     branched = [mean(r(arm(ρ), :branches_14) .> 0) for ρ in RHOS]
@@ -136,6 +147,11 @@ function verdicts(r, record)
     dense = reduce(vcat, r(arm(ρ), :branches_14) .> 0 for ρ in RHOS if ρ >= 0.4)
     compare!("V7b runs with a branch at ρ ≥ 0.4", "0", "$(count(dense)) of \
         $(length(dense))", mean(dense) <= 0.1)
+    others = maximum(branched[collect(RHOS) .>= 0.4])
+    compare!(
+        "V7c the peak of V7a is above every ρ ≥ 0.4", "above",
+        "$share % against up to $(fmt(100 * others)) %", maximum(branched) > others
+    )
     angle(name, ρ) = r("aligned$(name)_$ρ", :speed_14)
     pair(ρ) = "$(fmt(mean(angle("90", ρ)))) against $(fmt(mean(angle("0", ρ)))) μm/h"
     q = mean(angle("90", 0.4)) / mean(angle("0", 0.4))
@@ -171,6 +187,11 @@ function verdicts(r, record)
     compare!(
         "V14 branches with degradation, ρ = 0.4", "one example",
         "$b of 10 runs", b >= 1
+    )
+    without = count(>(0), r("baseline", :branches_14))
+    compare!(
+        "V14b more runs with a branch than without", "more",
+        "$b against $without of 10 runs", b > without
     )
     χ = [1.0e4, 2.8e5, 5.5e5, 8.3e5, 1.11e6, 1.4e6]
     s = [mean(r(x == 1.11e6 ? "baseline" : "chi_$x", :speed_14)) for x in χ]

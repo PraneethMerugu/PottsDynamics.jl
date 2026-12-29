@@ -81,7 +81,8 @@ other values.
   and fluid (structural). A cell then gains energy when it covers a fiber edge.
 - `detached = :center`: when the base has left the wall (structural). `:contact`: no
   endothelial cell touches the wall. `:center`: the center nearest to the wall is more than
-  the radius of a resting cell away from it. Throws an `ArgumentError` for any other value.
+  the radius of a resting cell away from the face of the wall. Throws an `ArgumentError`
+  for any other value.
 - `T = 2.5`, `J_ee = 30.0`, `J_em = 66.0`, `J_ef = 76.0`, `J_fm = 85.0`, `γ_e = 0.8`,
   `α = 300.0`: the temperature and the energies (Table 1).
 - `χ = 1.11e6`, `χ_kind`: the chemotactic sensitivity, and its factor per kind (1.45 for
@@ -249,7 +250,8 @@ See also [`bauer2009_state`](@ref), [`bauer2009_fibers`](@ref), [`bauer2009_cord
             x_c ~ centroid(1)
             y_c ~ centroid(2)
             base ~ id == argmax(-x_c[c] for c in cells(endothelial))
-            attached ~ minimum(x_c[c] for c in cells(endothelial)) - 1 <= sqrt(A_e / π)
+            # from the face of the wall, `x = 1.5`: a resting disc that touches it is attached
+            attached ~ minimum(x_c[c] for c in cells(endothelial)) - 1.5 <= sqrt(A_e / π)
             root_y ~ sum(base[c] * y_c[c] for c in cells(endothelial))
         end
     end
