@@ -115,3 +115,14 @@
     @test all(I -> vector(u, :n, 2)[I] === (0.0f0, 0.0f0), cancel)
     @test maxerr(vector(u, :n, 2), want) < 1.0e-6
 end
+
+@testitem "boundary_normal on the device: gates and neighbor writes" setup = [
+    GpuSetup, BoundaryNormalSetup,
+] tags = [:potts, :gpu, :device] begin
+    using PottsDynamics
+    backend = PottsDevices.device_backend()
+    @testset "$gate, $(length(dims))D" for gate in (:constraint, :temperature),
+            dims in ((48, 24), (48, 12, 12))
+        @test moved(slab_moves(gate, CheckerboardCPM(); dims, T = Float32, backend))
+    end
+end

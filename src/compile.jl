@@ -1464,39 +1464,25 @@ function _compile_bound(
     # neighbor writes (D-051 Q7): the commit writes up to `write_radius` from the target,
     # and a read anchored at a written neighbor `n` reaches that much further
     _check_neighbor_writes(sys, oncopy, lat)
-    neighbor_radius = Dict{Any, Int}()
+    copy_reads = Any[x for x in (drive, _p(sys, :sweep).temperature) if x !== nothing]
+    append!(copy_reads, (c.expr for c in _p(sys, :constraints) if c.kind === :expr))
+    reads = Any[g for x in copy_reads for g in _gathers(x, relrad)]
+    write_radius = 0
     for u in oncopy
         w = _neighbor_write(u)
-        w === nothing || (neighbor_radius[_unwrap(w.n)] = relrad(w.relation))
-    end
-    write_radius = maximum(values(neighbor_radius); init = 0)
-    for x in Any[
-            (drive === nothing ? () : (drive,))..., (
-                c.expr
-                    for c in _p(sys, :constraints) if c.kind === :expr
-            )...,
-            (u.eq.rhs for u in oncopy)..., (u.eq.lhs for u in oncopy)...,
-            _p(sys, :sweep).temperature,
-        ]
-        for (ni, anchor) in _gathers(x)
-            r = relrad(ni.options.relation)
-            if ni.options.op === :normal
-                from_source, d = _anchor_reach(x, anchor, relrad, neighbor_radius)
-                if from_source
-                    source_read = max(source_read, r + d)
-                else
-                    radius_read = max(radius_read, r + d)
-                end
-                continue
-            end
-            beyond = Ref(0)
-            _walk(y -> (beyond[] = max(beyond[], get(neighbor_radius, y, 0))), anchor)
-            if _uses_builtin(anchor, :source)
-                source_read = max(source_read, r)
-            else
-                radius_read = max(radius_read, r + beyond[])
-            end
+        sites = Dict{Any, NTuple{2, Int}}()
+        if w !== nothing
+            r = relrad(w.relation)
+            write_radius = max(write_radius, r)
+            sites[_unwrap(w.n)] = (r, -1)
         end
+        for x in (u.eq.rhs, u.eq.lhs)
+            append!(reads, _gathers(x, relrad, sites))
+        end
+    end
+    for (_, _, (from_target, from_source)) in reads
+        radius_read = max(radius_read, from_target)
+        source_read = max(source_read, from_source)
     end
     # `act[source] ~ …` writes at the source
     for u in oncopy
@@ -1596,24 +1582,6 @@ function _compile_bound(
         uses_pieces_full, hex, uses_birth, field_specs, Dict{Any, Bool}()
     )
     return _ends_symmetric!(compiled)
-end
-
-# The site `anchor` of a boundary normal in the copy-scope expression `x`: whether it is
-# counted from the source, and how far from the source or the target it can be. The variable
-# of a fold is up to the fold's radius (`relrad`) from the fold's own site, and the one of a
-# neighbor write up to `neighbor_radius` from the target.
-function _anchor_reach(x, anchor, relrad::F, neighbor_radius) where {F}
-    a, d = _unwrap(anchor), 0
-    while true
-        isequal(a, _unwrap(B.source)) && return true, d
-        haskey(neighbor_radius, a) && return false, d + neighbor_radius[a]
-        fold = findfirst(y -> isequal(_unwrap(arguments(y)[1]), a), _calls(==(gather), x))
-        fold === nothing && return false, d
-        g = _calls(==(gather), x)[fold]
-        d += relrad(info(a).options.relation)
-        a = _unwrap(arguments(g)[2])
-    end
-    return
 end
 
 # ---------------------------------------------------------------------------------------

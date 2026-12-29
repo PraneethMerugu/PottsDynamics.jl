@@ -17,6 +17,9 @@ frozen cell neither gains nor loses sites. `when` is a function of the cell, for
 `c -> volume[c] > 100` or `c -> mcs >= 500`. A `[frozen]` kind is a static obstacle
 instead: the sweep never moves its sites.
 
+A condition can read [`boundary_normal(source)` or `boundary_normal(target)`](@ref manual-boundary-normal)
+(experimental), for example `boundary_normal(source)[1] > 0.5`.
+
 Conditions follow the rules of drives: `rand()` and `integral` are not allowed; keep an
 integral in a cell variable updated `@before_mcs` and read it as `s[new]`, `s[old]` (see
 [Drives](@ref manual-drive)).

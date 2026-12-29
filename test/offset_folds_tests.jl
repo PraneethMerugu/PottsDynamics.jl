@@ -259,7 +259,13 @@ end
     e = refused(:OFWrite, write; phase = Symbol("@on_copy"))
     @test e isa PottsCompileError && occursin(fold, e.msg)
     # an axis that the lattice does not have
-    @test refused(:OFAxis, :(q ~ sum(offset(n)[3] for n in Moore(1)(site)))) isa BoundsError
+    @testset "offset(n)[$k]" for (name, k) in (
+            (:OFAxis3, 3), (:OFAxis0, 0), (:OFAxisV, :mcs),
+        )
+        e = refused(name, :(q ~ sum(offset(n)[$k] for n in Moore(1)(site))))
+        @test e isa PottsCompileError && occursin("`offset(n)[$k", e.msg)
+        @test occursin("from 1 to 2", e.msg)
+    end
     # `lag` keeps no history of it
     e = refused(:OFLag, :(q ~ sum(lag(offset(n)[1], 1) for n in Moore(1)(site))))
     @test e isa PottsCompileError && occursin("`offset(…)`", e.msg)

@@ -145,6 +145,58 @@ function proposals(σ, m)
     end
     return out
 end
+"The footprint of `sys`, and the distance that a checkerboard keeps for its reads."
+footprint(sys) = getfield(mtkcompile(sys), :footprint)
+need(f) = max(f.read, f.source_read < 0 ? 0 : f.source_read + 1)
+
+# the other places of a copy that read a normal: a slab across x, where only a copy from a
+# site with a normal along +x may pass, so its two faces move along +x
+@potts_model BNSlab begin
+    @structural_parameters begin
+        dims = (48, 24)
+        gate = :constraint
+    end
+    @kinds medium cell
+    @variables q(site) = 0.0
+    @lattice Lattice(dims; neighborhood = VonNeumann(1))
+    @energy cells => 0.0 * volume
+    if gate === :constraint
+        @constraint boundary_normal(source)[1] > 0.9
+        @sweep Metropolis(; temperature = 1.0)
+    else
+        # every copy costs 1: none passes at the low temperature
+        @drive copy => 1.0
+        @sweep Metropolis(;
+            temperature = ifelse(boundary_normal(source)[1] > 0.9, 1.0e6, 1.0e-3)
+        )
+    end
+    # the normal of the cell at both sides of a face
+    @on_copy (
+        q[n] ~ ifelse(owner[n] != 0, 1.0, -1.0) * boundary_normal(n)[1]
+            for n in VonNeumann(1)(target)
+    )
+end
+"The copies and the writes of a slab after 3 MCS go along +x, on any backend."
+function slab_moves(gate, alg; dims = (48, 24), T = Float64, kw...)
+    σ = zeros(Int32, dims)
+    σ[13:36, ntuple(_ -> :, length(dims) - 1)...] .= 1
+    prob = PottsProblem(BNSlab(; name = :m, dims, gate), start(σ), (0, 3); seed = 4, T)
+    sol = solve(prob, alg; save_everystep = false, kw...)
+    u = sol.u[end]
+    d = Array(u.ownership) .- σ
+    q = Array(u.site.q)
+    left(x) = selectdim(x, 1, 1:24)
+    right(x) = selectdim(x, 1, 25:48)
+    return (;
+        retcode = Symbol(sol.retcode), lost = count(<(0), left(d)),
+        won = count(>(0), right(d)), wrong = count(>(0), left(d)) + count(<(0), right(d)),
+        written = count(>(0.5), right(q)) > 10 && count(<(-0.5), left(q)) > 10,
+        flipped = count(<(-0.5), right(q)) + count(>(0.5), left(q)),
+    )
+end
+moved(r) = r.retcode === :Success && r.lost > 10 && r.won > 10 && r.wrong == 0 &&
+    r.written && r.flipped == 0
+
 "How many calls of the normal's kernel the generated code of `sys` has."
 function normal_calls(sys)
     calls(e) = count("CorePotts.boundary_normal", string(e))
@@ -346,8 +398,7 @@ end
 ] tags = [:potts] begin
     using PottsDynamics
     using PottsDynamics: CorePotts
-    fp(sys) = getfield(mtkcompile(sys), :footprint)
-    need(f) = max(f.read, f.source_read < 0 ? 0 : f.source_read + 1)
+    fp(sys) = footprint(sys)
     # `won` reads at the source in every `BNCopy`: models of their own here
     model(name, drive; hoods = :(near = Moore(1))) = @eval begin
         @potts_model $name begin
@@ -405,6 +456,154 @@ end
     @test count(==(1), normal_calls(vec3)) == length(normal_calls(vec3))
 end
 
+@testitem "copy-scope folds: the footprint of nested and extended folds" setup = [
+    BoundaryNormalSetup,
+] tags = [:potts] begin
+    using PottsDynamics
+    using PottsDynamics: CorePotts
+    ranges(f) = (f.read, f.source_read, need(f))
+    dims = (12, 12, 12)
+    model(name, lines...) = @eval begin
+        @potts_model $name begin
+            @kinds medium cell
+            @parameters begin
+                μ = 0.0
+                ν = 0.0
+            end
+            @variables begin
+                q(site) = 0.0
+                w(site) = 0.0
+            end
+            @lattice Lattice($dims; neighborhood = Moore(1))
+            $(lines...)
+            @sweep Metropolis(; temperature = 5.0)
+        end
+        $name(; name = $(QuoteNode(name)))
+    end
+    volumes = :(@energy cells => (volume - 60.0)^2)
+    drive(name, x) = model(name, volumes, :(@drive copy => $x))
+
+    # Two systems built apart both number their folds from 1. The normals in their folds
+    # count from the target in one and from the source in the other, in either order.
+    at(par, s) = :(
+        @drive copy => $par * sum(boundary_normal(n; reach = 2)[1] for n in Moore(1)($s))
+    )
+    base = model(:FPBaseTarget, volumes, at(:μ, :target))
+    ext = model(:FPExtSource, at(:ν, :source))
+    both = extend(ext, base)
+    @test ranges(footprint(base)) == (3, -1, 3)
+    @test ranges(footprint(both)) == (3, 3, 4)
+    swapped = extend(
+        model(:FPExtTarget, at(:μ, :target)), model(:FPBaseSource, volumes, at(:ν, :source))
+    )
+    @test ranges(footprint(swapped)) == (3, 3, 4)
+    # and the value of each fold is that of its own site
+    σ = boxes(dims, 5, 1)
+    prob = PottsProblem(both, start(σ), (0, 1); seed = 1)
+    ctx = PottsDynamics._host_ctx(prob)
+    want = recount(σ, 2)
+    total(i) = sum(
+        want[mod1.(Tuple(CartesianIndices(σ)[i]) .+ Tuple(o), dims)...][1]
+            for o in CartesianIndices((-1:1, -1:1, -1:1)) if o != CartesianIndex(0, 0, 0)
+    )
+    ΔH(p, q) = p.f.delta_H(p.u0, p.p, q, ctx)
+    for (par, i) in ((:μ, :target), (:ν, :source))
+        on = remake(prob; p = [par => 1.0])
+        @test all(proposals(σ, 200)) do q
+            isapprox(ΔH(on, q) - ΔH(prob, q), total(getfield(q, i)); atol = 1.0e-9)
+        end
+    end
+
+    # the radii of nested folds add up
+    inner(s) = :(count(owner[k] == 0 for k in Moore(1)($s)))
+    @testset "$name" for (name, x, want) in (
+            (:FPNestS, :(sum($(inner(:n)) for n in Moore(2)(source))), (1, 3, 4)),
+            (:FPNestT, :(sum($(inner(:n)) for n in Moore(2)(target))), (3, -1, 3)),
+            (
+                :FPNest3,
+                :(
+                    sum(
+                        sum($(inner(:m)) for m in Moore(1)(n)) for n in Moore(1)(source)
+                    )
+                ),
+                (1, 3, 4),
+            ),
+            # siblings: only the nested one reaches 3
+            (
+                :FPSiblings,
+                :(
+                    sum($(inner(:n)) for n in Moore(2)(target)) +
+                        sum(q[n] for n in Moore(2)(source))
+                ),
+                (3, 2, 3),
+            ),
+            # a site that a fold picks, and a choice between the two sites
+            (:FPPick, inner(:(argmax(q[n] for n in Moore(2)(source)))), (1, 3, 4)),
+            (:FPChoice, inner(:(ifelse(new == 0, source, target))), (1, 1, 2)),
+        )
+        @test ranges(footprint(drive(name, x))) == want
+    end
+
+    # neighbor writes of two systems, whose variables have one name too
+    wide = model(
+        :FPWide, volumes,
+        :(@on_copy (q[n] ~ boundary_normal(n; reach = 2)[1] for n in Moore(2)(target)))
+    )
+    narrow = model(
+        :FPNarrow,
+        :(@on_copy (w[n] ~ boundary_normal(n; reach = 1)[1] for n in Moore(1)(target)))
+    )
+    for sys in (wide, extend(narrow, wide))
+        f = footprint(sys)
+        @test (f.read, f.write, f.source_read) == (4, 2, -1)
+    end
+end
+
+@testitem "boundary_normal: constraints, temperatures and neighbor writes" setup = [
+    BoundaryNormalSetup,
+] tags = [:potts] begin
+    using PottsDynamics
+    σ = boxes((24, 24), 5, 2)
+    props = proposals(σ, 400)
+    want = recount(σ)
+    sites = CartesianIndices(σ)
+    for gate in (:constraint, :temperature)
+        prob = PottsProblem(
+            BNSlab(; name = :m, dims = (24, 24), gate), start(σ), (0, 1); seed = 1
+        )
+        f, ctx = prob.f, PottsDynamics._host_ctx(prob)
+        call(g, q) = g(prob.u0, prob.p, q, ctx)
+        open = [want[q.source][1] > 0.9 for q in props]
+        @test 20 < count(open) < length(open) - 20
+        if gate === :constraint
+            @test [call(f.constraint, q) for q in props] == open
+        else
+            @test [call(f.temperature, q) for q in props] ==
+                map(o -> o ? 1.0e6 : 1.0e-3, open)
+        end
+        @test (f.footprint.read, f.footprint.source_read, f.footprint.write) == (4, 3, 1)
+        # each commit writes the normals before the copy at the target's neighbors
+        for q in props[1:40:end]
+            u = deepcopy(prob.u0)
+            f.commit!(u, prob.p, q, ctx)
+            near = [
+                CartesianIndex(mod1.(Tuple(sites[q.target]) .+ d, size(σ)))
+                    for d in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            ]
+            q_ = zeros(size(σ))
+            foreach(I -> q_[I] = (σ[I] != 0 ? 1 : -1) * want[I][1], near)
+            @test maximum(abs, Array(u.site.q) .- q_) < 1.0e-12
+        end
+        for alg in (SequentialCPM(), CheckerboardCPM())
+            @test moved(slab_moves(gate, alg))
+            @test moved(slab_moves(gate, alg; dims = (48, 12, 12), T = Float32))
+            integ = init(prob, alg; save_everystep = false)
+            foreach(_ -> step!(integ), 1:3)
+            @test minimum(call_allocated(step!, integ) for _ in 1:5) == 0
+        end
+    end
+end
+
 @testitem "boundary_normal: refusals" setup = [BoundaryNormalSetup] tags = [
     :potts,
 ] begin
@@ -449,6 +648,14 @@ end
                 ("`boundary_normal(…)`",),
             ),
             (:BNBare, :(@drive copy => boundary_normal()[1]), ("`site` is not available",)),
+            (
+                :BNAxis, :(@after_mcs q ~ boundary_normal()[3]),
+                ("`boundary_normal(…)[3]`", "from 1 to 2"),
+            ),
+            (
+                :BNAxisValue, :(@after_mcs q ~ boundary_normal()[mcs]),
+                ("`boundary_normal(…)[mcs", "from 1 to 2"),
+            ),
         )
         e = refused(name, line)
         @test e isa PottsCompileError

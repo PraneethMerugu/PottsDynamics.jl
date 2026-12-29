@@ -869,6 +869,28 @@ end
 Base.size(v::QuantityVector) = size(v.components)
 Base.getindex(v::QuantityVector, i::Int) = v.components[i]
 
+"""
+    AxisVector(call, components)
+
+The value of the built-in `call`, with one component per lattice axis. An index that is not
+an axis is refused with the name of the call.
+"""
+struct AxisVector <: AbstractVector{Num}
+    call::String
+    components::Vector{Num}
+end
+Base.size(v::AxisVector) = size(v.components)
+function Base.getindex(v::AxisVector, i::Int)
+    checkbounds(Bool, v.components, i) || _no_axis(v, i)
+    return v.components[i]
+end
+_no_axis(v::AxisVector, i) = throw(
+    PottsCompileError(
+        "`$(v.call)[$i]`: the index is a lattice axis, a literal integer from 1 to \
+            $(length(v))"
+    )
+)
+
 _component_name(name, i) = Symbol(name, :_, i)
 _component(v, i) = v isa Union{AbstractVector, Tuple} ? v[i] : v
 function _vector_length(r)
@@ -1458,6 +1480,7 @@ function _index(x::Num, i, j)
     return getindex(x, i, j)
 end
 _index(x::QuantityVector, i::Integer) = x.components[i]
+_index(x::AxisVector, i::Num) = _no_axis(x, i)
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
 _index(x, i...) = (_no_class_index(i...); getindex(x, i...))
@@ -1813,9 +1836,10 @@ function offset(n)
                 of a copy use `direction`"
         )
     )
-    return Num[
-        Symbolics.wrap(bond_offset(_symarg(n), Num(k))) for k in 1:_lattice_dim()
-    ]
+    return AxisVector(
+        "offset(n)",
+        Num[Symbolics.wrap(bond_offset(_symarg(n), Num(k))) for k in 1:_lattice_dim()]
+    )
 end
 
 """
@@ -1841,9 +1865,9 @@ computed once, in integers, so a sum that cancels is exactly the zero vector.
 @drive copy => ifelse(new != 0, -μ * dot(boundary_normal(source), p[new]), 0.0)
 ```
 
-Updates, `@observed`, folds over `sites`, the inputs of `@fields`, drives and on-copy
-updates read it. In a drive or on-copy update it is the normal before the copy. Energies
-refuse it: store it with `@before_mcs` and read the stored value.
+Updates, `@observed`, folds over `sites`, the inputs of `@fields`, drives, constraints, a
+copy-scope temperature and on-copy updates read it. In the last four it is the normal before
+the copy. Energies refuse it: store it with `@before_mcs` and read the stored value.
 
 !!! warning "Experimental"
     This name is experimental: it can change or be removed in any 0.x release, without
@@ -1867,10 +1891,13 @@ function boundary_normal(s = B.site; reach = 3)
                 fold over sites; got `$s`"
         )
     )
-    return Num[
-        Symbolics.wrap(site_normal(_symarg(s), Num(Int(reach)), Num(k)))
-            for k in 1:_lattice_dim()
-    ]
+    return AxisVector(
+        "boundary_normal(…)",
+        Num[
+            Symbolics.wrap(site_normal(_symarg(s), Num(Int(reach)), Num(k)))
+                for k in 1:_lattice_dim()
+        ]
+    )
 end
 
 # ---------------------------------------------------------------------------------------

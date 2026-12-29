@@ -2196,22 +2196,66 @@ end
 _uses_builtin(x, name) = (:builtin, name) in _uses(x)
 
 """
-Reads of a relation in `x`, as (bound variable info, anchor): its gathers, and its boundary
-normals with `op = :normal`.
+Reads of a relation in `x`, as (bound variable info, anchor, reach): its gathers, and its
+boundary normals with `op = :normal`.
+
+`reach` is how far from the copy's target and from its source, `(target, source)`, the read
+goes: the radius `rad(relation)` more than its anchor (`_site_reach`). `sites` has the reach
+of the variables bound outside `x`. The walk adds each fold's variable for the body of that
+fold only, so two folds whose variables have one name (systems built apart, then extended)
+do not mix.
 """
-function _gathers(x)
-    out = Any[]
-    _walk(x) do y
-        iscall(y) && operation(y) === gather &&
-            push!(out, (info(arguments(y)[1]), arguments(y)[2]))
-        if iscall(y) && operation(y) === site_normal
-            s, r, _ = arguments(y)
-            opts = (; relation = _normal_relation(r), op = :normal)
-            push!(out, (Entity(:bound, :n, nothing, opts), s))
-        end
+function _gathers(x, rad::F = _ -> 0, sites = Dict{Any, NTuple{2, Int}}()) where {F}
+    return _gathers!(Any[], x, rad, sites)
+end
+function _gathers!(out, x, rad::F, sites) where {F}
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic && iscall(x) || return out
+    if operation(x) === gather
+        n, anchor, body, cond = arguments(x)
+        reach = _add_reach(_site_reach(anchor, rad, sites), rad(info(n).options.relation))
+        push!(out, (info(n), anchor, reach))
+        _is_quantity_call(info(x)) && return out
+        _gathers!(out, anchor, rad, sites)
+        inner = merge(sites, Dict{Any, NTuple{2, Int}}(_unwrap(n) => reach))
+        _gathers!(out, body, rad, inner)
+        return _gathers!(out, cond, rad, inner)
+    elseif operation(x) === site_normal
+        s, r, _ = arguments(x)
+        opts = (; relation = _normal_relation(r), op = :normal)
+        reach = _add_reach(_site_reach(s, rad, sites), rad(opts.relation))
+        push!(out, (Entity(:bound, :n, nothing, opts), s, reach))
     end
+    _is_quantity_call(info(x)) || foreach(a -> _gathers!(out, a, rad, sites), arguments(x))
     return out
 end
+
+# The distances `(target, source)` that the site `anchor` can have from the copy's target
+# and source, -1 for the one it does not count from. A picked site (`argmax`, `only`) is in
+# the relation of its fold, and a choice between sites has the largest distance of each. Any
+# other site counts as the target, as a literal one does.
+function _site_reach(anchor, rad::F, sites) where {F}
+    reach = _known_reach(anchor, rad, sites)
+    return reach == (-1, -1) ? (0, -1) : reach
+end
+function _known_reach(x, rad::F, sites) where {F}
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return (-1, -1)
+    haskey(sites, x) && return sites[x]
+    i = info(x)
+    i !== nothing && i.role === :builtin && i.name in (:source, :target) &&
+        return i.name === :source ? (-1, 0) : (0, -1)
+    iscall(x) && !_is_quantity_call(i) || return (-1, -1)
+    if operation(x) === gather
+        n, anchor = arguments(x)
+        return _add_reach(_site_reach(anchor, rad, sites), rad(info(n).options.relation))
+    end
+    return mapreduce(
+        a -> _known_reach(a, rad, sites), (a, b) -> max.(a, b), arguments(x);
+        init = (-1, -1)
+    )
+end
+_add_reach(reach, r) = map(d -> d < 0 ? d : d + r, reach)
 
 function _has_op(x, op)
     (

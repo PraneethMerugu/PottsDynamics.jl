@@ -262,8 +262,10 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   - **For a traction**, the sum of `offset(n)` without `normalize` gives no net force on a cell in a
     periodic lattice. It is spread over all sites within the reach of the boundary.
   - **Where.** Updates, `@observed`, `integral` and folds over `sites`, `@fields` inputs,
-    [drives](@ref manual-drive) and on-copy updates. An energy refuses it, because a copy changes the
-    normals of all sites within the reach: compute it in `@before_mcs` and read the stored value.
+    [drives](@ref manual-drive), [constraints](@ref manual-constraint), a copy-scope
+    [temperature](@ref manual-sweep) and on-copy updates, also those that write neighbors. An energy
+    refuses it, because a copy changes the normals of all sites within the reach: compute it in
+    `@before_mcs` and read the stored value.
   - **GPU memory.** The table of offsets is passed as a kernel argument. At `reach = 4` in 3D it has
     3072 bytes, and the arguments of a kernel can exceed the 4096 bytes that CUDA allows
     before PTX 8.1. Use a smaller reach there.
