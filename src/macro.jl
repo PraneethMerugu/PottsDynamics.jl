@@ -1386,7 +1386,7 @@ function _section!(parts, sec, args, ln = nothing)
             rhs = _globalize(l.args[2], k, parts.mod)
             # renamed, so `k.x` is `k₊x` whatever the system was called
             push!(
-                code, :($k = $P.Symbolics.rename($rhs, $(QuoteNode(k)))),
+                code, :($k = $P._component_system($(QuoteNode(k)), $rhs)),
                 :(push!(__components, $P.ComponentSpec($(QuoteNode(k)), $k, $domain)))
             )
         end

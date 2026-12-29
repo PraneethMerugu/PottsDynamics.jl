@@ -321,7 +321,7 @@ sys = compose(model, [PottsDynamics.component(:decay, decay, model)])
 See also [`PottsDynamics.couple`](@ref), [`PottsDynamics.wrap_system`](@ref).
 """
 function component(name::Symbol, sys::ModelingToolkitBase.System, model::PottsSystem)
-    return wrap_system(name, sys, nothing, _component_part(model))
+    return wrap_system(name, _written_system(name, sys), nothing, _component_part(model))
 end
 
 """
@@ -1136,27 +1136,35 @@ end
 # e.g. noise equations, into the flattened system)
 _hierarchy(s) = something(ModelingToolkitBase.get_parent(s), s)
 
-# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
-function _inner_diff(I, ref)
+# What an MTK System holds, by name, without its events, guesses, poissonians and noise
+# equations: `label => accessor`. MTK's accessors are recursive, so a subsystem's content is
+# included.
+function _system_contents()
     M = ModelingToolkitBase
-    names(xs) = Set(string.(collect(xs)))
-    # MTK's accessors are recursive: a subsystem's content is in both; a top-level extra
-    # differs
-    checks = (
+    return (
         "unknowns" => M.unknowns, "equations" => M.equations, "parameters" => M.parameters,
         "observed equations" => M.observed, "initialization equations" =>
             M.initialization_equations,
         "initial conditions" =>
             s -> (string(k) * " => " * string(v) for (k, v) in M.initial_conditions(s)),
         "bindings" => s -> (string(k) * " = " * string(v) for (k, v) in M.bindings(s)),
-        "continuous events" => M.continuous_events, "discrete events" => M.discrete_events,
         "jumps" =>
             M.jumps,
-        "brownians" => M.brownians, "tstops" => _all_tstops, "poissonians" =>
-            s -> _all_poissonians(_hierarchy(s)),
-        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)), "constraints" =>
-            M.constraints, "costs" => _nonzero_costs,
+        "brownians" => M.brownians, "tstops" => _all_tstops,
+        "constraints" => M.constraints, "costs" => _nonzero_costs,
         "assertions" => s -> (string(k) * " => " * string(v) for (k, v) in M.assertions(s)),
+    )
+end
+# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
+function _inner_diff(I, ref)
+    M = ModelingToolkitBase
+    names(xs) = Set(string.(collect(xs)))
+    # a subsystem's content is in both; a top-level extra differs
+    checks = (
+        _system_contents()..., "continuous events" => M.continuous_events,
+        "discrete events" => M.discrete_events,
+        "poissonians" => s -> _all_poissonians(_hierarchy(s)),
+        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)),
     )
     diff = String[]
     for (label, f) in checks
@@ -1635,13 +1643,7 @@ function _component_systems(components)
     out = ModelingToolkitBase.AbstractSystem[]
     for c in components
         c isa ComponentSpec && c.system isa ModelingToolkitBase.AbstractSystem || continue
-        push!(
-            out, if nameof(c.system) === c.name
-                c.system
-            else
-                Symbolics.rename(c.system, c.name)
-            end
-        )
+        push!(out, _component_system(c.name, c.system))
     end
     return out
 end
