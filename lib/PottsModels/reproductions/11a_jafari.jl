@@ -12,7 +12,7 @@
 # > *PLoS Comput. Biol.* **17**, e1009081 (2021),
 # > doi:[10.1371/journal.pcbi.1009081](https://doi.org/10.1371/journal.pcbi.1009081) ·
 # > shipped as [`JafariTumorAngiogenesis`](@ref) ·
-# > 13 of 20 checks pass in a short pilot, 7 fail and 8 are parked; no full run yet
+# > 13 of 26 checks pass in a short pilot, 13 fail and 14 are parked; no full run yet
 # > ([audit](@ref audit-jafari))
 #
 # ## The tumor at paper scale
@@ -57,8 +57,8 @@ fig #hide
 
 # The tumor starts in one mesh of a vessel grid and grows round until it meets the vessels.
 # On day 5.3 its core first runs short of nutrient and makes VEGF. The vessel cells that can
-# sprout then move to the tumor and pull vessel tissue along. By day 6 they touch it, and one
-# piece of vessel has broken off. The start is read by eye from the paper's Figure 6A.
+# sprout then move to the tumor and pull vessel tissue along. By day 6 they touch it, and
+# one piece of vessel has broken off. The start is read by eye from the paper's Figure 6A.
 #
 # ## Run this in 10 seconds
 #
@@ -87,9 +87,9 @@ for (j, (sol, title)) in enumerate(((grown, "no therapy"), (treated, "RTK blocke
 end
 fig
 
-# The tumor is turquoise, the vessels are blue, and the vessel cells that can sprout are green.
-# Without its receptor signal every living tumor cell undergoes apoptosis, and the vessels
-# stay.
+# The tumor is turquoise, the vessels are blue, and the vessel cells that can sprout are
+# green. Without its receptor signal every living tumor cell undergoes apoptosis, and the
+# vessels stay.
 #
 # ## The model at a glance
 #
@@ -309,8 +309,9 @@ fig
 # ## Visual validation against the paper
 #
 # The pilot repeats the paper's growth experiment three times with one changed constant,
-# once with the paper's own constant, and once with the therapy. The targets and tolerances
-# were committed before the first run.
+# once with the paper's own constant, and once with the therapy. Twenty targets and their
+# tolerances were committed before the first run. Six more were added on 2026-12-29, after
+# the pilot, because the first list had left them out.
 #
 # ### Tumor area over time
 #
@@ -353,20 +354,25 @@ fig #hide
 #
 # ### Does it match?
 #
-# Partly. The early growth matches: the area on days 1 to 4, the doubling time and the
-# diameters are in the paper's range (these rows describe one curve, so they are not
-# independent). The speed of the first sprouting cells is also in range, but we read it from
-# only three runs.
+# Partly: 13 checks pass and 13 fail. The early growth matches. The area on days 1 to 4, the
+# doubling time and the diameters are in the paper's range (these rows describe one curve,
+# so they are not independent).
 #
-# Seven checks fail. The tumor is too large from day 5 on, no cell is necrotic by day 6, and
-# there are too many cells on every day. The starved core appears at a diameter of about
-# 333 μm, where the paper has 200 μm. We set the diffusion constant by a simple formula to
-# give 200 μm, and the formula missed. We have not adjusted it again, because a constant
-# tuned until the curves agree would test nothing.
+# The later growth does not match. The tumor is too large from day 5 on, no cell is necrotic
+# by day 6, and there are too many cells on every day: 128 against 53.5 on day 5. The
+# starved core appears at a diameter of about 333 μm, where the paper has 200 μm. We set the
+# diffusion constant by a simple formula to give 200 μm, and the formula missed. We have not
+# adjusted it again, because a constant tuned until the curves agree would test nothing.
+#
+# The sprouts are mixed. Their speed over the first 2 h and over 10 h is in range, the
+# second one barely (9.9 μm/h, where 9.4 is the lower limit). Between 4 and 10 h they are
+# too slow. Their speed also rises from the first hour to the second before it falls, while
+# the paper's falls throughout. All of this comes from three runs.
 #
 # Blocking the receptor removes the whole tumor within an hour. The paper's tumor shrinks to
-# about a quarter and stays there, so the therapy check passes only because it is one-sided.
-# Every row is in the [audit](@ref audit-jafari).
+# about a quarter and stays there. One therapy check passes only because it is one-sided,
+# and the other, the size of the reduction after one day, fails. Every row is in the
+# [audit](@ref audit-jafari).
 #
 # ## Explore and measure
 #
@@ -421,14 +427,14 @@ let rows = read_tsv("verdicts.tsv") #hide
     Markdown.parse( #hide
         "**$(n("PASS")) PASS, $(n("FAIL")) FAIL, $(n("PARKED")) PARKED.** For a parked " * #hide
             "row the tolerance column gives the reason.\n\n" * #hide
-            "| Target | Paper | Ours | Tolerance | Source | Result |\n" * #hide
-            "|---|---|---|---|---|---|\n" * join( #hide
+            "| Target | Paper | Ours | Tolerance | Source | Result | Added |\n" * #hide
+            "|---|---|---|---|---|---|---|\n" * join( #hide
             [ #hide
                 "| " * join( #hide
                     cell.( #hide
                         [ #hide
                             r["target"], r["paper"], r["ours"], #hide
-                            r["tolerance"], r["source"], mark(r["result"]), #hide
+                            r["tolerance"], r["source"], mark(r["result"]), r["added"], #hide
                         ] #hide
                     ), " | " #hide
                 ) * " |" #hide
@@ -438,6 +444,11 @@ let rows = read_tsv("verdicts.tsv") #hide
     ) #hide
 end #hide
 
+# A date in the last column marks a row that was added after the pilot. Its paper value and
+# tolerance come from the specification, but the pilot's result was known when the row was
+# written. V11a-1, the signaling table, is exact logic and is tested in the package's tests:
+# 15 of the 16 cells agree (deviations table).
+#
 # The row "control" is a negative control: with the printed diffusion constant no cell
 # should become hypoxic, and its FAIL is the expected outcome. In this pilot it proves
 # little. That run ends on day 3, and the other runs have no hypoxic cell before day 5.3
@@ -450,15 +461,23 @@ end #hide
 # by a short screen for a tumor that grows at all. No choice was adjusted to a target of the
 # table above.
 #
+# The specification names another test for the integrin input, and **it was not applied**.
+# The chosen reading must also give the paper's sensitivity to `T_ITG` (p. 26): small tumors
+# below 0.2, growth from 0.2 to 0.3, and disrupted growth above 0.35. No run varied `T_ITG`,
+# so the reading rests on the growth screen alone. A sweep of `T_ITG` belongs to V11a-11.
+#
 # | Item | Ours | Paper | Reason | Author question |
 # |---|---|---|---|---|
 # | V11a-5 radius on day 6 (**FAIL**) | 210 μm | 128 μm | growth does not slow: the core starves later than in the paper, and few cells are quiescent | not asked |
 # | V11a-6 area on day 5 (**FAIL**) | 68 500 μm² | 45 424 μm² | as above | not asked |
 # | V11a-4 first necrotic cell (**FAIL**) | none by day 6 | day 5 | a consequence of the late starved core (day 5.3) | not asked |
-# | V11a-6b cell counts on days 1 to 4 (**FAIL**, 4 rows) | 8, 16, 32, 64 | 6, 12, 24, 41.5 | our seed cells all divide on day 1, and in step after that; the paper gives no division rule | not asked |
-# | Onset of hypoxia (not a target) | diameter 330 to 335 μm | about 200 μm (p. 18) | the formula behind `D_n` = 25 assumes a centered tumor and an uptake that stays at `β` down to `T_hyp`; the tumor is nearer to one vessel, and below `β` the uptake is `n`, which is less | not asked |
-# | V11a-10 therapy (**PASS**, one-sided) | no tumor cell left | about 27 % of the area left on day 7 | every apoptotic cell is removed at once, and there are no necrotic cells yet on day 3 | not asked |
-# | V11a-2 sprout speed (**PASS**) | distance of the farthest active vessel site from the vessel lines, from the first active cell on; one of three runs is at 6.4 μm/h | not defined | in one run a piece of vessel with an active cell breaks off, so this is not always the speed of a connected sprout | not asked |
+# | V11a-6b cell counts on days 1 to 6 (**FAIL**, 6 rows) | 8, 16, 32, 64, 128, 254 | 6, 12, 24, 41.5, 53.5, 59.5 | our seed cells all divide on day 1, and in step after that; the paper gives no division rule | not asked |
+# | V11a-4 onset of the hypoxic core (**FAIL**) | diameter 330 to 335 μm | about 200 μm (p. 18) | the formula behind `D_n` = 25 assumes a centered tumor and an uptake that stays at `β` down to `T_hyp`; the tumor is nearer to one vessel, and below `β` the uptake is `n`, which is less | not asked |
+# | V11a-10 therapy (**PASS**, one-sided) | no tumor cell left | on day 7, 3696 μm² is left: 23.6 % of the largest area (15 680 μm² on day 3.47), or 27 % of the area on day 3.2 (13 488 μm²) that the specification uses | every apoptotic cell is removed at once, and there are no necrotic cells yet on day 3 | not asked |
+# | V11a-10b reduction after 1 day (**FAIL**) | 100 % | 73.8 % | as above; the paper does not define its reference area, but 100 % does not depend on it | not asked |
+# | V11a-2 sprout speed over 2 h and 10 h (**PASS**) | net displacement of the farthest active vessel site over the time since the first active cell; 12, 11.2 and 6.4 μm/h over 10 h, a marginal pass | the 10 h value is the median of the plotted speeds from 0.2 to 10 h | our median of the same readings from 1 h on is 15.4 μm/h, also in range; in one run a piece of vessel with an active cell breaks off, so this is not always the speed of a connected sprout | not asked |
+# | V11a-2 speed in progress, and its decrease (**FAIL**, 2 rows) | 6.7 μm/h between readings from 4 to 10 h; the speed rises by 2.7 μm/h from the first hour to the second | 11 ± 1.2 μm/h; the plotted speed falls | the paper records "the total sprout displacement with time" (p. 15) and does not define the speed at a time. As displacement over time, the first value is 13.1 and would pass, and the rise is 1.3 and would still fail. The stricter reading is scored, because it was chosen after the pilot | not asked |
+# | VEGF uptake `e` | 0.001 / 32 pg per site and MCS, so 0.001 pg per cell and minute | 0.001 pg per cell and second (Table 2) | Bauer et al. (2007, 2009) give 0.06 pg per cell and hour, which is 0.001 per minute; we read the printed second as a minute (our inference: the paper cites a review for the value). With 60 times this value, a vessel site could take up 0.0019 pg per MCS, twice the activation threshold `T_V`. That value was not run | not asked |
 # | Nutrient diffusion `D_n` | 3750 (printed) by default; 25 in the runs of this page | 10³ μm²/s (Table 2), which is 3750 sites² per MCS | with the printed value a tumor of 200 μm lowers the nutrient by about 1 %, so no cell starves; 25 follows once from the paper's hypoxic core at about 200 μm (p. 18) | not asked |
 # | Uptake of quiescent cells `β_Q` | Table 2 | Table 4 prints `β_P / 2` | the two tables disagree | not asked |
 # | Hypoxia threshold | `T_hyp = 2 T_RTK` | not stated | the group's 2022 paper (*Cell Prolif.* 55, e13187) puts the quiescence threshold at twice this `T_RTK` | not asked |
@@ -489,7 +508,11 @@ end #hide
 # ### Protocol and the full run
 #
 # `scripts/protocol.jl` in the record's parent directory holds the arms, seeds and targets.
-# The full tier has 56 runs. From the repository root:
+# The full tier has 56 runs. On 2026-12-29 its rows were written out: high `T_V` (V11a-3),
+# days 8 to 15 with and without angiogenesis (V11a-5, V11a-6, V11a-6b), and the therapy
+# plateau and reductions (V11a-10, V11a-10b), for which the therapy runs now last 10 days
+# after the start. V11a-11 needs a parameter sweep that no tier has, so it stays parked.
+# From the repository root:
 #
 # ```
 # lib/PottsModels/reproductions/data/11a/scripts/run_full.sh <dir> 8
@@ -505,13 +528,17 @@ let p = TOML.parsefile(joinpath(RECORD, "provenance.toml")) #hide
         "Commit `$(first(p["commit"], 9))` (" * #hide
             (p["dirty"] ? "tree with changes" : "clean tree") * "), Julia $(p["julia"]), " * #hide
             "$(p["cpu"]), CPU. $(esc(p["algorithm"])). Field solver: $(p["field_solver"]). Seeds: " * #hide
-            esc(join(sort(collect(keys(p["seeds"]))), ", ")) * "." #hide
+            esc(join(sort(collect(keys(p["seeds"]))), ", ")) * ". Threads per run: " * #hide
+            "$(p["threads"]). Wall times, side by side: " * #hide
+            esc(join(("$k $v s" for (k, v) in sort(collect(p["job_wall_s"]))), ", ")) * ". " * #hide
+            get(p, "note", "") #hide
     ) #hide
 end #hide
 
 # | Date | Change | Reason |
 # |---|---|---|
 # | 2026-12-29 | First version, provisional | pilot record |
+# | 2026-12-29 | Six targets and six parked rows added; the FULL tier's rows written out; no new run | review |
 #
 # ```@raw html
 # </details>

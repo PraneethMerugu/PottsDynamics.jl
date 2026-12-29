@@ -6,9 +6,11 @@
 # and `analyze.jl <dir> <tier>` when every job is done. A pilot has 5 jobs, a FULL run 56.
 # `scripts/run_full.sh <dir> [parallel jobs]` runs the FULL tier. A finished job is kept.
 #
-# A job writes `<out>/jobs/<key>.tsv`, one row per hour. The runner refuses a dirty tree
+# A job writes `<out>/jobs/<key>.tsv`, one row per hour, and `<key>.toml` with its commit,
+# threads and wall time (D-146). The runner refuses a dirty tree
 # unless `--trial` is given; a trial runs 60 MCS and is not a record.
 using PottsDynamics, PottsModels
+using SHA, TOML
 include(joinpath(@__DIR__, "protocol.jl"))
 
 function option(name, default = nothing)
@@ -60,7 +62,7 @@ function measure(integ, distance)
     )
 end
 
-function run_job(job, out)
+function run_job(job, out, root)
     path = joinpath(out, "jobs", key(job) * ".tsv")
     isfile(path) && return println("$(key(job)): already done")
     mkpath(dirname(path))
@@ -97,6 +99,15 @@ function run_job(job, out)
             foreach(y -> println(io, join(c > 0 ? k[c] : 0 for c in s[:, y])), axes(s, 2))
         end
     end
+    meta = Dict(
+        "commit" => readchomp(`git -C $root rev-parse HEAD`), "trial" => TRIAL,
+        "threads" => Threads.nthreads(), "wall_s" => round(wall; digits = 1),
+        "julia" => string(VERSION), "cpu" => Sys.cpu_info()[1].model,
+        "manifest_sha256" => bytes2hex(open(sha256, joinpath(root, "Manifest.toml")))
+    )
+    open(joinpath(out, "jobs", key(job) * ".toml"), "w") do io
+        TOML.print(io, meta; sorted = true)
+    end
     mv(path * ".part", path)
     println("$(key(job)): $tmax MCS in $(round(wall; digits = 1)) s")
     println(integ.stats.lifecycle)
@@ -107,5 +118,5 @@ let out = option("out"), root = joinpath(@__DIR__, "..", "..", "..", "..", "..",
     out === nothing && error("give --out <dir>")
     dirty = !isempty(readchomp(`git -C $root status --porcelain -- src lib`))
     dirty && !TRIAL && error("the tree has uncommitted changes under src/ or lib/")
-    run_job(JOBS[parse(Int, option("job"))], out)
+    run_job(JOBS[parse(Int, option("job"))], out, root)
 end

@@ -105,17 +105,20 @@ deviations = [
 spec = "11"
 name = "2D multiscale: Boolean network / cell / ECM-PDE (Jafari Nivlouei et al. 2021; Andasari et al. 2012 as an ODE conformance test)"
 status = "partial"
-status_note = "11a: provisional; pilot record 2026-12-29 (5 runs of 3 to 6 days, PC, CPU): 13 of 20 rows pass, 7 fail and 8 are parked; the FULL run (56 runs) is not yet run. 11b not started"
+status_note = "11a: provisional; pilot record 2026-12-29 (5 runs of 3 to 6 days, PC, CPU): 13 of 26 rows pass, 13 fail and 14 are parked (6 of the failed rows were added after the pilot); the FULL run (56 runs) is not yet run. 11b not started"
 data = "11a"
 published = "11a_jafari"
 deviations = [
     "Nutrient diffusion: the printed D_n (3750 sites² per MCS) gives no hypoxia. The runs use 25, set once from the paper's 200 µm hypoxic core; hypoxia then starts at about 333 µm.",
     "Growth does not slow: area on day 5 is 68 549 µm² against 45 424, and the radius on day 6 is 210 µm against 128.",
-    "No necrotic cell by day 6 (paper: day 5), and more tumor cells on days 1 to 4 (8, 16, 32, 64 against 6, 12, 24, 41.5).",
-    "Therapy removes every tumor cell; the paper keeps about 27 % of the area.",
+    "No necrotic cell by day 6 (paper: day 5), and more tumor cells on days 1 to 6 (8, 16, 32, 64, 128, 254 against 6, 12, 24, 41.5, 53.5, 59.5).",
+    "Therapy removes every tumor cell; on day 7 the paper keeps 23.6 % of its largest area (15 680 µm²), or 27 % of the 13 488 µm² of day 3.2.",
+    "Sprouts: the 10 h speed passes narrowly (9.9 µm/h, limit 9.4), the speed from 4 to 10 h fails (6.7 against 11), and the speed rises from the first hour to the second, where the paper has a steady fall.",
+    "The T_ITG sensitivity test for the integrin reading (p. 26) was not applied.",
+    "VEGF uptake e is read as 0.001 pg per cell and minute (Table 2 prints per second), to agree with Bauer et al. (0.06 pg per cell and hour).",
     "The pilot's negative control (no hypoxia with the printed D_n) ends on day 3, before any run has hypoxia, so it has no power yet.",
     "Provisional defaults: integrin as contact with any neighbor, Wnt as ECM contact, T_hyp = 2 T_RTK, χ_n = 100, χ_V from the group's 2022 paper, necrosis below T_RTK, contact inhibition of active vessel cells only, vessel geometry read from Fig 6A.",
-    "Parked: V11a-2b, V11a-3, V11a-6 days 8–15, V11a-7 to V11a-9, the V11a-10 plateau and V11a-11.",
+    "Parked: V11a-2b, V11a-3, V11a-7 to V11a-9b, V11a-11, days 8–15 of V11a-5, V11a-6 and V11a-6b, the V11a-10 plateau, and days 2–10 of V11a-10b.",
 ]
 
 [[model]]

@@ -1,30 +1,42 @@
-target	paper	ours	tolerance	source	required	result
-V11a-4 diameter day 2 (μm)	100.0	101.46 ± 0.45258 (n = 3 of 3)	80.0 to 120.0	Fig 6 caption		PASS
-V11a-4 diameter day 3 (μm)	142.0	145.18 ± 0.35304 (n = 3 of 3)	113.6 to 170.4	Fig 6 caption		PASS
-V11a-4 first necrotic cell (day)	5.0	not seen (n = 3)	4.0 to 6.0	Fig 6F		FAIL
-V11a-5 radius 1.5 d (μm)	43.2	43.771 ± 0.11641 (n = 3 of 3)	34.6 to 51.8	S1 Figure 5		PASS
-V11a-5 radius 2.5 d (μm)	73.1	62.38 ± 0.17014 (n = 3 of 3)	58.5 to 87.7	S1 Figure 5		PASS
-V11a-5 radius 4.5 d (μm)	113.6	126.62 ± 0.030735 (n = 3 of 3)	90.9 to 136.3	S1 Figure 5		PASS
-V11a-5 radius 6.0 d (μm)	128.4	209.52 ± 1.2221 (n = 3 of 3)	102.7 to 154.1	S1 Figure 5		FAIL
-V11a-6 doubling time days 0–4 (d)	1.03	0.98008 ± 0.00073178 (n = 3 of 3)	0.7725 to 1.2875	S1 Figure 9		PASS
-V11a-6 area day 1 (μm²)	3968.0	3909.3 ± 46.188 (n = 3 of 3)	2976.0 to 4960.0	S1 Figure 9		PASS
-V11a-6 area day 2 (μm²)	7888.0	8085.3 ± 72.148 (n = 3 of 3)	5916.0 to 9860.0	S1 Figure 9		PASS
-V11a-6 area day 3 (μm²)	15504.0	16555.0 ± 80.532 (n = 3 of 3)	11628.0 to 19380.0	S1 Figure 9		PASS
-V11a-6 area day 4 (μm²)	29952.0	33648.0 ± 16.0 (n = 3 of 3)	22464.0 to 37440.0	S1 Figure 9		PASS
-V11a-6 area day 5 (μm²)	45424.0	68549.0 ± 501.99 (n = 3 of 3)	29525.6 to 61322.4	S1 Figure 9		FAIL
-V11a-6b viable cells day 1	6.0	7.6667 ± 0.57735 (n = 3 of 3)	4.5 to 7.5	S1 Figure 10		FAIL
-V11a-6b viable cells day 2	12.0	15.667 ± 0.57735 (n = 3 of 3)	9.0 to 15.0	S1 Figure 10		FAIL
-V11a-6b viable cells day 3	24.0	32.0 ± 0.0 (n = 3 of 3)	18.0 to 30.0	S1 Figure 10		FAIL
-V11a-6b viable cells day 4	41.5	64.0 ± 0.0 (n = 3 of 3)	31.125 to 51.875	S1 Figure 10		FAIL
-V11a-2 sprout speed, first 2 h (μm/h)	25.1	22.667 ± 3.0551 (n = 3 of 3)	17.7 to 32.5	Table 3		PASS
-V11a-2 sprout speed, 10 h (μm/h)	12.6	9.8667 ± 3.0288 (n = 3 of 3)	9.4 to 15.8	Table 3		PASS
-control: hypoxia with the printed D_n	—	0 of 1 runs	every run	Fig 6D	FAIL	FAIL
-V11a-10 therapy3: final over peak area	—	0.0 (n = 1)	≤ 0.35	S1 Figure 18		PASS
-V11a-2b no-signaling ablation	—	—	needs a rule for the model without signaling			PARKED
-V11a-3 high T_V	—	—	FULL tier only			PARKED
-V11a-6 days 8–15 and ratio with/without angiogenesis	—	—	FULL tier only			PARKED
-V11a-7 avascular growth	—	—	set-up not described in the paper; host cells have no parameters			PARKED
-V11a-8 vascular growth with host cells	—	—	no parameters for host cells in the paper			PARKED
-V11a-9 vascularization density	—	—	the x axis of Fig 15 is not defined			PARKED
-V11a-10 therapy plateau	—	—	FULL tier only; the removal rule is not stated			PARKED
-V11a-11 sensitivity boundaries	—	—	FULL tier only			PARKED
+target	paper	ours	tolerance	source	required	added	result
+V11a-4 diameter day 2 (μm)	100.0	101.46 ± 0.45258 (n = 3 of 3)	80.0 to 120.0	Fig 6 caption			PASS
+V11a-4 diameter day 3 (μm)	142.0	145.18 ± 0.35304 (n = 3 of 3)	113.6 to 170.4	Fig 6 caption			PASS
+V11a-4 first necrotic cell (day)	5.0	not seen (n = 3)	4.0 to 6.0	Fig 6F			FAIL
+V11a-5 radius 1.5 d (μm)	43.2	43.771 ± 0.11641 (n = 3 of 3)	34.6 to 51.8	S1 Figure 5			PASS
+V11a-5 radius 2.5 d (μm)	73.1	62.38 ± 0.17014 (n = 3 of 3)	58.5 to 87.7	S1 Figure 5			PASS
+V11a-5 radius 4.5 d (μm)	113.6	126.62 ± 0.030735 (n = 3 of 3)	90.9 to 136.3	S1 Figure 5			PASS
+V11a-5 radius 6.0 d (μm)	128.4	209.52 ± 1.2221 (n = 3 of 3)	102.7 to 154.1	S1 Figure 5			FAIL
+V11a-6 doubling time days 0–4 (d)	1.03	0.98008 ± 0.00073178 (n = 3 of 3)	0.7725 to 1.2875	S1 Figure 9			PASS
+V11a-6 area day 1 (μm²)	3968.0	3909.3 ± 46.188 (n = 3 of 3)	2976.0 to 4960.0	S1 Figure 9			PASS
+V11a-6 area day 2 (μm²)	7888.0	8085.3 ± 72.148 (n = 3 of 3)	5916.0 to 9860.0	S1 Figure 9			PASS
+V11a-6 area day 3 (μm²)	15504.0	16555.0 ± 80.532 (n = 3 of 3)	11628.0 to 19380.0	S1 Figure 9			PASS
+V11a-6 area day 4 (μm²)	29952.0	33648.0 ± 16.0 (n = 3 of 3)	22464.0 to 37440.0	S1 Figure 9			PASS
+V11a-6 area day 5 (μm²)	45424.0	68549.0 ± 501.99 (n = 3 of 3)	29525.6 to 61322.4	S1 Figure 9			FAIL
+V11a-6b viable cells day 1	6.0	7.6667 ± 0.57735 (n = 3 of 3)	4.5 to 7.5	S1 Figure 10			FAIL
+V11a-6b viable cells day 2	12.0	15.667 ± 0.57735 (n = 3 of 3)	9.0 to 15.0	S1 Figure 10			FAIL
+V11a-6b viable cells day 3	24.0	32.0 ± 0.0 (n = 3 of 3)	18.0 to 30.0	S1 Figure 10			FAIL
+V11a-6b viable cells day 4	41.5	64.0 ± 0.0 (n = 3 of 3)	31.125 to 51.875	S1 Figure 10			FAIL
+V11a-2 sprout speed, first 2 h (μm/h)	25.1	22.667 ± 3.0551 (n = 3 of 3)	17.7 to 32.5	Table 3			PASS
+V11a-2 sprout speed, 10 h (μm/h)	12.6	9.8667 ± 3.0288 (n = 3 of 3)	9.4 to 15.8	Table 3			PASS
+control: hypoxia with the printed D_n	—	0 of 1 runs	every run	Fig 6D	FAIL		FAIL
+V11a-10 therapy3: final over peak area	—	0.0 (n = 1)	≤ 0.35	S1 Figure 18			PASS
+V11a-4 diameter at the first hypoxic cell (μm)	200.0	332.85 ± 2.293 (n = 3 of 3)	160.0 to 240.0	p. 18		2026-12-29, after the pilot	FAIL
+V11a-2 sprout speed in progress, 4–10 h (μm/h)	11.0	6.6667 ± 3.3292 (n = 3 of 3)	8.6 to 13.4	Table 3		2026-12-29, after the pilot	FAIL
+V11a-6b viable cells day 5	53.5	128.0 ± 0.0 (n = 3 of 3)	40.1 to 66.9	S1 Figure 10		2026-12-29, after the pilot	FAIL
+V11a-6b viable cells day 6	59.5	254.33 ± 0.57735 (n = 3 of 3)	44.6 to 74.4	S1 Figure 10		2026-12-29, after the pilot	FAIL
+V11a-10b area reduction 1 day after the start (%)	73.8	100.0 ± NaN (n = 1 of 1)	63.8 to 83.8	S1 Figure 19		2026-12-29, after the pilot	FAIL
+V11a-2 largest rise of the sprout speed (μm/h)	0.0	2.6667	≤ 1	S1 Figure 4		2026-12-29, after the pilot	FAIL
+V11a-2b no-signaling ablation	—	—	needs a rule for the model without signaling				PARKED
+V11a-3 high T_V	—	—	FULL tier only				PARKED
+V11a-6 days 8–15 and ratio with/without angiogenesis	—	—	FULL tier only				PARKED
+V11a-7 avascular growth	—	—	set-up not described in the paper; host cells have no parameters				PARKED
+V11a-8 vascular growth with host cells	—	—	no parameters for host cells in the paper				PARKED
+V11a-9 vascularization density	—	—	the x axis of Fig 15 is not defined				PARKED
+V11a-10 therapy plateau	—	—	FULL tier only; the removal rule is not stated				PARKED
+V11a-11 sensitivity boundaries	—	—	needs a parameter sweep that no tier has				PARKED
+V11a-2 speed at each time point	—	—	the paper does not define the speed at a time			2026-12-29, after the pilot	PARKED
+V11a-5 days 7.6–14.3	—	—	FULL tier only			2026-12-29, after the pilot	PARKED
+V11a-6b days 8–15 and order with/without angiogenesis	—	—	FULL tier only			2026-12-29, after the pilot	PARKED
+V11a-6b jump in the growth rate of the count	—	—	the spec gives no threshold			2026-12-29, after the pilot	PARKED
+V11a-9b vascularization density under therapy	—	—	the x axis of Fig 17 is not defined			2026-12-29, after the pilot	PARKED
+V11a-10b days 2–10 and the day of the minimum	—	—	FULL tier only			2026-12-29, after the pilot	PARKED

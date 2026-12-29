@@ -60,17 +60,26 @@ end
             (ec ? cell_mean(V, s, c) >= 9.5e-4 : cell_mean(n, s, c) >= 4.48e-3)
     end
 
-    # a batch: two trajectories with the therapy from MCS 120 on, two without
+    # a batch: two trajectories with the therapy from MCS 120 on, two without, with seeds
+    # away from the solo run's
+    trajectory(q, i) =
+        remake(q; seed = 100 + i, p = [:therapy => i > 2 ? 120.0 : 1.0e9])
     ens = solve(
-        EnsembleProblem(
-            prob; prob_func = (q, ctx) -> remake(
-                q; seed = ctx.sim_id, p = [:therapy => ctx.sim_id > 2 ? 120.0 : 1.0e9]
-            )
-        ), alg, EnsembleBatched(); backend, trajectories = 4, save_everystep = false
+        EnsembleProblem(prob; prob_func = (q, ctx) -> trajectory(q, ctx.sim_id)), alg,
+        EnsembleBatched(); backend, trajectories = 4, save_everystep = false
     )
     tumor(x) = count((col(x, :kind) .>= 4) .& (col(x, :volume) .> 0))
     @test all(x -> Symbol(x.retcode) === :Success, ens.u)
     @test [tumor(x.u[end]) > 0 for x in ens.u] == [true, true, false, false]
+    # trajectory 4 against its solo run on the CPU: the same cells live, with the same kinds
+    # and targets. Single copies differ (device runs of a model with volume terms are not
+    # repeatable, D-370), so the volumes agree within a few sites only.
+    batched = ens.u[4].u[end]
+    solo = solve(trajectory(prob, 4), alg; save_everystep = false).u[end]
+    @test (col(batched, :volume) .> 0) == (col(solo, :volume) .> 0)
+    @test col(batched, :kind) == col(solo, :kind)
+    @test col(batched, :V_target) == col(solo, :V_target)
+    @test maximum(abs, col(batched, :volume) - col(solo, :volume)) <= 10
 
     # each verdict: the kernel, its lines with `double`, its calls of the Julia runtime
     if PottsDevices.device_name() in ("rocm", "cuda")

@@ -82,8 +82,11 @@ the reproduction page has the evidence for each one:
   (`integrin`);
 - `T_hyp = 2 T_RTK` and `χ_V`, from the same group's 2022 model (Cell Prolif. 55, e13187);
 - `χ_n`, a provisional value;
-- the per-site values of `β`, `S_n` and `e_V`: the value per cell and second, times 60 s,
-  over 32 sites. `n` is in fmol per site;
+- the per-site values of `β` and `S_n`: the value per cell and second, times 60 s, over 32
+  sites. `n` is in fmol per site;
+- the per-site value of `e_V`: `0.001 / 32` pg per MCS. Table 2 prints 0.001 pg per cell and
+  second. It is read as per minute, because Bauer et al. (2007, 2009) give 0.06 pg per cell
+  and hour, which is 0.001 pg per minute;
 - contact inhibition of endothelial cells only, and activation of `neovascular` cells only.
 
 Normal host cells are not in the model, because the paper gives no parameters for them.

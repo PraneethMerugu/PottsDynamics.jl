@@ -1,6 +1,8 @@
 # The pre-registered protocol of the Model 11a record (Jafari Nivlouei et al. 2021): the
 # arms, the seeds, the run lengths and the targets with their tolerances. It was committed
 # before the first pilot run. A tolerance changes only as a new row that gives the reason.
+# What was added after the pilot is marked with `AFTER_PILOT`: `TARGETS_ADDED` and
+# `TARGETS_FULL`, the parked rows of that date, and longer therapy runs in the FULL tier.
 #
 # The targets are those of docs/design/research/model-specs/11_multiscale.md §5A. "S1" is
 # the paper's S1 Data workbook. A target that a tier does not test is PARKED, never PASS.
@@ -32,12 +34,13 @@ function jobs(tier)
         ]
     )
     # RTK clamped off from day 3, 5 or 6 (p. 28); the run to that day repeats the
-    # `effective` arm of the same seed
+    # `effective` arm of the same seed. V11a-10b reads 10 days after the start (the runs had
+    # 6 days until 2026-12-29).
     if tier === :full
         for d in (3, 5, 6), s in 1:n
             push!(
                 out, Job(
-                    Symbol(:therapy, d), 1100 + s, d + 6.0,
+                    Symbol(:therapy, d), 1100 + s, d + 10.0,
                     [:D_n => D_EFFECTIVE, :therapy => Float64(d * DAY)]
                 )
             )
@@ -88,16 +91,136 @@ const TARGETS = [
     ("V11a-2 sprout speed, first 2 h (μm/h)", :speed_2h, 25.1, 17.7, 32.5, "Table 3"),
     ("V11a-2 sprout speed, 10 h (μm/h)", :speed_10h, 12.6, 9.4, 15.8, "Table 3"),
 ]
-const PARKED = [
-    ("V11a-2b no-signaling ablation", "needs a rule for the model without signaling"),
-    ("V11a-3 high T_V", "FULL tier only"),
-    ("V11a-6 days 8–15 and ratio with/without angiogenesis", "FULL tier only"),
+# Added after the pilot, from rows of the spec that the list above left out. The pilot's
+# values were known, so these rows are not pre-registered for the pilot; they are for a FULL
+# run. id, arm, quantity, paper value, low, high, source
+const AFTER_PILOT = "2026-12-29, after the pilot"
+const TARGETS_ADDED = [
+    (
+        "V11a-4 diameter at the first hypoxic cell (μm)", :effective, :hypoxia_diameter,
+        200.0, 160.0, 240.0, "p. 18",
+    ),
+    # The paper records "the total sprout displacement with time" (p. 15) and does not
+    # define the speed at a time. The speed between readings is used here: it is the
+    # stricter reading for the pilot (`speed_progress_net` has the other one).
+    (
+        "V11a-2 sprout speed in progress, 4–10 h (μm/h)", :effective, :speed_progress,
+        11.0, 8.6, 13.4, "Table 3",
+    ),
+    ("V11a-6b viable cells day 5", :effective, :viable_5, 53.5, 40.1, 66.9, "S1 Figure 10"),
+    ("V11a-6b viable cells day 6", :effective, :viable_6, 59.5, 44.6, 74.4, "S1 Figure 10"),
+    (
+        "V11a-10b area reduction 1 day after the start (%)", :therapy3, :reduction_1,
+        73.8, 63.8, 83.8, "S1 Figure 19",
+    ),
+]
+# the rows that only the FULL tier can test, in the same form
+const TARGETS_FULL = let full = eltype(TARGETS_ADDED)[]
+    add(id, arm, q, x, tol, source) =
+        push!(full, (id, arm, q, x, (1 - tol) * x, (1 + tol) * x, source))
+    add(
+        "V11a-3 sprout speed at high T_V, 10 h (μm/h)", :high_T_V, :speed_10h, 3.65, 0.3,
+        "p. 26"
+    )
+    radii = (
+        (7.6, 133.1), (9.5, 151.6), (10.8, 185.8), (12.9, 244.1), (13.6, 266.7),
+        (14.3, 301.4),
+    )
+    for (d, r) in radii
+        q = Symbol(:radius_, replace(string(d), '.' => '_'))
+        tol = d <= 9.5 ? 0.2 : 0.3
+        add("V11a-5 radius $d d (μm)", :effective, q, r, tol, "S1 Figure 5")
+    end
+    for (d, a) in ((8, 61856.0), (12, 89408.0))
+        q = Symbol(:area_, d)
+        add("V11a-6 area day $d (μm²)", :effective, q, a, 0.35, "S1 Figure 9")
+    end
+    no_angio = (
+        (1, 3968.0), (2, 7872.0), (3, 15584.0), (4, 30288.0), (5, 41984.0), (8, 50960.0),
+        (12, 73344.0),
+    )
+    for (d, a) in no_angio
+        add(
+            "V11a-6 area day $d, no angiogenesis (μm²)", :no_angio, Symbol(:area_, d), a,
+            d <= 4 ? 0.25 : 0.35, "S1 Figure 9"
+        )
+    end
+    for (d, n) in ((8, 72.5), (12, 145.0), (13, 226.5), (15, 381.0))
+        add(
+            "V11a-6b viable cells day $d", :effective, Symbol(:viable_, d), n,
+            d <= 12 ? 0.25 : 0.4, "S1 Figure 10"
+        )
+    end
+    for (d, n) in ((4, 39.0), (8, 58.5), (12, 94.0), (13, 108.0), (15, 132.0))
+        add(
+            "V11a-6b viable cells day $d, no angiogenesis", :no_angio, Symbol(:viable_, d),
+            n,
+            d <= 12 ? 0.25 : 0.4, "S1 Figure 10"
+        )
+    end
+    for (arm, a) in ((:therapy3, 3500.0), (:therapy5, 5400.0), (:therapy6, 5800.0))
+        add(
+            "V11a-10 $arm: plateau area, days 10–12 (μm²)", arm, :plateau, a, 0.3,
+            "S1 Figure 18"
+        )
+    end
+    full
+end
+# S1 Figure 19: the area reduction (%) on days 1 to 10 after the start, within 10 points
+const REDUCTION = [73.8, 76.8, 79.9, 83.6, 80.6, 78.2, 81.6, 81.8, 82.5, 82.9]
+
+# What a tier does not test: id, reason, the tiers, and the date for a row added later.
+const PARKED_ROWS = [
+    (
+        "V11a-2b no-signaling ablation",
+        "needs a rule for the model without signaling", (:pilot, :full), "",
+    ),
+    ("V11a-3 high T_V", "FULL tier only", (:pilot,), ""),
+    (
+        "V11a-6 days 8–15 and ratio with/without angiogenesis",
+        "FULL tier only", (:pilot,), "",
+    ),
     (
         "V11a-7 avascular growth",
         "set-up not described in the paper; host cells have no parameters",
+        (:pilot, :full), "",
     ),
-    ("V11a-8 vascular growth with host cells", "no parameters for host cells in the paper"),
-    ("V11a-9 vascularization density", "the x axis of Fig 15 is not defined"),
-    ("V11a-10 therapy plateau", "FULL tier only; the removal rule is not stated"),
-    ("V11a-11 sensitivity boundaries", "FULL tier only"),
+    (
+        "V11a-8 vascular growth with host cells",
+        "no parameters for host cells in the paper", (:pilot, :full), "",
+    ),
+    (
+        "V11a-9 vascularization density",
+        "the x axis of Fig 15 is not defined", (:pilot, :full), "",
+    ),
+    (
+        "V11a-10 therapy plateau",
+        "FULL tier only; the removal rule is not stated", (:pilot,), "",
+    ),
+    (
+        "V11a-11 sensitivity boundaries",
+        "needs a parameter sweep that no tier has", (:pilot, :full), "",
+    ),
+    (
+        "V11a-2 speed at each time point",
+        "the paper does not define the speed at a time", (:pilot, :full), AFTER_PILOT,
+    ),
+    ("V11a-5 days 7.6–14.3", "FULL tier only", (:pilot,), AFTER_PILOT),
+    (
+        "V11a-6b days 8–15 and order with/without angiogenesis",
+        "FULL tier only", (:pilot,), AFTER_PILOT,
+    ),
+    (
+        "V11a-6b jump in the growth rate of the count",
+        "the spec gives no threshold", (:pilot, :full), AFTER_PILOT,
+    ),
+    (
+        "V11a-9b vascularization density under therapy",
+        "the x axis of Fig 17 is not defined", (:pilot, :full), AFTER_PILOT,
+    ),
+    (
+        "V11a-10b days 2–10 and the day of the minimum",
+        "FULL tier only", (:pilot,), AFTER_PILOT,
+    ),
 ]
+parked(tier) = filter(r -> tier in r[3], PARKED_ROWS)

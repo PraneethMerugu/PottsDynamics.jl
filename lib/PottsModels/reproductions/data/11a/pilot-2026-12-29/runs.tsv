@@ -17,6 +17,9 @@ effective	1101	6.0	radius_1_5	43.771
 effective	1101	6.0	radius_2_5	62.189
 effective	1101	6.0	radius_4_5	126.65
 effective	1101	6.0	radius_6_0	208.3
+effective	1101	6.0	speed_progress	9.5
+effective	1101	6.0	speed_progress_net	16.958
+effective	1101	6.0	speed_10h_median	20.667
 effective	1101	6.0	doubling	0.98068
 effective	1101	6.0	hypoxia_day	5.2917
 effective	1101	6.0	hypoxia_diameter	333.36
@@ -46,6 +49,9 @@ effective	1102	6.0	radius_1_5	43.888
 effective	1102	6.0	radius_2_5	62.516
 effective	1102	6.0	radius_4_5	126.61
 effective	1102	6.0	radius_6_0	209.51
+effective	1102	6.0	speed_progress	7.5
+effective	1102	6.0	speed_progress_net	13.258
+effective	1102	6.0	speed_10h_median	14.667
 effective	1102	6.0	doubling	0.98029
 effective	1102	6.0	hypoxia_day	5.2917
 effective	1102	6.0	hypoxia_diameter	334.85
@@ -75,6 +81,9 @@ effective	1103	6.0	radius_1_5	43.655
 effective	1103	6.0	radius_2_5	62.435
 effective	1103	6.0	radius_4_5	126.59
 effective	1103	6.0	radius_6_0	210.74
+effective	1103	6.0	speed_progress	3.0
+effective	1103	6.0	speed_progress_net	8.975
+effective	1103	6.0	speed_10h_median	11.0
 effective	1103	6.0	doubling	0.97927
 effective	1103	6.0	hypoxia_day	5.25
 effective	1103	6.0	hypoxia_diameter	330.35
@@ -104,6 +113,9 @@ printed	1201	3.0	radius_1_5	43.946
 printed	1201	3.0	radius_2_5	62.475
 printed	1201	3.0	radius_4_5	NaN
 printed	1201	3.0	radius_6_0	NaN
+printed	1201	3.0	speed_progress	NaN
+printed	1201	3.0	speed_progress_net	NaN
+printed	1201	3.0	speed_10h_median	NaN
 printed	1201	3.0	doubling	NaN
 printed	1201	3.0	hypoxia_day	NaN
 printed	1201	3.0	hypoxia_diameter	NaN
@@ -133,6 +145,10 @@ therapy3	1101	4.0	radius_1_5	43.771
 therapy3	1101	4.0	radius_2_5	62.189
 therapy3	1101	4.0	radius_4_5	NaN
 therapy3	1101	4.0	radius_6_0	NaN
+therapy3	1101	4.0	reduction_1	100.0
+therapy3	1101	4.0	speed_progress	NaN
+therapy3	1101	4.0	speed_progress_net	NaN
+therapy3	1101	4.0	speed_10h_median	NaN
 therapy3	1101	4.0	doubling	NaN
 therapy3	1101	4.0	hypoxia_day	NaN
 therapy3	1101	4.0	hypoxia_diameter	NaN

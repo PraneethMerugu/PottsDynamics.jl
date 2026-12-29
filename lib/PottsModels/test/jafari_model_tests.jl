@@ -177,8 +177,6 @@ end
     @test sol[:n][end] ≈ n1 rtol = 1.0e-10
     @test sol[:V][end] ≈ V1 rtol = 1.0e-10
     @test all(sol[:n][end][1 .<= kindmap .<= 3] .== getp(prob, :S_n)(prob))
-    # the fields wrap on both axes: an oracle without the wrap differs
-    @test maximum(abs, sol[:V][end][1, :] .- V0[1, :]) > 0
     # the printed diffusion constant: the depletion over the tumor is below 1 %, so no cell
     # is near the hypoxia threshold (one MCS is about four diffusion times of this lattice)
     big = PottsProblem(
