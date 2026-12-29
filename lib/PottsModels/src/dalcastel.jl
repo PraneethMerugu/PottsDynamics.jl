@@ -1,6 +1,7 @@
 # The chemotaxis variant of the Fortuna model (Dal-Castel et al. 2025, Physica A 666,
-# 130524). It has the same three-compartment cell, with a binary F-actin field and a nucleation rule
-# for the lamellipodium that senses a chemical gradient at the base of the cell.
+# 130524). It has the same three-compartment cell, with a binary F-actin field and a
+# nucleation rule for the lamellipodium that senses a chemical gradient at the base of the
+# cell.
 
 """
     DalCastelChemotaxis(; name, lattice = (59, 59, 21),
@@ -15,7 +16,7 @@ concentrated. The gradient does not push the cell. It turns the cell's polarizat
 - **Lattice, energies, kinds.** As in `FortunaMigration`: periodic in x and y, closed in z,
   a frozen `substrate` plane at `z = 1` and a frozen `lid` plane at `z = L_z`; the volume
   terms and the contact energies `J` of Fortuna et al. (2020, Table 1), except
-  J_cytoplasm–lamellipodium = 10 (below). The base of the cell is its layer at `z = 2`,
+  `J[cytoplasm, lamellipodium] = 10` (below). The base of the cell is its layer at `z = 2`,
   on the substrate. [`dalcastel_dims`](@ref) gives the lattice of a radius `R` and a
   fraction `φ_l`.
 - **F-actin.** `F` is binary: 1 on the lamellipodium sites that touch the substrate, 0
@@ -37,6 +38,9 @@ concentrated. The gradient does not push the cell. It turns the cell's polarizat
   gradient runs use `μ = 1.0e6`: only sites above the mean convert. Each new site raises
   `φ`, so only the sites that are missing from the mean convert: `P` is multiplied by their
   number over the sum of `P` over the base (at most 1), and each site draws on its own.
+- **Solver.** On the CPU use `SequentialCPM`. `CheckerboardCPM` runs the blocks of a phase
+  in a fixed order there, and this cell then drifts to +y without a cause in the model. Its
+  runs on a GPU show no such drift.
 - **End of a run.** The lamellipodium is made only at the start. If it is lost, the run ends
   with `ReturnCode.Terminated` (`lam_births` counts re-creations by the nucleation rule).
 - **Observables**, read on the cytoplasm row (the cluster root): `nx`, `ny` (the nucleus
@@ -52,7 +56,7 @@ Differences from the paper, and choices where it is silent (the reproduction pag
 full table):
 - sign of Eq. 1: as printed it opposes protrusion for the paper's positive `λ_F`; the text
   and the authors' code favor it, and so does this model;
-- J_cytoplasm–lamellipodium: 10, the value of the authors' code for this paper, which
+- `J[cytoplasm, lamellipodium]`: 10, the value of the authors' code for this paper, which
   prints no contact energies. Table 1 of Fortuna et al. has 20, at which this cell is about
   half as fast and shows no clear response to the gradient;
 - first 100 MCS: not stated; `⟨φ⟩₁₀₀` is `φ_l`, as in the authors' code;

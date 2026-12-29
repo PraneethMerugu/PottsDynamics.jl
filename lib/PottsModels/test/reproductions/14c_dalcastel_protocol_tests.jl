@@ -40,7 +40,8 @@ paper_row(set) = (
     )
 )
 function crr_row(lag, parallel, perpendicular)
-    return (; lag, parallel, parallel_se = 1.0e-10, perpendicular, perpendicular_se = 1.0e-10)
+    se = 1.0e-10
+    return (; lag, parallel, parallel_se = se, perpendicular, perpendicular_se = se)
 end
 include(joinpath(@__DIR__, "..", "shared", "export_visible.jl"))
 end
@@ -125,4 +126,27 @@ end
     @test result(W, "C7/parallel") == result(W, "C7/long") == "fail"
     # missing sets give no rows
     @test isempty(P14C.verdicts(Dict{Any, Any}(), Dict{Any, Any}(), []))
+end
+
+@testitem "Dal-Castel protocol: the pilot record follows its rules" setup = [
+    DalCastelProtocolSetup,
+] tags = [:pottsmodels, :reproductions] begin
+    record = joinpath(pkgdir(PottsModels), "reproductions", "data", "14c", "pilot-2026-12-29")
+    function table(file)
+        l = split.(readlines(joinpath(record, file)), '\t')
+        return [NamedTuple{Tuple(Symbol.(l[1]))}(Tuple(r)) for r in l[2:end]]
+    end
+    numbers(r) = map(x -> something(tryparse(Float64, x), NaN), r)
+    setof(r) = (r.phi, Int(r.lambda), r.mu)
+    sets, crr = numbers.(table("sets.tsv")), numbers.(table("crr.tsv"))
+    @test Set(setof.(sets)) == Set(P14C.SETS)
+    @test all(r -> r.n + r.ended_early == P14C.TIERS.pilot.reps, sets)
+    msds = Dict{Any, Any}()
+    for r in numbers.(table("msd.tsv"))
+        push!(get!(msds, setof(r), Any[]), (; r.delta, r.msd))
+    end
+    # the committed verdicts are those of the rules on the committed numbers
+    V = P14C.verdicts(Dict{Any, Any}(setof(r) => r for r in sets), msds, crr)
+    ids(rows) = [(r.id, r.result) for r in rows]
+    @test ids(V) == ids(table("verdicts.tsv"))
 end

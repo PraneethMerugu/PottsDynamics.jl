@@ -1,0 +1,56 @@
+tier = "pilot"
+
+[[batch]]
+commit = "c2da6752fe581899be80166f1f21186cb6beb660"
+date = "2026-12-29"
+dirty = false
+every = 10
+gpu = "AMD Radeon 8060S Graphics"
+julia = "1.13.4"
+mcs = 20000
+phi = 0.05
+runs = 72
+tier = "pilot"
+trial = false
+wall_s = 392.9
+[[batch]]
+commit = "c2da6752fe581899be80166f1f21186cb6beb660"
+date = "2026-12-29"
+dirty = false
+every = 10
+gpu = "AMD Radeon 8060S Graphics"
+julia = "1.13.4"
+mcs = 20000
+phi = 0.1
+runs = 72
+tier = "pilot"
+trial = false
+wall_s = 422.4
+[[batch]]
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 14 threads"
+dirty = false
+every = 10
+julia = "1.13.4"
+mcs = 20000
+phi = 0.2
+runs = 72
+solver = "SequentialCPM, Float64"
+tier = "pilot"
+trial = false
+wall_s = 2095.0
+[[batch]]
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 8 threads"
+dirty = false
+every = 1
+julia = "1.13.4"
+mcs = 6000
+phi = 0.1
+runs = 16
+solver = "SequentialCPM, Float64"
+tier = "crr"
+trial = false
+wall_s = 290.2
