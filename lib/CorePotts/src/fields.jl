@@ -496,18 +496,13 @@ function phase_contexts(
         phases::Phases, st, p, backend; abstol = 1 // 10^6, reltol = 1 // 10^3
     )
     ctx = (;)
-    for e in (phases.mcs..., phases.at_init)
-        for t in (e isa Repeat ? e.entries : (e,))
-            t isa Tuple || continue
-            for ph in t
-                c = if ph isa FieldPhase
-                    phase_context(ph, st, p, backend; abstol, reltol)
-                else
-                    phase_context(ph, st, p, backend)
-                end
-                ctx = merge(ctx, c)
-            end
+    for ph in _all_phases(phases)
+        c = if ph isa FieldPhase
+            phase_context(ph, st, p, backend; abstol, reltol)
+        else
+            phase_context(ph, st, p, backend)
         end
+        ctx = merge(ctx, c)
     end
     return ctx
 end
@@ -530,11 +525,8 @@ end
 # once
 function _field_phases(phases::Phases)
     out = FieldPhase[]
-    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
-        end
+    for ph in _order_phases(phases.mcs)
+        ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
     end
     return out
 end
@@ -1061,11 +1053,8 @@ end
 # aux-only evaluations; the at-init clamps read their step's), each once
 function _bound_phases(phases::Phases)
     out = FieldPhase[]
-    for e in (phases.mcs..., phases.at_init), t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
-        end
+    for ph in _all_phases(phases)
+        ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
     end
     return out
 end

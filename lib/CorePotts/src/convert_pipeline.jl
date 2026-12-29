@@ -86,23 +86,17 @@ once per integrator after the rest of `ctx`.
 function convert_contexts(phases::Phases, st, p, ctx, key, backend)
     pipes = (;)
     names = ()
-    for e in phases.mcs
-        for t in (e isa Repeat ? e.entries : (e,))
-            t isa Tuple || continue
-            for ph in t
-                ph isa ConvertPass || continue
-                K = _cv_name(ph)
-                K in names && throw(
-                    ArgumentError("two conversion passes are named `$K`; name each one")
-                )
-                names = (names..., K)
-                D = _run_record(
-                    backend, ConvertPipeline(backend, st, ph, p, ctx, key), ph,
-                    (; st, ctx, key)
-                )
-                pipes = merge(pipes, NamedTuple{(K,)}((D,)))
-            end
-        end
+    for ph in _order_phases(phases.mcs)
+        ph isa ConvertPass || continue
+        K = _cv_name(ph)
+        K in names && throw(
+            ArgumentError("two conversion passes are named `$K`; name each one")
+        )
+        names = (names..., K)
+        D = _run_record(
+            backend, ConvertPipeline(backend, st, ph, p, ctx, key), ph, (; st, ctx, key)
+        )
+        pipes = merge(pipes, NamedTuple{(K,)}((D,)))
     end
     isempty(pipes) && return (;)
     return NamedTuple{(_CV_CTX,)}((ConvertHandle(pipes),))
