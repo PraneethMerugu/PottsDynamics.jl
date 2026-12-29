@@ -33,11 +33,13 @@ end
 function _check_field_definition(name, d, stepped, aux)
     for y in _calls(op -> op === population || op === cluster_integral_sum, d)
         _reads_any(y, stepped) || continue
-        what = operation(y) === population ? "in a fold over cells" : "over a cluster"
+        what, text = operation(y) === population ?
+            ("in a fold over cells", _population_text(y)) :
+            ("over a cluster", _live_text(_key_string(y)))
         throw(
             PottsCompileError(
                 "a field equation reads `$name[owner]`, and the definition of `$name` \
-                    reads a field of the equations $what (`$(_key_string(y))`); only a \
+                    reads a field of the equations $what (`$text`); only a \
                     sum over the site's own cell can follow the field from substep to \
                     substep. Store the value in a cell or model variable (`@after_mcs`), \
                     which the fields read once per MCS"
@@ -56,8 +58,21 @@ function _check_field_definition(name, d, stepped, aux)
     return nothing
 end
 
+# The refusal of a fold over cells of a sum of the fields, named by `text`
+_cell_fold_refusal(text) = string(
+    "a sum of a field over the sites of other cells ($text) cannot be read directly by a \
+        field; store the fold in a model variable (`@variables S(model) = 0.0`, \
+        `@after_mcs S ~ sum(integral(c) for c in cells)` with your field in the sum) and \
+        read `S`, which the fields take once per MCS"
+)
+
 # A cell reduction that no `at_owner` holds is a value of a cell, not of a site
 function _check_field_reductions(x)
+    own = _blank(_unwrap(x), _calls(==(at_owner), _unwrap(x)))
+    for y in _calls(==(population), own)
+        _has_cell_reduction(y) &&
+            throw(PottsCompileError(_cell_fold_refusal("`$(_population_text(y))`")))
+    end
     x = _blank(_unwrap(x), _calls(op -> op === at_owner || op === population, _unwrap(x)))
     for y in _calls(op -> _is_cell_reduction(op) || op === cluster_integral_sum, x)
         text = _reduction_text(y)
@@ -121,6 +136,71 @@ function _has_live_fields(c::CompiledPottsSystem, T = Float64)
     return any(e -> _is_live_fill(e[2], stepped), _field_inputs(c, T))
 end
 
+# What the equations of the fields `names` need of the aux fields `aux` (`(x, rhs)` pairs):
+# the names read, also through another aux field, and by the fields' conditions
+function _needed_aux(sys::PottsSystem, names, aux)
+    rhs = Dict{Symbol, Any}(info(x).name => r for (x, r) in aux)
+    out = Symbol[]
+    function need(x)
+        for (n, _, _) in _reads(x)
+            haskey(rhs, n) && !(n in out) && (push!(out, n); need(rhs[n]))
+        end
+        return nothing
+    end
+    foreach(((x, r, _),) -> info(x).name in names && need(r), _field_equations(sys))
+    for b in _p(sys, :bcs)
+        of = Symbol[n for (n, _, _) in _reads(b.lhs)]
+        (isempty(of) || any(in(names), of)) && need(b.rhs)
+    end
+    return out
+end
+
+# The aux fields that the group of the fields `names` leaves to another group of `order`
+# (`(key, solver, names)` each): their live sums are of the other group's fields only, and
+# nothing in this group reads them. Empty in a model without live sums and with one group.
+function _skipped_aux(sys::PottsSystem, names, order)
+    length(order) > 1 || return Symbol[]
+    aux = _field_aux(sys)
+    any(f -> _has_op(f[2], at_owner), aux) || return Symbol[]
+    stepped = _stepped_names(sys)
+    rhs = Dict{Symbol, Any}(info(x).name => r for (x, r) in aux)
+    # the stepped fields in the live sums of aux field `k`, also through the aux it reads
+    function sums(k, seen = Set{Symbol}())
+        k in seen && return Symbol[]
+        push!(seen, k)
+        out = _live_fill_reads(rhs[k], stepped)
+        for (n, _, _) in _reads(rhs[k])
+            haskey(rhs, n) && union!(out, sums(n, seen))
+        end
+        return out
+    end
+    needed = _needed_aux(sys, names, aux)
+    return sort!(
+        Symbol[
+            k for k in keys(rhs) if !(k in needed) && !issubset(sums(k), names) &&
+                any(g -> issubset(sums(k), g[3]), order)
+        ]
+    )
+end
+
+# What reads the live input `ex` in the group of the fields `names`, for a message: the
+# fields, or an aux field that no equation of the group reads
+function _live_reader(sys::PottsSystem, names, ex)
+    reads = _calls(==(at_owner), ex)
+    holds(r) = any(y -> any(z -> isequal(y, z), reads), _calls(==(at_owner), r))
+    aux = _field_aux(sys)
+    needed = _needed_aux(sys, names, aux)
+    k = findfirst(((x, r),) -> !(info(x).name in needed) && holds(r), aux)
+    eqs = _field_equations(sys)
+    direct = any(((x, r, _),) -> info(x).name in names && holds(r), eqs) ||
+        any(((x, r),) -> info(x).name in needed && holds(r), aux)
+    (direct || k === nothing) || return "the aux field `$(info(aux[k][1]).name)` reads"
+    return string(
+        "the field", length(names) == 1 ? " " : "s ", _fieldlist(names), " read",
+        length(names) == 1 ? "s" : ""
+    )
+end
+
 # an input as the model writes it, in a message
 _live_input_text(ex) = _live_text(_cpm_read_text(ex))
 
@@ -140,7 +220,7 @@ function _live_inputs(c::CompiledPottsSystem, T, names, keys, solver)
         isempty(others) || throw(
             ArgumentError(
                 string(
-                    "`solvers`: ", fs, " read", length(names) == 1 ? "s" : "", " `", text,
+                    "`solvers`: ", _live_reader(getfield(c, :sys), names, ex), " `", text,
                     "`, a cell sum of ", _fieldlist(others),
                     ", which another solver group steps. The sum can follow the substeps \
                         only of the group that reads it: give these fields one solver \
@@ -214,7 +294,7 @@ function _live_phase(c::CompiledPottsSystem, T, names, live, reduces)
     fill! = _rgf(
         :(
             (st, p, ctx, key, mcs, i) -> begin
-                $(_fill_stores(live, env)...)
+                $(_share_normals(_fill_stores(live, env), (:i,))...)
                 return nothing
             end
         )

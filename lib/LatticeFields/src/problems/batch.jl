@@ -215,12 +215,13 @@ end
 # The batch
 
 # the launches of a batch on a device, and the arrays that only they hold
-struct _DeviceBatch{M, C, S1, S2, CP, O}
+struct _DeviceBatch{M, C, S1, S2, CP, AX, O}
     masks::M
     clamps::C
     odd::S1                             # the step from slot 1 (substeps 1, 3, …)
     even::S2                            # the step from slot 2
     copies::CP
+    aux::AX                             # the aux kernels alone (`eval_aux!`)
     order::O
     ended::O                            # all -1: no replica ended on the device
     hold::Vector{Any}
@@ -416,6 +417,23 @@ function advance_batch!(
     return _advance_batch!(b, b.dev, t, k, ended, before)
 end
 """
+    eval_aux!(b::GroupBatch, clock, ended = nothing) -> Int
+
+[`eval_aux!`](@ref) of every active replica's runtime, in the batched kernels. `clock` and
+`ended` are those of [`advance_batch!`](@ref), at the time of the evaluation. Returns the
+number of device launches. A batch on the host without batched kernels throws an
+`ArgumentError`.
+"""
+function eval_aux!(b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing)
+    d = b.dev
+    d === nothing && throw(ArgumentError("`eval_aux!` of a batch needs batched kernels"))
+    b.nactive == 0 && return 0
+    stops = ended === nothing ? d.ended : ended
+    t, k = Float64(clock[1]), Int(clock[2])
+    d.aux(_Substep(b.backend, d.order, stops, b.order, b.hs, 0, b.nactive, t, 0, k))
+    return length(d.aux.launches)
+end
+"""
     takes_hook(b::GroupBatch) -> Bool
 
 Whether [`advance_batch!`](@ref) of `b` takes a function `before`: the batch has batched
@@ -486,7 +504,7 @@ function compile!(backend, b::GroupBatch)
     w = _Substep(backend, d.order, d.ended, b.order, b.hs, 0, 1, 0.0, 0, 0)
     ls = Any[
         d.masks.launches..., d.clamps.launches..., d.odd.launches..., d.even.launches...,
-        d.copies.launches...,
+        d.copies.launches..., d.aux.launches...,
     ]
     # (a launch of both parities has one kernel)
     unique!(typeof, ls)
@@ -539,12 +557,14 @@ function _device_batch(rts, ns, hs, record::Int, scratch)
                 for i in eachindex(rt1.copies)
         )
     )
+    aux = rt1.aux === nothing ? _stage(()) :
+        stage([rt.aux.launches for rt in rts], rt1.auxplan)
     order = _device_vector(bb, zeros(Int32, 2R))
     ended = _device_vector(bb, fill(Int32(-1), R))
-    for s in (masks, clamps, odd, even, copies), l in s.launches
+    for s in (masks, clamps, odd, even, copies, aux), l in s.launches
         _check_argument_bytes(bb, l, order)
     end
-    return _DeviceBatch(masks, clamps, odd, even, copies, order, ended, bb.hold)
+    return _DeviceBatch(masks, clamps, odd, even, copies, aux, order, ended, bb.hold)
 end
 _stage(ls::Tuple) = BoundStep(ls, each(length(ls)))
 _reads_time_slot(k) = any(n -> n.op == RUNTIME && n.imm == RT_T, k.nodes)

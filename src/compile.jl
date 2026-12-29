@@ -3164,7 +3164,7 @@ function _located(f, sys::PottsSystem, x; compile::Bool = true)
                     else
                         string("the PDESystem `", o, "`")
                     end, ": `",
-                    _nopkg(_builtin_text(_field_eq_text(x, sys))), "`", loc
+                    _live_text(_nopkg(_builtin_text(_field_eq_text(x, sys)))), "`", loc
                 )
             )
         end
@@ -3175,7 +3175,17 @@ end
 # a field equation as the user wrote it in its PDESystem: each field or site variable read
 # at its site, `c(t)`, as `c(t, x, y)`, and `Differential(t, 1)` as `Differential(t)`
 function _field_eq_text(eq::Equation, sys::PottsSystem)
-    s = replace(_eq_text(eq, _p(sys, :kinds)), "Differential(t, 1)(" => "Differential(t)(")
+    folds = _calls(==(population), eq.rhs)
+    if !isempty(folds)                             # as the model writes them
+        named = Dict{Any, Any}(
+            y => _unwrap(Symbolics.variable(Symbol(_population_text(y)))) for y in folds
+        )
+        eq = eq.lhs ~ Symbolics.substitute(eq.rhs, named; fold = Val(false))
+    end
+    s = replace(
+        _eq_text(eq, _p(sys, :kinds)), "Differential(t, 1)(" => "Differential(t)(",
+        r"var\"([^\"]* for c in [^\"]*)\"" => s"\1"
+    )
     names = Set{String}(
         string(info(x).name)
             for x in _p(sys, :variables)

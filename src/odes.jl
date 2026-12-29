@@ -313,7 +313,7 @@ function _algebraic_note(x, msg)
     isempty(read) && return ""
     return "\n  (this statement reads the algebraic \
         variable$(length(read) == 1 ? "" : "s") " *
-        join(("`$n ~ $(ctx.defs[n])`" for n in read), ", ") *
+        join(("`$n ~ $(_live_input_text(ctx.defs[n]))`" for n in read), ", ") *
         ", which stand$(length(read) == 1 ? "s" : "") " *
         "for $(length(read) == 1 ? "its definition" : "their definitions"))"
 end

@@ -228,6 +228,15 @@ end
         )
         foreach(_ -> step!(integ), 1:12)
         @test [call_allocated(step!, integ) for _ in 1:3] == [0, 0, 0]
+        # (three sums and more: the phases must stay concrete to the compiler)
+        for k in (3, 6)
+            many = init(
+                field_sums(k), alg; save_start = false, save_end = false,
+                save_everystep = false
+            )
+            foreach(_ -> step!(many), 1:12)
+            @test [call_allocated(step!, many) for _ in 1:3] == [0, 0, 0]
+        end
         # the stored input is the definition at the end of the step
         st = integ.state
         c = findfirst(==(1), st.cell.volume .> 0)

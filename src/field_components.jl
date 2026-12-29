@@ -739,6 +739,16 @@ function _input_bindings(sys, f, inputs, what, pname)
                 )
             )
         end
+        for y in (e isa SymbolicUtils.BasicSymbolic ? _calls(==(population), e) : ())
+            _has_cell_reduction(y) && throw(
+                ArgumentError(
+                    string(
+                        what, ": the input `", _input_key(u, op), "`: ",
+                        _cell_fold_refusal("`$(_population_text(y))`")
+                    )
+                )
+            )
+        end
         for n in (e isa SymbolicUtils.BasicSymbolic ? _bare_cell_reads(e) : ())
             throw(
                 ArgumentError(

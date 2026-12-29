@@ -779,6 +779,8 @@ end
         (FieldPool(; name = :qa), field_pool),
         (WavePinning(; name = :qa), (; T) -> pinning_problem(5.0, 10.0; T)),
         (FieldLife(; name = :qa), field_life_problem),
+        (FieldSums(; name = :qa, k = 3), (; T) -> field_sums(3; T)),
+        (FieldSums(; name = :qa, k = 6), (; T) -> field_sums(6; T)),
     )
     @testset "$T, $(nameof(make))" for T in (Float64, Float32), (sys, make) in models
         prob = make(; T)

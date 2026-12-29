@@ -198,6 +198,28 @@ end
             @test case_read(c, rt.store) == case_read(c, s.store)
         end
     end
+    # the aux field `K ~ γ u + D` again, from what the window left in `u`
+    c = cases["state and aux fields"]
+    b, _, hold = case_batch(c, :kernel, nothing, 3; layout = :arena)
+    solos = [case_solo(c, :host, nothing, r) for r in 1:3]
+    GC.@preserve hold begin
+        advance_batch!(b, (0.2, 2))
+        KA.synchronize(b.backend)
+        foreach(rt -> buf(rt, "u", 1) .+= 0.25f0, b.rts)
+        @test LFP.eval_aux!(b, (0.2 + c.dt, 2)) == 1
+        KA.synchronize(b.backend)
+    end
+    for (r, (rt, s)) in enumerate(zip(b.rts, solos))
+        advance!(s, (0.2, 2))
+        buf(s, "u", 1) .+= 0.25f0
+        old = copy(buf(s, "K", 1))
+        @test LFP.eval_aux!(s, (0.2 + c.dt, 2)) == 1
+        D, γ = Float32.(c.ps(r)[1:2])
+        @test buf(s, "K", 1) ≈ γ .* buf(s, "u", 1) .+ D && buf(s, "K", 1) != old
+        @test buf(rt, "K", 1) == buf(s, "K", 1)
+    end
+    # a group with no aux field has nothing to evaluate
+    @test LFP.eval_aux!(case_solo(cases["an even count"], :host, nothing, 1), (0.0, 0)) == 0
     # no hook on the host's solo runtimes, nor with counts that differ
     @test !LFP.takes_hook(first(case_batch(cases["an even count"], :host, nothing, 3)))
     b, _, _ = case_batch(

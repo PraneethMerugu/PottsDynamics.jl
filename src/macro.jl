@@ -809,11 +809,16 @@ end
 
 # In a binding of `@fields names… = pdesys (…)`, `ex` is no sum of the fields `names`
 # (field_sums.jl): they are not yet fields of the model
-function _no_own_reduction(ex, names)
+function _no_own_reduction(ex, names, fold = false)
     ex isa Expr || return nothing
     reads(x) = x isa Expr ? any(reads, x.args) : x isa Symbol && x in names
     if ex.head === :call && ex.args[1] in (:integral, :maximum, :minimum) &&
-            any(reads, ex.args[2:end])
+            any(reads, ex.args[2:end]) &&
+            !any(x -> x isa Expr && x.head === :generator, ex.args)
+        if fold
+            why = _cell_fold_refusal("`$ex` in a fold over cells")
+            throw(ArgumentError("@fields: $why"))
+        end
         throw(
             ArgumentError(
                 "@fields: a binding reads `$ex`, a value of a cell; define an algebraic \
@@ -822,7 +827,10 @@ function _no_own_reduction(ex, names)
             )
         )
     end
-    foreach(x -> _no_own_reduction(x, names), ex.args)
+    over(r) = r === :cells || r isa Expr && r.head === :call && r.args[1] === :cells
+    cells = ex.head === :generator &&
+        any(x -> x isa Expr && x.head === :(=) && over(x.args[2]), ex.args)
+    foreach(x -> _no_own_reduction(x, names, fold || cells), ex.args)
     return nothing
 end
 

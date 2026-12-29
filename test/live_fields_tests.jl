@@ -23,7 +23,14 @@ function message(f)
         return sprint(showerror, e)
     end
 end
-says(f, words...) = (m = message(f); all(w -> occursin(w, m), words) || (println(m); false))
+# (the message also names nothing internal)
+const INTERNAL = r"population\(|cell_(integral|m)|live_(integral|m)|at_owner"
+function says(f, words...)
+    m = message(f)
+    ok = all(w -> occursin(w, m), words) && !occursin(INTERNAL, m)
+    ok || println(m)
+    return ok
+end
 
 """The live input of model problem `prob`, or `nothing`."""
 live(prob) = only(ph.live for ph in CorePotts._field_phases(prob.f.phases))
@@ -64,6 +71,19 @@ end
     @fields N, M = pde (free => free[owner])
     @equations free ~ which === :own ? P - integral(N) :
         which === :other ? P - integral(M) : P - integral(N + M)
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+# a fold over cells of such a sum, and the same through a model variable
+@potts_model LiveFold begin
+    @structural_parameters direct = true
+    @kinds medium cell other
+    @variables S(model) = 0.0
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    @fields N, M = LivePDE.pair() (free => 1.0)
+    second = LivePDE.linear(; u = LivePDE.L)
+    @fields L = second (free => direct ? sum(integral(N) for c in cells) : S)
+    @after_mcs S ~ sum(integral(N) for c in cells)
     @sweep Metropolis(; temperature = 1.0e-9)
 end
 struct OtherDiscretization <: SciMLBase.AbstractDiscretization end
@@ -197,8 +217,24 @@ end
         end
     )
     @test says(() -> macroexpand(@__MODULE__, own), words...)
+    # a fold over cells: the route is a model variable, which does compile
+    words = ("integral(N)", "S(model)", "@after_mcs")
+    @test says(
+        () -> mtkcompile(LiveFold(; name = :fold)), words...,
+        "input `free`", "`sum(integral(N) for c in cells)`"
+    )
+    own = :(
+        @potts_model OwnFold begin
+            @kinds medium cell
+            @lattice Lattice((20, 20))
+            @fields N = LivePDE.linear() (free => sum(integral(N) for c in cells))
+            @sweep Metropolis(; temperature = 1.0)
+        end
+    )
+    @test says(() -> macroexpand(@__MODULE__, own), words..., "fold over cells")
+    @test mtkcompile(LiveFold(; name = :fold, direct = false)) isa CompiledPottsSystem
     @test says(() -> choice(:bare), "[owner]")
-    @test says(() -> choice(:fold), "free[owner]", "fold over cells")
+    @test says(() -> choice(:fold), "free[owner]", "`sum(integral(N) for c in cells)`")
     # the solvers
     for solver in (BackwardEuler(), CrankNicolson(), BDF2(), QuasiSteady())
         @test says(
@@ -352,6 +388,7 @@ end
     # a warm MCS allocates nothing
     for (T, alg) in ((Float64, SequentialCPM()), (Float32, CheckerboardCPM())), prob in (
                 field_pool(5; T, tspan = (0, 100)),
+                field_sums(3; T), field_sums(6; T), field_aux(:in, 5; T, tspan = (0, 100)),
                 field_life_problem(; T, tspan = (0, 100)),
                 pinning_problem(1.0, 100.0; T),
             )
@@ -359,6 +396,98 @@ end
         foreach(_ -> step!(ig), 1:12)
         @test call_allocated(step!, ig) == 0
     end
+end
+
+@testitem "live field sums: an aux field at the end of an MCS" setup = [
+    LiveFieldSetup,
+] tags = [:potts, :fields, :fields_live] begin
+    @testset "$which, n = $n" for which in (:out, :in, :face, :map), n in (1, 10)
+        for alg in (SequentialCPM(), CheckerboardCPM())
+            sol = solve(field_aux(which, n), alg)
+            for (u, t) in zip(sol.u, sol.t)
+                # (at the start of a run a map does not evaluate its aux field, and no
+                # aux field reads a face value that varies)
+                which in (:map, :face) && t == 0 && continue
+                @test u.site.K ≈ aux_definition(u, which, t) rtol = 1.0e-12
+            end
+            # the stale value would mix the last pool but one with the final field
+            @test sol[:K][2] != sol[:K][3]
+        end
+    end
+    e(n) = ExplicitEuler(; substeps = n)
+    two(which, solvers) = PottsProblem(
+        FieldAuxTwo(; name = :aux, which), field_two(), (0, 3); solvers
+    )
+    # two solver groups: the group that neither reads `K` nor holds its sums leaves it out,
+    # whatever its solver
+    whole = solve(two(:beside, [:N => e(20), :M => e(20)]), SequentialCPM())
+    for other in (e(5), BackwardEuler())
+        prob = two(:beside, [:N => e(20), :M => other])
+        a, b = CorePotts._field_phases(prob.f.phases)
+        aux(ph) = any(k -> k.key == "aux:K", ph.program.kernels)
+        @test (a.live !== nothing, aux(a), b.live !== nothing, aux(b)) ==
+            (true, true, false, false)
+        s = solve(prob, SequentialCPM())
+        @test s[:N][end] == whole[:N][end]
+        @test s[:K][end] == whole[:K][end]
+        @test s[:K][end] ≈ aux_definition(s.u[end], :beside, 3) rtol = 1.0e-12
+    end
+    # a group that reads `K`, and a `K` whose sum is of two groups
+    @test says(
+        () -> two(:read, [:N => e(20), :M => e(5)]), "field `M` reads", "integral(N)",
+        "another solver group"
+    )
+    @test says(
+        () -> two(:both, [:N => e(20), :M => e(5)]), "aux field `K` reads",
+        "another solver group"
+    )
+end
+
+@testitem "live field sums: boundary normals" setup = [LiveFieldSetup] tags = [
+    :potts, :fields, :fields_live,
+] begin
+    using PottsDynamics: boundary_normal
+    @potts_model LiveNormal begin
+        @kinds medium cell other
+        @variables begin
+            free(cell)
+            n1(site) = 0.0
+            n2(site) = 0.0
+        end
+        @lattice Lattice((20, 20))
+        @energy cells => (volume - 25.0)^2
+        pde = LivePDE.linear()
+        @fields N = pde (
+            free => free[owner] * (1 + boundary_normal()[1]^2 + boundary_normal()[2]),
+        )
+        @equations free ~ 100 - integral(N * (1 + 0.5 * boundary_normal()[1]))
+        @after_mcs begin
+            n1 ~ boundary_normal()[1]
+            n2 ~ boundary_normal()[2]
+        end
+        @sweep Metropolis(; temperature = 1.0e-9)
+    end
+    solver = ExplicitEuler(; substeps = 7)
+    prob = PottsProblem(
+        LiveNormal(; name = :n), field_two(), (0, 2); field_solver = solver
+    )
+    @test live(prob) !== nothing
+    s = solve(prob, SequentialCPM())
+    st = s.u[end]
+    σ, n1, n2 = st.ownership, st.site.n1, st.site.n2
+    @test maximum(abs, n1) > 0.5
+    N = ones(20, 20)
+    for _ in 1:14
+        pool = [
+            c == 0 ? 0.0 : 100 - sum((N .* (1 .+ 0.5 .* n1))[σ .== c]) for c in σ
+        ]
+        N .+= 0.01 / 7 .* pool .* (1 .+ n1 .^ 2 .+ n2)
+    end
+    @test st.site.N ≈ N rtol = 1.0e-12
+    # the fills of the inputs compute the normal of a site once
+    code = generated_code(LiveNormal(; name = :n); field_solver = solver)
+    fills = filter(s -> occursin(r"__in\[i\] = ", s), string.(code.phases))
+    @test sum(s -> count("CorePotts.boundary_normal(", s), unique(fills)) == 1
 end
 
 @testitem "live field sums: units" setup = [LiveFieldSetup] tags = [
@@ -410,6 +539,34 @@ end
             @test b.state.cell.q == solo.state.cell.q
         end
     end
+    # two solver groups, one of them live, with trajectories that stop early
+    prob = field_aux_groups(; tspan = (0, 9), stops = true)
+    probs = [
+        remake(prob; replica = r, p = [:P => 5.0r, :stop_at => r in (2, 5) ? r : 100])
+            for r in 1:6
+    ]
+    B = host_batch(probs, alg)
+    CorePotts._batch_solve!(B)
+    for (r, b) in enumerate(B.integs)
+        solo = solve(probs[r], alg)
+        @test b.t == solo.t[end] == (r in (2, 5) ? r : 9)
+        for k in (:N, :K, :M)
+            @test getfield(b.state.site, k) == getfield(solo.u[end].site, k)
+        end
+    end
+    # the aux field of the end of the MCS, in the batched kernels too
+    for which in (:out, :in, :face), n in (1, 10)
+        prob = field_aux(which, n)
+        probs = [remake(prob; replica = r, p = [:P => 5.0r]) for r in 1:3]
+        B = host_batch(probs, alg)
+        CorePotts._batch_solve!(B)
+        for (r, b) in enumerate(B.integs)
+            st = b.state
+            solo = solve(probs[r], alg).u[end]
+            @test st.site.N == solo.site.N && st.site.K == solo.site.K
+            @test st.site.K ≈ aux_definition(st, which, 3; P = 5.0r) rtol = 1.0e-12
+        end
+    end
 end
 
 @testitem "live field sums on the device (Float32)" setup = [LiveFieldSetup] tags = [
@@ -419,48 +576,67 @@ end
         if isdefined(@__MODULE__, :PottsDevices) && PottsDevices.on_device()
             backend, alg, T = PottsDevices.device_backend(), CheckerboardCPM(), Float32
             host(st) = CorePotts.Adapt.adapt(Array, st)
-            probs = (field_pool(100; T), field_pool(7; T), pinning_problem(5.0, 20.0; T))
+            probs = (
+                field_pool(100; T), field_pool(7; T), pinning_problem(5.0, 20.0; T),
+                field_aux(:out, 1; T), field_aux(:in, 10; T), field_aux(:face, 10; T),
+                field_aux_groups(; T), field_sums(3; T, tspan = (0, 3)),
+                field_sums(6; T, tspan = (0, 3)),
+            )
             for prob in probs
                 cpu, gpu = solve(prob, alg), solve(prob, alg; backend)
                 @test gpu.retcode == ReturnCode.Success
                 x, y = cpu.u[end], host(gpu.u[end])
                 n = haskey(x.site, :G) ? :G : :N
                 @test getfield(y.site, n) ≈ getfield(x.site, n) rtol = 1.0e-5
+                haskey(x.site, :K) && @test y.site.K ≈ x.site.K rtol = 1.0e-4
             end
             quiet = (; backend, verbose = false, save_everystep = false)
-            prob = field_life_problem(; T, volume_term = false, stops = true)
             R = 16
             stopped(r) = r in (5, 8)
-            probs = [
-                remake(
-                    prob; replica = UInt32(r),
-                    p = [:P => 10.0f0 * r, :stop_at => stopped(r) ? r : 100]
-                ) for r in 1:R
-            ]
-            batch = solve(
-                EnsembleProblem(prob; prob_func = (q, ctx) -> probs[ctx.sim_id]),
-                alg, EnsembleBatched(); trajectories = R, quiet...
-            )
-            for (a, q) in zip(batch.u, probs)
-                b = solve(q, alg; quiet...)
-                @test a.retcode == b.retcode && a.t == b.t
-                x, y = host(a.u[end]), host(b.u[end])
-                @test x.ownership == y.ownership && isequal(x.site.N, y.site.N)
-                @test isequal(x.cell.q, y.cell.q)
+            # cells that move, an aux field, and two solver groups with one of them live
+            @testset "a batch of $R" for prob in (
+                    field_life_problem(; T, volume_term = false, stops = true),
+                    field_aux(:in, 10; T, tspan = (0, 9), stops = true),
+                    field_aux_groups(; T, tspan = (0, 9), stops = true),
+                )
+                probs = [
+                    remake(
+                        prob; replica = UInt32(r),
+                        p = [:P => 10.0f0 * r, :stop_at => stopped(r) ? r : 100]
+                    ) for r in 1:R
+                ]
+                batch = solve(
+                    EnsembleProblem(prob; prob_func = (q, ctx) -> probs[ctx.sim_id]),
+                    alg, EnsembleBatched(); trajectories = R, quiet...
+                )
+                for (a, q) in zip(batch.u, probs)
+                    b = solve(q, alg; quiet...)
+                    @test a.retcode == b.retcode && a.t == b.t
+                    x, y = host(a.u[end]), host(b.u[end])
+                    @test x.ownership == y.ownership
+                    for part in (:site, :cell), k in (:N, :K, :M, :q)
+                        haskey(getfield(x, part), k) || continue
+                        @test isequal(
+                            getfield(getfield(x, part), k), getfield(getfield(y, part), k)
+                        )
+                    end
+                end
             end
             # a warm MCS moves nothing to or from the device, and allocates nothing of ours
-            ig = init(
-                pinning_problem(1.0, 100.0; T), alg; backend, save_start = false,
-                save_everystep = false
-            )
-            foreach(_ -> step!(ig), 1:5)
-            counts() = (ig.stats.syncs, ig.stats.transfers, ig.stats.transfer_bytes)
-            before = counts()
-            foreach(_ -> step!(ig), 1:20)
-            @test counts() == before
             bytes(ig) = @allocated step!(ig)
-            bytes(ig)
-            @test PottsDevices.launches_only(minimum(_ -> bytes(ig), 1:8))
+            for prob in (
+                    pinning_problem(1.0, 100.0; T), field_sums(3; T), field_sums(6; T),
+                    field_aux(:in, 10; T, tspan = (0, 100)),
+                )
+                ig = init(prob, alg; backend, save_start = false, save_everystep = false)
+                foreach(_ -> step!(ig), 1:5)
+                counts() = (ig.stats.syncs, ig.stats.transfers, ig.stats.transfer_bytes)
+                before = counts()
+                foreach(_ -> step!(ig), 1:20)
+                @test counts() == before
+                bytes(ig)
+                @test PottsDevices.launches_only(minimum(_ -> bytes(ig), 1:8))
+            end
         else
             @test_skip "device (POTTS_GPU=metal|rocm)"
         end

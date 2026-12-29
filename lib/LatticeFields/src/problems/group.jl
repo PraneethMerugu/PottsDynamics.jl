@@ -1601,7 +1601,7 @@ that bring its fields back to slot 1 (`ends_in = :slot1`), its substep count `n`
   the state arrays it was bound from).
 - other fields: the launches, clamps, copies and declared intervals of the binding.
 """
-mutable struct GroupRuntime{ST <: FieldStore, A, B, M, CL, SC, CP, PV, S, H, DC}
+mutable struct GroupRuntime{ST <: FieldStore, A, B, M, CL, SC, CP, PV, S, H, DC, AX}
     store::ST
     alg::A
     init::Any                           # the init plan (masks), for `rebind!`
@@ -1634,6 +1634,8 @@ mutable struct GroupRuntime{ST <: FieldStore, A, B, M, CL, SC, CP, PV, S, H, DC}
     declared::DC
     recount::Any                        # an explicit group whose bound reads the time:
     # its group spec, the count re-bounded each window; or nothing
+    auxplan::Any                        # the plan of `aux`, for `rebind!`, or nothing
+    aux::AX                             # the aux kernels (`eval_aux!`), or nothing
 end
 
 # the current slots a launch of the group binds at slot parity `parity`: the group's fields
@@ -1667,7 +1669,7 @@ end
 """
     bind_group(g, alg, store, p; fields = g.spec.state, n, dt, c, ends_in = :parity,
         backend, options, V, host = nothing, kernels = nothing, shared = nothing,
-        abstol = 1 // 10^6, reltol = 1 // 10^3) -> GroupRuntime
+        abstol = 1 // 10^6, reltol = 1 // 10^3, end_aux = false) -> GroupRuntime
 
 Bind the fields `fields` of group `g` (all of its state by default) to the arrays of `store`
 at parameters `p` (the vector is shared: the driver updates it in place before `rebind!`),
@@ -1685,6 +1687,7 @@ fields' own kernels.
 - `backend`, `options::CompileOptions`: the backend and the compile options.
 - `V::Type`: the value type (checked by [`check_backend_float64`](@ref)).
 - `host = nothing`: the caller's own record of the binding (`rt.host`).
+- `end_aux = false`: bind the group's aux kernels alone too, for [`eval_aux!`](@ref).
 - `shared = nothing`, `abstol`, `reltol`: passed to the algorithm's cache
   ([`bind_cache`](@ref)).
 
@@ -1695,7 +1698,7 @@ function bind_group(
         g::FieldGroup, alg, st::FieldStore, p; fields = g.spec.state, n::Integer, dt::Real,
         c, ends_in::Symbol = :parity, backend, options::CompileOptions,
         V::Type, host = nothing, kernels = nothing,
-        shared = nothing, abstol = 1 // 10^6, reltol = 1 // 10^3
+        shared = nothing, abstol = 1 // 10^6, reltol = 1 // 10^3, end_aux::Bool = false
     )
     ends_in in (:parity, :slot1) ||
         throw(ArgumentError("ends_in must be :parity or :slot1; got $(repr(ends_in))"))
@@ -1723,6 +1726,9 @@ function bind_group(
     end
     stepclamps = Tuple(cl for (j, cl) in enumerate(clamps) if !(j in fused))
     copies = Tuple((st.bufs[f][1], st.bufs[f][2]) for f in swaps)
+    auxids = end_aux ? _aux_kernels(prog) : Int[]
+    auxplan = isempty(auxids) ? nothing :
+        last(group_plans(g, alg, V, backend, options; kernels = (Int[], auxids)))
     stab = if all_state
         g.spec.stability
     else
@@ -1738,8 +1744,22 @@ function bind_group(
         ), SciMLBase.ReturnCode.Success,
         nothing, host,
         StatusTotals(), _declared_checks(stab, st, prog, fields),
-        alg isa ExplicitEuler && reads_time(stab) ? g.spec : nothing
+        alg isa ExplicitEuler && reads_time(stab) ? g.spec : nothing,
+        auxplan, _bind_end_aux(backend, prog, auxplan, st, p, swaps, all_state, c)
     )
+end
+# the kernels that `eval_aux!` runs: those of the aux fields, and of the face values that
+# their operators read, both functions of the time
+function _aux_kernels(prog)
+    any(k -> startswith(k.key, "aux:"), prog.kernels) || return Int[]
+    return [
+        i for (i, k) in enumerate(prog.kernels)
+            if startswith(k.key, "aux:") || startswith(k.key, "face:")
+    ]
+end
+_bind_end_aux(backend, prog, ::Nothing, st, p, swaps, all_state, c) = nothing
+function _bind_end_aux(backend, prog, ap::StepPlan, st, p, swaps, all_state, c)
+    return BoundStep(backend, prog, ap, st, p; cur = _cur(st, swaps, 1, all_state), c)
 end
 """
     check_backend_float64(prog, alg, backend, V; fields)
@@ -1959,7 +1979,7 @@ unchanged. Install the result with [`install_launches!`](@ref).
 - `p`: the parameter values.
 
 # Returns
-- The `(step launches, mask launches)` pair.
+- The tuple `(step launches, mask launches, aux launches)`.
 """
 function rebind_launches(rt::GroupRuntime, p)
     return (
@@ -1969,6 +1989,9 @@ function rebind_launches(rt::GroupRuntime, p)
         _bind_masks(
             rt.backend, rt.program, rt.init, rt.store, p, rt.swaps, rt.all_state, rt.c,
             Set(fieldid(rt.program, k) for k in rt.keys)
+        ),
+        _bind_end_aux(
+            rt.backend, rt.program, rt.auxplan, rt.store, p, rt.swaps, rt.all_state, rt.c
         ),
     )
 end
@@ -1986,8 +2009,8 @@ together after all of their `rebind_launches` calls succeeded.
 # Returns
 - `rt`.
 """
-function install_launches!(rt::GroupRuntime, (steps, masks))
-    rt.steps, rt.masks = steps, masks
+function install_launches!(rt::GroupRuntime, (steps, masks, aux))
+    rt.steps, rt.masks, rt.aux = steps, masks, aux
     reset!(rt)
     return rt
 end
@@ -2115,6 +2138,29 @@ function advance!(
     # (sticky: the worst so far, until `clear_status!`)
     rt.status = _worse(rt.status, code)
     return code
+end
+
+"""
+    eval_aux!(rt::GroupRuntime, clock, window = rt.dt) -> Int
+
+Evaluate the aux fields `K ~ rhs` of runtime `rt` from the fields in slot 1 and the inputs
+as they are now, at `clock = (t, k)`. A substep evaluates them too, before the inputs that a
+`before` function of [`advance!`](@ref) writes after it. The runtime must be bound with
+`end_aux = true` ([`bind_group`](@ref)); otherwise, and for a group with no aux field,
+nothing runs.
+
+# Arguments
+- `rt::GroupRuntime`: the bound group, its fields in slot 1.
+- `clock::Tuple{Real, Integer}`: the time and the clock's step index.
+- `window::Real = rt.dt`: the step length that the kernels see.
+
+# Returns
+- The number of launches.
+"""
+function eval_aux!(rt::GroupRuntime, clock::Tuple{Real, Integer}, window::Real = rt.dt)
+    rt.aux === nothing && return 0
+    rt.aux((Float64(clock[1]), Float64(window), Int(clock[2])))
+    return length(rt.aux.launches)
 end
 
 # The substep count of explicit runtime `rt` over the window `[t, t + window]`: its bound
@@ -2737,6 +2783,7 @@ function compile!(backend, rt::GroupRuntime)
     # clamps and the copies as compile jobs
     jobs = Any[x.launch for x in rt.steps[1].launches]
     rt.masks === nothing || append!(jobs, Any[x.launch for x in rt.masks[1].launches])
+    rt.aux === nothing || append!(jobs, Any[x.launch for x in rt.aux.launches])
     for (bufs, _, m, c, vf) in rt.stepclamps
         u = bufs[1]
         v = convert(eltype(u), c.param == 0 ? c.value : c.value * rt.p[c.param])

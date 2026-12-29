@@ -4,7 +4,7 @@
 module LivePDE
     using ..FieldPDE
     using PottsDynamics.LatticePDE: DivKGrad
-    @variables N(..) G(..) M(..) L(..)
+    @variables N(..) G(..) M(..) L(..) K(..)
     @variables free(..) [input = true] pool(..) [input = true] Da(..) [input = true]
     const X = (t, x, y)
     # dN/dt = k · free (no diffusion)
@@ -43,6 +43,26 @@ module LivePDE
                 Dt(m) ~ 0.1 * n - 0.05 * m,
             ], [N(0, x, y) ~ 1.0, M(0, x, y) ~ 0.5], dims, [n, m, f]; name = :pair
         )
+    end
+    # an aux field `K` of the pool. `which`: no equation reads it (`:out`), the rate of `N`
+    # reads it (`:in`), it reads a face value that depends on the time (`:face`), `N` is a
+    # map (`:map`), or there is a second field `M`: it reads none of them (`:beside`), it
+    # reads `K` (`:read`), or it is in the sum with `N` (`:both`, by the model)
+    function aux(which, dims = (20, 20))
+        n, m, k, f = N(X...), M(X...), K(X...), free(X...)
+        eqs = [
+            which === :map ? Shift(t, 1)(n) ~ n + 0.01 * f :
+                Dt(n) ~ (which === :in ? 0.1 * k : 1.0) - 0.1 * n,
+            k ~ f * n + (which === :face ? laplacian(n) : 0.0),
+        ]
+        dvs, bcs = Any[n, k, f], [N(0, x, y) ~ 1.0]
+        which === :face && push!(bcs, N(t, 0, y) ~ 1 + 0.5 * t)
+        if which in (:beside, :read, :both)
+            push!(eqs, Dt(m) ~ (which === :read ? k : 1.0) - 0.2 * m)
+            push!(dvs, m)
+            push!(bcs, M(0, x, y) ~ 0.5)
+        end
+        return pdesys(eqs, bcs, dims, dvs; name = :aux)
     end
 end
 
@@ -216,3 +236,112 @@ function field_life_problem(;
         T, field_solver = ExplicitEuler(; substeps = n), capacity = 16, seed = 4, kw...
     )
 end
+
+# The aux field `K ~ free[owner] * N` of a live pool (`LivePDE.aux`)
+@potts_model FieldAux begin
+    @structural_parameters begin
+        which = :out
+        stops = false
+    end
+    @kinds medium cell other
+    @parameters begin
+        P = 10.0
+        stop_at = 100
+    end
+    @variables free(cell)
+    @lattice Lattice((20, 20); boundary = which === :face ? Closed() : Periodic())
+    @energy cells => (volume - 25.0)^2
+    pde = LivePDE.aux(which)
+    @fields N, K = pde (free => free[owner])
+    @equations free ~ P - 0.1 * integral(N)
+    if stops
+        @terminate when = mcs >= stop_at
+    end
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+# … with a second field `M`
+@potts_model FieldAuxTwo begin
+    @structural_parameters begin
+        which = :beside
+        stops = false
+    end
+    @kinds medium cell other
+    @parameters begin
+        P = 10.0
+        stop_at = 100
+    end
+    @variables free(cell)
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    pde = LivePDE.aux(which)
+    @fields N, K, M = pde (free => free[owner])
+    @equations free ~ P - 0.1 * integral(which === :both ? N + M : N)
+    if stops
+        @terminate when = mcs >= stop_at
+    end
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+function field_aux(which, n; T = Float64, tspan = (0, 3), P = 10.0, stops = false)
+    solver = which === :map ? ExplicitMap() : ExplicitEuler(; substeps = n)
+    return PottsProblem(
+        FieldAux(; name = :aux, which, P, stops), field_two(), tspan; T,
+        field_solver = solver
+    )
+end
+# `N` and `K` live with 20 substeps, `M` in a group of its own with 5
+function field_aux_groups(; T = Float64, tspan = (0, 3), stops = false)
+    solvers = [:N => ExplicitEuler(; substeps = 20), :M => ExplicitEuler(; substeps = 5)]
+    return PottsProblem(
+        FieldAuxTwo(; name = :aux, which = :beside, stops), field_two(), tspan; T, solvers
+    )
+end
+# `K` by its definition from the state `st` at time `t`
+function aux_definition(st, which, t; P = 10.0)
+    N, σ = st.site.N, st.ownership
+    free = [c == 0 ? 0.0 : P - 0.1 * sum(N[σ .== c]) for c in σ]
+    which === :face || return free .* N
+    # zero flux, but the value 1 + t/2 on the face x = 0
+    g = 1 + 0.5t
+    lap = [
+        sum(
+            checkbounds(Bool, N, a, b) ? N[a, b] - N[i, j] :
+                a == 0 ? 2 * (g - N[i, j]) : 0.0
+                for (a, b) in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1))
+        ) for i in axes(N, 1), j in axes(N, 2)
+    ]
+    return free .* N .+ lap
+end
+
+# `k` live sums (1, 3 or 6) in the inputs of two fields
+@potts_model FieldSums begin
+    @structural_parameters k = 3
+    @kinds medium cell other
+    @variables begin
+        a1(cell)
+        a2(cell)
+        a3(cell)
+        a4(cell)
+        a5(cell)
+        a6(cell)
+    end
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    pde = LivePDE.pair()
+    @fields N, M = pde (
+        free => k == 1 ? a1[owner] : k == 3 ? a1[owner] + a2[owner] + a3[owner] :
+            a1[owner] + a2[owner] + a3[owner] + a4[owner] + a5[owner] + a6[owner],
+    )
+    @equations begin
+        a1 ~ 1 - 0.01 * integral(N)
+        a2 ~ 0.01 * integral(M)
+        a3 ~ 0.01 * integral(N * M)
+        a4 ~ 0.01 * integral(M^2)
+        a5 ~ 0.01 * integral(N^2)
+        a6 ~ 0.01 * integral(sqrt(abs(M)))
+    end
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+field_sums(k; T = Float64, n = 10, tspan = (0, 100)) = PottsProblem(
+    FieldSums(; name = :sums, k), field_two(), tspan; T,
+    field_solver = ExplicitEuler(; substeps = n)
+)

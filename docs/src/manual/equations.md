@@ -216,12 +216,17 @@ is accurate: compare a run with twice as many substeps.
 - The sum is of fields of the same solver group. With several groups, a field that reads the sum of
   another group's field is an error: give both one solver.
 - A sum over other cells (`sum(integral(G) for c in cells)`) is an error in such a definition. Store it in
-  a cell or model variable.
+  a cell or model variable. The same holds for such a sum written in an input.
 - Derivatives with ForwardDiff are errors. Take finite differences.
 
 **The medium.** `inactive[owner]` is 0 at a site of the medium. Diffusion across the border of the cell is a
 separate choice: `DivKGrad(:harmonic)(K, u)` with `K = 0` in the medium closes it, and `laplacian(u)`
 does not.
+
+**Aux fields.** An aux field `K ~ rhs` of a field group with a live sum is evaluated once more at the end of
+the field step, so the `K` at the end of an MCS is its definition at the fields, sums and time of that end.
+Without a live sum, `K` keeps the value of the last substep. When an equation reads `K`, that value comes
+from the fields before the substep.
 
 **Units.** `integral(G)` has the unit of `G`, without the area of a site. For a concentration, divide by
 `volume` as above. The unit check does not read the `[unit = …]` of a PDESystem: its fields count as

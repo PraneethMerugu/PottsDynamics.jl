@@ -189,7 +189,8 @@ The inputs of a [`FieldPhase`](@ref) that follow the group's fields from substep
 Before each substep, and once more at the end of the window, the phase runs the
 [`CellReduce`](@ref)s `reduces` and then `fill!(st, p, ctx, key, mcs, i)` at every site `i`
 of the domain. Both see a state `st` whose field arrays hold the current values. The last
-run leaves the cell columns and the inputs at the values of the end of the window.
+run leaves the cell columns and the inputs at the values of the end of the window. The
+phase then evaluates the group's aux fields `K ~ rhs` once more, from those values.
 
 # Arguments
 - `reduces::Tuple`: the cell reductions that `fill!` reads.
@@ -243,7 +244,13 @@ function (r::_LiveRefresh)(slot::Int, ::Float64)
     return n + 1
 end
 function _live_reduces!(r::_LiveRefresh, st, reduces::Tuple{Vararg{Any, N}}) where {N}
-    return sum(ntuple(@inline(i -> _live_reduce!(r, st, reduces[i])), Val(N)); init = 0)
+    # (no `sum` of the tuple: this runs inside the `sum` over the phases (`run_phases`), and
+    # inference widens a recursive reduction, which would box the phase from three sums on)
+    n = 0
+    for m in ntuple(@inline(i -> _live_reduce!(r, st, reduces[i])), Val(N))
+        n += m
+    end
+    return n
 end
 function _live_reduce!(r::_LiveRefresh, st, ph)
     return _launch_reduce!(ph, st, r.p, r.ctx, r.key, r.mcs, r.launcher)
@@ -483,7 +490,8 @@ function _field_bind(
     return Problems.bind_group(
         ph.group, ph.alg, store, praw(ph, p); n, dt = ph.dt, c = nothing, ends_in = :slot1,
         backend, options = ph.options, V = ph.T, host, abstol, reltol,
-        kernels = ph.aux_only ? (Int[], _aux_ids(ph)) : nothing
+        kernels = ph.aux_only ? (Int[], _aux_ids(ph)) : nothing,
+        end_aux = ph.live !== nothing && !ph.aux_only
     )
 end
 
@@ -858,7 +866,9 @@ function batched_field_step!(
     t0 = mcs * ph.period + (part[1] - 1) * ph.dt
     refresh! === nothing && return Problems.advance_batch!(c.batch, (t0, mcs), ended)
     n = Problems.advance_batch!(c.batch, (t0, mcs), ended, refresh!)
-    return n + (max(first(c.batch.ns), 1) + 1) * refresh!(1, t0 + c.batch.window)
+    t1 = t0 + c.batch.window
+    n += (max(first(c.batch.ns), 1) + 1) * refresh!(1, t1)
+    return n + Problems.eval_aux!(c.batch, (t1, mcs), ended)
 end
 
 # a field phase takes the pass of a sub-MCS `repeat` (`run_phases`); other phases do not.
@@ -1108,11 +1118,14 @@ function _field_advance!(::Val{true}, ctx, ph, st, rt, tm, n, h)
     return nothing
 end
 
-# … of a phase with live inputs: `refresh!` before each substep and at the end. Returns its
-# launches.
+# … of a phase with live inputs: `refresh!` before each substep and at the end, then the aux
+# fields from the values of the end (the last substep took them with the inputs before it).
+# Returns the launches of the refreshes and of the last evaluation.
 function _live_advance!(::Val{false}, rt, tm, n, h, refresh!::F) where {F}
     Problems.advance!(rt, tm, n, h, refresh!)
-    return (max(n, 1) + 1) * refresh!(1, tm[1] + h)
+    t1 = tm[1] + h
+    m = (max(n, 1) + 1) * refresh!(1, t1)
+    return m + Problems.eval_aux!(rt, (t1, tm[2]), h)
 end
 # the shadow store holds no derivative parts of a cell sum, so they would be lost
 function _live_advance!(::Val{true}, rt, tm, n, h, refresh!::F) where {F}
