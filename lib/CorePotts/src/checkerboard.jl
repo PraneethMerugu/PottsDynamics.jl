@@ -57,6 +57,11 @@
 # no mirror symmetry in z. The directions have their own random stream, so the attempts of
 # a phase are those of a device. A device runs the blocks at once (`block_kernel!`).
 #
+# The mirror symmetry is exact on an axis that divides evenly (`rem` = 0). Otherwise its
+# first `rem` sub-regions are one site wider, and a growing cell across the border between
+# the two widths drifts along the axis. That comes from the layout, not from the order: it
+# is there in linear order and on a device too.
+#
 # Whole-cell searches. A copy whose decision needs the exact floods (cell-scope `pieces` off
 # their fast path, a `Global` without window whose local test fails) is not decided in the
 # phase: its work item lists it in its block's segment of the serial list, and one work

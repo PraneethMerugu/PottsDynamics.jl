@@ -289,11 +289,16 @@ On the CPU, KernelAbstractions chooses the workgroup size of a phase (a device u
 blocks) and spreads the workgroups over the Julia threads; the items of one workgroup run
 one after another on one task, and on one Julia thread every workgroup runs in order on
 the calling task. Blocks that run earlier change the cell totals that later ones read, so
-each phase draws the direction of its block order along each axis, and no side is
-favored. A run on one Julia thread is reproducible from its seed on the same machine. With
-more threads, as on a device, the outcome depends on the timing of the work items and is
-not reproducible. In a threaded ensemble, the workgroups of each trajectory's phases share
-the threads with the other trajectories.
+each phase draws the direction of its block order along each axis. No side is favored on
+an axis that divides evenly into sub-regions, one whose length is a multiple of
+`parts · region`. Another axis has sub-regions of two widths, and a growing cell that lies
+across the border between them can drift along it, on every backend; `SequentialCPM` has
+no such border.
+
+A run on one Julia thread is reproducible from its seed on the same machine. With more
+threads, as on a device, the outcome depends on the timing of the work items and is not
+reproducible. In a threaded ensemble, the workgroups of each trajectory's phases share the
+threads with the other trajectories.
 
 The kinetics match `SequentialCPM` within the statistical resolution of the project's
 checkerboard kinetics checks (foam, cell sorting, the OpenVT chain and monolayer, Akeeb

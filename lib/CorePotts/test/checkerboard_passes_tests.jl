@@ -780,28 +780,32 @@ end
 
     @testset "the attempts do not depend on the order" begin
         # no volume term: no copy reads what another block of its phase writes, so any order
-        # of the blocks gives the same run, on any number of threads
-        σ, kinds = blocks((48, 48), 5)
-        prob = PottsProblem(
-            GG, initial_state(σ, kinds), Lattice((48, 48)), (0, 5),
-            merge(gg_params(), (; λ = 0.0)); seed = 4
-        )
-        drawn, linear = init(prob, CheckerboardCPM()), init(prob, CheckerboardCPM())
-        CP._linear_walk!(linear.cache)
-        for _ in 1:5
-            step!(drawn)
-            step!(linear)
+        # of the blocks gives the same run, on any number of threads. 50 × 47 has
+        # sub-regions of two widths on both axes. Half of the copies go through the serial
+        # pass, or none.
+        half = CP.ConnectivityHooks(; defer = (st, p, prop, ctx) -> isodd(prop.target))
+        for dims in ((48, 48), (50, 47)), connectivity in (nothing, half)
+            σ, kinds = blocks(dims, 5)
+            f = CPMFunction(gg_delta_H; temperature = gg_temperature, connectivity)
+            prob = PottsProblem(
+                f, initial_state(σ, kinds), Lattice(dims), (0, 5), gg_params(); seed = 4
+            )
+            function run(p, lin)
+                integ = init(remake(prob; p), CheckerboardCPM())
+                lin && CP._linear_walk!(integ.cache)
+                foreach(_ -> step!(integ), 1:5)
+                u = integ.state
+                @test u.cell.volume == [count(==(c), u.ownership) for c in eachindex(kinds)]
+                connectivity === nothing || @test all(iszero, integ.cache.serial.filled)
+                return copy(u.ownership)
+            end
+            free = merge(gg_params(), (; λ = 0.0))
+            @test run(free, false) == run(free, true) != σ
+            # with the volume term the order matters; the same seed on one thread repeats it
+            drawn = run(gg_params(), false)
+            @test drawn != run(gg_params(), true)
+            Threads.nthreads() == 1 && @test drawn == run(gg_params(), false)
         end
-        @test drawn.state.ownership == linear.state.ownership != σ
-        # with the volume term the order matters; the same seed on one thread repeats it
-        runs = map((false, false, true)) do lin
-            integ = init(remake(prob; p = gg_params()), CheckerboardCPM())
-            lin && CP._linear_walk!(integ.cache)
-            foreach(_ -> step!(integ), 1:5)
-            copy(integ.state.ownership)
-        end
-        @test runs[1] != runs[3]
-        Threads.nthreads() == 1 && @test runs[1] == runs[2]
     end
 
     @testset "a growing cell does not drift: $name" for (name, connectivity) in (

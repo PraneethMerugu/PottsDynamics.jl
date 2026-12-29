@@ -165,6 +165,9 @@ and a device, in one form (D-271, D-370). The user docstring is in
   therefore draws the direction of its order along each axis (`BlockWalk`, from a random
   stream of its own), and its serial pass follows the same order. A device numbers its
   blocks linearly and runs them at once. Its serial pass takes them in linear order.
+  The order favors no side on an axis that divides evenly into sub-regions. Another axis
+  has sub-regions of two widths, and a growing cell across their border drifts, on every
+  backend.
 
 **Whole-cell connectivity under `CheckerboardCPM` (`GlobalBoard`).** The checkerboard
 puts `global_mode = GlobalBoard()` in the run context; the host algorithms put
