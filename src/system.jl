@@ -799,7 +799,7 @@ The inner System is built from the declared parameters, variables, `@equations`,
 See also [`@potts_model`](@ref), [`PottsDynamics.PottsPart`](@ref).
 """
 function PottsSystem(; name::Symbol, checks::Bool = true, kw...)
-    part = _robin_slots(_check_field_lines(PottsPart(; kw...)))
+    part = _bending_part(_robin_slots(_check_field_lines(PottsPart(; kw...))))
     checks && _check_part_kind_tables(part)
     pre = _staged(name, part)
     checks && _check_primed_names(_check_name_categories(_check_reserved_names(pre)))

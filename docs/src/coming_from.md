@@ -150,6 +150,10 @@ are not the same.
 | Acceptance | Metropolis; at `T = 0`, ties are accepted with probability ½ | Exact (`Offset`: see the table below) | Exact for `T > 0`. Closest at `T = 0`: Morpheus accepts every tie |
 | Temperature per kind | `temperature = Tk[kind]`, combined over the two cells with `combine` (default `min`); the medium never contributes | Exact | None: Morpheus has one global temperature |
 
+- **Bending energy.** [`Bending`](@ref manual-bending) (experimental, 2D) counts the energy of a boundary per
+  cell, so a wall between two cells feels the modulus `2B`. When you port a bending term that counts each
+  wall once, halve its modulus for walls between cells.
+
 ## CompuCell3D
 
 | CC3D | PottsDynamics.jl | Grade (by inspection) |

@@ -33,6 +33,8 @@ it belongs to, as experimental.
 | `axis_distance` | In an `interfaces` term, the distance of a point from a cell's major axis. |
 | `common_surface_area` | The shared interface of two cells. |
 | `contact_point` | The mean contact point of two cells. |
+| `Bending` | The 2D bending energy of the boundary of each cell ([Bending energy](@ref manual-bending)). |
+| `BendingPair` | The weighted neighborhood of a 2D bending energy. |
 | `angles` | The energy domain of each chain member with both neighbors. |
 | `minor_length`, `eccentricity`, `orientation`, `polar_moment` | Cell shape descriptors, from the cell's moment tensor. `major_length` is public. |
 | `RandomSide`, `CanonicalSide` | The side of the division plane that the daughter takes. |
@@ -43,6 +45,8 @@ it belongs to, as experimental.
 |:-- | :-- |
 | `PottsDynamics.assign!` | Paint a site or a box with a cell. |
 | `PottsDynamics.Bar` | A straight bar of `length` by `width` (Cartesian), a shape for `InsertUntil` and `Fibers`. |
+| `PottsDynamics.Bending` | The 2D bending energy of the boundary of each cell, a term of `@energy`. |
+| `PottsDynamics.BendingPair` | The weighted neighborhood of a 2D bending energy, by its reach. |
 | `PottsDynamics.Chains` | A layer of chains of cells, one chain along each polyline of `paths`, each chain cut into `segments` cells of equal arc length. |
 | `PottsDynamics.core_lattice` | Convert a layout `LatticeSpec` into a CorePotts `Lattice`. |
 | `PottsDynamics.count_contacts` | A contact fold, as `PottsDynamics.updates`, `PottsDynamics.hamiltonian` and `PottsDynamics.drives` print it. |

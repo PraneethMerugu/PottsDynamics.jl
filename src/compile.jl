@@ -763,6 +763,7 @@ function _compile_bound(
     _check_discrete_slots(sys)
     _check_brownians(sys)
     sys = _expand_terminations(sys)
+    _check_bending(sys)
     _check_weighted_folds(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
@@ -2892,11 +2893,8 @@ function _leaves(x)
     return out
 end
 
-# Contact energies are summed over unordered pairs; an asymmetric expression is averaged
-# with its mirror (kind ↔ neighbor_kind, owner ↔ neighbor_owner, site ↔ neighbor_site).
-# Kind tables used in contact terms must be symmetric (checked against their values when the
-# problem is built), so their entries are compared up to index order.
-function _symmetrize(E)
+# the expression `E` of a pair read from its other side
+function _mirror_pair(E)
     swap = Dict(
         _unwrap(B.kind) => _unwrap(B.neighbor_kind), _unwrap(B.neighbor_kind) =>
             _unwrap(B.kind),
@@ -2905,7 +2903,15 @@ function _symmetrize(E)
         _unwrap(B.site) => _unwrap(B.neighbor_site), _unwrap(B.neighbor_site) =>
             _unwrap(B.site)
     )
-    M = Symbolics.substitute(E, swap; fold = Val(false), filterer = _outside_population)
+    return Symbolics.substitute(E, swap; fold = Val(false), filterer = _outside_population)
+end
+
+# Contact energies are summed over unordered pairs; an asymmetric expression is averaged
+# with its mirror (kind ↔ neighbor_kind, owner ↔ neighbor_owner, site ↔ neighbor_site).
+# Kind tables used in contact terms must be symmetric (checked against their values when the
+# problem is built), so their entries are compared up to index order.
+function _symmetrize(E)
+    M = _mirror_pair(E)
     flips = Dict{Any, Any}()
     _walk(M) do y
         if iscall(y) && operation(y) === value_at && length(arguments(y)) == 3 &&

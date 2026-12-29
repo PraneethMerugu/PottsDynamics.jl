@@ -364,7 +364,7 @@ These names are always available where they make sense:
 | `minimum_image(d, k)` | `d` wrapped to the image nearest 0 on axis `k` | everywhere (square lattices) |
 | `owner`, `kind`, `position` | owner, its kind, coordinates (`position[1]`) of a site | site |
 | `neighbor_kind`, `neighbor_owner` | the other side of a contact pair | contacts |
-| `weight` | the neighborhood weight of the pair, or of the bond from a fold's site to `n` (1 in an unweighted neighborhood) | contacts; folds over a neighborhood ([Updates](@ref manual-updates)) |
+| `weight` | the neighborhood weight of the pair (of a [bending](@ref manual-bending) pair too), or of the bond from a fold's site to `n` (1 in an unweighted neighborhood) | contacts; folds over a neighborhood ([Updates](@ref manual-updates)) |
 | `source`, `target`, `new`, `old` | the sites and cells of a copy | drives, constraints, on-copy |
 | `direction[k]`, `position[target][k]` | the copy's source→target offset (minimum image on periodic axes), a copy site's coordinates | drives, constraints, on-copy |
 | `displacement(c, k)` | shift of cell `c`'s centroid along `k` if the copy is accepted | drives, on-copy |
