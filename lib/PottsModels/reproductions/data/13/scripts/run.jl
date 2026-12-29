@@ -3,13 +3,17 @@
 #   julia -t <threads> --project=lib/PottsModels/test \
 #       lib/PottsModels/reproductions/data/13/scripts/run.jl <stage> --out <dir> \
 #       [--chord unit|raw] [--shell n12|n6|n18] [--conventions c2,c1] \
-#       [--alg seq|cb|rocm] [--dry-run] [--pilot <mcs>] [--load <factor>]
+#       [--alg seq|cb|rocm] [--dry-run] [--pilot <mcs>] [--load <factor>] \
+#       [--reps <n>] [--warmup <mcs>] [--measure <mcs>] [--lanes <n>]
 #
 # Stages, in the order of the plan: theta (S-S1), shell (S-S2 and S-S4), pin (S-S5),
 # population (S-S3, Fig 8 left), xi (Fig 8 right). `--chord` and `--shell` carry the choices
 # of the earlier stages. Run evaluate.jl after each stage.
 #
-# One run per thread, longest first; `rocm` runs one at a time on the GPU. Every finished
+# One run per thread, longest first. `rocm` runs the seeds of a setting as one batch on the
+# GPU (`EnsembleBatched`), and `--lanes` settings side by side (4). `--reps`, `--warmup` and
+# `--measure` apply to population and xi; without them the runs are as registered (5 runs,
+# 20 000 and 50 000 MCS), and with a shorter one they are provisional. Every finished
 # run is written to <out>/jobs/<alg>/<key>.jls with the commit and the job. A rerun skips a
 # finished run of the same commit and job, and stops when they differ. A run refuses a
 # dirty tree. `--dry-run` prints the number of runs and their cost under SequentialCPM, and
@@ -33,7 +37,8 @@ ALG in ("seq", "cb", "rocm") || error("--alg must be seq, cb or rocm, got $ALG")
 ALG == "rocm" && using AMDGPU
 const JOBS = P.jobs(
     STAGE; chord = option("chord", "unit"), shell = option("shell", "n12"),
-    conventions = Tuple(split(option("conventions", "c2,c1"), ','))
+    conventions = Tuple(split(option("conventions", "c2,c1"), ',')),
+    (k => parse(Int, option(String(k), "")) for k in P.LENGTHS if "--$k" in ARGS)...
 )
 const ROOT = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "..", ".."))
 git(args...) = readchomp(Cmd(`git $args`; dir = ROOT))
@@ -82,8 +87,7 @@ else
     println("$STAGE: $(length(todo)) of $(length(JOBS)) runs to do")
     foreach(P.system, todo)
     finished = Threads.Atomic{Int}(0)
-    function work(j)
-        r = run_one(j)
+    function save(j, r)
         tmp = path(j) * ".tmp"
         serialize(tmp, (; commit, job = j, alg = ALG, julia = VERSION, result = r))
         mv(tmp, path(j))
@@ -93,10 +97,18 @@ else
         return nothing
     end
     if ALG == "rocm"
-        foreach(work, todo)
+        settings = unique(P.setting(j) for j in todo)
+        queue = Channel{Any}(length(settings))
+        foreach(s -> put!(queue, [j for j in todo if P.setting(j) == s]), settings)
+        close(queue)
+        @sync for _ in 1:parse(Int, option("lanes", "4"))
+            Threads.@spawn for js in queue
+                foreach(save, js, P.run_batch(js, ROCBackend()))
+            end
+        end
     else
         Threads.@threads :greedy for j in todo
-            work(j)
+            save(j, run_one(j))
         end
     end
 end

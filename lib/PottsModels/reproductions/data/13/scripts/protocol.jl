@@ -132,35 +132,45 @@ pin_jobs(chord, shell) = [
 ]
 # S-S3: Fig 8 left under both lattice conventions. C2: 100 rods, the lattice follows the
 # density. C1: a fixed lattice, the number of rods follows
-function population_jobs(chord, shell; conventions = ("c2", "c1"))
+# `reps`, `warmup` and `measure` default to the registered values; a run with others is
+# provisional, and its records say so
+function population_jobs(
+        chord, shell; conventions = ("c2", "c1"), reps = 5, warmup = WARMUP,
+        measure = MEASURE
+    )
     return [
         job(
             :population, :psi; key = "$(c)_d$(round(Int, 100ρ))_s$s", seed, chord, shell,
             segments = s, density = ρ, ξ = 300.0, convention = c,
             rods = c == "c2" ? 100 : round(Int, ρ * FIXED_SITES / (12s)),
-            mcs = WARMUP + MEASURE
+            warmup, mcs = warmup + measure
         )
-            for c in conventions for ρ in (0.1, 0.2, 0.3) for s in SEGMENTS for seed in 1:5
+            for c in conventions for ρ in (0.1, 0.2, 0.3) for s in SEGMENTS
+            for seed in 1:reps
     ]
 end
 # P-S6: Fig 8 right at 20 %, s = 8, and at 30 %, s = 4 and 5
-xi_jobs(chord, shell) = [
+xi_jobs(chord, shell; reps = 5, warmup = WARMUP, measure = MEASURE) = [
     job(
         :xi, :psi; key = "d$(round(Int, 100ρ))_s$(s)_xi$ξ", seed, chord, shell,
         segments = s, density = ρ, ξ = Float64(ξ), convention = "c2", rods = 100,
-        mcs = WARMUP + MEASURE
+        warmup, mcs = warmup + measure
     )
-        for (ρ, s) in ((0.2, 8), (0.3, 4), (0.3, 5)) for ξ in XI for seed in 1:5
+        for (ρ, s) in ((0.2, 8), (0.3, 4), (0.3, 5)) for ξ in XI for seed in 1:reps
 ]
-function jobs(stage; chord = "unit", shell = "n12", conventions = ("c2", "c1"))
+function jobs(stage; chord = "unit", shell = "n12", conventions = ("c2", "c1"), kw...)
     stage == "theta" && return theta_jobs()
     stage == "shell" && return shell_jobs(chord)
     stage == "pin" && return pin_jobs(chord, shell)
-    stage == "population" && return population_jobs(chord, shell; conventions)
-    stage == "xi" && return xi_jobs(chord, shell)
+    stage == "population" && return population_jobs(chord, shell; conventions, kw...)
+    stage == "xi" && return xi_jobs(chord, shell; kw...)
     throw(ArgumentError("unknown stage $stage"))
 end
 
+# the options that change the length or the number of the population runs
+const LENGTHS = (:reps, :warmup, :measure)
+# the setting of a job: all of it but the seed
+setting(j) = Base.structdiff(j, (; seed = 0, key = ""))
 dims(j) = j.kind === :psi ? starruss_dims(j.segments, j.density; rods = j.rods) : BOX
 sites(j) = prod(dims(j))
 occupied(j) = 12 * j.segments * (j.kind === :psi ? j.rods : 1)
@@ -226,20 +236,15 @@ function problem(j; T = Float64, mcs = j.mcs)
 end
 every(j) = j.kind === :psi ? PSI_EVERY : 10
 
-# Run job `j`: a dict of numbers and vectors, all plain data. `mcs` shortens a pilot.
-function run_job(j, alg = SequentialCPM(); T = Float64, mcs = j.mcs, kw...)
-    prob, lat, rods, placement = problem(j; T, mcs)
+# The measures of one run, collected state by state: `see(t, σ, volumes)` reads a state, and
+# `finish(wall)` returns a dict of numbers and vectors, all plain data
+function recorder(j, lat, rods, placement, mcs)
     n = length(rods) * j.segments
-    integ = init(
-        prob, alg; save_start = false, save_end = false, save_everystep = false, kw...
-    )
-    out = Dict{String, Any}("placement" => placement, "mcs" => mcs)
     ts, split, com, head, E, ψ = Int[], Int[], NTuple{2, Float64}[], NTuple{2, Float64}[],
         Float64[], Float64[]
     polar, nematic, fold = Float64[], Float64[], Float64[]
-    lowest = typemax(Int)
-    function sample(t)
-        σ = Array(ownership(integ.state))
+    lowest = Ref(typemax(Int))
+    function see(t, σ, volumes)
         x = rod_centroids(σ, lat, rods)
         push!(ts, t)
         if j.kind === :psi
@@ -258,28 +263,68 @@ function run_job(j, alg = SequentialCPM(); T = Float64, mcs = j.mcs, kw...)
         end
         if j.kind === :psi || t % 100 == 0
             push!(split, split_segments(σ, lat; neighborhood = Hex(1)))
-            lowest = min(lowest, minimum(Array(volumes(integ.state))[1:n]))
+            lowest[] = min(lowest[], minimum(@view volumes[1:n]))
         end
         return nothing
     end
-    sample(0)
-    wall = @elapsed for t in 1:mcs
-        step!(integ)
-        t % every(j) == 0 && sample(t)
-    end
-    lowest > 0 || error("$(j.key): a segment died")
     # tracks are unwrapped per lattice axis, then put in the plane
     plane(track) = [embed(lat, q) for q in unwrap_track(track, dims(j), true)]
-    out["wall"] = wall
-    out["t"] = ts
-    out["split"] = split
-    out["lowest_volume"] = lowest
-    if j.kind === :psi
-        out["psi"], out["polar"], out["nematic"] = ψ, polar, nematic
-    else
-        out["com"], out["head"], out["E"], out["fold"] = plane(com), plane(head), E, fold
+    function finish(wall)
+        lowest[] > 0 || error("$(j.key): a segment died")
+        out = Dict{String, Any}(
+            "placement" => placement, "mcs" => mcs, "wall" => wall, "t" => ts,
+            "split" => split, "lowest_volume" => lowest[]
+        )
+        if j.kind === :psi
+            out["warmup"] = j.warmup
+            out["psi"], out["polar"], out["nematic"] = ψ, polar, nematic
+        else
+            out["com"], out["head"], out["E"], out["fold"] = plane(com), plane(head), E,
+                fold
+        end
+        return out
     end
-    return out
+    return see, finish
+end
+
+# Run job `j`. `mcs` shortens a pilot.
+function run_job(j, alg = SequentialCPM(); T = Float64, mcs = j.mcs, kw...)
+    prob, lat, rods, placement = problem(j; T, mcs)
+    integ = init(
+        prob, alg; save_start = false, save_end = false, save_everystep = false, kw...
+    )
+    see, finish = recorder(j, lat, rods, placement, mcs)
+    look(t) = see(t, Array(ownership(integ.state)), Array(volumes(integ.state)))
+    look(0)
+    wall = @elapsed for t in 1:mcs
+        step!(integ)
+        t % every(j) == 0 && look(t)
+    end
+    return finish(wall)
+end
+
+# Run the jobs `js` of one setting (they differ in the seed only) as one `EnsembleBatched`
+# on a device, in Float32. The wall time of a run is its share of the batch.
+function run_batch(js, backend; mcs = first(js).mcs)
+    allequal(setting(j) for j in js) ||
+        throw(ArgumentError("run_batch: the jobs differ in more than their seed"))
+    starts = [problem(j; T = Float32, mcs) for j in js]
+    function measure(sol, ctx)
+        Symbol(sol.retcode) === :Success ||
+            error("$(js[ctx.sim_id].key) ended with $(sol.retcode)")
+        _, lat, rods, placement = starts[ctx.sim_id]
+        see, finish = recorder(js[ctx.sim_id], lat, rods, placement, mcs)
+        foreach((t, u) -> see(Int(t), Array(ownership(u)), Array(volumes(u))), sol.t, sol.u)
+        return finish(NaN), false
+    end
+    ens = EnsembleProblem(
+        starts[1][1]; prob_func = (_, ctx) -> starts[ctx.sim_id][1], output_func = measure
+    )
+    wall = @elapsed sol = solve(
+        ens, CheckerboardCPM(), EnsembleBatched(); backend, trajectories = length(js),
+        saveat = 0:every(first(js)):mcs
+    )
+    return [merge(r, Dict("wall" => wall / length(js))) for r in sol.u]
 end
 
 # ------------------------------------------------------------------------------------------
@@ -366,7 +411,7 @@ end
 
 # Ψ̄ of one run after the warm-up, and whether its halves agree within 0.05
 function psi(r)
-    v = r["psi"][r["t"] .> WARMUP]
+    v = r["psi"][r["t"] .> get(r, "warmup", WARMUP)]
     h = length(v) ÷ 2
     return (; mean = mean(v), steady = abs(mean(v[1:h]) - mean(v[(h + 1):end])) <= 0.05)
 end

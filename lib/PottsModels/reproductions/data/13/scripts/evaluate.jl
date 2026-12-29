@@ -3,7 +3,8 @@
 #
 #   julia --project=lib/PottsModels/test \
 #       lib/PottsModels/reproductions/data/13/scripts/evaluate.jl <stage> --out <dir> \
-#       [--alg seq|cb|rocm] [the --chord, --shell and --conventions of run.jl]
+#       [--alg seq|cb|rocm] [the --chord, --shell, --conventions, --reps, --warmup and
+#       --measure of run.jl]
 #
 # Every run of the stage must exist: a partial stage is an error, not a verdict.
 using Serialization
@@ -18,7 +19,8 @@ const OUT, ALG = abspath(expanduser(option("out", "."))), option("alg", "seq")
 const CONVENTIONS = Tuple(split(option("conventions", "c2,c1"), ','))
 const JOBS = P.jobs(
     STAGE; chord = option("chord", "unit"), shell = option("shell", "n12"),
-    conventions = CONVENTIONS
+    conventions = CONVENTIONS,
+    (k => parse(Int, option(String(k), "")) for k in P.LENGTHS if "--$k" in ARGS)...
 )
 file(j) = joinpath(OUT, "jobs", ALG, j.key * ".jls")
 const MISSING = [j.key for j in JOBS if !isfile(file(j))]
