@@ -7,6 +7,7 @@ using PottsDynamics, Test
 using PottsDynamics: CorePotts, t, D
 using PottsDynamics.SciMLBase: SciMLBase, ReturnCode
 using PottsDynamics.ModelingToolkitBase: ModelingToolkitBase, mtkcompile
+using PottsDynamics.Symbolics: @register_symbolic
 using OrdinaryDiffEqRosenbrock: Rodas5P
 isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "devices.jl"))
 include(joinpath(@__DIR__, "shared", "call_allocs.jl"))
@@ -384,6 +385,40 @@ end
     )
     tight = Rosenbrock23(; reltol = 1.0e-8)
     @test says(() -> build([:N => tight, :M => tight]; T = Float32), "Float32", "reltol")
+    # a rate without a derivative: no advice that a site ODE cannot follow (`Adaptive`)
+    opaque(x) = x^2
+    @register_symbolic opaque(x)
+    function ros(lines...)
+        sys = tiny(:(@variables N(site) = 1.0 c(site) = 1.0 S(cell)), eqs(lines...))
+        return message() do
+            PottsProblem(sys, site_two(), (0, 1); solvers = [:N => Rosenbrock23()])
+        end
+    end
+    fold(body) = :(sum($body for n in VonNeumann(1)(site)))
+    outside = "outside the fold"
+    for (msg, words) in (
+            (ros(:(D(N) ~ $(fold(:(c[n] * N))))), ("rate of `N`", "reads `N`", outside)),
+            (
+                ros(pool, :(D(N) ~ $(fold(:(c[n] * S[owner]))))),
+                ("rate of `N`", "integral(N(t))", outside, "`S[owner] * sum(…)`"),
+            ),
+            (ros(:(D(N) ~ $(fold(:(c[n] * time))))), ("reads `time`", outside)),
+            (
+                ros(:(S ~ integral($(fold(:(c[n] * N))))), :(D(N) ~ S[owner])),
+                ("operand of an `integral`", "reads `N`", outside),
+            ),
+            (ros(:(D(N) ~ $opaque(N))), ("opaque(N)", "@register_derivative")),
+            (
+                ros(:(S ~ $opaque(integral(N))), :(D(N) ~ S[owner])),
+                ("algebraic cell variable", "opaque(integral(N(t)))"),
+            ),
+        )
+        @test all(w -> occursin(w, msg), words) || (println(msg); false)
+        @test occursin("RK4(; substeps)", msg) && !occursin("Adaptive", msg)
+        @test !occursin("__", msg) && !occursin("live_", msg)
+    end
+    # the forms that the message names
+    @test isempty(ros(pool, :(D(N) ~ (N + S[owner]) * $(fold(:(c[n]))))))
     # the message of a field line still names the fields
     @test says(
         () -> PottsDynamics.initialization_system(compile(:(D(N) ~ 1.0)), :site), ":cell"

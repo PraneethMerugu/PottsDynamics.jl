@@ -7,8 +7,8 @@
 # The derivatives of the rates (already on the locals `vs`): `J[i, j]` of rate `i` by
 # `vs[j]`, and the time derivative `dt[i]`. A call that Symbolics cannot see into (a gather,
 # a fold, a read of another cell, a draw) is a constant of the step when it reads no unknown
-# and no time.
-function _rate_derivatives(names, rates, vs)
+# and no time. `shown`: the text of each of `vs` in the messages of a site ODE.
+function _rate_derivatives(names, rates, vs; shown = nothing)
     time = _unwrap(B.time)
     held = Dict{Any, Any}()                            # opaque call → its placeholder
     back = Dict{Any, Any}()
@@ -21,7 +21,7 @@ function _rate_derivatives(names, rates, vs)
         elseif !haskey(held, x)
             _walk(x) do y
                 (any(v -> isequal(v, y), vs) || isequal(y, time)) &&
-                    _no_derivative(names[i], x)
+                    _no_derivative(names[i], x, vs, shown)
             end
             s = _sym(Symbol(:held_, length(held) + 1))
             held[x] = _unwrap(s)
@@ -39,11 +39,11 @@ function _rate_derivatives(names, rates, vs)
             _unwrap(Symbolics.derivative(Symbolics.wrap(plain[i]), Symbolics.wrap(v)))
         catch e
             e isa Union{ArgumentError, ErrorException, MethodError} || rethrow()
-            _no_derivative(names[i], rates[i])
+            _no_derivative(names[i], rates[i], vs, shown)
         end
         _walk_all(d) do y
             iscall(y) && operation(y) isa Differential &&
-                _no_derivative(names[i], rates[i])
+                _no_derivative(names[i], rates[i], vs, shown)
         end
         return isempty(back) ? d :
             _unwrap(Symbolics.substitute(d, back; fold = Val(false)))
@@ -52,8 +52,9 @@ function _rate_derivatives(names, rates, vs)
         Any[derivative(i, time) for i in eachindex(rates)]
 end
 # (`name`: an unknown, or the text of another expression)
-function _no_derivative(name, x)
+function _no_derivative(name, x, vs, shown)
     what = name isa Symbol ? "the rate of `$name`" : name
+    shown === nothing || _no_site_derivative(what, x, vs, shown)
     throw(
         ArgumentError(
             "`Rosenbrock23` needs the derivative of $what, and \

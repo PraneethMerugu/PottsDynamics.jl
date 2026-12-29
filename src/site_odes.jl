@@ -311,7 +311,7 @@ function _site_parts(odes, T, rn)
     cell = _cell_env(T, :c, rn; mcs = :mcs, extra = (bind..., :time => :tt))
     return (;
         names = [info(x).name for (x, _) in odes], ys, vs, zs, zv, ss, sv, rates, defs,
-        ops, terms, site, cell,
+        ops, terms, site, cell, owners, lives,
     )
 end
 
@@ -483,6 +483,37 @@ end
 _cw(i, j) = Symbol(:cw_, i, :_, j)
 _cd(i) = Symbol(:cd_, i)
 
+# The error of `_no_derivative` for a site ODE, which cannot use `Adaptive`. `x` has no
+# derivative in `vs` (`shown` in the message). A fold over neighbors is opaque to Symbolics,
+# but what it reads of the site itself can often be written outside.
+function _no_site_derivative(what, x, vs, shown)
+    named = Pair{Any, String}[vs .=> shown; _unwrap(B.time) => "time"]
+    folds = _calls(op -> op === gather || op === neighbor_fold, x)
+    reads = _rate_reads(folds, first.(named))
+    inside = [last(named[j]) for j in eachindex(named) if any(reads[:, j])]
+    isempty(inside) || throw(
+        ArgumentError(
+            "`Rosenbrock23` needs the derivative of $what, and a fold over neighbors in \
+                it reads $(join(("`$n`" for n in inside), ", ")), so it has none. Write a \
+                factor that is the same for all neighbors outside the fold: \
+                `N * sum(c[n] for n in …)` in place of `sum(c[n] * N for n in …)`, and \
+                `S[owner] * sum(…)` alike. If that is not possible, use \
+                `PottsDynamics.RK4(; substeps)`"
+        )
+    )
+    text = _live_text(_key_string(x))
+    for (v, n) in named
+        text = replace(text, Regex("\\b\\Q$v\\E(?!\\w)") => n)
+    end
+    throw(
+        ArgumentError(
+            "`Rosenbrock23` needs the derivative of $what, and `$text` has none in the \
+                unknowns or the time: use `PottsDynamics.RK4(; substeps)`, or register \
+                the derivative of the function with `Symbolics.@register_derivative`"
+        )
+    )
+end
+
 function _site_steps(solver::Rosenbrock23, s::_SiteCode, u, dt)
     (; m, T) = s
     _check_tolerances(solver, T)
@@ -490,14 +521,23 @@ function _site_steps(solver::Rosenbrock23, s::_SiteCode, u, dt)
     γ, e₃₂ = T(1 / (2 + sqrt(2))), T(6 + sqrt(2))
     rtol, atol = T(solver.reltol), T(solver.abstol)
     iszero_(x) = SymbolicUtils._iszero(x)
-    J, Jt = _rate_derivatives(m.names, m.rates, Any[m.vs; m.zv])
+    texts(xs) = [_live_text(string(x)) for x in xs]
+    J, Jt = _rate_derivatives(
+        m.names, m.rates, Any[m.vs; m.zv]; shown = [string.(m.names); texts(m.owners)]
+    )
     Fy, Fz = J[:, 1:n], J[:, (n + 1):end]
     # (the text of a refusal: `_no_derivative`)
     def = "an algebraic cell variable that a site ODE reads"
-    Zs, Zt = _rate_derivatives(fill(def, length(m.zs)), m.defs, m.sv)
+    Zs, Zt = _rate_derivatives(
+        fill(def, length(m.zs)), m.defs, m.sv; shown = texts(m.lives)
+    )
     sums = [k for k in eachindex(m.ops) if m.ops[k] === live_integral]
     operand = "the operand of an `integral` that a site ODE follows"
-    Gy = first(_rate_derivatives(fill(operand, length(sums)), m.terms[sums], m.vs))
+    Gy = first(
+        _rate_derivatives(
+            fill(operand, length(sums)), m.terms[sums], m.vs; shown = string.(m.names)
+        )
+    )
     # the sums that couple the sites
     drives(k) = any(
         !iszero_(Fz[i, q]) && !iszero_(Zs[q, k]) for i in 1:n, q in eachindex(m.zs)

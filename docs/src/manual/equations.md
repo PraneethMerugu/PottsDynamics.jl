@@ -419,6 +419,16 @@ rate at the others. The two kinds of cell variable differ in this:
 With a stored pool (`S ~ integral(N)` in an update, `S[owner]` in the rate) the model above gives
 1.75 in place of 1.6636, and more steps do not help.
 
+Only the read `free[owner]` is live. A fold over cells is held over the MCS, also when it reads the
+same variable:
+
+```julia
+D(N) ~ k * free[owner]                  # live: 1.6636
+D(N) ~ k * sum(free for c in cells)     # held: 1.75, also with one cell
+```
+
+The site ODEs run before the cell and model ODEs of the same MCS, which read the solved `N`.
+
 **The solver.** There is no default, and `ode_solver` does not apply: `solvers` must name each
 site-ODE unknown.
 
@@ -432,7 +442,13 @@ site-ODE unknown.
   of a site. A cell with sites that change fast at different times needs many steps. Raise
   `maxiters` (1000 attempts per MCS by default) for it.
 - `Rosenbrock23` includes the coupling of the sites through `integral` in its Jacobian. A pool that
-  binds very fast then costs few steps. It holds a `maximum` or `minimum` in the Jacobian.
+  binds very fast then costs few steps. In `Float32`, rounding limits this: with the default
+  tolerances, the model above works at `k = 1e4` and ends with `ReturnCode.Failure` at `k = 1e5`.
+  `Float64` works at both.
+- A live `maximum` or `minimum` is not in the Jacobian. It is still computed again at every stage, but
+  fast feedback through it limits the step size as in an explicit method. With `top ~ maximum(N)` and
+  `D(N) ~ k * (4 - top[owner])`, `k = 1e3` works, and `k = 1e4` uses up the 1000 attempts of
+  `maxiters` and ends with `ReturnCode.Failure`.
 - The tolerance bounds the error of one step. For the model above, `reltol = abstol = 1e-6` gives an
   error of 1.4 × 10⁻⁵ after 1 MCS, and `1e-8` an error below 10⁻⁶ (`T = Float64`).
 - `Adaptive`, `EulerMaruyama` and `PottsDynamics.SSA` are errors for a site ODE.

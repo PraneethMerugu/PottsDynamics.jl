@@ -194,8 +194,9 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   unknowns), overrides them for those variables only (a stiff ODE under
   `Adaptive(Rodas5P())` beside explicit ones). A site ODE (`D(N) ~ …`, `N(site)`) has no
   default and must be named here, with `PottsDynamics.Rosenbrock23`, `PottsDynamics.RK4`
-  or `ExplicitEuler`. Every ODE step reads the state at the start
-  of the step (Jacobi), across solvers too;
+  or `ExplicitEuler`. Every step of the cell and model ODEs reads the state at the start
+  of the step (Jacobi), across solvers too. The site ODEs run before them, so a cell or
+  model ODE that reads `integral(N)` gets the solved `N` of the same MCS;
 - `discretization` (any `SciMLBase.AbstractDiscretization`) discretizes the fields. Left
   out, or a `LatticeDiscretization(Grid(dims))` of the model's lattice, the fields are the
   fused lattice fields described above (`LatticeDiscretization(Grid(dims); fuse = false)`
