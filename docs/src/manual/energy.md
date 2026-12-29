@@ -70,6 +70,7 @@ same code.
 | `HeterophilicAdhesion(m₁, m₂; strength = s)` | `-s * (min(m₁[owner], m₂[neighbor_owner]) + min(m₂[owner], m₁[neighbor_owner]))` |
 | `AdditiveAdhesion(m; strength = s)` | `-s * (m[owner] + m[neighbor_owner]) / 2` |
 | `Aspherity(kinds…; target = α, strength = λ)` | `cells(kinds…) => λ * (surface(; per_length = true) - α * S(volume))^2` |
+| `Bending(k; modulus = B, reach = 5)` (experimental) | `contacts(bending_pair_5) => weight * (ifelse(kind == k, B, 0) + ifelse(neighbor_kind == k, B, 0))` ([below](@ref manual-bending)) |
 
 - `Volume(kinds…; target, strength)`, `Surface(kinds…; target, strength)` and `Adhesion(J)` expand to
   the volume, surface and contact terms at the top of this page.
@@ -106,6 +107,80 @@ cad = [isodd(c) ? 2.0 : 0.2 for c in 1:n]      # high and low expressers sort ou
 prob = PottsProblem(cadherins, [op; cadherins.cad => cad], (0, 50); seed = 1)
 total_energy(prob)
 ```
+
+## [Bending energy (2D)](@id manual-bending)
+
+`Bending(kinds…; modulus = B, reach = 5)` is the energy ``B \oint \kappa^2\,ds`` of the boundary
+of each cell of `kinds`, with ``\kappa`` the curvature. It smooths a cell's boundary without a target
+length. It is experimental.
+
+```@example energy
+@potts_model Droplet begin
+    @kinds medium cell
+    @parameters begin
+        B = 40.0
+        T = 10.0
+    end
+    @lattice Lattice((60, 60); neighborhood = NeighborOrder(4))
+    @energy begin
+        Volume(cell; target = 340.0, strength = 1.0)
+        contacts => 1.0
+        Bending(cell; modulus = B, reach = 5)
+    end
+    @sweep Metropolis(; temperature = T)
+end
+
+@named droplet = Droplet()
+σ = [((x - 30.5) / 18)^2 + ((y - 30.5) / 6)^2 <= 1 ? 1 : 0 for x in 1:60, y in 1:60]
+prob = PottsProblem(droplet, [ownership => σ, kind => [:cell]], (0, 100); seed = 1)
+bending = total_energy(prob) - total_energy(remake(prob; p = [:B => 0.0]))
+```
+
+The term is a weighted sum over pairs of sites. Its weights are the neighborhood
+[`PottsDynamics.BendingPair`](@ref)`(reach)`, which the model lists as `bending_pair_<reach>`. The
+tension that the weights give a flat wall is zero on average over the directions of the wall. A small
+part that depends on the direction remains, at most 1.6 % of `B` per unit length (square, `reach = 5`),
+0.9 % (square, `reach = 6`) and 1.3 % (hexagonal).
+
+| Lattice | `reach` | Neighbors per copy |
+|:---|:---|:---|
+| square | 5 | 80 |
+| square | 6 | 112 |
+| hexagonal | 5 | 90 |
+
+Other reaches, 3D lattices and a `spacing` that differs between the axes are errors.
+
+- **A wall between two cells counts twice.** The energy is counted per cell, as `Volume` and `Surface`
+  are. The modulus that a wall feels is therefore:
+
+  | Wall | Modulus of the wall |
+  |:---|:---|
+  | cell–medium | `B` |
+  | cell–cell, both kinds listed | `2B` |
+  | cell–cell, one kind listed | `B` |
+
+- **A large modulus freezes the boundary.** Above a limit, a cell stops relaxing on the time scale of the
+  tension, or keeps a shape that is not round. In runs of single droplets at `T = 10`, the largest
+  modulus that passed was:
+
+  | Table | Largest modulus of a wall, divided by `T` | `B / T` for droplets | `B / T` in a tissue |
+  |:---|:---|:---|:---|
+  | square, `reach = 5` | 7.5 | 7.5 | 3.75 |
+  | square, `reach = 6` | 15 | 15 | 7.5 |
+  | hexagonal, `reach = 5` | 7.5 | 7.5 | 3.75 |
+
+  The tissue column is half of the droplet column, because a wall between two cells feels `2B`.
+  PottsDynamics does not check the limit, since `B` and `T` can change during a run.
+- **The modulus** is a number, a parameter, `B[kind]` for a kind vector, or a cell variable for a value
+  per cell. Each cell uses its own value on its side of a wall.
+- **Units.** The weights are in lattice units. `B` has the unit of the other energies and stands for energy
+  times site length. Divide a physical modulus in J·m by the length of a site.
+- **`Closed()` boundaries.** Pairs that leave the lattice are dropped, so each end of a wall at the edge
+  of the domain adds an energy. On a square lattice with `reach = 5` it is about `0.9 B` for a wall
+  perpendicular to the edge, `1.4 B` for a wall at 45° to it, and `2.2 B` for a diagonal wall into a
+  corner.
+- **By hand.** With `@neighborhoods bend = BendingPair(5)`, the term `contacts(bend) => B * weight` counts
+  every wall once. Always write `weight`: without it, the term is a plain contact energy.
 
 ## [Lags in energies](@id lag-in-energies)
 

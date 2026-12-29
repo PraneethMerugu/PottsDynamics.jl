@@ -70,6 +70,10 @@ least one minor release. Names marked experimental are exempt.
 - Initial values in a `Float32` problem are computed in `Float64` from the rounded parameter
   values, then rounded once. The last bits of an initial value can change (#313).
 - KernelAbstractions 0.10 is required. The AMDGPU extension requires AMDGPU 2.13 (#316).
+- A fold that ignores the weights of a `Weighted` neighborhood is refused when the model is
+  built: every `count`, and a `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean` or
+  `log1p_geomean` that does not read `weight`. Before, such a fold gave every site the weight 1.
+  For a number of sites, declare an unweighted neighborhood with the same offsets (#402).
 
 ### Added
 
@@ -109,6 +113,8 @@ least one minor release. Names marked experimental are exempt.
   (#219, #399).
 - `@membrane` (experimental) couples a 1D periodic `PDESystem` to the outline of every cell of a
   2D square lattice (#217, #399).
+- The manual shows how to put a Catalyst reaction network or an SBML file in every cell
+  (#178, #400).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
@@ -116,6 +122,10 @@ least one minor release. Names marked experimental are exempt.
 - A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
   and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
   count together against `max_neighbors` (experimental) (#215, #393).
+- `weight` in neighborhood folds, for example `sum(weight * c[n] for n in wd(site))` (#402).
+- `PottsDynamics.Bending(kinds...; modulus, reach)`: the bending energy of cell boundaries on 2D
+  square and hexagonal lattices, and its neighborhood `PottsDynamics.BendingPair(reach)`
+  (experimental) (#402).
 - The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
   which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
@@ -228,6 +238,11 @@ least one minor release. Names marked experimental are exempt.
 - A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
   solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
   (#375, #389).
+- `@components` accepts a `complete`d ModelingToolkit system (such as from SBMLToolkit's
+  `readSBML`, refusing silent post-`complete` edits), SBML rate rules (`f ~ D(x)`) and linear
+  assignment rules (`0 ~ f - y`), and the mass-action jumps of Catalyst's `jump_model` (which
+  previously threw a `TypeError`), and refuses a bare `ReactionSystem` or `missing` parameter
+  default with an actionable message (#178, #400).
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
   `checkpoint` alongside a different `seed` or `replica` (#390).

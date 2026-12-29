@@ -1055,6 +1055,11 @@ end
   - `Aspherity(kinds…; target = α, strength = λ)` ≡
     `cells(kinds…) => λ * (surface(; per_length = true) - α S(volume))^2`, with
     `S = 2√(πV)` (2D) or `4π (3V/4π)^(2/3)` (3D), Morpheus's aspherity mode.
+  - `Bending(kinds…; modulus = B, reach = 5)` (experimental) ≡ `contacts(bending_pair_5) =>
+    weight * (ifelse(kind ∈ kinds, B, 0) + ifelse(kind′ ∈ kinds, B, 0))`: the 2D energy
+    `B∮κ² ds` of each cell, so a wall between two cells of `kinds` counts twice. The system
+    constructor adds the reserved neighborhood `bending_pair_<reach>`, a `BendingPair(reach)`
+    whose weight table is chosen by the lattice geometry and the reach (`src/bending.jl`).
   - `ExternalPotential(λ⃗; kinds)` ≡ `copy => Σ_{c ∈ new, old} λ⃗[c] · displacement(c)`
     (gated by `kind[c] ∈ kinds`): a drive, because `centroid` is refused in energies. The
     sign is CompuCell3D's (`ExternalPotentialPlugin.cpp`, center-of-mass form): a positive
@@ -1382,7 +1387,7 @@ end
 end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
 @components cells(tumor) grn = grn                          # MTK discrete (clocked, `Shift`) System
 @components cells(tumor) stoch = JumpSystem(...)            # symbolic jumps, `SSA`
-@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml")
+@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml", ODESystemImporter())
 ```
 
 **Implemented (D-038).**

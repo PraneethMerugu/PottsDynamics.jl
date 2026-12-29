@@ -495,6 +495,7 @@ visited.
 function phase_contexts(
         phases::Phases, st, p, backend; abstol = 1 // 10^6, reltol = 1 // 10^3
     )
+    _check_cell_site_names(phases)
     ctx = (;)
     for ph in _all_phases(phases)
         c = if ph isa FieldPhase
