@@ -1935,6 +1935,18 @@ function _phases_parts(
     for (n, v) in convs
         reads[n] = rd(_convert_exprs(v))
     end
+    # site ODEs run first among the components, and change what the others read
+    sites = getfield(c, :site_odes)
+    after_sites = rd(
+        Any[
+            (
+                eq.rhs for eq in _p(s, :equations)
+                    if !pde(eq) && _site_ode_name(eq) === nothing
+            )...,
+            (r.when for r in _p(s, :link_rules))...,
+            (x for b in _p(s, :discrete) for x in b.next)...,
+        ]
+    )
     blocks = (:before_mcs, :after_mcs)
     function block_reads(n)
         return rd(
@@ -1961,6 +1973,10 @@ function _phases_parts(
                 if !isempty(intersect(operands[j], written(phase)))
         ]
     end
+    # the integrals of a site-ODE unknown, and those that the components refresh themselves
+    unknowns = Set{Symbol}(info(x).name for (x, _) in sites)
+    solved = [j for j in eachindex(ints) if !isempty(intersect(operands[j], unknowns))]
+    resummed = intersect(solved, after_sites)
     moves(n) = n === :sweep || (n === :lifecycle && hasdiv) || haskey(convs, n)
     # the entries after position k up to the next σ-moving one (that one included) or
     # `end_mcs`
@@ -2056,6 +2072,7 @@ function _phases_parts(
         end
         pre[n] = sort!([j for j in stale if j in reads[n]])
         setdiff!(stale, pre[n])
+        n === :components && union!(stale, setdiff(solved, resummed))
         if moves(n)
             stale = copy(all_ints)
             seg = ahead(k)
@@ -2092,6 +2109,14 @@ function _phases_parts(
     # another cell's unknowns (`_ode_scratch`), write scratch `x__ode`, published after the
     # scope's last group, so every rate reads the pre-step state (Jacobi).
     comps = groups[:components]
+    # the site ODEs first (as the cell ODEs run before the model's), one phase per solver:
+    # the unknowns of two groups do not read each other (`_check_site_solvers`)
+    isempty(getfield(c, :site_ode_pops)) ||
+        push!(comps, _slots_phase(T, getfield(c, :site_ode_pops), rn))
+    for (k, (solver, odes)) in enumerate(_ode_groups(sites, spec))
+        push!(comps, _site_ode_phase(c, T, dt, odes, solver, k))
+    end
+    append!(comps, refresh(resummed))
     isempty(getfield(c, :cell_ode_pops)) ||
         push!(comps, _slots_phase(T, getfield(c, :cell_ode_pops), rn))
     for scope in (:cell, :model)

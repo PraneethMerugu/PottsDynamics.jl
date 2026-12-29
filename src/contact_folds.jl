@@ -369,7 +369,8 @@ fail (`argmax` over nothing, `only` over no element or several).
 """
 function _has_status_word(sys::PottsSystem)
     return _has_bounded_draw(sys) || _has_checked_fold(sys) ||
-        !isempty(_contact_tables(sys))
+        !isempty(_contact_tables(sys)) ||
+        any(eq -> _site_ode_name(eq) !== nothing, _p(sys, :equations))
 end
 
 function _has_checked_fold(sys::PottsSystem)

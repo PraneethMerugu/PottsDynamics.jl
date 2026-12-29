@@ -3836,7 +3836,7 @@ Adaptive(alg; kwargs...) = Adaptive(alg, NamedTuple(kwargs))
 """
     PottsDynamics.RK4(; substeps = 1)
 
-The classic fourth-order Runge–Kutta method for cell and model ODEs, with `substeps`
+The classic fourth-order Runge–Kutta method for site, cell and model ODEs, with `substeps`
 steps per MCS.
 
 Use it as a `PottsProblem`'s `ode_solver`, or as a variable's entry in its `solvers` map.
@@ -3901,16 +3901,18 @@ end
 """
     PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)
 
-An error-controlled solver for stiff cell and model ODEs that runs in the kernel of the
-phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
+An error-controlled solver for stiff site, cell and model ODEs that runs in the kernel of
+the phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
 
 Use it as a `PottsProblem`'s `ode_solver`, or as a variable's or component's entry in its
-`solvers` map. It is the linearly implicit method of order 2 with an error estimate of
-order 3 by Shampine and Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian
-is the symbolic derivative of the rates, and the linear systems are solved by an LU
-factorization without pivoting that is written out for the model. Equations that do not
-read each other are stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken
-as 0, and the error control shortens the step.
+`solvers` map, which is the only way for a site ODE. For site ODEs, all sites of a cell
+share the step size, and the Jacobian includes their coupling through `integral`. It is the
+linearly implicit method of order 2 with an error estimate of order 3 by Shampine and
+Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian is the symbolic
+derivative of the rates, and the linear systems are solved by an LU factorization without
+pivoting that is written out for the model. Equations that do not read each other are
+stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken as 0, and the error
+control shortens the step.
 
 A step is accepted when the error estimate of every variable `x` is at most
 `abstol + reltol * |x|`. This bounds the error of one step, not of the trajectory: compare

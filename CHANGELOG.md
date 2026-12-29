@@ -129,6 +129,11 @@ least one minor release. Names marked experimental are exempt.
 - `PottsDynamics.Bending(kinds...; modulus, reach)`: the bending energy of cell boundaries on 2D
   square and hexagonal lattices, and its neighborhood `PottsDynamics.BendingPair(reach)`
   (experimental) (#402).
+- Site ODEs: `D(N) ~ rhs` of a site variable in `@equations`. A rate reads an algebraic cell
+  variable as `y[owner]`, and the `integral`, `maximum` or `minimum` of an unknown in it is
+  re-evaluated at every stage of the solver. `solvers` must name `ExplicitEuler`, `RK4` or
+  `Rosenbrock23` for each unknown. `PottsDynamics.ode_system(sys, :site)` returns the
+  ModelingToolkit system (#405).
 - `offset(n)` in neighborhood folds: the displacement from the fold's site to `n`, in the units
   of `position`, for example `sum(offset(n)[1] for n in ball(site) if owner[n] != owner)`
   (experimental) (#406).

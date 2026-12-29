@@ -557,7 +557,8 @@ end
                 claims_names(CLAIMS_M.unknowns(PottsDynamics.initialization_system(cs, :cell)))
         )
         @test clear(() -> PottsDynamics.ode_system(cs, :field), "field")
-        @test clear(() -> PottsDynamics.ode_system(cs, :site))
+        @test PottsDynamics.ode_system(cs, :site) === nothing
+        @test clear(() -> PottsDynamics.ode_system(cs, :unknown))
         # Merks: field PDEs only, so no ODE system in either scope
         for build in (
                 () -> MerksVasculogenesis(; name = :merks, lattice = (8, 8)),
