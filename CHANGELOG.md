@@ -109,6 +109,8 @@ least one minor release. Names marked experimental are exempt.
   (#219, #399).
 - `@membrane` (experimental) couples a 1D periodic `PDESystem` to the outline of every cell of a
   2D square lattice (#217, #399).
+- The manual shows how to put a Catalyst reaction network or an SBML file in every cell
+  (#178, #400).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
@@ -228,6 +230,11 @@ least one minor release. Names marked experimental are exempt.
 - A run ended by `terminate!` or `maxiters` no longer hides a full contact row, a failed field
   solve, or a same-MCS failure such as a non-finite energy change under `SequentialCPM`
   (#375, #389).
+- `@components` accepts a `complete`d ModelingToolkit system (such as from SBMLToolkit's
+  `readSBML`, refusing silent post-`complete` edits), SBML rate rules (`f ~ D(x)`) and linear
+  assignment rules (`0 ~ f - y`), and the mass-action jumps of Catalyst's `jump_model` (which
+  previously threw a `TypeError`), and refuses a bare `ReactionSystem` or `missing` parameter
+  default with an actionable message (#178, #400).
 - An ensemble with one shared `checkpoint` for several trajectories previously ran identical
   copies without warning. It is now an `ArgumentError`, as is a `prob_func` that passes a
   `checkpoint` alongside a different `seed` or `replica` (#390).
