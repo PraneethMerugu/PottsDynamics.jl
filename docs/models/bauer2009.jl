@@ -36,7 +36,9 @@ fig = Figure(size = (760, 270))
 for (j, (sol, title)) in enumerate(((climbing, "chemotaxis"), (blind, "no chemotaxis")))
     ax = Axis(fig[1, j]; title, aspect = DataAspect())
     hidedecorations!(ax)
-    pottsplot!(ax, sol; index = 13, color = :kind, boundaries = false, medium_color = :white)
+    pottsplot!(
+        ax, sol; index = 13, color = :kind, boundaries = false, medium_color = :white
+    )
 end
 fig
 

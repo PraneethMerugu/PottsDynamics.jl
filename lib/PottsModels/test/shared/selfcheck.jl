@@ -17,7 +17,7 @@ function selfcheck(prob; n = 200)
         prop = CorePotts.Proposal(t, s, x, 1, u.ownership[t], u.ownership[s])
         a = deepcopy(u)
         a.ownership[t] = prop.new
-        prob.f.delta_H(u, prob.p, prop, ctx)      # `commit!` stores the pieces that it finds
+        prob.f.delta_H(u, prob.p, prop, ctx)      # `commit!` stores the pieces it finds
         prob.f.commit!(a, prob.p, prop, ctx)
         worst = max(
             worst,

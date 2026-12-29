@@ -6,8 +6,8 @@
 #
 # and `analyze.jl <dir> <record>` when every job is done. A job writes
 # `<out>/<tier>/<key>.tsv`, one row per hour, and for replicate 1 the last state as two maps
-# of characters. A finished job is kept, so a rerun resumes. The runner refuses a dirty tree unless `--trial` is given; a
-# trial runs 60 MCS and is not a record.
+# of characters. A finished job is kept, so a rerun resumes. The runner refuses a dirty tree
+# unless `--trial` is given; a trial runs 60 MCS and is not a record.
 using PottsDynamics, PottsModels, Random
 include(joinpath(@__DIR__, "protocol.jl"))
 
@@ -86,7 +86,8 @@ function run_job(job, dir, trial)
         arrival > 0 && t >= 840 && break
     end
     # `step!` throws after a failed MCS, but not for the last one
-    string(integ.retcode) in ("Default", "Success") || error("$(key(job)): $(integ.retcode)")
+    string(integ.retcode) in ("Default", "Success") ||
+        error("$(key(job)): $(integ.retcode)")
     if job.rep == 1
         u = integ.u
         # 0 fluid, 1 matrix, 2 to 4 the endothelial kinds; and the endothelial cells, each

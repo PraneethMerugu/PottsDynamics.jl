@@ -221,10 +221,14 @@ fig
 #             $(repr(chemotaxis))"
 #         )
 #     )
-#     gained = active[new] * χ_kind[kind[new]]
-#     lost = chemotaxis === :gain ? 0.0 : active[old] * χ_kind[kind[old]]
-#     strength = ifelse(new != 0, gained, lost)
-#     @drive copy => -χ * strength * (V[target] - V[source])
+#     if chemotaxis === :gain
+#         @drive copy => -χ * ifelse(new != 0, active[new] * χ_kind[kind[new]], 0.0) *
+#             (V[target] - V[source])
+#     else
+#         @drive copy => -χ * ifelse(
+#             new != 0, active[new] * χ_kind[kind[new]], active[old] * χ_kind[kind[old]]
+#         ) * (V[target] - V[source])
+#     end
 #
 #     detached in (:contact, :center) || throw(
 #         ArgumentError(

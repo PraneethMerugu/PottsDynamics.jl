@@ -1,6 +1,6 @@
-# The committed record of Model 05 (`reproductions/data/05/record-2026-12-29`): the files are
-# those that the provenance names, the seeds are those of the protocol, and the screen and
-# the verdicts follow from the values of the runs. The model's own tests are
+# The committed record of Model 05 (`reproductions/data/05/record-2026-12-29`): the files
+# are those that the provenance names, the seeds are those of the protocol, and the screen
+# and the verdicts follow from the values of the runs. The model's own tests are
 # ../bauer2009_model_tests.jl.
 
 @testsetup module Bauer2009RecordSetup

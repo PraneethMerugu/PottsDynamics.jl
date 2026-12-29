@@ -6,6 +6,7 @@ dirty = false
 field_solver = "BackwardEuler, one multigrid cycle and one Newton iteration"
 julia = "1.13.4"
 manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+note = "after the runs only a comment and a line break of run.jl changed, and src/bauer2009.jl lost a helper closure without a change of the trajectories; `commit` has the files that ran"
 tier = "full"
 
 [seeds.full]
@@ -565,6 +566,6 @@ order3_gain_or_loss_contact_r04 = 9904
 "scripts/analyze.jl" = "226bbc6cd78868df45f497286ed398ff1072b6a5a5461130ddcdd08a24aedcaf"
 "scripts/check_solver.jl" = "2e560de6a9d5bc2c89d85ca5b1628c30ccf8c7e06b4ab31ebf3eea1386936b23"
 "scripts/protocol.jl" = "7297e2a787c574b1353c886ec8c7a7e21404d3d14bf86803498236f1f620a19b"
-"scripts/run.jl" = "f2a649c88241ca13e663c216c44b2492f38ee0abc4c13e6f74105c9fa8179827"
+"scripts/run.jl" = "e79a80576e5ad14b4dfd8b0009ee581e9e468020dd8cfd17f903f4440636d887"
 "src/bauer2009.jl" = "8f3b715cfea0e7f1e81fb8a4e376005e8a3071b24432fcd6053a76b9339efc32"
 "verdicts.tsv" = "0813767af25d194b29a96b123da42776fea79ceae6ade0f382e6baf4395f9a62"
