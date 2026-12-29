@@ -197,7 +197,10 @@ const BUILD_ORDER = [
             ("Myxobacteria", "planned", "myxobacteria (13)"),
             ("Convergent extension", "planned", "Zajac convergent extension (12)"),
             ("Chemotaxis variant", "planned", "the 14c chemotaxis variant"),
-            ("Sprouting angiogenesis", "planned", "Bauer 2007 sprouting (07)"),
+            (
+                "Sprouting angiogenesis", "open",
+                "Bauer 2007 sprouting (07; ships provisional, most checks fail)",
+            ),
             ("ECM topography", "planned", "Bauer 2009 ECM topography (05)"),
             ("2D multiscale", "planned", "Andasari / Jafari Nivlouei multiscale (11)"),
             ("3D avascular tumor", "planned", "Jiang 2005 tumor, 3D (06)"),

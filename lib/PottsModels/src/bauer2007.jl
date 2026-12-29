@@ -57,9 +57,9 @@ neighbor in another cell (`UnlikeNeighbor(Moore(1))`).
   average.
 
 !!! warning "Provisional: the sprouts are too short and too wide"
-    With the printed parameters the model makes the paper's number of cells, but a broad
-    front in place of a thin sprout. The reproduction page has the comparison, and the
-    choices made where the paper is silent.
+    The cells divide at the paper's rate, but they form a broad front in place of a thin
+    sprout, and with `proliferation = :vegf` the first cell does not divide. The
+    reproduction page has the comparison, and the choices made where the paper is silent.
 
 # Keywords
 - `name::Symbol`: the system name (`@named` passes it).

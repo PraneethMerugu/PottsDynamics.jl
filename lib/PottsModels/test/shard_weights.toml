@@ -5,6 +5,7 @@
 # Refresh the table with tools/shard_weights.jl, or from the shard-weights artifact of a
 # ci-cpu.yml run, when a shard drifts more than about 25 % from the mean.
 # 123 files, 4581.0 s
+# The bauer2007 rows are estimates from one cold local run, until the next refresh.
 [seconds]
 "acceptance/abstract_system_tests.jl" = 25.8
 "acceptance/acceptance_law_fingerprint_tests.jl" = 16.1
@@ -104,6 +105,8 @@
 "analysis_morphology_tests.jl" = 26.8
 "analysis_tests.jl" = 5.8
 "callback_set_heap_tests.jl" = 7.2
+"bauer2007_sibling_tests.jl" = 98.0
+"bauer2007_tests.jl" = 420.0
 "foam_model_source_tests.jl" = 3.7
 "fortuna_field_tests.jl" = 51.6
 "fortuna_model_tests.jl" = 161.2
@@ -123,6 +126,7 @@
 "reproductions/01_merks_tests.jl" = 48.3
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
+"reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8
 "reproductions/14_fortuna_polarization_protocol_tests.jl" = 20.7

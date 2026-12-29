@@ -1,0 +1,6 @@
+candidate	diameter_full	diameter_ratio	speed_full	speed_none	passes
+order2_gain	32.1	1.7	2.472	1.386	0
+order1_gain	33.55	2.145	2.643	1.361	0
+order3_gain	29.94	2.959	2.713	1.996	0
+order2_gain_or_loss	26.94	1.897	3.158	1.551	0
+winner	order2_gain

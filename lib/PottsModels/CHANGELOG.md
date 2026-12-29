@@ -38,6 +38,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `PottsModels.Analysis`, the analysis functions of the reproductions.
 - `PersistentMotion`, a base model for `@extend`: each cell keeps a running mean of its
   centroid's motion and is driven along it (#216, #391).
+- `Bauer2007`, the model of sprouting angiogenesis of Bauer, Jackson and Jiang (2007), with
+  `bauer2007_dims`, `bauer2007_state` and the experimental `bauer2007_observables`.
+  Provisional: the sprouts are shorter and wider than in the paper.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0

@@ -42,12 +42,13 @@ using TOML: TOML
 
 const MODEL_PAGES = [
     "graner_glazier", "merks", "foam", "akeeb", "wortel_act", "openvt", "fortuna",
+    "bauer2007",
 ]
 # the models whose page is a reproduction, `lib/PottsModels/reproductions/<stem>.jl`,
 # built at `published/<stem>/`
 const REPRODUCTION_PAGES = Dict(
     "merks" => "01_merks", "foam" => "04_foam", "graner_glazier" => "09_cell_sorting",
-    "akeeb" => "10_akeeb"
+    "akeeb" => "10_akeeb", "bauer2007" => "07_bauer2007"
 )
 const MODELS_DIR = @__DIR__
 const PAPER_RUNS = joinpath(dirname(MODELS_DIR), "src", "assets", "paper_runs")
