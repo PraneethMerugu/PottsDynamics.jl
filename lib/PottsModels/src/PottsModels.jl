@@ -10,7 +10,7 @@ module PottsModels
 
 using PottsDynamics: PottsDynamics, @potts_model, Closed, DiscreteCallback, Lattice,
     Metropolis, Moore, NeighborOrder, Periodic,
-    RandomPlane, VonNeumann, kind, major_length, ownership, terminate!
+    RandomPlane, VonNeumann, cluster, kind, major_length, ownership, terminate!
 using PottsDynamics.Layouts: Border, Center, Circle, Eden, Fill, Group, InsertUntil,
     Interior, Objects, Point, RandomPoints, Scattered, Sphere, Splits, Tiling, Voronoi,
     layout, overlay
@@ -24,13 +24,13 @@ using SciMLBase: ReturnCode
 
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
-    ShearedFoam, FortunaMigration, PersistentMotion
+    ShearedFoam, FortunaMigration, DalCastelChemotaxis, PersistentMotion
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
     merks_layout, merks2006_layout,
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
-    fortuna_state
+    fortuna_state, dalcastel_dims, dalcastel_state
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -49,6 +49,7 @@ public openvt_snapshot, openvt_frame, stop_at_cells, edge_guard
 include("akeeb.jl")
 include("foam.jl")
 include("fortuna.jl")
+include("dalcastel.jl")
 include("persistent_motion.jl")
 
 include("benchmarks/openvt_analysis.jl")
@@ -56,10 +57,11 @@ include("benchmarks/openvt_analysis.jl")
 # Precompile the models (D-047; in this file because the guardrails build every other src
 # file from `using PottsDynamics` alone): every constructor and its `mtkcompile`, and for
 # the published models the first `PottsProblem` and sequential MCS in their usual
-# configuration (Akeeb also in Float32, sequential and checkerboard; Merks and Fortuna also
-# in Float32 under checkerboard), so a session's first construction, problem and MCS reuse
-# cached code. The generated code does not depend on the lattice size and RGF ids are
-# content hashes, so the small lattices here compile the same functions as any other.
+# configuration (Akeeb also in Float32, sequential and checkerboard; Merks, Fortuna and
+# Dal-Castel also in Float32 under checkerboard), so a session's first construction, problem
+# and MCS reuse cached code. The generated code does not depend on the lattice size and RGF
+# ids are content hashes, so the small lattices here compile the same functions as any
+# other.
 # Developers switch it off with the PrecompileTools preference
 # `precompile_workload = false`.
 function _first_mcs(c, op, alg = SequentialCPM(); kw...)
@@ -132,6 +134,12 @@ function _precompile_workload()
     _first_mcs(
         ft, fop, CheckerboardCPM(); T = Float32, field_solver = ExplicitEuler(substeps = 1)
     )
+    # the chemotaxis variant at R = 6 (36×36×12)
+    dsys = DalCastelChemotaxis(; name = :dc, lattice = dalcastel_dims(6, 0.05))
+    dop = [dalcastel_state(6, 0.05, dsys); :R => 6.0]
+    dc = mtkcompile(dsys)
+    _first_mcs(dc, dop)
+    _first_mcs(dc, dop, CheckerboardCPM(); T = Float32)
     return nothing
 end
 PrecompileTools.@setup_workload begin

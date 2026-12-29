@@ -278,6 +278,7 @@ end
     wσ[15:25, 15:25] .= 1
     # 3D, a cluster of two cells: pass 1 lists third cells and folds moment pairs
     fs = FortunaMigration(; name = :f, lattice = fortuna_dims(6, 0.05))
+    dc = DalCastelChemotaxis(; name = :d, lattice = dalcastel_dims(6, 0.05))
     problems = [
         "GranerGlazier" => PottsProblem(
             GranerGlazier(; name = :gg), [ownership => gg[1], kind => gg[2]], (0, 10);
@@ -314,6 +315,9 @@ end
         "Fortuna" => PottsProblem(
             fs, [fortuna_state(6, fs); :R => 6.0; :φ_l => 0.05], (0, 10); T = Float32,
             field_solver = ExplicitEuler(substeps = 1)
+        ),
+        "DalCastel" => PottsProblem(
+            dc, dalcastel_state(6, 0.05, dc), (0, 10); T = Float32
         ),
     ]
     # the closed Zajac problem's store derives the partner's slot; the periodic one scans

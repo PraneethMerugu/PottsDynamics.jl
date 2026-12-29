@@ -126,7 +126,7 @@ deviations = ["Planned provisional default Y1: the unit vector. Sequential first
 spec = "14"
 name = "Cell nucleus and migration (Fortuna et al. 2020; 14a, 14b, 14c)"
 status = "partial"
-status_note = "14a built: the model, its tests and the reproduction runner; the FULL record is not yet run; 14b and 14c not started"
+status_note = "14a built: the model, its tests and the reproduction runner; the FULL record is not yet run; 14c built, provisional: the model, its tests and a pilot record; its full runs are not made"
 models_page = "model-fortuna"
 deviations = [
     "The protrusion rate c is not stated: 0.1 (the authors' code) is provisional until the runner calibrates it on the volume check.",

@@ -220,8 +220,14 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | `PottsModels.akeeb_observables` | Return the invasion metrics of one state, as the authors' analysis code computes them. |
 | `PottsModels.akeeb_phenotype` | Return the invasion phenotype of one measured state, by the authors' area-equality classifier. |
 | `PottsModels.Analysis.central_moment` | Return the `m`-th central moment of the values `x` (Jiang et al. 1999). |
+| `PottsModels.Analysis.chemotactic_efficiency` | Return the chemotactic efficiency, the terminal speed over the drift speed (Dal-Castel et al.). |
 | `PottsModels.Analysis.contact_changes` | Return the contacts that changed between two neighbor lists. |
+| `PottsModels.Analysis.directed_furth_fit` | Fit the four-regime mean squared displacement of a cell in a gradient. |
+| `PottsModels.Analysis.directed_furth_mean_squared_displacement` | Return the modified Fürth mean squared displacement plus a ballistic term. |
+| `PottsModels.Analysis.displacement_autocorrelation` | Return the autocorrelation of the displacements along and across the polarization. |
+| `PottsModels.Analysis.displacement_histogram` | Return the 2D histogram of the displacements in the cell or the laboratory frame. |
 | `PottsModels.Analysis.furth_exponent` | Return the log-log slope of the modified Fürth mean squared displacement (Thomas et al.). |
+| `PottsModels.Analysis.heading_histogram` | Return the distribution of the polarization angle and its bias along a direction. |
 | `PottsModels.Analysis.max_slope_interval` | Return the time of the steepest log-log slope of an MSD curve, and that slope. |
 | `PottsModels.Analysis.mean_t1` | Return the average number of T1 events per bubble per unit shear (Jiang et al. 1999). |
 | `PottsModels.Analysis.mean_velocity` | Return the mean velocities of a track over an interval, at every start that has a later sample. |
@@ -236,6 +242,8 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | `PottsModels.Analysis.t1_events` | Return the T1 events between two consecutive neighbor lists. |
 | `PottsModels.Analysis.topology_distribution` | Return the topology distribution ρ(n) of a foam (Jiang et al. 1999). |
 | `PottsModels.Analysis.topology_moments` | Return ⟨n⟩, μ2(n), ⟨a⟩ and μ2(a) of a foam (Jiang et al. 1999). |
+| `PottsModels.Analysis.velocity_autocorrelation` | Return the mean velocity autocorrelation function of tracks. |
+| `PottsModels.Analysis.velocity_components` | Return the mean velocity components along and across the polarization. |
 | `PottsModels.Analysis.yield_strain` | Return the strain at which the first T1 avalanches occur (Jiang et al. 1999). |
 | `PottsModels.edge_guard` | Return a callback that guards a run on a finite lattice that stands for an unbounded domain. |
 | `PottsModels.openvt_chain` | Return an initial chain of `PottsModels.OpenVTChain`, placed as in the benchmark's Morpheus models. |
