@@ -223,7 +223,12 @@ end
         @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
         return nothing
     end
-    _accept(law, st.ownership, ctx, prop, T(dH), temperature, uniform(T, ra)) ||
+    q = _probability(law, p, T(dH), temperature)
+    if !_valid_probability(q)
+        @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
+        return nothing
+    end
+    _accept(law, q, st.ownership, ctx, prop, T(dH), temperature, uniform(T, ra)) ||
         return nothing
     # the whole-cell veto after the draw, as `SequentialCPM`
     if has_post(f)

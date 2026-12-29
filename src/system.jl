@@ -68,7 +68,8 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
   `parameters`, `variables`, `brownians`, `relations`, `energies`, `drives`,
   `constraints`, `updates`, `equations`, `initialization_eqs`, `divisions`,
-  `transitions`, `removals`, `creates`, `terminations`, `converts`, `relationships`,
+  `transitions`, `removals`, `creates`, `terminations`, `converts`, `membranes`,
+  `relationships`,
   `link_rules`, `observed`, `components`, `discrete`, `bcs`, `schedule`, `structural`,
   `sources`, `metadata` and `bindings`.
 
@@ -104,6 +105,8 @@ Base.@kwdef struct PottsPart
     terminations::Vector{TerminateRule} = TerminateRule[]
     # `@convert_sites` passes (R8, D-233), in declaration order
     converts::Vector{ConvertSpec} = ConvertSpec[]
+    # `@membrane` lines, in declaration order
+    membranes::Vector{MembraneSpec} = MembraneSpec[]
     relationships::Vector{RelationshipSpec} = RelationshipSpec[]
     link_rules::Vector{LinkRule} = LinkRule[]
     # `@observed name ~ expr`: the inner System's observed equations
@@ -1539,7 +1542,7 @@ end
 
 const _STATEMENT_FIELDS = (
     :energies, :drives, :constraints, :updates, :divisions, :transitions, :removals,
-    :creates, :terminations, :converts, :relationships, :link_rules, :discrete,
+    :creates, :terminations, :converts, :membranes, :relationships, :link_rules, :discrete,
 )
 
 # What a composed component (a `compose` component, or a subsystem built from a Potts
@@ -2353,6 +2356,16 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             v.fresh == 0 ? "" : " (fresh kind $(v.fresh))", ", at ", v.at, ", p = ", v.p
         )
     end
+    for m in _membranes(sys)
+        println(
+            io, "  membrane ", join(("$n[1:$(m.bins)]" for n in m.names), ", "), " = ",
+            nameof(m.source), isempty(m.inputs) ? "" :
+                " ($(join(("$k => $ex" for (k, ex, _) in m.inputs), ", ")))"
+        )
+        foreach(
+            e -> println(io, "    equation ", e), ModelingToolkitBase.get_eqs(m.source)
+        )
+    end
     for b in _p(sys, :bcs)
         println(io, "  bc      ", b)
     end
@@ -2363,7 +2376,9 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
         println(io, "  schedule ", join(_p(sys, :schedule), ", "))
     println(
         io, "  sweep: ", _p(sys, :sweep).law,
-        "(temperature = ", _p(sys, :sweep).temperature, ")"
+        "(", _p(sys, :sweep).acceptance === nothing ? "" :
+            "$(_p(sys, :sweep).acceptance); ",
+        "temperature = ", _p(sys, :sweep).temperature, ")"
     )
     s = inner(sys)
     print(

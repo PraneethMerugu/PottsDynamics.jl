@@ -191,6 +191,10 @@ entries with the model: read it, do not mutate it.
   `VonNeumann(1)`; `UnlikeNeighbor(rel)` for the unlike-neighbor law).
 - `attempts`: the copy attempts per mobile site per MCS (`@sweep Metropolis(; attempts)`,
   default 1).
+- `law`: `:metropolis`, `:barker`, or `:acceptance` for `@sweep Acceptance(…)`.
+- `acceptance`: the acceptance probability of `@sweep Acceptance(expr; …)` as written, an
+  expression of `ΔH`, `temperature` and the declared parameters; `nothing` for a built-in
+  law.
 
 # Examples
 ```julia
@@ -216,13 +220,16 @@ struct PottsSweepSpec
     temperature::Any
     proposal::Any
     attempts::Int
+    law::Symbol
+    acceptance::Any
 end
 
 function _sweep_spec(sys::PottsSystem)
+    s = _p(sys, :sweep)
     return PottsSweepSpec(
         hamiltonian(sys), drives(sys), copy(_p(sys, :constraints)),
-        _wrapped(_p(sys, :sweep).temperature), _proposal_spec(sys),
-        _p(sys, :sweep).attempts
+        _wrapped(s.temperature), _proposal_spec(sys), s.attempts, s.law,
+        s.acceptance === nothing ? nothing : _wrapped(s.acceptance)
     )
 end
 
@@ -233,7 +240,8 @@ function Base.show(io::IO, s::PottsSweepSpec)
         _count_string(length(s.drives), "drive"), ", ",
         _count_string(length(s.constraints), "constraint"),
         "; temperature = ", s.temperature, ", proposal = ", s.proposal,
-        s.attempts == 1 ? "" : ", attempts = $(s.attempts)", ")"
+        s.attempts == 1 ? "" : ", attempts = $(s.attempts)",
+        s.acceptance === nothing ? "" : ", acceptance = $(s.acceptance)", ")"
     )
 end
 function Base.show(io::IO, ::MIME"text/plain", s::PottsSweepSpec)
@@ -248,6 +256,7 @@ function Base.show(io::IO, ::MIME"text/plain", s::PottsSweepSpec)
         println(io, "  constraint ", c.kind === :expr ? c.expr : string(c.kind, c.kinds))
     end
     println(io, "  temperature ", s.temperature)
+    s.acceptance === nothing || println(io, "  acceptance ", s.acceptance)
     s.attempts == 1 || println(io, "  attempts ", s.attempts)
     return print(io, "  proposal ", s.proposal)
 end

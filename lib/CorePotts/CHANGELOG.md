@@ -86,6 +86,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `Float32` (#396).
 - `TerminatePhase` (experimental), `PottsStats.terminated`, and `ContactPhase(relation; table)`
   / `empty_contacts(…; table, points)` (#123, #245, #247, #397).
+- `AcceptanceProbability`, `MembraneFill`, `membrane_scratch`, and `membrane_value` for model
+  compilers (#217, #219, #399).
 
 ### Changed
 

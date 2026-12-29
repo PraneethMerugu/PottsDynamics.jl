@@ -131,7 +131,8 @@ const MODEL_COMPILER_INTERFACE = (
     :proposal_relation, :per_length_scale, :HistoryFill, :TerminatePhase, :TERMINATE,
     :contact_columns, :contact_position,
     :_kind_names,
-    :site_index_type, :site_width_ctx, :site_int,
+    :site_index_type, :site_width_ctx, :site_int, :AcceptanceProbability,
+    :MembraneFill, :membrane_scratch, :membrane_value,
 )
 eval(Expr(:public, MODEL_COMPILER_INTERFACE...))
 
@@ -153,6 +154,7 @@ include("shell.jl")
 include("euler.jl")
 include("pieces.jl")
 include("spatial.jl")
+include("membrane.jl")
 include("relationships.jl")
 include("chains.jl")
 include("compartments.jl")

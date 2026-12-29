@@ -221,7 +221,7 @@ and the empty case.
 | Not allowed | Why | Do this |
 |:---|:---|:---|
 | `rand()` in a drive, energy or constraint | a random ``\Delta H`` breaks detailed balance | draw the number in an update, and read the stored value |
-| `integral(x)` in a drive, constraint or on-copy update | an integral is refreshed only between sweeps, and the cells change at every copy | store it in a cell variable, as below |
+| `integral(x)`, `maximum(x)` or `minimum(x)` in a drive, constraint or on-copy update | these values are refreshed only between sweeps, and the cells change at every copy | store it in a cell variable, as below |
 | `direction` in an energy | the offset belongs to the copy, not to the state | write the term as a drive |
 
 This drive and this constraint read an integral through a cell variable. It holds the value at the

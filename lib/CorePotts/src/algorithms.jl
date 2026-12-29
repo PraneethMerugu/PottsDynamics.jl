@@ -31,8 +31,22 @@ struct Metropolis{T} <: AbstractAcceptanceLaw
 end
 Metropolis(; offset = 0) = Metropolis(offset)
 
-# The acceptance law: the algorithm's, else the model's, else Metropolis().
-_law(alg, f) = something(alg.acceptance, f.acceptance, Metropolis())
+# The acceptance law: the algorithm's, else the model's, else Metropolis(). The Hastings
+# ratio corrects a law of the Boltzmann form; a model's own probability
+# (`AcceptanceProbability`) has no such stationary law, and replacing it would be silent.
+function _law(alg, f)
+    alg.acceptance isa MetropolisHastings && f.acceptance isa AcceptanceProbability &&
+        throw(
+        ArgumentError(
+            "`acceptance = MetropolisHastings()` does not combine with the model's own \
+                acceptance law, `@sweep Acceptance(…)`: the Hastings ratio corrects the \
+                Boltzmann acceptance `exp(-ΔH/T)`, and a general law has no Boltzmann \
+                stationary distribution to correct. Solve without `acceptance`, or write \
+                `@sweep Metropolis(…)` in the model"
+        )
+    )
+    return something(alg.acceptance, f.acceptance, Metropolis())
+end
 
 # Device code stays in the default float type (`Exec.default_float`, a policy): Float32 on
 # every device, so backends without doubles (Metal) never see a Float64 field.

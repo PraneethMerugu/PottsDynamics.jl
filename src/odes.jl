@@ -234,7 +234,7 @@ function _compile_odes(sys::PottsSystem)
             sys; variables, equations, observed, energies = m.energies, drives = m.drives,
             constraints = m.constraints, updates = m.updates, divisions = m.divisions,
             transitions = m.transitions, removals = m.removals, creates = m.creates,
-            terminations = m.terminations, converts = m.converts,
+            terminations = m.terminations, converts = m.converts, membranes = m.membranes,
             link_rules = m.link_rules, discrete = m.discrete, sweep = m.sweep,
             sources = merge(srcs, m.sources, src)
         ), odes, origin
@@ -325,7 +325,7 @@ function _check_algebraic_lowering(sys::PottsSystem, rn)
             )
             # an integral is evaluated by summing its operand over the cell's sites
             _walk(o.rhs) do y
-                iscall(y) && operation(y) === cell_integral &&
+                iscall(y) && _is_cell_reduction(operation(y)) &&
                     lower(arguments(y)[1], _site_env(Float64, :i, rn; mcs = :t))
             end
         catch e
@@ -342,7 +342,7 @@ end
 # what is left is read at the variable's own cell (or the model)
 function _outside_folds(x)
     x = first(_strip_populations(x))
-    return _blank(x, _calls(op -> op === cell_integral || op === gather, x))
+    return _blank(x, _calls(op -> _is_cell_reduction(op) || op === gather, x))
 end
 
 # algebraic variables in the order of their equations
