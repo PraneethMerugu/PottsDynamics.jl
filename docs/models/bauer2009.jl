@@ -14,7 +14,7 @@
 # ## Quickstart
 #
 # One sprout climbs for four hours on a matrix that fills 40 % of the tissue. The second run
-# switches chemotaxis off. The two runs take about 10 s after compilation (AMD Ryzen AI
+# switches chemotaxis off. The two runs take about 7 s after compilation (AMD Ryzen AI
 # Max+ 395, one CPU thread):
 
 using PottsDynamics, PottsModels, CairoMakie

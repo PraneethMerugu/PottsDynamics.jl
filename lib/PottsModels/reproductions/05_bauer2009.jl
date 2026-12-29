@@ -76,7 +76,7 @@ gallery( #hide
 # ## Run this in 10 seconds
 #
 # One sprout climbs for four hours. The second run switches chemotaxis off. On an AMD Ryzen
-# AI Max+ 395 (one CPU thread) the two solves take about 10 s after compilation.
+# AI Max+ 395 (one CPU thread) the two solves take about 7 s after compilation.
 
 using PottsDynamics, PottsModels, CairoMakie
 
