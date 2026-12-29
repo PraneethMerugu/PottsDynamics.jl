@@ -869,6 +869,28 @@ end
 Base.size(v::QuantityVector) = size(v.components)
 Base.getindex(v::QuantityVector, i::Int) = v.components[i]
 
+"""
+    AxisVector(call, components)
+
+The value of the built-in `call`, with one component per lattice axis. An index that is not
+an axis is refused with the name of the call.
+"""
+struct AxisVector <: AbstractVector{Num}
+    call::String
+    components::Vector{Num}
+end
+Base.size(v::AxisVector) = size(v.components)
+function Base.getindex(v::AxisVector, i::Int)
+    checkbounds(Bool, v.components, i) || _no_axis(v, i)
+    return v.components[i]
+end
+_no_axis(v::AxisVector, i) = throw(
+    PottsCompileError(
+        "`$(v.call)[$i]`: the index is a lattice axis, a literal integer from 1 to \
+            $(length(v))"
+    )
+)
+
 _component_name(name, i) = Symbol(name, :_, i)
 _component(v, i) = v isa Union{AbstractVector, Tuple} ? v[i] : v
 function _vector_length(r)
@@ -1035,8 +1057,8 @@ function _lattice_dim()
         b.vecdim = d
         return d
     else
-        throw(ArgumentError("`centroid()` and `displacement(c)` need the model's @lattice \
-            declared before them"))
+        throw(ArgumentError("`centroid()`, `displacement(c)`, `offset(n)` and \
+            `boundary_normal()` need the model's @lattice declared before them"))
     end
 end
 
@@ -1064,9 +1086,23 @@ the offset from the fold's anchor to `n` (1 in an unweighted neighborhood).
 """
 bond_weight(n) = throw(ArgumentError("`weight` of a fold is symbolic-only"))
 
+"""
+`bond_offset(n, k)`: component `k` of `offset(n)`, the displacement from the anchor of the
+`gather` over `n` to `n`.
+"""
+bond_offset(n, k) = throw(ArgumentError("`offset(n)` is symbolic-only"))
+
 Symbolics.@register_symbolic gather(n, a, b, c)
 Symbolics.@register_symbolic bond_weight(n)
+Symbolics.@register_symbolic bond_offset(n, k)
 Symbolics.@register_symbolic population(n, b, c)
+"""
+`site_normal(s, reach, k)`: component `k` of `boundary_normal(s; reach)`. It reads the
+relation `EuclideanBall(reach)` around `s`: `_gathers` lists it with the folds.
+"""
+site_normal(s, reach, k) =
+    throw(ArgumentError(_GEOMETRY_DEFAULT("boundary_normal")))
+Symbolics.@register_symbolic site_normal(s, reach, k)
 """`cell_centroid(k)`: coordinate `k` of the current cell's centroid (cell scope)."""
 cell_centroid(k) = throw(ArgumentError("`cell_centroid` is symbolic-only"))
 """
@@ -1116,9 +1152,13 @@ Symbolics.@register_symbolic axis_minimum_image(d, k)
 """
 `minimum_image(d, axis)`: on a periodic axis of length L, the representative of `d` modulo L
 nearest 0 (|d| = L/2 keeps its sign); on a closed axis `d` itself. `axis` is a literal
-lattice axis. Lattice units; inputs are assumed within one period. A pure function of `d`
-and the lattice: every scope, drives, constraints and energies included. Square lattices (on
-a hexagonal one use `separation`).
+lattice axis. L is in the unit of `d`: the physical length `spacing[axis] * dims[axis]` when
+`d` reads `position` or `direction`, else the number of sites `dims[axis]`, the unit of
+`centroid`, `separation` and `displacement`. With `spacing[axis] ≠ 1`, a sum of the two
+units is refused: write `position[1] - h * centroid(c, 1)`. A variable that stores a
+position wraps in sites. Inputs are assumed within one period. A pure function of `d` and
+the lattice: every scope, drives, constraints and energies included. Square lattices (on a
+hexagonal one use `separation`).
 """
 _minimum_image(d, k) = Symbolics.wrap(axis_minimum_image(_symarg(d), _symarg(k)))
 
@@ -1187,8 +1227,29 @@ _reduction_op(op) = op === cell_maximum ? max : op === cell_minimum ? min : +
 # the text of a call for an error message: the user's names, not the registered ones
 _reduction_text(x) = replace(
     string(x), r"\S*cell_integral" => "integral", r"\S*cell_maximum" => "maximum",
-    r"\S*cell_minimum" => "minimum"
+    r"\S*cell_minimum" => "minimum", r"\b([\w₊]+)\(t(, [xyz])*\)" => s"\1"
 )
+
+# a fold over cells or sites `population(n, body, cond)` as a model writes it
+function _population_text(y)
+    n, body, cond = arguments(_unwrap(y))
+    i = info(n)
+    set = i.role === :bound_cell ? "cells" : "sites"
+    set = isempty(get(i.options, :kinds, ())) ? set : "$set(…)"
+    text(x) = _cpm_read_text(_unwrap(x))
+    where = SymbolicUtils.isconst(_unwrap(cond)) ? "" : " if $(text(cond))"
+    return _live_text("$(i.options.op)($(text(body)) for c in $set$where)")
+end
+# `x` with each such fold as a variable of that name, and a text of it without the quotes
+function _name_populations(x)
+    folds = _calls(==(population), x)
+    isempty(folds) && return x
+    named = Dict{Any, Any}(
+        y => _unwrap(Symbolics.variable(Symbol(_population_text(y)))) for y in folds
+    )
+    return Symbolics.substitute(x, named; fold = Val(false))
+end
+_plain_names(s) = replace(s, r"var\"([^\"]* for c in [^\"]*)\"" => s"\1")
 
 # `maximum(x)`, `minimum(x)` of one argument in a model body (`rewrite`): the cell's
 # reduction of a scalar model expression, and ordinary Julia for every other argument (a
@@ -1444,6 +1505,7 @@ function _index(x::Num, i, j)
     return getindex(x, i, j)
 end
 _index(x::QuantityVector, i::Integer) = x.components[i]
+_index(x::AxisVector, i::Num) = _no_axis(x, i)
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
 _index(x, i...) = (_no_class_index(i...); getindex(x, i...))
@@ -1754,6 +1816,113 @@ function _bind_weight(op, relation, x, n)
     )
     w = Dict{Any, Any}(_unwrap(B.weight) => _unwrap(bond_weight(n)))
     return Symbolics.wrap(Symbolics.substitute(_unwrap(x), w; fold = Val(false)))
+end
+
+"""
+    offset(n)
+
+The displacement from the site of a neighborhood fold to its neighbor `n`, one component per
+lattice axis: `offset(n)[k]`, or the vector `offset(n)`.
+
+It is Cartesian and scaled by the lattice `spacing`, as `position` and `direction` are, and
+it is read from the neighborhood's table of offsets. So it needs no `minimum_image`, and it
+is the same on periodic, closed and hexagonal lattices.
+
+```julia
+@neighborhoods ball = EuclideanBall(3)
+@after_mcs gx ~ sum(offset(n)[1] for n in ball(site) if owner[n] != owner)
+```
+
+`n` is the variable of the fold, and of an outer fold in a nested one. `offset(n)` outside
+its fold, in `distinct`, and in a fold over `cells`, `sites` or `neighbors(…)` is refused.
+
+`normalize` of such sums is not the normal of a boundary: see [`boundary_normal`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function offset(n)
+    i = info(n)
+    op = i === nothing || i.role !== :bound ? nothing : get(i.options, :op, nothing)
+    op === :distinct && throw(
+        PottsCompileError(
+            "`offset(n)` is not available in `distinct`, which compares the values of \
+                pairs of neighbors; use it in another fold over the neighborhood, such as \
+                `sum(offset(n)[1] for n in R(site) if owner[n] != owner)`"
+        )
+    )
+    (op === nothing || op === :neighbors) && throw(
+        PottsCompileError(
+            "`offset(n)` is the displacement from the site of a neighborhood fold to its \
+                neighbor `n`, so `n` is the variable of a fold over a neighborhood, such \
+                as `sum(offset(n)[1] for n in R(site))`; got `offset($n)`. For the offset \
+                of a copy use `direction`"
+        )
+    )
+    return AxisVector(
+        "offset(n)",
+        Num[Symbolics.wrap(bond_offset(_symarg(n), Num(k))) for k in 1:_lattice_dim()]
+    )
+end
+
+"""
+    boundary_normal(s = site; reach = 3)
+
+The unit outward normal, at site `s`, of the cell that owns `s`: a dimensionless vector with
+one component per lattice axis. At a site of the medium it points into the cells.
+
+It is the direction of the sum of the offsets from `s` to the sites of other owners within
+`EuclideanBall(reach)`, with each component divided by the `spacing` of its axis. The sum is
+computed once, in integers, so a sum that cancels is exactly the zero vector.
+
+- `s` is `site`, `source`, `target` or the variable of a fold over sites.
+- `reach` is a literal integer of 1 or more. A larger reach is more accurate and reads more
+  sites.
+- **Zero off the boundary.** At a site without a face neighbor of another owner, and where
+  the sum cancels, the result is the zero vector.
+- **A closed wall is not a boundary.** The missing sites behind it are skipped, so normals
+  within `reach` of a closed wall are inaccurate.
+
+```julia
+@after_mcs n ~ boundary_normal()          # @variables n(site)[1:2]
+@drive copy => ifelse(new != 0, -μ * dot(boundary_normal(source), p[new]), 0.0)
+```
+
+Updates, `@observed`, folds over `sites`, the inputs of `@fields`, drives, constraints, a
+copy-scope temperature and on-copy updates read it. In the last four it is the normal before
+the copy. Energies refuse it: store it with `@before_mcs` and read the stored value.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function boundary_normal(s = B.site; reach = 3)
+    reach isa Integer && !(reach isa Bool) && reach >= 1 || throw(
+        PottsCompileError(
+            "`boundary_normal(…; reach = $reach)`: `reach` is a literal integer of 1 or \
+                more"
+        )
+    )
+    i = info(s)
+    i !== nothing && (
+        i.role in (:bound, :bound_site) ||
+            i.role === :builtin && i.name in (:site, :source, :target)
+    ) || throw(
+        PottsCompileError(
+            "`boundary_normal(s)`: `s` is `site`, `source`, `target` or the variable of a \
+                fold over sites; got `$s`"
+        )
+    )
+    return AxisVector(
+        "boundary_normal(…)",
+        Num[
+            Symbolics.wrap(site_normal(_symarg(s), Num(Int(reach)), Num(k)))
+                for k in 1:_lattice_dim()
+        ]
+    )
 end
 
 # ---------------------------------------------------------------------------------------
@@ -3688,7 +3857,7 @@ Adaptive(alg; kwargs...) = Adaptive(alg, NamedTuple(kwargs))
 """
     PottsDynamics.RK4(; substeps = 1)
 
-The classic fourth-order Runge–Kutta method for cell and model ODEs, with `substeps`
+The classic fourth-order Runge–Kutta method for site, cell and model ODEs, with `substeps`
 steps per MCS.
 
 Use it as a `PottsProblem`'s `ode_solver`, or as a variable's entry in its `solvers` map.
@@ -3753,16 +3922,18 @@ end
 """
     PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)
 
-An error-controlled solver for stiff cell and model ODEs that runs in the kernel of the
-phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
+An error-controlled solver for stiff site, cell and model ODEs that runs in the kernel of
+the phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
 
 Use it as a `PottsProblem`'s `ode_solver`, or as a variable's or component's entry in its
-`solvers` map. It is the linearly implicit method of order 2 with an error estimate of
-order 3 by Shampine and Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian
-is the symbolic derivative of the rates, and the linear systems are solved by an LU
-factorization without pivoting that is written out for the model. Equations that do not
-read each other are stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken
-as 0, and the error control shortens the step.
+`solvers` map, which is the only way for a site ODE. For site ODEs, all sites of a cell
+share the step size, and the Jacobian includes their coupling through `integral`. It is the
+linearly implicit method of order 2 with an error estimate of order 3 by Shampine and
+Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian is the symbolic
+derivative of the rates, and the linear systems are solved by an LU factorization without
+pivoting that is written out for the model. Equations that do not read each other are
+stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken as 0, and the error
+control shortens the step.
 
 A step is accepted when the error estimate of every variable `x` is at most
 `abstol + reltol * |x|`. This bounds the error of one step, not of the trajectory: compare
@@ -5472,6 +5643,7 @@ const DSL = (;
     contact_point, Fresh,
     created = CONVERT_CREATED, transfer,
     minimum_image = _minimum_image, separation = _separation, ismember,
+    offset, boundary_normal,
     neighbor = _primed, angles = _angles, prev = _rel_prev, next = _rel_next,
     rank = _rel_rank, linked = _rel_linked, interfaces, axis_distance,
     interface_links = INTERFACE_LINKS,

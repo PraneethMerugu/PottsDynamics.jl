@@ -739,6 +739,16 @@ function _input_bindings(sys, f, inputs, what, pname)
                 )
             )
         end
+        for y in (e isa SymbolicUtils.BasicSymbolic ? _calls(==(population), e) : ())
+            _has_cell_reduction(y) && throw(
+                ArgumentError(
+                    string(
+                        what, ": the input `", _input_key(u, op), "`: ",
+                        _cell_fold_refusal("`$(_population_text(y))`")
+                    )
+                )
+            )
+        end
         for n in (e isa SymbolicUtils.BasicSymbolic ? _bare_cell_reads(e) : ())
             throw(
                 ArgumentError(
@@ -1213,7 +1223,7 @@ function _coupled_fields(part)
 end
 
 # The fields an equation writes: its left side's field (`D(c) ~ …`, `Shift(t, 1)(m) ~ …`, an
-# aux `K ~ …`), or the fields a steady row `0 ~ …` reads; empty for a cell or model equation
+# aux `K ~ …`), or the fields a steady row `0 ~ …` reads; empty for any other equation
 function _field_line_names(eq)
     f = _field_lhs(eq)
     f === nothing && return Symbol[]
@@ -1236,7 +1246,7 @@ function _no_field_line(eq::Equation, text = nothing)
                 "@equations: `", text === nothing ? _builtin_text(string(eq)) : text,
                 "` is an equation of the field",
                 length(ns) == 1 ? " " : "s ", _field_names_text(ns),
-                "; `@equations` holds cell and model equations. Write the ",
+                "; `@equations` holds site, cell and model equations. Write the ",
                 "field as a PDESystem (`using PottsDynamics.Fields`) and couple it into \
                     the model with `@fields ", first(ns),
                 " = pdesys (input => expression)`"

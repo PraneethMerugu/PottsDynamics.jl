@@ -37,6 +37,7 @@ end
     @parameters begin
         λ = 1.0, [unit = u"J"]
         μ = 1.0, [unit = u"m"]
+        a0 = 1.0, [unit = u"m"]
         T = 4.0, [unit = u"J"]
     end
     @variables begin
@@ -88,6 +89,18 @@ end
         @after_mcs m ~ sum(μ * common_surface_area(id, n) for n in neighbors(id))
     elseif kind_case === :contact_bad_default
         @after_mcs m ~ mean(m[n] for n in neighbors(id); weights = 1.0, default = μ)
+    elseif kind_case === :image_good
+        @drive copy =>
+            λ * minimum_image(position[target][1] - position[source][1], 1)
+        @after_mcs m ~ integral(c) * minimum_image(centroid(1) - centroid(3 - id, 1), 1)
+    elseif kind_case === :image_bad_quantity
+        @after_mcs r ~ sum(m * minimum_image(μ, 1) for n in cells)
+    elseif kind_case === :image_bad_difference
+        @after_mcs m ~ Pre(m) * minimum_image(centroid(1) - μ, 1)
+    elseif kind_case === :image_bad_scaled
+        @drive copy => λ * minimum_image(μ * position[target][1] - a0, 1) / μ
+    elseif kind_case === :image_good_scaled
+        @drive copy => λ * (μ * minimum_image(position[target][1] - a0 / μ, 1)) / a0
     end
     @sweep Metropolis(; temperature = T)
 end
@@ -261,6 +274,13 @@ end
         @test unit_compile(:contact_good_unit) isa CompiledPottsSystem
         @test unit_refuses(:contact_bad_unit)            # m ≠ mol
         @test unit_refuses(:contact_bad_default)         # the mean in mol, its default in m
+        # `minimum_image` wraps plain numbers: a length in m has no period on the lattice
+        @test unit_compile(:image_good) isa CompiledPottsSystem
+        @test unit_refuses(:image_bad_quantity)
+        @test unit_refuses(:image_bad_difference)
+        # a scaled argument is refused, and the message gives the form that compiles
+        @test_throws "Scale the result" unit_compile(:image_bad_scaled)
+        @test unit_compile(:image_good_scaled) isa CompiledPottsSystem
         # `m - Pre(m)` in mol
         @test mtkcompile(UnitPreDiff(; name = :pd)) isa CompiledPottsSystem
     end
@@ -329,6 +349,51 @@ end
     end
     @test mtkcompile(UnitWeight(; name = :u)) isa CompiledPottsSystem
     @test_throws "units: in @after_mcs" mtkcompile(UnitWeight(; name = :u, bad = true))
+end
+
+# `offset(n)` is in lattice units, as `position` and `direction` are, and a boundary normal
+# has no unit: a coefficient in the unit of the energy fits both, and J·m fits neither
+@testitem "units: `offset` and `boundary_normal`" setup = [UnitsSetup] tags = [
+    :potts, :units,
+] begin
+    @potts_model UnitNormal begin
+        @structural_parameters begin
+            term = :normal
+            wrong = false
+        end
+        @kinds medium A
+        @parameters begin
+            λ = 1.0, [unit = u"J"]
+            T₀ = 4.0, [unit = u"J"]
+            μ = 1.0, [unit = wrong ? u"J*m" : u"J"]
+            c = 1.0, [unit = wrong ? u"mol" : u"m"]
+        end
+        @variables begin
+            gx(site) = 0.0, [unit = u"m"]
+            h(site) = 0.0
+        end
+        @lattice Lattice((16, 16); spacing = (0.5, 0.5))
+        @energy cells => λ * (volume - 16)^2
+        if term === :normal
+            @drive copy => μ * boundary_normal(source)[1]
+        elseif term === :offset
+            @drive copy => μ * sum(offset(n)[1] for n in Moore(1)(target))
+        elseif term === :position
+            @drive copy => μ * position[target][1]
+        else
+            @after_mcs begin
+                gx ~ c * (
+                    sum(offset(n)[1] for n in Moore(1)(site)) + boundary_normal()[2]
+                )
+                h ~ sum(offset(n)[1] for n in Moore(1)(site)) + boundary_normal()[1]
+            end
+        end
+        @sweep Metropolis(; temperature = T₀)
+    end
+    for term in (:normal, :offset, :position, :update)
+        @test mtkcompile(UnitNormal(; name = :u, term)) isa CompiledPottsSystem
+        @test_throws "units: " mtkcompile(UnitNormal(; name = :u, term, wrong = true))
+    end
 end
 
 @testitem "units: rates per unit of time (A-56)" setup = [UnitsSetup] tags = [

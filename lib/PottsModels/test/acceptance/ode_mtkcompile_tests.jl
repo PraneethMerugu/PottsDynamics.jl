@@ -500,7 +500,8 @@ end
     @testset "ode mtkcompile S: scope and form errors" begin
         sys = Alias(; name = :alias)
         cs = mtkcompile(sys)
-        for sc in (:site, :field, :link, :nonsense)
+        @test PottsDynamics.ode_system(cs, :site) === nothing
+        for sc in (:field, :link, :nonsense)
             @test clear(() -> PottsDynamics.ode_system(cs, sc), String(sc))
         end
         @test clear(() -> PottsDynamics.ode_system(sys, :cell), "mtkcompile")

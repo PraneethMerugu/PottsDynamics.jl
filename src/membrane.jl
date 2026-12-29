@@ -415,7 +415,7 @@ function _check_membranes(sys::PottsSystem, rn)
                         store the value in a variable updated `@after_mcs`, and read that"
                 )
             )
-            _check_geometry(ex, length(_p(sys, :lattice).dims))
+            _check_geometry(ex, _p(sys, :lattice))
             lower(ex, _site_env(Float64, :i, rn; mcs = :mcs, key = :key))
         end
     end
@@ -644,7 +644,7 @@ function _membrane_phases(c::CompiledPottsSystem, T, spec::SolverSpec, cap::Int)
         env = _site_env(T, :i, rn; mcs = :mcs, key = :key)
         fills = Tuple(
             _membrane_input(m, k) =>
-                _rgf(:((st, p, ctx, key, mcs, i) -> $T($(lower(ex, env)))))
+                _rgf(:((st, p, ctx, key, mcs, i) -> $T($(_lower_site(ex, env)))))
                 for (k, ex, _) in m.inputs
         )
         push!(

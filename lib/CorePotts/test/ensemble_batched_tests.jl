@@ -68,10 +68,11 @@ include("shared/host_batch.jl")
 # a field phase for the default's choice of MCS order (never run: placeholder plans)
 function stub_field_phase(alg = nothing)
     return CorePotts.FieldPhase{
-        :stub, Nothing, typeof(alg), Tuple{}, Nothing, Nothing, Nothing,
+        :stub, Nothing, typeof(alg), Tuple{}, Nothing, Nothing, Nothing, Nothing,
     }(
         nothing, alg, nothing, nothing, nothing, (), Pair{Int, Symbol}[], Symbol[],
-        nothing, 1.0, 1.0, false, false, false, Pair{String, Symbol}[], nothing, Float32
+        nothing, 1.0, 1.0, false, false, false, Pair{String, Symbol}[], nothing, Float32,
+        nothing
     )
 end
 include("shared/export_all.jl")

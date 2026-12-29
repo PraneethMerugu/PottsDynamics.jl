@@ -158,6 +158,76 @@ end
     end
 end
 
+@testitem "a hook before each substep: solo runs and batches (host)" setup = [
+    LF_batched,
+] tags = [
+    :latticefields, :problems,
+] begin
+    cases = Dict(c.name => c for c in batch_cases())
+    buf(rt, k, slot) = rt.store.bufs[LFP.fieldid(rt.program, k)][slot]
+    # the input `cell` from the field in its current slot
+    fill_cell!(rt, slot) = (buf(rt, "cell", 1) .= buf(rt, "u", slot) .> 0.5f0)
+    @testset "$name" for (name, n) in ("D, γ, α per replica" => 3, "an even count" => 4)
+        c = cases[name]
+        solos = map(1:3) do r
+            rt = case_solo(c, :host, nothing, r)
+            calls = Tuple{Int, Float64}[]
+            hook = (slot, t) -> (push!(calls, (slot, t)); fill_cell!(rt, slot); nothing)
+            advance!(rt, (0.2, 2), rt.n, rt.dt, hook)
+            @test first.(calls) == [isodd(j) ? 1 : 2 for j in 1:n]
+            @test last.(calls) ≈ 0.2 .+ (0:(n - 1)) .* (c.dt / n)
+            # the same window with a hook that does nothing, and with none
+            a, b = case_solo(c, :host, nothing, r), case_solo(c, :host, nothing, r)
+            advance!(a, (0.2, 2), a.n, a.dt, (slot, t) -> nothing)
+            advance!(b, (0.2, 2))
+            @test case_read(c, a.store) == case_read(c, b.store) != case_read(c, rt.store)
+            rt
+        end
+        b, _, hold = case_batch(c, :kernel, nothing, 3; layout = :arena)
+        @test LFP.takes_hook(b)
+        GC.@preserve hold begin
+            # (queued kernels end before the host writes)
+            function hook(slot, t)
+                KA.synchronize(b.backend)
+                return foreach(rt -> fill_cell!(rt, slot), b.rts)
+            end
+            advance_batch!(b, (0.2, 2), nothing, hook)
+            KA.synchronize(b.backend)
+        end
+        for (rt, s) in zip(b.rts, solos)
+            @test case_read(c, rt.store) == case_read(c, s.store)
+        end
+    end
+    # the aux field `K ~ γ u + D` again, from what the window left in `u`
+    c = cases["state and aux fields"]
+    b, _, hold = case_batch(c, :kernel, nothing, 3; layout = :arena)
+    solos = [case_solo(c, :host, nothing, r) for r in 1:3]
+    GC.@preserve hold begin
+        advance_batch!(b, (0.2, 2))
+        KA.synchronize(b.backend)
+        foreach(rt -> buf(rt, "u", 1) .+= 0.25f0, b.rts)
+        @test LFP.eval_aux!(b, (0.2 + c.dt, 2)) == 1
+        KA.synchronize(b.backend)
+    end
+    for (r, (rt, s)) in enumerate(zip(b.rts, solos))
+        advance!(s, (0.2, 2))
+        buf(s, "u", 1) .+= 0.25f0
+        old = copy(buf(s, "K", 1))
+        @test LFP.eval_aux!(s, (0.2 + c.dt, 2)) == 1
+        D, γ = Float32.(c.ps(r)[1:2])
+        @test buf(s, "K", 1) ≈ γ .* buf(s, "u", 1) .+ D && buf(s, "K", 1) != old
+        @test buf(rt, "K", 1) == buf(s, "K", 1)
+    end
+    # a group with no aux field has nothing to evaluate
+    @test LFP.eval_aux!(case_solo(cases["an even count"], :host, nothing, 1), (0.0, 0)) == 0
+    # no hook on the host's solo runtimes, nor with counts that differ
+    @test !LFP.takes_hook(first(case_batch(cases["an even count"], :host, nothing, 3)))
+    b, _, _ = case_batch(
+        cases["D, γ, α and the count per replica"], :kernel, nothing, 3; layout = :arena
+    )
+    @test !LFP.takes_hook(b)
+end
+
 @testitem "batched groups: a warm window allocates nothing (host)" setup = [
     LF_batched,
 ] tags = [

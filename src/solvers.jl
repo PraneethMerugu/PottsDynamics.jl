@@ -118,7 +118,8 @@ Resolve the solver keywords against compiled model `c`:
 - `solvers = [x => solver, …]` keys integrated variables (the Potts variable, the MTK
   component variable `comp.x`, or the name `:x`/`Symbol("comp₊x")`), or a component
   system (all its integrated unknowns): an ODE unknown takes any `ode_solver`, a field one
-  field solver (a LatticeFields `AbstractFieldAlgorithm`: `ExplicitEuler`).
+  field solver (a LatticeFields `AbstractFieldAlgorithm`: `ExplicitEuler`). A site ODE has
+  no default: `solvers` must name it (`_check_site_solvers`).
 
 An ODE's `ExplicitEuler(substeps = nothing)` is one step, the same as `substeps = 1`
 (`_ode_solver`): both resolve, group and fingerprint alike.
@@ -170,6 +171,7 @@ function _resolve_solvers(
                 )
             )
     ]
+    sites = [_solver_name(x) for (x, _) in getfield(c, :site_odes)]
     rings = _membrane_names(sys)
     fgpairs, fsolver = Pair{Any, Any}[], field_solver
     if isempty(fields)
@@ -307,7 +309,9 @@ function _resolve_solvers(
     end
     fgnamed = copy(named)
     for (k, s) in given,
-            n in _solver_keys(_localize(sys, k; strict = true), [fields; odes; rings], nameof(sys))
+            n in _solver_keys(
+                _localize(sys, k; strict = true), [fields; odes; sites; rings], nameof(sys)
+            )
 
         n in fgnamed && throw(
             ArgumentError(
@@ -360,6 +364,9 @@ function _resolve_solvers(
                 )
             )
             _check_ode_init(s, "`solvers`: `$n`")
+        elseif n in sites
+            _check_site_solver(n, s)
+            _check_ode_init(s, "`solvers`: `$n`")
         elseif n in rings
             _check_membrane_solver(sys, n, s)
         else
@@ -367,12 +374,15 @@ function _resolve_solvers(
                 ArgumentError(
                     "`solvers`: `$n` is not integrated (no `D($n) ~ …` equation); the " *
                         "keys are the integrated variables " *
-                        "$(join(("`$m`" for m in sort!([fields; odes; rings])), ", "))"
+                        join(
+                        ("`$m`" for m in sort!([fields; odes; sites; rings])), ", "
+                    )
                 )
             )
         end
-        resolved[n] = n in odes ? _ode_solver(s) : s
+        resolved[n] = n in odes || n in sites ? _ode_solver(s) : s
     end
+    _check_site_solvers(c, named, resolved)
     _check_membrane_solvers(sys, resolved)
     _check_jump_solvers(c, resolved)
     _check_noise_solvers(c, resolved)
@@ -529,7 +539,8 @@ function _resolve_discretized(
         _solver_name(x)
             for (x, _) in Iterators.flatten(
                 (
-                    getfield(c, :cell_odes), getfield(c, :model_odes),
+                    getfield(c, :site_odes), getfield(c, :cell_odes),
+                    getfield(c, :model_odes),
                 )
             )
     ]

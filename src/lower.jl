@@ -149,6 +149,8 @@ function lower(x, env::LowerEnv)
     )
     op === gather && return _lower_gather(args, env)
     op === bond_weight && return _lower_bond_weight(args[1], env)
+    op === bond_offset && return _lower_bond_offset(args, env)
+    op === site_normal && return _lower_site_normal(args, env)
     op === _connected && return _lower_connected(args, env)
     op === population && return _lower_population(args, env)
     op === neighbor_fold && return _lower_neighbor_fold(args, env)
@@ -224,6 +226,7 @@ function lower(x, env::LowerEnv)
         )
     end
     (op === membrane_read || op === membrane_at) && return _lower_membrane(op, args, env)
+    op === at_owner && return _lower_at_owner(args[1], env)
     if _is_cell_reduction(op)
         haskey(env.bind, :__cell) ||
             throw(PottsCompileError("`$(_reduction_name(op))(x)` is per cell: use it in \
@@ -280,6 +283,15 @@ function lower(x, env::LowerEnv)
     if op === axis_minimum_image
         k = _literal_axis("minimum_image", args[2])
         _PIECES_HEX[] && throw(PottsCompileError(_HEX_MINIMUM_IMAGE))
+        # the period is in the unit of `d`: a physical length when `d` reads `position`
+        # or `direction`, which carry the spacing, else sites, as `centroid` is
+        _check_image_units(args[1], k, _LATTICE_SPACING[])
+        _axis_spacing(_LATTICE_SPACING[], k) != 1 && _reads_physical_length(args[1]) &&
+            return :(
+            PottsDynamics._minimum_image_physical(
+                $(env.T), ctx, $(lower(args[1], env)), $k
+            )
+        )
         return :(
             PottsDynamics._minimum_image_axis(
                 $(env.T), ctx.lattice, $(lower(args[1], env)), $k
@@ -654,6 +666,8 @@ end
 function _history_op_text(op)
     op === cell_centroid && return "`centroid(…)`"
     (op === gather || op === population) && return "a fold over cells"
+    op === bond_offset && return "`offset(…)`"
+    op === site_normal && return "`boundary_normal(…)`"
     (op === random_uniform || op === random_normal || op === random_normal_above) &&
         return "a random draw"
     return "`$(nameof(op))`"
@@ -977,13 +991,92 @@ referents are alive."""
     return CorePotts.centroid_separation(T, cell, ctx.lattice, Int(a), Int(b))[k]
 end
 
-"""`d` on axis `k`: on a periodic axis of length L, `d − L round(d / L)` (the image nearest
-0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
+"""`d` on axis `k`, in sites: on a periodic axis of L sites, `d − L round(d / L)` (the image
+nearest 0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
 @inline function _minimum_image_axis(::Type{T}, lat, d, k) where {T}
     x = _tofloat(T, d)
     lat.periodic[k] || return x
     L = T(lat.dims[k])
     return x - L * round(x / L)
+end
+
+"""`_minimum_image_axis` of a difference of positions, whose period is the physical length
+`spacing[k] * dims[k]` of the axis."""
+@inline function _minimum_image_physical(::Type{T}, ctx, d, k) where {T}
+    x = _tofloat(T, d)
+    ctx.lattice.periodic[k] || return x
+    L = T(ctx.lattice.dims[k]) * T(ctx.spacing[k])
+    return x - L * round(x / L)
+end
+
+# Whether the value of `x` is built from `position` or `direction`, the two built-ins that
+# carry the lattice spacing. Any read of one, at any coefficient, makes the period of
+# `minimum_image` physical (`position[1] / h` too). A comparison and an index choose a
+# value; they are not part of it.
+function _reads_physical_length(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return false
+    i = info(x)
+    _is_quantity_call(i) && return i.role === :builtin && i.name in (:position, :direction)
+    iscall(x) || return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, _COMPARISONS) && return false
+    op === value_at && return _reads_physical_length(args[1])
+    return any(_reads_physical_length, args)
+end
+
+# the spacing of axis `k`: 1 without `@lattice spacing`
+_axis_spacing(spacing, k) = spacing === nothing ? 1 : get(Tuple(spacing), k, 1)
+
+# `d` of `minimum_image(d, k)` may not add a length and a number of sites: no period fits
+# both. Only a bare count is seen (`position[1] - centroid(1)`); a scaled one
+# (`h * centroid(1)`) is taken to be a length.
+function _check_image_units(d, k, spacing)
+    h = _axis_spacing(spacing, k)
+    (h != 1 && _adds_sites_to_length(d)) || return nothing
+    throw(
+        PottsCompileError(
+            "`minimum_image(d, $k)`: `d` adds `position` or `direction`, which are \
+                multiplied by the lattice's `spacing` ($h on axis $k), and `centroid`, \
+                `separation` or `displacement`, which count sites. Multiply the sites by \
+                the spacing, as in `minimum_image(position[$k] - $h * centroid(c, $k), $k)`"
+        )
+    )
+end
+# whether a sum in the value of `x` has a term that reads a physical length and a term that
+# is a bare number of sites
+function _adds_sites_to_length(x)
+    x = _unwrap(x)
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x) && !_is_quantity_call(info(x))) ||
+        return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, _COMPARISONS) && return false
+    op === value_at && return _adds_sites_to_length(args[1])
+    (op === (+) || op === (-)) && any(_reads_physical_length, args) &&
+        any(_is_site_count, args) && return true
+    return any(_adds_sites_to_length, args)
+end
+# whether `x` is `centroid`, `separation` or `displacement` with coefficient ±1, alone, in a
+# sum, or chosen by `ifelse`, `min` or `max`
+function _is_site_count(x)
+    x = _unwrap(x)
+    (x isa SymbolicUtils.BasicSymbolic && iscall(x)) || return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, (cell_centroid, ref_centroid, ref_separation, copy_displacement)) &&
+        return true
+    if op === (*)
+        # a number is a constant here; any other factor, a parameter too, scales
+        scale, rest = 1, Any[]
+        for a in args
+            v = SymbolicUtils.unwrap_const(_unwrap(a))
+            v isa Number && !(v isa SymbolicUtils.BasicSymbolic) ? (scale *= v) :
+                push!(rest, a)
+        end
+        return isone(abs(scale)) && length(rest) == 1 && _is_site_count(only(rest))
+    end
+    op === ifelse && return any(_is_site_count, args[2:3])
+    (op isa ModelingToolkitBase.Pre || _is_history_op(op)) && return _is_site_count(args[1])
+    return any(f -> op === f, (+, -, abs, min, max)) && any(_is_site_count, args)
 end
 
 """Column `col` (an integral) summed over the alive members of cell `c`'s compartment
@@ -1921,7 +2014,7 @@ function _lower_population(args, env)
         let $acc = $init, $cnt = 0, $(extra...)
             for $nsym in $range
                 if $skip && $(lower(cond, inner))
-                    $v = $(lower(body, inner))
+                    $v = $(_share_normals(lower(body, inner), (nsym,)))
                     $step
                     $cnt += 1
                 end
@@ -1949,6 +2042,86 @@ function _lower_bond_weight(n, env)
     rel = _gather_relation(info(n).options.relation, env)
     k = _gather_slot(nameof(_unwrap(n)))
     return :($(env.T)(CorePotts.weight(ctx.$rel, $k)))
+end
+
+# `offset(n)[axis]` (`bond_offset`): the offset of the fold that gives `n`
+function _lower_bond_offset(args, env)
+    n = args[1]
+    _, offs = _gather_offsets(info(n).options.relation, env)
+    k = _gather_slot(nameof(_unwrap(n)))
+    axis = _literal_axis("offset(n)[k]", args[2])
+    # bounds: the slot is the fold's loop variable, in 1:length(offs)
+    return :(PottsDynamics._offset_axis($(env.T), ctx, (@inbounds $offs[$k]), $axis))
+end
+"""Component `k` of the lattice offset `o`, embedded and scaled as `_position`."""
+@inline function _offset_axis(::Type{T}, ctx, o, k) where {T}
+    x = CorePotts.embed(ctx.lattice, map(T, o))[k]
+    return haskey(ctx, :spacing) ? x * T(ctx.spacing[k]) : x
+end
+
+# `boundary_normal(s; reach)[axis]` (`site_normal`): one call per component, which
+# `_share_normals` binds once
+function _lower_site_normal(args, env)
+    rel = env.relname[_normal_relation(args[2])]
+    axis = _literal_axis("boundary_normal(s)[k]", args[3])
+    return :(
+        CorePotts.boundary_normal(
+            $(env.T), st.ownership, ctx, ctx.$rel, $(lower(args[1], env))
+        )[$axis]
+    )
+end
+# the ball that a normal of literal reach `r` reads
+_normal_relation(r) =
+    CorePotts.EuclideanBall(Int(SymbolicUtils.unwrap_const(_unwrap(r))))
+
+"""
+Lowered code `ex` in which every boundary normal at one of the sites `sites` (the names of
+variables in scope at `ex`) that it reads more than once is computed once, just around the
+part of `ex` that reads it. A branch that reads no normal computes none. Code without a
+normal is returned unchanged.
+"""
+function _share_normals(ex, sites)
+    calls = Any[]
+    _normal_calls!(calls, ex, sites)
+    for (j, c) in enumerate(calls)
+        ex = _bind_normal(ex, c, Symbol(:normal_, last(c.args), :_, j))
+    end
+    return ex
+end
+# the statements `vals`, in one block when they share a normal
+function _share_normals(vals::Vector, sites)
+    ex = Expr(:block, vals...)
+    shared = _share_normals(ex, sites)
+    return shared == ex ? vals : Any[shared]
+end
+function _normal_calls!(out, ex, sites)
+    ex isa Expr || return out
+    if ex.head === :call && ex.args[1] == :(CorePotts.boundary_normal)
+        last(ex.args) in sites && !(ex in out) && push!(out, ex)
+        return out
+    end
+    foreach(a -> _normal_calls!(out, a, sites), ex.args)
+    return out
+end
+# how often `ex` evaluates `c`, with 2 for a read inside a loop
+function _count_code(ex, c)
+    ex == c && return 1
+    ex isa Expr || return 0
+    n = sum(a -> _count_code(a, c), ex.args; init = 0)
+    return ex.head === :for ? 2n : n
+end
+function _bind_normal(ex, c, v)
+    _count_code(ex, c) > 1 || return ex
+    # into the one operand or branch that holds every read
+    if ex.head in (:call, :ref, :if, :block, :&&, :||)
+        at = findall(a -> _count_code(a, c) > 0, ex.args)
+        if length(at) == 1
+            args = copy(ex.args)
+            args[only(at)] = _bind_normal(args[only(at)], c, v)
+            return Expr(ex.head, args...)
+        end
+    end
+    return Expr(:block, :($v = $c), first(_replace_code(ex, c, v)))
 end
 
 function _lower_gather(args, env)
@@ -2005,7 +2178,7 @@ function _lower_gather(args, env)
         end
     )
     condc = lower(cond, env)
-    bodyc = lower(body, env)
+    bodyc = _share_normals(lower(body, env), (nsym,))
     if op === :distinct
         k2, y2, in2, dup = map(p -> Symbol(p, :_, nsym), (:k2, :y2, :in2, :dup))
         init = :(Int32(0))
@@ -2111,15 +2284,67 @@ function _uses(x)
 end
 _uses_builtin(x, name) = (:builtin, name) in _uses(x)
 
-"""Gathers in `x`: (bound variable info, anchor)."""
-function _gathers(x)
-    out = Any[]
-    _walk(x) do y
-        iscall(y) && operation(y) === gather &&
-            push!(out, (info(arguments(y)[1]), arguments(y)[2]))
+"""
+Reads of a relation in `x`, as (bound variable info, anchor, reach): its gathers, and its
+boundary normals with `op = :normal`.
+
+`reach` is how far from the copy's target and from its source, `(target, source)`, the read
+goes: the radius `rad(relation)` more than its anchor (`_site_reach`). `sites` has the reach
+of the variables bound outside `x`. The walk adds each fold's variable for the body of that
+fold only, so two folds whose variables have one name (systems built apart, then extended)
+do not mix.
+"""
+function _gathers(x, rad::F = _ -> 0, sites = Dict{Any, NTuple{2, Int}}()) where {F}
+    return _gathers!(Any[], x, rad, sites)
+end
+function _gathers!(out, x, rad::F, sites) where {F}
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic && iscall(x) || return out
+    if operation(x) === gather
+        n, anchor, body, cond = arguments(x)
+        reach = _add_reach(_site_reach(anchor, rad, sites), rad(info(n).options.relation))
+        push!(out, (info(n), anchor, reach))
+        _is_quantity_call(info(x)) && return out
+        _gathers!(out, anchor, rad, sites)
+        inner = merge(sites, Dict{Any, NTuple{2, Int}}(_unwrap(n) => reach))
+        _gathers!(out, body, rad, inner)
+        return _gathers!(out, cond, rad, inner)
+    elseif operation(x) === site_normal
+        s, r, _ = arguments(x)
+        opts = (; relation = _normal_relation(r), op = :normal)
+        reach = _add_reach(_site_reach(s, rad, sites), rad(opts.relation))
+        push!(out, (Entity(:bound, :n, nothing, opts), s, reach))
     end
+    _is_quantity_call(info(x)) || foreach(a -> _gathers!(out, a, rad, sites), arguments(x))
     return out
 end
+
+# The distances `(target, source)` that the site `anchor` can have from the copy's target
+# and source, -1 for the one it does not count from. A picked site (`argmax`, `only`) is in
+# the relation of its fold, and a choice between sites has the largest distance of each. Any
+# other site counts as the target, as a literal one does.
+function _site_reach(anchor, rad::F, sites) where {F}
+    reach = _known_reach(anchor, rad, sites)
+    return reach == (-1, -1) ? (0, -1) : reach
+end
+function _known_reach(x, rad::F, sites) where {F}
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return (-1, -1)
+    haskey(sites, x) && return sites[x]
+    i = info(x)
+    i !== nothing && i.role === :builtin && i.name in (:source, :target) &&
+        return i.name === :source ? (-1, 0) : (0, -1)
+    iscall(x) && !_is_quantity_call(i) || return (-1, -1)
+    if operation(x) === gather
+        n, anchor = arguments(x)
+        return _add_reach(_site_reach(anchor, rad, sites), rad(info(n).options.relation))
+    end
+    return mapreduce(
+        a -> _known_reach(a, rad, sites), (a, b) -> max.(a, b), arguments(x);
+        init = (-1, -1)
+    )
+end
+_add_reach(reach, r) = map(d -> d < 0 ? d : d + r, reach)
 
 function _has_op(x, op)
     (

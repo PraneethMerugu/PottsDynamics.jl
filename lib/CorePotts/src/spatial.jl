@@ -198,6 +198,12 @@ end
 end
 
 function (ph::CellReduce{D, F, O})(st, p, ctx, key, mcs, backend) where {D, F, O}
+    return _launch_reduce!(ph, st, p, ctx, key, mcs, backend)
+end
+# (`backend` may be a batch: `_run_launch!`)
+function _launch_reduce!(
+        ph::CellReduce{D, F, O}, st, p, ctx, key, mcs, backend
+    ) where {D, F, O}
     return _cell_reduce!(ph.op, ph.f, ph.dst(st), D, st, p, ctx, key, mcs, backend)
 end
 

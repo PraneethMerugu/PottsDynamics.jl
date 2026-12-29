@@ -192,8 +192,11 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   whatever the `ode_solver` is;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
-  `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
-  of the step (Jacobi), across solvers too;
+  `Adaptive(Rodas5P())` beside explicit ones). A site ODE (`D(N) ~ …`, `N(site)`) has no
+  default and must be named here, with `PottsDynamics.Rosenbrock23`, `PottsDynamics.RK4`
+  or `ExplicitEuler`. Every step of the cell and model ODEs reads the state at the start
+  of the step (Jacobi), across solvers too. The site ODEs run before them, so a cell or
+  model ODE that reads `integral(N)` gets the solved `N` of the same MCS;
 - `discretization` (any `SciMLBase.AbstractDiscretization`) discretizes the fields. Left
   out, or a `LatticeDiscretization(Grid(dims))` of the model's lattice, the fields are the
   fused lattice fields described above (`LatticeDiscretization(Grid(dims); fuse = false)`
@@ -418,6 +421,14 @@ function _tangent(
             "`$(first_seed.first)` holds derivative parts (ForwardDiff): model \
                 `$(nameof(c))` has a `@membrane`, which does not carry them. Take finite \
                 differences of the run"
+        )
+    )
+    _has_live_fields(c, T) && throw(
+        ArgumentError(
+            "`$(first_seed.first)` holds derivative parts (ForwardDiff): the fields of \
+                model `$(nameof(c))` read an algebraic cell variable that changes during \
+                the field step, and the derivative of a cell sum is not computed. Take \
+                finite differences of the run"
         )
     )
     _has_fields(c) || throw(
@@ -1890,7 +1901,8 @@ function _initial_state(
     for (n, x) in Iterators.flatten(
             (
                 getfield(c, :update_pops), getfield(c, :energy_snapshots),
-                getfield(c, :cell_ode_pops), getfield(c, :discrete_pops),
+                getfield(c, :site_ode_pops), getfield(c, :cell_ode_pops),
+                getfield(c, :discrete_pops),
             )
         )
         push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))
@@ -1942,11 +1954,12 @@ _host_rgf(ex) = RuntimeGeneratedFunctions.drop_expr(
     RuntimeGeneratedFunctions.RuntimeGeneratedFunction(@__MODULE__, @__MODULE__, ex)
 )
 
-# The host functions, built once per model's variable list and variable (`kind`: `:drawn`
-# or `:position`), under one lock: the trajectories of a threaded ensemble draw their
-# columns at once, and lowering and building a function are not thread-safe. Keyed by the
-# list's identity, as `_DERIVATION_CACHE` (a dead list's entry is replaced; an insert drops
-# the entries of every dead list, so the cache does not grow with the models built).
+# The host functions, built once per model's variable list and variable (`kind`: `:drawn`,
+# or `:position` with the lattice), under one lock: the trajectories of a threaded ensemble
+# draw their columns at once, and lowering and building a function are not thread-safe.
+# Keyed by the list's identity, as `_DERIVATION_CACHE` (a dead list's entry is replaced; an
+# insert drops the entries of every dead list, so the cache does not grow with the models
+# built).
 const _HOST_DEFAULT_CACHE = Dict{Tuple{UInt, Symbol, Symbol}, Tuple{WeakRef, Any}}()
 const _HOST_DEFAULT_LOCK = ReentrantLock()
 function _host_default(
@@ -2005,25 +2018,30 @@ end
 # The array of site variable `i`, whose default reads `position`, over the lattice `lat`
 # (the position as the model's code reads it: embedded, times the spacing), in `Float64`
 function _position_column(c::CompiledPottsSystem, i, lat, pvals)
-    f = _host_default(c, :position, i.name) do
+    # the code depends on the lattice (the period and the axes of `minimum_image`), which
+    # two systems with one variable list may not share, so the lattice is in the cache's key
+    spec = _p(getfield(c, :sys), :lattice)
+    kind = Symbol(:position, (spec.dims, spec.spacing, spec.geometry))
+    f = _host_default(c, kind, i.name) do
         env = LowerEnv(
             Float64, :site,
             Dict{Symbol, Any}(:position => :(PottsDynamics._position(Float64, ctx, s))),
             getfield(c, :gather_names)
         )
+        code = _with_model_scope(() -> lower(i.default, env), c)
         _host_rgf(
             :(
                 (p, ctx, n) -> begin
                     out = Vector{Float64}(undef, n)
                     for s in 1:n
-                        out[s] = Float64($(lower(i.default, env)))
+                        out[s] = Float64($code)
                     end
                     return out
                 end
             )
         )
     end
-    h = _p(getfield(c, :sys), :lattice).spacing
+    h = spec.spacing
     ctx = h === nothing ? (; lattice = lat) : (; lattice = lat, spacing = map(Float64, h))
     return reshape(f(_default_params(c, pvals), ctx, prod(lat.dims)), lat.dims)
 end

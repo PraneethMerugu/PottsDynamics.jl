@@ -187,7 +187,8 @@ function _with_model_scope(f, c::CompiledPottsSystem)
     return Base.ScopedValues.with(
         f, _EULER_FULL => getfield(c, :euler_full_column),
         _PIECES_HEX => getfield(c, :pieces_hex),
-        _LATTICE_DIMS => Tuple(_p(getfield(c, :sys), :lattice).dims)
+        _LATTICE_DIMS => Tuple(_p(getfield(c, :sys), :lattice).dims),
+        _LATTICE_SPACING => _p(getfield(c, :sys), :lattice).spacing
     )
 end
 
@@ -201,6 +202,8 @@ _euler_column(name::Symbol) = name === :euler_full ? _EULER_FULL[] : name
 # (the window's box capacity)
 const _PIECES_HEX = Base.ScopedValues.ScopedValue{Bool}(false)
 const _LATTICE_DIMS = Base.ScopedValues.ScopedValue{Tuple}(())
+# The `spacing` of the lattice of the model being generated (the period of `minimum_image`)
+const _LATTICE_SPACING = Base.ScopedValues.ScopedValue{Any}(nothing)
 function _pieces_column(name::Symbol)
     if !_PIECES_HEX[]
         return name
@@ -217,6 +220,12 @@ end
 _mcs_duration(sys) = Float64(_p(sys, :sweep).mcs_duration)
 # the copy scope of compiled system `c` with relation names `rn`
 _copy_env(T, c, rn) = _proposal_env(T, rn, _mcs_duration(getfield(c, :sys)))
+
+# The sites a copy-scope and a site-scope expression can read a boundary normal at, by their
+# names in the generated code, and the code of such an expression with its normals shared
+const _COPY_SITES = (:source, :target)
+_lower_copy(x, env) = _share_normals(lower(x, env), _COPY_SITES)
+_lower_site(x, env) = _share_normals(lower(x, env), (:i,))
 
 # `dt`: the MCS duration (`mcs_duration` of `@sweep`), the clock of copy-scope `time`
 function _proposal_env(T, relname, dt::Float64)
@@ -1050,7 +1059,7 @@ function _delta_H_expr(c::CompiledPottsSystem, T; drives::Bool = true)
         :(
             dH += $(
                 _with_ref_term(
-                    () -> lower(getfield(c, :drive), _copy_env(T, c, rn)),
+                    () -> _lower_copy(getfield(c, :drive), _copy_env(T, c, rn)),
                     "@drive"
                 )
             )
@@ -1228,7 +1237,9 @@ function _oncopy_after(c::CompiledPottsSystem, T, rn)
             _tag(_sym(name), Entity(:builtin, name, nothing, opts))
         )
         push!(binds, name => Symbol(:v_oncopy_, j))
-        ex = _with_ref_term(() -> lower(u.eq.rhs, _copy_env(T, c, rn)), _update_label(u))
+        ex = _with_ref_term(
+            () -> _lower_copy(u.eq.rhs, _copy_env(T, c, rn)), _update_label(u)
+        )
         push!(vals, :($(Symbol(:v_oncopy_, j)) = $ex))
     end
     return after, binds, vals
@@ -1294,7 +1305,7 @@ function _commit_expr(c::CompiledPottsSystem, T; copy::Bool = true)
             push!(writes, _write(_unwrap(u.eq.lhs), v, env))
         end
     end
-    append!(body, vals)
+    append!(body, _share_normals(vals, _COPY_SITES))
     # neighbor writes, before any other write: each reads the state before the copy's
     # writes (mtkcompile checks the reads, `_check_neighbor_writes`)
     append!(body, neighbors)
@@ -1530,7 +1541,7 @@ function _neighbor_commit(u, env)
     x0, y, k, ins = map(p -> Symbol(p, :_, nsym), (:x0, :y, :k, :in))
     a = :(st.site.$(info(w.x).name))
     condc = lower(w.cond, env)
-    rhs = lower(u.eq.rhs, env)
+    rhs = _share_normals(lower(u.eq.rhs, env), (nsym,))
     return quote
         let $x0 = CorePotts.coordinates(ctx.lattice, $(lower(w.anchor, env)))
             for $k in 1:($len)
@@ -1554,7 +1565,7 @@ function _constraint_expr(c::CompiledPottsSystem, T)
     tests = Any[]
     for k in cons
         if k.kind === :expr
-            push!(tests, lower(k.expr, env))
+            push!(tests, _lower_copy(k.expr, env))
             # evaluated only for a losing cell of `kinds`
         elseif k.kind === :connectivity
             push!(
@@ -1756,7 +1767,7 @@ function _temperature_expr(c::CompiledPottsSystem, T)
             (st, p, prop, ctx) -> $(
                 Expr(
                     :block, _PROP_LOCALS,
-                    :(return $T($(lower(sw.temperature, _copy_env(T, c, rn)))))
+                    :(return $T($(_lower_copy(sw.temperature, _copy_env(T, c, rn)))))
                 )
             )
         )
@@ -1784,7 +1795,7 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
     return Any[
             CorePotts.CellReduce(
                 (:cell, _reduction_column(y)),
-                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(arguments(y)[1], env))));
+                _rgf(:((st, p, ctx, key, mcs, i) -> $(_lower_site(arguments(y)[1], env))));
                 op = _reduction_op(operation(y))
             )
             for y in ints
@@ -1898,6 +1909,16 @@ function _phases_parts(
     reads[:fields] = rd(
         Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
+    # the sums that the fields take again before each substep (field_sums.jl), and the other
+    # reductions of the fields of such a model, which are stale after the field step
+    stepped = _stepped_names(s)
+    of_fields(j) = ints[j] !== nothing && any(r -> r[1] in stepped, _reads(ints[j]))
+    owned = Any[
+        y for eq in _p(s, :equations) if pde(eq) for y in _calls(==(at_owner), eq.rhs)
+    ]
+    live = filter(of_fields, rd(owned))
+    setdiff!(reads[:fields], live)
+    after_fields = isempty(live) ? Int[] : setdiff(filter(of_fields, eachindex(ints)), live)
     reads[:components] = rd(
         Any[
             (eq.rhs for eq in _p(s, :equations) if !pde(eq))...,
@@ -1924,6 +1945,18 @@ function _phases_parts(
     for (n, v) in convs
         reads[n] = rd(_convert_exprs(v))
     end
+    # site ODEs run first among the components, and change what the others read
+    sites = getfield(c, :site_odes)
+    after_sites = rd(
+        Any[
+            (
+                eq.rhs for eq in _p(s, :equations)
+                    if !pde(eq) && _site_ode_name(eq) === nothing
+            )...,
+            (r.when for r in _p(s, :link_rules))...,
+            (x for b in _p(s, :discrete) for x in b.next)...,
+        ]
+    )
     blocks = (:before_mcs, :after_mcs)
     function block_reads(n)
         return rd(
@@ -1950,6 +1983,10 @@ function _phases_parts(
                 if !isempty(intersect(operands[j], written(phase)))
         ]
     end
+    # the integrals of a site-ODE unknown, and those that the components refresh themselves
+    unknowns = Set{Symbol}(info(x).name for (x, _) in sites)
+    solved = [j for j in eachindex(ints) if !isempty(intersect(operands[j], unknowns))]
+    resummed = intersect(solved, after_sites)
     moves(n) = n === :sweep || (n === :lifecycle && hasdiv) || haskey(convs, n)
     # the entries after position k up to the next σ-moving one (that one included) or
     # `end_mcs`
@@ -2045,6 +2082,8 @@ function _phases_parts(
         end
         pre[n] = sort!([j for j in stale if j in reads[n]])
         setdiff!(stale, pre[n])
+        n === :components && union!(stale, setdiff(solved, resummed))
+        n === :fields && (setdiff!(stale, live); union!(stale, after_fields))
         if moves(n)
             stale = copy(all_ints)
             seg = ahead(k)
@@ -2072,7 +2111,15 @@ function _phases_parts(
     # fields after the synchronous updates (MTK equations advance with the MCS clock): the
     # CPM inputs, then one field phase per solver group (fields.jl)
     dt = Float64(_p(getfield(c, :sys), :sweep).mcs_duration)   # the run clock is Float64
-    fsteps, clamps = _field_phases(c, T, spec)
+    sums(exs) = Any[reduces[j] for j in rd(exs) if j in live]
+    fsteps, clamps = _field_phases(c, T, spec, sums)
+    if !isempty(owned)
+        # the hoisted folds of the live sums, once per field step; and at the start of a run
+        # the sums that the fields' inputs read, before the first fill
+        slots = unique(first, Pair{Symbol, Any}[sl for j in live for sl in folds[j]])
+        isempty(slots) || pushfirst!(fsteps, _slots_phase(T, slots, rn))
+        isempty(clamps) || (clamps = Any[refresh(rd(owned))..., clamps...])
+    end
     append!(groups[:fields], fsteps)
     append!(groups[:fields], _membrane_phases(c, T, spec, capacity))
     # cell then model ODEs (model ODEs see the cells' new values; D-077 N3), one phase per
@@ -2081,6 +2128,14 @@ function _phases_parts(
     # another cell's unknowns (`_ode_scratch`), write scratch `x__ode`, published after the
     # scope's last group, so every rate reads the pre-step state (Jacobi).
     comps = groups[:components]
+    # the site ODEs first (as the cell ODEs run before the model's), one phase per solver:
+    # the unknowns of two groups do not read each other (`_check_site_solvers`)
+    isempty(getfield(c, :site_ode_pops)) ||
+        push!(comps, _slots_phase(T, getfield(c, :site_ode_pops), rn))
+    for (k, (solver, odes)) in enumerate(_ode_groups(sites, spec))
+        push!(comps, _site_ode_phase(c, T, dt, odes, solver, k))
+    end
+    append!(comps, refresh(resummed))
     isempty(getfield(c, :cell_ode_pops)) ||
         push!(comps, _slots_phase(T, getfield(c, :cell_ode_pops), rn))
     for scope in (:cell, :model)
@@ -3246,7 +3301,8 @@ function _site_update_phases(c, T, us, every, rn)
         :(
             (st, p, ctx, key, mcs, i) -> $(
                 Expr(
-                    :block, gate, vals..., writes..., :(return nothing)
+                    :block, gate, _share_normals(vals, (:i,))..., writes...,
+                    :(return nothing)
                 )
             )
         )

@@ -46,6 +46,7 @@ struct CompiledPottsSystem <: ModelingToolkitBase.AbstractSystem
     constraints::Vector{Constraint}
     updates::Dict{Tuple{Symbol, Symbol}, Vector{Update}}   # (phase, scope) → updates
     fields::Vector{Tuple{Any, Any}}                   # (field variable, rate)
+    site_odes::Vector{Tuple{Any, Any}}                # (site variable, rate), site_odes.jl
     cell_odes::Vector{Tuple{Any, Any}}                # (cell variable, rate)
     model_odes::Vector{Tuple{Any, Any}}               # (model variable, rate)
     divisions::Vector{DivideRule}
@@ -86,6 +87,7 @@ struct CompiledPottsSystem <: ModelingToolkitBase.AbstractSystem
     update_pops::Vector{Pair{Symbol, Any}}
     # model slots of folds in energies (D-041)
     energy_snapshots::Vector{Pair{Symbol, Any}}
+    site_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in site ODEs
     cell_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in cell ODEs
     # discrete components' ticks, folds hoisted
     discrete::Vector{DiscreteBlock}
@@ -1049,6 +1051,7 @@ function _compile_bound(
     # differential equations: fields (lattice PDEs) and per-cell ODEs
     fields = Tuple{Any, Any}[]
     field_aux = Tuple{Any, Any}[]                  # aux fields `K ~ rhs` (not stepped)
+    site_odes = Tuple{Any, Any}[]
     cell_odes = Tuple{Any, Any}[]
     model_odes = Tuple{Any, Any}[]
     derivatives = Dict{Symbol, Any}()
@@ -1095,11 +1098,22 @@ function _compile_bound(
                 )
             )
             derivatives[i.name] = eq
-            if i.role === :field || i.role === :site
+            if i.role === :site
+                # (the definitions of `y[owner]` are cell expressions, checked as algebraic
+                # equations)
+                own = _blank(eq.rhs, _calls(==(at_owner), eq.rhs))
+                _check_names(
+                    own, (_SITE_BUILTINS..., :time),
+                    "a site equation"; between_copies = true
+                )
+                push!(site_odes, (x, eq.rhs))
+            elseif i.role === :field
                 # `time` reads the field's own time `t` (the window's start plus `j h` per
                 # substep)
+                _check_field_reductions(eq.rhs)
+                own = _blank(eq.rhs, _calls(==(at_owner), eq.rhs))
                 _check_names(
-                    eq.rhs, (_SITE_BUILTINS..., :time), "a field equation";
+                    own, (_SITE_BUILTINS..., :time), "a field equation";
                     between_copies = true
                 )
                 push!(fields, (x, eq.rhs))
@@ -1296,6 +1310,7 @@ function _compile_bound(
                 for f in field_aux
         )...,
         (last(f) for f in cell_odes)..., (last(f) for f in model_odes)...,
+        (last(f) for f in site_odes)...,
         _p(sys, :sweep).temperature, tick_exprs...,
     ]
     # everything evaluated against the state: the copy-step expressions, then the sites
@@ -1404,6 +1419,14 @@ function _compile_bound(
     (uses_surface || uses_cluster_surface) && !haskey(relations, :surface) &&
         (relations[:surface] = _p(sys, :lattice).neighborhood)
     radius_read = 1
+    # a boundary normal reads the table of a declared neighborhood with its ball, if there
+    # is one: the offset tables travel in a kernel's arguments, whose size a device limits
+    for x in scanned, (ni, _) in _gathers(x)
+        ni.options.op === :normal || continue
+        spec = ni.options.relation
+        same = sort!([k for (k, v) in relations if k !== :surface && v == spec])
+        isempty(same) || (gather_names[spec] = first(same))
+    end
     # gather relations numbered in `scanned` order and, within one, by content (D-107)
     for x in scanned
         specs = unique!(
@@ -1456,30 +1479,25 @@ function _compile_bound(
     # neighbor writes (D-051 Q7): the commit writes up to `write_radius` from the target,
     # and a read anchored at a written neighbor `n` reaches that much further
     _check_neighbor_writes(sys, oncopy, lat)
-    neighbor_radius = Dict{Any, Int}()
+    copy_reads = Any[x for x in (drive, _p(sys, :sweep).temperature) if x !== nothing]
+    append!(copy_reads, (c.expr for c in _p(sys, :constraints) if c.kind === :expr))
+    reads = Any[g for x in copy_reads for g in _gathers(x, relrad)]
+    write_radius = 0
     for u in oncopy
         w = _neighbor_write(u)
-        w === nothing || (neighbor_radius[_unwrap(w.n)] = relrad(w.relation))
-    end
-    write_radius = maximum(values(neighbor_radius); init = 0)
-    for x in Any[
-            (drive === nothing ? () : (drive,))..., (
-                c.expr
-                    for c in _p(sys, :constraints) if c.kind === :expr
-            )...,
-            (u.eq.rhs for u in oncopy)..., (u.eq.lhs for u in oncopy)...,
-            _p(sys, :sweep).temperature,
-        ]
-        for (ni, anchor) in _gathers(x)
-            r = relrad(ni.options.relation)
-            beyond = Ref(0)
-            _walk(y -> (beyond[] = max(beyond[], get(neighbor_radius, y, 0))), anchor)
-            if _uses_builtin(anchor, :source)
-                source_read = max(source_read, r)
-            else
-                radius_read = max(radius_read, r + beyond[])
-            end
+        sites = Dict{Any, NTuple{2, Int}}()
+        if w !== nothing
+            r = relrad(w.relation)
+            write_radius = max(write_radius, r)
+            sites[_unwrap(w.n)] = (r, -1)
         end
+        for x in (u.eq.rhs, u.eq.lhs)
+            append!(reads, _gathers(x, relrad, sites))
+        end
+    end
+    for (_, _, (from_target, from_source)) in reads
+        radius_read = max(radius_read, from_target)
+        source_read = max(source_read, from_source)
     end
     # `act[source] ~ …` writes at the source
     for u in oncopy
@@ -1518,6 +1536,13 @@ function _compile_bound(
     for fs in last(_integrals_folds(sys; observed = true)), sl in fs
         any(q -> q.first === sl.first, update_pops) || push!(update_pops, sl)
     end
+    site_ode_pops = Pair{Symbol, Any}[]
+    unknowns = Set{Symbol}(info(x).name for (x, _) in site_odes)
+    site_odes = Tuple{Any, Any}[
+        (x, _hoist_populations(r, site_ode_pops, gather_names, :__siteodepop))
+            for (x, r) in site_odes
+    ]
+    foreach(((x, r),) -> _check_site_folds(r, unknowns, info(x).name), site_odes)
     cell_ode_pops = Pair{Symbol, Any}[]
     cell_odes = Tuple{Any, Any}[
         (
@@ -1565,7 +1590,7 @@ function _compile_bound(
     sys = _wrap_payload(nameof(sys), fsys, getfield(sys, :part))
     compiled = CompiledPottsSystem(
         sys, cell_terms, cluster_terms, contact_terms, site_terms, drive,
-        _p(sys, :constraints), updates, fields, cell_odes, model_odes,
+        _p(sys, :constraints), updates, fields, site_odes, cell_odes, model_odes,
         _p(sys, :divisions), relationships, edge_terms, angle_terms, interface_terms,
         edge_vars,
         _p(sys, :link_rules), uses_surface, uses_clusters, uses_cluster_surface, uses_euler,
@@ -1574,7 +1599,7 @@ function _compile_bound(
         needs_moments, relations, contact_spec, proposal_spec, gather_names,
         Footprint(; read = radius_read, write = write_radius, source_read, source_write),
         scratch, schedule, pre_snapshots, update_pops, energy_snapshots,
-        cell_ode_pops, discrete, discrete_pops,
+        site_ode_pops, cell_ode_pops, discrete, discrete_pops,
         contact_trackers, authored, ode_systems, initialization, uses_pieces,
         uses_pieces_full, hex, uses_birth, field_specs, Dict{Any, Bool}()
     )
@@ -1656,6 +1681,7 @@ function _check_variable_defaults(sys::PottsSystem)
         # the quantities the default reads
         allowed = i.role === :cell ? (:kind, :id) : (:position,)
         for e in (d isa AbstractArray ? d : (d,))
+            _check_geometry(e, _p(sys, :lattice))
             _walk(e) do y
                 j = info(y)
                 j === nothing && return
@@ -2470,6 +2496,7 @@ const _ALONG_REFUSED = Any[
     gather, population, cell_integral, cell_maximum, cell_minimum, cluster_integral_sum,
     history_lag, history_window,
     random_normal_above, cell_alive, cluster_sibling, as_ref, ref_centroid, ref_separation,
+    site_normal,
 ]
 """
 A division plane `normal = (n₁, …)`: one component per lattice axis, not the zero vector,
@@ -2672,7 +2699,7 @@ function _check_terminations(sys::PottsSystem)
         _located(sys, r) do
             what = "a @terminate condition"
             _check_names(r.when, (:mcs,), what; between_copies = true)
-            _check_geometry(r.when, N; hex = _is_hex(sys))
+            _check_geometry(r.when, _p(sys, :lattice))
             _check_integral_pre_outside(r.when)
             _check_ref_sources(r.when, what)
             (r.when isa Bool || SymbolicUtils.symtype(_unwrap(r.when)) <: Bool) || throw(
@@ -3137,7 +3164,7 @@ function _located(f, sys::PottsSystem, x; compile::Bool = true)
                     else
                         string("the PDESystem `", o, "`")
                     end, ": `",
-                    _nopkg(_builtin_text(_field_eq_text(x, sys))), "`", loc
+                    _live_text(_nopkg(_builtin_text(_field_eq_text(x, sys)))), "`", loc
                 )
             )
         end
@@ -3148,7 +3175,11 @@ end
 # a field equation as the user wrote it in its PDESystem: each field or site variable read
 # at its site, `c(t)`, as `c(t, x, y)`, and `Differential(t, 1)` as `Differential(t)`
 function _field_eq_text(eq::Equation, sys::PottsSystem)
-    s = replace(_eq_text(eq, _p(sys, :kinds)), "Differential(t, 1)(" => "Differential(t)(")
+    eq = eq.lhs ~ _name_populations(eq.rhs)
+    s = replace(
+        _plain_names(_eq_text(eq, _p(sys, :kinds))),
+        "Differential(t, 1)(" => "Differential(t)("
+    )
     names = Set{String}(
         string(info(x).name)
             for x in _p(sys, :variables)
@@ -3198,7 +3229,7 @@ end
 function _eq_text(eq::Equation, kinds)
     s = string(_paren_conditions(eq.lhs), " ~ ", _paren_conditions(eq.rhs))
     # (the condition's stand-in prints quoted)
-    s = replace(s, r"var\"(\([^\"]*\))\"" => s"\1")
+    s = _live_text(replace(s, r"var\"(\([^\"]*\))\"" => s"\1"))
     kinds === nothing && return s
     return replace(
         s, r"kind(?:\(t\))? (==|!=|≠) (\d+)" =>
@@ -3365,6 +3396,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
             _field_lhs(eq) === nothing || return
             x = arguments(_unwrap(eq.lhs))[1]
             r = info(x).role
+            r === :site && return _dry_lower_site_ode(x, eq.rhs, T, rn)
             if r === :cell
                 env = _cell_env(
                     T, :c, rn; mcs = :mcs, key = :key, extra = (:time => :tt,)
@@ -3423,19 +3455,15 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         _located(
             () -> foreach(
                 x -> (
-                    lower(x, env); _check_geometry(
-                        x, length(_p(sys, :lattice).dims);
-                        hex = _is_hex(sys)
-                    )
+                    lower(x, env); _check_geometry(x, _p(sys, :lattice))
                 ), b.next
             ), sys, b
         )
     end
     # geometry axes, and names the lowering environments cannot rule out
-    N = length(_p(sys, :lattice).dims)
-    hex = _is_hex(sys)
+    lat = _p(sys, :lattice)
     for e in _p(sys, :energies)
-        _located(() -> _check_geometry(e.expr, N; energy = true, hex), sys, e)
+        _located(() -> _check_geometry(e.expr, lat; energy = true), sys, e)
     end
     for (x, items) in (
             (d -> d.expr, _p(sys, :drives)), (
@@ -3459,7 +3487,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         )
         foreach(
             i -> _located(
-                () -> foreach(y -> _check_geometry(y, N; hex), vcat(x(i))), sys,
+                () -> foreach(y -> _check_geometry(y, lat), vcat(x(i))), sys,
                 i
             ), items
         )
@@ -3467,10 +3495,10 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     # the conditions of the coupled PDESystems: a masked condition's predicate and value, a
     # face's value, are lowered in site scope at the field step
     for b in _p(sys, :bcs)
-        _located(() -> _check_geometry(b.rhs, N; hex), sys, _BcsLine(b))
+        _located(() -> _check_geometry(b.rhs, lat), sys, _BcsLine(b))
     end
     _located(
-        () -> _check_geometry(_p(sys, :sweep).temperature, N; hex), sys,
+        () -> _check_geometry(_p(sys, :sweep).temperature, lat), sys,
         _p(sys, :sweep)
     )
     # `integral(Pre(x))` is the block-start fold of an update block (D-042). Outside the
@@ -3498,7 +3526,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     )
     for o in _p(sys, :observed)
         _located(sys, o) do
-            _check_geometry(o.rhs, N; hex)
+            _check_geometry(o.rhs, lat)
             (_has_op(o.rhs, history_lag) || _has_op(o.rhs, history_window)) &&
                 throw(PottsCompileError("`lag(x, k)` and `window_mean` are not available \
                     in @observed; keep the lag in a variable updated @after_mcs"))
@@ -3581,7 +3609,6 @@ end
 # value or a face's value read CPM quantities at the field step
 _bcs_exprs(sys::PottsSystem) = Any[x for b in _p(sys, :bcs) for x in (b.lhs, b.rhs)]
 
-_is_hex(sys) = core_lattice(_p(sys, :lattice)).geometry isa CorePotts.Hexagonal
 
 function _energy_centroid_error(name)
     return PottsCompileError(
@@ -3735,6 +3762,15 @@ end
 # and `integral(x; over = cluster)` (refreshed once per MCS, as `integral`)
 function _check_energy_geometry(E)
     _check_membrane_reads(E, "energies (a copy moves the centroid, so it has no ΔH)")
+    _has_op(E, site_normal) && throw(
+        PottsCompileError(
+            "`boundary_normal(…)` is not available in energies: a copy changes the normal \
+                of every site within its reach, and that change is not part of ΔH. Compute \
+                it in a @before_mcs update of a site variable (`@before_mcs n ~ \
+                boundary_normal()` with `n(site)[1:2]`) and read the variable in the \
+                energy, or write the term as a @drive"
+        )
+    )
     _has_op(E, ref_centroid) && throw(_energy_centroid_error("centroid"))
     _has_op(E, ref_separation) && throw(_energy_centroid_error("separation"))
     _has_op(E, cluster_integral_sum) && throw(
@@ -3748,7 +3784,8 @@ end
 
 """Axes of `centroid`/`displacement` and of the copy-scope `direction[k]` and
 `position[s][k]` must be literal lattice axes; `centroid` has no ΔH in energies."""
-function _check_geometry(x, N; energy = false, hex = false)
+function _check_geometry(x, lat::LatticeSpec; energy = false)
+    N, hex = length(lat.dims), lat.geometry isa CorePotts.Hexagonal
     _walk(x) do y
         iscall(y) || return
         op = operation(y)
@@ -3766,6 +3803,8 @@ function _check_geometry(x, N; energy = false, hex = false)
             (k isa Real && isinteger(k) && 1 <= k <= N) ||
                 throw(PottsCompileError("`$name`: axis `$k` is not an axis of the $(N)D \
                     lattice (a literal 1 to $N)"))
+            op === axis_minimum_image &&
+                _check_image_units(arguments(y)[1], Int(k), lat.spacing)
             return
         end
         if _is_cell_reduction(op)

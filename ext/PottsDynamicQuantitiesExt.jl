@@ -22,6 +22,8 @@ function MTK.get_unit(
             typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
             typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
             typeof(PottsDynamics.membrane_read), typeof(PottsDynamics.membrane_at),
+            typeof(PottsDynamics.at_owner), typeof(PottsDynamics.live_integral),
+            typeof(PottsDynamics.live_maximum), typeof(PottsDynamics.live_minimum),
         }, args
     )
     return get_unit(args[1])
@@ -30,12 +32,23 @@ function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
             typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.bond_offset), typeof(PottsDynamics.site_normal),
             typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
-            typeof(PottsDynamics.axis_minimum_image),
         }, args
     )
     return UNITLESS
 end                    # lattice units
+# the period is a plain number (sites, or sites times the lattice's `spacing`), so the
+# wrapped difference is one too
+function MTK.get_unit(::typeof(PottsDynamics.axis_minimum_image), args)
+    u = get_unit(args[1])
+    _isunitless(u) || throw(
+        ValidationError(", in minimum_image, [$u] is not dimensionless: positions, \
+            centroids and the lattice's `spacing` are plain numbers. Scale the result \
+            and not the argument: `μ * minimum_image(position[1] - a0 / μ, 1)`.")
+    )
+    return UNITLESS
+end
 # contact measures and points are in lattice units too, as `surface` and `centroid` are
 MTK.get_unit(::typeof(PottsDynamics.cell_contact), args) = UNITLESS
 MTK.get_unit(::PottsDynamics.ContactRead, args) = UNITLESS
@@ -130,7 +143,11 @@ function _unit(label, x)
             nothing
         end
         msg === nothing && rethrow()
-        throw(PottsDynamics.PottsCompileError("units: in $label$msg"))
+        throw(
+            PottsDynamics.PottsCompileError(
+                PottsDynamics._live_text("units: in $label$msg")
+            )
+        )
     end
 end
 
