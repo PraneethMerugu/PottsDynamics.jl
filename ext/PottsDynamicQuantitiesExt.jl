@@ -32,6 +32,7 @@ function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
             typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.bond_offset), typeof(PottsDynamics.site_normal),
             typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
         }, args
     )

@@ -1417,6 +1417,14 @@ function _compile_bound(
     (uses_surface || uses_cluster_surface) && !haskey(relations, :surface) &&
         (relations[:surface] = _p(sys, :lattice).neighborhood)
     radius_read = 1
+    # a boundary normal reads the table of a declared neighborhood with its ball, if there
+    # is one: the offset tables travel in a kernel's arguments, whose size a device limits
+    for x in scanned, (ni, _) in _gathers(x)
+        ni.options.op === :normal || continue
+        spec = ni.options.relation
+        same = sort!([k for (k, v) in relations if k !== :surface && v == spec])
+        isempty(same) || (gather_names[spec] = first(same))
+    end
     # gather relations numbered in `scanned` order and, within one, by content (D-107)
     for x in scanned
         specs = unique!(
@@ -1469,30 +1477,25 @@ function _compile_bound(
     # neighbor writes (D-051 Q7): the commit writes up to `write_radius` from the target,
     # and a read anchored at a written neighbor `n` reaches that much further
     _check_neighbor_writes(sys, oncopy, lat)
-    neighbor_radius = Dict{Any, Int}()
+    copy_reads = Any[x for x in (drive, _p(sys, :sweep).temperature) if x !== nothing]
+    append!(copy_reads, (c.expr for c in _p(sys, :constraints) if c.kind === :expr))
+    reads = Any[g for x in copy_reads for g in _gathers(x, relrad)]
+    write_radius = 0
     for u in oncopy
         w = _neighbor_write(u)
-        w === nothing || (neighbor_radius[_unwrap(w.n)] = relrad(w.relation))
-    end
-    write_radius = maximum(values(neighbor_radius); init = 0)
-    for x in Any[
-            (drive === nothing ? () : (drive,))..., (
-                c.expr
-                    for c in _p(sys, :constraints) if c.kind === :expr
-            )...,
-            (u.eq.rhs for u in oncopy)..., (u.eq.lhs for u in oncopy)...,
-            _p(sys, :sweep).temperature,
-        ]
-        for (ni, anchor) in _gathers(x)
-            r = relrad(ni.options.relation)
-            beyond = Ref(0)
-            _walk(y -> (beyond[] = max(beyond[], get(neighbor_radius, y, 0))), anchor)
-            if _uses_builtin(anchor, :source)
-                source_read = max(source_read, r)
-            else
-                radius_read = max(radius_read, r + beyond[])
-            end
+        sites = Dict{Any, NTuple{2, Int}}()
+        if w !== nothing
+            r = relrad(w.relation)
+            write_radius = max(write_radius, r)
+            sites[_unwrap(w.n)] = (r, -1)
         end
+        for x in (u.eq.rhs, u.eq.lhs)
+            append!(reads, _gathers(x, relrad, sites))
+        end
+    end
+    for (_, _, (from_target, from_source)) in reads
+        radius_read = max(radius_read, from_target)
+        source_read = max(source_read, from_source)
     end
     # `act[source] ~ …` writes at the source
     for u in oncopy
@@ -2491,6 +2494,7 @@ const _ALONG_REFUSED = Any[
     gather, population, cell_integral, cell_maximum, cell_minimum, cluster_integral_sum,
     history_lag, history_window,
     random_normal_above, cell_alive, cluster_sibling, as_ref, ref_centroid, ref_separation,
+    site_normal,
 ]
 """
 A division plane `normal = (n₁, …)`: one component per lattice axis, not the zero vector,
@@ -3752,6 +3756,15 @@ end
 # and `integral(x; over = cluster)` (refreshed once per MCS, as `integral`)
 function _check_energy_geometry(E)
     _check_membrane_reads(E, "energies (a copy moves the centroid, so it has no ΔH)")
+    _has_op(E, site_normal) && throw(
+        PottsCompileError(
+            "`boundary_normal(…)` is not available in energies: a copy changes the normal \
+                of every site within its reach, and that change is not part of ΔH. Compute \
+                it in a @before_mcs update of a site variable (`@before_mcs n ~ \
+                boundary_normal()` with `n(site)[1:2]`) and read the variable in the \
+                energy, or write the term as a @drive"
+        )
+    )
     _has_op(E, ref_centroid) && throw(_energy_centroid_error("centroid"))
     _has_op(E, ref_separation) && throw(_energy_centroid_error("separation"))
     _has_op(E, cluster_integral_sum) && throw(

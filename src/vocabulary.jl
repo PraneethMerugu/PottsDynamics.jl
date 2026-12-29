@@ -869,6 +869,28 @@ end
 Base.size(v::QuantityVector) = size(v.components)
 Base.getindex(v::QuantityVector, i::Int) = v.components[i]
 
+"""
+    AxisVector(call, components)
+
+The value of the built-in `call`, with one component per lattice axis. An index that is not
+an axis is refused with the name of the call.
+"""
+struct AxisVector <: AbstractVector{Num}
+    call::String
+    components::Vector{Num}
+end
+Base.size(v::AxisVector) = size(v.components)
+function Base.getindex(v::AxisVector, i::Int)
+    checkbounds(Bool, v.components, i) || _no_axis(v, i)
+    return v.components[i]
+end
+_no_axis(v::AxisVector, i) = throw(
+    PottsCompileError(
+        "`$(v.call)[$i]`: the index is a lattice axis, a literal integer from 1 to \
+            $(length(v))"
+    )
+)
+
 _component_name(name, i) = Symbol(name, :_, i)
 _component(v, i) = v isa Union{AbstractVector, Tuple} ? v[i] : v
 function _vector_length(r)
@@ -1035,8 +1057,8 @@ function _lattice_dim()
         b.vecdim = d
         return d
     else
-        throw(ArgumentError("`centroid()` and `displacement(c)` need the model's @lattice \
-            declared before them"))
+        throw(ArgumentError("`centroid()`, `displacement(c)`, `offset(n)` and \
+            `boundary_normal()` need the model's @lattice declared before them"))
     end
 end
 
@@ -1064,9 +1086,23 @@ the offset from the fold's anchor to `n` (1 in an unweighted neighborhood).
 """
 bond_weight(n) = throw(ArgumentError("`weight` of a fold is symbolic-only"))
 
+"""
+`bond_offset(n, k)`: component `k` of `offset(n)`, the displacement from the anchor of the
+`gather` over `n` to `n`.
+"""
+bond_offset(n, k) = throw(ArgumentError("`offset(n)` is symbolic-only"))
+
 Symbolics.@register_symbolic gather(n, a, b, c)
 Symbolics.@register_symbolic bond_weight(n)
+Symbolics.@register_symbolic bond_offset(n, k)
 Symbolics.@register_symbolic population(n, b, c)
+"""
+`site_normal(s, reach, k)`: component `k` of `boundary_normal(s; reach)`. It reads the
+relation `EuclideanBall(reach)` around `s`: `_gathers` lists it with the folds.
+"""
+site_normal(s, reach, k) =
+    throw(ArgumentError(_GEOMETRY_DEFAULT("boundary_normal")))
+Symbolics.@register_symbolic site_normal(s, reach, k)
 """`cell_centroid(k)`: coordinate `k` of the current cell's centroid (cell scope)."""
 cell_centroid(k) = throw(ArgumentError("`cell_centroid` is symbolic-only"))
 """
@@ -1448,6 +1484,7 @@ function _index(x::Num, i, j)
     return getindex(x, i, j)
 end
 _index(x::QuantityVector, i::Integer) = x.components[i]
+_index(x::AxisVector, i::Num) = _no_axis(x, i)
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
 _index(x, i...) = (_no_class_index(i...); getindex(x, i...))
@@ -1758,6 +1795,113 @@ function _bind_weight(op, relation, x, n)
     )
     w = Dict{Any, Any}(_unwrap(B.weight) => _unwrap(bond_weight(n)))
     return Symbolics.wrap(Symbolics.substitute(_unwrap(x), w; fold = Val(false)))
+end
+
+"""
+    offset(n)
+
+The displacement from the site of a neighborhood fold to its neighbor `n`, one component per
+lattice axis: `offset(n)[k]`, or the vector `offset(n)`.
+
+It is Cartesian and scaled by the lattice `spacing`, as `position` and `direction` are, and
+it is read from the neighborhood's table of offsets. So it needs no `minimum_image`, and it
+is the same on periodic, closed and hexagonal lattices.
+
+```julia
+@neighborhoods ball = EuclideanBall(3)
+@after_mcs gx ~ sum(offset(n)[1] for n in ball(site) if owner[n] != owner)
+```
+
+`n` is the variable of the fold, and of an outer fold in a nested one. `offset(n)` outside
+its fold, in `distinct`, and in a fold over `cells`, `sites` or `neighbors(…)` is refused.
+
+`normalize` of such sums is not the normal of a boundary: see [`boundary_normal`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function offset(n)
+    i = info(n)
+    op = i === nothing || i.role !== :bound ? nothing : get(i.options, :op, nothing)
+    op === :distinct && throw(
+        PottsCompileError(
+            "`offset(n)` is not available in `distinct`, which compares the values of \
+                pairs of neighbors; use it in another fold over the neighborhood, such as \
+                `sum(offset(n)[1] for n in R(site) if owner[n] != owner)`"
+        )
+    )
+    (op === nothing || op === :neighbors) && throw(
+        PottsCompileError(
+            "`offset(n)` is the displacement from the site of a neighborhood fold to its \
+                neighbor `n`, so `n` is the variable of a fold over a neighborhood, such \
+                as `sum(offset(n)[1] for n in R(site))`; got `offset($n)`. For the offset \
+                of a copy use `direction`"
+        )
+    )
+    return AxisVector(
+        "offset(n)",
+        Num[Symbolics.wrap(bond_offset(_symarg(n), Num(k))) for k in 1:_lattice_dim()]
+    )
+end
+
+"""
+    boundary_normal(s = site; reach = 3)
+
+The unit outward normal, at site `s`, of the cell that owns `s`: a dimensionless vector with
+one component per lattice axis. At a site of the medium it points into the cells.
+
+It is the direction of the sum of the offsets from `s` to the sites of other owners within
+`EuclideanBall(reach)`, with each component divided by the `spacing` of its axis. The sum is
+computed once, in integers, so a sum that cancels is exactly the zero vector.
+
+- `s` is `site`, `source`, `target` or the variable of a fold over sites.
+- `reach` is a literal integer of 1 or more. A larger reach is more accurate and reads more
+  sites.
+- **Zero off the boundary.** At a site without a face neighbor of another owner, and where
+  the sum cancels, the result is the zero vector.
+- **A closed wall is not a boundary.** The missing sites behind it are skipped, so normals
+  within `reach` of a closed wall are inaccurate.
+
+```julia
+@after_mcs n ~ boundary_normal()          # @variables n(site)[1:2]
+@drive copy => ifelse(new != 0, -μ * dot(boundary_normal(source), p[new]), 0.0)
+```
+
+Updates, `@observed`, folds over `sites`, the inputs of `@fields`, drives, constraints, a
+copy-scope temperature and on-copy updates read it. In the last four it is the normal before
+the copy. Energies refuse it: store it with `@before_mcs` and read the stored value.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function boundary_normal(s = B.site; reach = 3)
+    reach isa Integer && !(reach isa Bool) && reach >= 1 || throw(
+        PottsCompileError(
+            "`boundary_normal(…; reach = $reach)`: `reach` is a literal integer of 1 or \
+                more"
+        )
+    )
+    i = info(s)
+    i !== nothing && (
+        i.role in (:bound, :bound_site) ||
+            i.role === :builtin && i.name in (:site, :source, :target)
+    ) || throw(
+        PottsCompileError(
+            "`boundary_normal(s)`: `s` is `site`, `source`, `target` or the variable of a \
+                fold over sites; got `$s`"
+        )
+    )
+    return AxisVector(
+        "boundary_normal(…)",
+        Num[
+            Symbolics.wrap(site_normal(_symarg(s), Num(Int(reach)), Num(k)))
+                for k in 1:_lattice_dim()
+        ]
+    )
 end
 
 # ---------------------------------------------------------------------------------------
@@ -5478,6 +5622,7 @@ const DSL = (;
     contact_point, Fresh,
     created = CONVERT_CREATED, transfer,
     minimum_image = _minimum_image, separation = _separation, ismember,
+    offset, boundary_normal,
     neighbor = _primed, angles = _angles, prev = _rel_prev, next = _rel_next,
     rank = _rel_rank, linked = _rel_linked, interfaces, axis_distance,
     interface_links = INTERFACE_LINKS,
