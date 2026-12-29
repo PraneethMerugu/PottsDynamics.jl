@@ -24,13 +24,13 @@ using SciMLBase: ReturnCode
 
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
-    ShearedFoam, FortunaMigration, PersistentMotion
+    ShearedFoam, FortunaMigration, PersistentMotion, JafariTumorAngiogenesis
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
     merks_layout, merks2006_layout,
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
-    fortuna_state
+    fortuna_state, jafari_dims, jafari_state, jafari_phenotype
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -50,6 +50,7 @@ include("akeeb.jl")
 include("foam.jl")
 include("fortuna.jl")
 include("persistent_motion.jl")
+include("jafari.jl")
 
 include("benchmarks/openvt_analysis.jl")
 
@@ -131,6 +132,11 @@ function _precompile_workload()
     _first_mcs(ft, fop; field_solver = ExplicitEuler(substeps = 1))
     _first_mcs(
         ft, fop, CheckerboardCPM(); T = Float32, field_solver = ExplicitEuler(substeps = 1)
+    )
+    _first_mcs(
+        mtkcompile(JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0)),
+        jafari_state(; lattice = (80, 80), center = (51, 40)); capacity = 256,
+        field_solver = ExplicitEuler()
     )
     return nothing
 end
