@@ -27,7 +27,7 @@ end
                 sched_order = :sweep_first
                 mcs_dur = 1.0
                 law = :metropolis
-                offset = 0.0
+                dH_offset = 0.0
                 proposal_rel = VonNeumann(1)
                 contact_rel = nothing
             end
@@ -64,9 +64,13 @@ end
                 @neighborhoods contact = contact_rel
             end
             if law === :barker
-                @sweep Barker(; temperature = T, mcs_duration = mcs_dur, offset)
+                @sweep Barker(;
+                    temperature = T, mcs_duration = mcs_dur, offset = dH_offset
+                )
             else
-                @sweep Metropolis(; temperature = T, mcs_duration = mcs_dur, offset)
+                @sweep Metropolis(;
+                    temperature = T, mcs_duration = mcs_dur, offset = dH_offset
+                )
             end
         end
 
@@ -148,7 +152,7 @@ end
                 ),
                 (
                     :acceptance_offset,
-                    () -> make_base(; sys = FPBase(; name = :fp, offset = 0.5)),
+                    () -> make_base(; sys = FPBase(; name = :fp, dH_offset = 0.5)),
                 ),
                 (
                     :proposal_relation,
@@ -181,7 +185,7 @@ end
                 ),
                 (
                     :metropolis_explicit_zero_offset,
-                    () -> make_base(; sys = FPBase(; name = :fp, offset = -0.0)),
+                    () -> make_base(; sys = FPBase(; name = :fp, dH_offset = -0.0)),
                 ),
                 (
                     :solver_kw_order, () -> PottsProblem(

@@ -644,7 +644,7 @@ function _membrane_phases(c::CompiledPottsSystem, T, spec::SolverSpec, cap::Int)
         env = _site_env(T, :i, rn; mcs = :mcs, key = :key)
         fills = Tuple(
             _membrane_input(m, k) =>
-                _rgf(:((st, p, ctx, key, mcs, i) -> $T($(lower(ex, env)))))
+                _rgf(:((st, p, ctx, key, mcs, i) -> $T($(_lower_site(ex, env)))))
                 for (k, ex, _) in m.inputs
         )
         push!(

@@ -367,6 +367,8 @@ These names are always available where they make sense:
 | `owner`, `kind`, `position` | owner, its kind, coordinates (`position[1]`) of a site | site |
 | `neighbor_kind`, `neighbor_owner` | the other side of a contact pair | contacts |
 | `weight` | the neighborhood weight of the pair (of a [bending](@ref manual-bending) pair too), or of the bond from a fold's site to `n` (1 in an unweighted neighborhood) | contacts; folds over a neighborhood ([Updates](@ref manual-updates)) |
+| `offset(n)` (experimental) | displacement from a fold's site to its neighbor `n`, in the units of `position`; component `offset(n)[k]` | folds over a neighborhood, not `distinct` ([Updates](@ref manual-boundary-normal)) |
+| `boundary_normal(s; reach)` (experimental) | unit outward normal at site `s` of the cell that owns it; zero off the boundary | updates, observed, `@fields` inputs, drives, on-copy (not energies) ([Updates](@ref manual-boundary-normal)) |
 | `source`, `target`, `new`, `old` | the sites and cells of a copy | drives, constraints, on-copy |
 | `direction[k]`, `position[target][k]` | the copy's source→target offset (minimum image on periodic axes), a copy site's coordinates | drives, constraints, on-copy |
 | `displacement(c, k)` | shift of cell `c`'s centroid along `k` if the copy is accepted | drives, on-copy |

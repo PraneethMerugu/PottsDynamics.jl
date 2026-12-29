@@ -1404,6 +1404,14 @@ function _compile_bound(
     (uses_surface || uses_cluster_surface) && !haskey(relations, :surface) &&
         (relations[:surface] = _p(sys, :lattice).neighborhood)
     radius_read = 1
+    # a boundary normal reads the table of a declared neighborhood with its ball, if there
+    # is one: the offset tables travel in a kernel's arguments, whose size a device limits
+    for x in scanned, (ni, _) in _gathers(x)
+        ni.options.op === :normal || continue
+        spec = ni.options.relation
+        same = sort!([k for (k, v) in relations if k !== :surface && v == spec])
+        isempty(same) || (gather_names[spec] = first(same))
+    end
     # gather relations numbered in `scanned` order and, within one, by content (D-107)
     for x in scanned
         specs = unique!(
@@ -1472,6 +1480,15 @@ function _compile_bound(
         ]
         for (ni, anchor) in _gathers(x)
             r = relrad(ni.options.relation)
+            if ni.options.op === :normal
+                from_source, d = _anchor_reach(x, anchor, relrad, neighbor_radius)
+                if from_source
+                    source_read = max(source_read, r + d)
+                else
+                    radius_read = max(radius_read, r + d)
+                end
+                continue
+            end
             beyond = Ref(0)
             _walk(y -> (beyond[] = max(beyond[], get(neighbor_radius, y, 0))), anchor)
             if _uses_builtin(anchor, :source)
@@ -1579,6 +1596,24 @@ function _compile_bound(
         uses_pieces_full, hex, uses_birth, field_specs, Dict{Any, Bool}()
     )
     return _ends_symmetric!(compiled)
+end
+
+# The site `anchor` of a boundary normal in the copy-scope expression `x`: whether it is
+# counted from the source, and how far from the source or the target it can be. The variable
+# of a fold is up to the fold's radius (`relrad`) from the fold's own site, and the one of a
+# neighbor write up to `neighbor_radius` from the target.
+function _anchor_reach(x, anchor, relrad::F, neighbor_radius) where {F}
+    a, d = _unwrap(anchor), 0
+    while true
+        isequal(a, _unwrap(B.source)) && return true, d
+        haskey(neighbor_radius, a) && return false, d + neighbor_radius[a]
+        fold = findfirst(y -> isequal(_unwrap(arguments(y)[1]), a), _calls(==(gather), x))
+        fold === nothing && return false, d
+        g = _calls(==(gather), x)[fold]
+        d += relrad(info(a).options.relation)
+        a = _unwrap(arguments(g)[2])
+    end
+    return
 end
 
 # ---------------------------------------------------------------------------------------
@@ -2470,6 +2505,7 @@ const _ALONG_REFUSED = Any[
     gather, population, cell_integral, cell_maximum, cell_minimum, cluster_integral_sum,
     history_lag, history_window,
     random_normal_above, cell_alive, cluster_sibling, as_ref, ref_centroid, ref_separation,
+    site_normal,
 ]
 """
 A division plane `normal = (n₁, …)`: one component per lattice axis, not the zero vector,
@@ -3735,6 +3771,15 @@ end
 # and `integral(x; over = cluster)` (refreshed once per MCS, as `integral`)
 function _check_energy_geometry(E)
     _check_membrane_reads(E, "energies (a copy moves the centroid, so it has no ΔH)")
+    _has_op(E, site_normal) && throw(
+        PottsCompileError(
+            "`boundary_normal(…)` is not available in energies: a copy changes the normal \
+                of every site within its reach, and that change is not part of ΔH. Compute \
+                it in a @before_mcs update of a site variable (`@before_mcs n ~ \
+                boundary_normal()` with `n(site)[1:2]`) and read the variable in the \
+                energy, or write the term as a @drive"
+        )
+    )
     _has_op(E, ref_centroid) && throw(_energy_centroid_error("centroid"))
     _has_op(E, ref_separation) && throw(_energy_centroid_error("separation"))
     _has_op(E, cluster_integral_sum) && throw(

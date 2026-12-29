@@ -166,7 +166,8 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
     :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
-    :bond_weight, :neighbor_weighted,   # operators whose `get_unit` rules it defines
+    # operators whose `get_unit` rules it defines
+    :bond_weight, :bond_offset, :site_normal, :neighbor_weighted,
     :cell_maximum, :cell_minimum,
     :ACCEPT_DH, :ACCEPT_TEMPERATURE,  # the two quantities of an `Acceptance` law
     :membrane_read, :membrane_at, :ref_centroid, :ref_separation, :axis_minimum_image,

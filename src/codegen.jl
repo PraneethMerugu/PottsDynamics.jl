@@ -218,6 +218,12 @@ _mcs_duration(sys) = Float64(_p(sys, :sweep).mcs_duration)
 # the copy scope of compiled system `c` with relation names `rn`
 _copy_env(T, c, rn) = _proposal_env(T, rn, _mcs_duration(getfield(c, :sys)))
 
+# The sites a copy-scope and a site-scope expression can read a boundary normal at, by their
+# names in the generated code, and the code of such an expression with its normals shared
+const _COPY_SITES = (:source, :target)
+_lower_copy(x, env) = _share_normals(lower(x, env), _COPY_SITES)
+_lower_site(x, env) = _share_normals(lower(x, env), (:i,))
+
 # `dt`: the MCS duration (`mcs_duration` of `@sweep`), the clock of copy-scope `time`
 function _proposal_env(T, relname, dt::Float64)
     return LowerEnv(
@@ -1050,7 +1056,7 @@ function _delta_H_expr(c::CompiledPottsSystem, T; drives::Bool = true)
         :(
             dH += $(
                 _with_ref_term(
-                    () -> lower(getfield(c, :drive), _copy_env(T, c, rn)),
+                    () -> _lower_copy(getfield(c, :drive), _copy_env(T, c, rn)),
                     "@drive"
                 )
             )
@@ -1228,7 +1234,9 @@ function _oncopy_after(c::CompiledPottsSystem, T, rn)
             _tag(_sym(name), Entity(:builtin, name, nothing, opts))
         )
         push!(binds, name => Symbol(:v_oncopy_, j))
-        ex = _with_ref_term(() -> lower(u.eq.rhs, _copy_env(T, c, rn)), _update_label(u))
+        ex = _with_ref_term(
+            () -> _lower_copy(u.eq.rhs, _copy_env(T, c, rn)), _update_label(u)
+        )
         push!(vals, :($(Symbol(:v_oncopy_, j)) = $ex))
     end
     return after, binds, vals
@@ -1294,7 +1302,7 @@ function _commit_expr(c::CompiledPottsSystem, T; copy::Bool = true)
             push!(writes, _write(_unwrap(u.eq.lhs), v, env))
         end
     end
-    append!(body, vals)
+    append!(body, _share_normals(vals, _COPY_SITES))
     # neighbor writes, before any other write: each reads the state before the copy's
     # writes (mtkcompile checks the reads, `_check_neighbor_writes`)
     append!(body, neighbors)
@@ -1530,7 +1538,7 @@ function _neighbor_commit(u, env)
     x0, y, k, ins = map(p -> Symbol(p, :_, nsym), (:x0, :y, :k, :in))
     a = :(st.site.$(info(w.x).name))
     condc = lower(w.cond, env)
-    rhs = lower(u.eq.rhs, env)
+    rhs = _share_normals(lower(u.eq.rhs, env), (nsym,))
     return quote
         let $x0 = CorePotts.coordinates(ctx.lattice, $(lower(w.anchor, env)))
             for $k in 1:($len)
@@ -1554,7 +1562,7 @@ function _constraint_expr(c::CompiledPottsSystem, T)
     tests = Any[]
     for k in cons
         if k.kind === :expr
-            push!(tests, lower(k.expr, env))
+            push!(tests, _lower_copy(k.expr, env))
             # evaluated only for a losing cell of `kinds`
         elseif k.kind === :connectivity
             push!(
@@ -1756,7 +1764,7 @@ function _temperature_expr(c::CompiledPottsSystem, T)
             (st, p, prop, ctx) -> $(
                 Expr(
                     :block, _PROP_LOCALS,
-                    :(return $T($(lower(sw.temperature, _copy_env(T, c, rn)))))
+                    :(return $T($(_lower_copy(sw.temperature, _copy_env(T, c, rn)))))
                 )
             )
         )
@@ -1784,7 +1792,7 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
     return Any[
             CorePotts.CellReduce(
                 (:cell, _reduction_column(y)),
-                _rgf(:((st, p, ctx, key, mcs, i) -> $(lower(arguments(y)[1], env))));
+                _rgf(:((st, p, ctx, key, mcs, i) -> $(_lower_site(arguments(y)[1], env))));
                 op = _reduction_op(operation(y))
             )
             for y in ints
@@ -3246,7 +3254,8 @@ function _site_update_phases(c, T, us, every, rn)
         :(
             (st, p, ctx, key, mcs, i) -> $(
                 Expr(
-                    :block, gate, vals..., writes..., :(return nothing)
+                    :block, gate, _share_normals(vals, (:i,))..., writes...,
+                    :(return nothing)
                 )
             )
         )

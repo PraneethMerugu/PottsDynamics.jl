@@ -149,6 +149,8 @@ function lower(x, env::LowerEnv)
     )
     op === gather && return _lower_gather(args, env)
     op === bond_weight && return _lower_bond_weight(args[1], env)
+    op === bond_offset && return _lower_bond_offset(args, env)
+    op === site_normal && return _lower_site_normal(args, env)
     op === _connected && return _lower_connected(args, env)
     op === population && return _lower_population(args, env)
     op === neighbor_fold && return _lower_neighbor_fold(args, env)
@@ -654,6 +656,8 @@ end
 function _history_op_text(op)
     op === cell_centroid && return "`centroid(…)`"
     (op === gather || op === population) && return "a fold over cells"
+    op === bond_offset && return "`offset(…)`"
+    op === site_normal && return "`boundary_normal(…)`"
     (op === random_uniform || op === random_normal || op === random_normal_above) &&
         return "a random draw"
     return "`$(nameof(op))`"
@@ -1921,7 +1925,7 @@ function _lower_population(args, env)
         let $acc = $init, $cnt = 0, $(extra...)
             for $nsym in $range
                 if $skip && $(lower(cond, inner))
-                    $v = $(lower(body, inner))
+                    $v = $(_share_normals(lower(body, inner), (nsym,)))
                     $step
                     $cnt += 1
                 end
@@ -1949,6 +1953,86 @@ function _lower_bond_weight(n, env)
     rel = _gather_relation(info(n).options.relation, env)
     k = _gather_slot(nameof(_unwrap(n)))
     return :($(env.T)(CorePotts.weight(ctx.$rel, $k)))
+end
+
+# `offset(n)[axis]` (`bond_offset`): the offset of the fold that gives `n`
+function _lower_bond_offset(args, env)
+    n = args[1]
+    _, offs = _gather_offsets(info(n).options.relation, env)
+    k = _gather_slot(nameof(_unwrap(n)))
+    axis = _literal_axis("offset(n)[k]", args[2])
+    # bounds: the slot is the fold's loop variable, in 1:length(offs)
+    return :(PottsDynamics._offset_axis($(env.T), ctx, (@inbounds $offs[$k]), $axis))
+end
+"""Component `k` of the lattice offset `o`, embedded and scaled as `_position`."""
+@inline function _offset_axis(::Type{T}, ctx, o, k) where {T}
+    x = CorePotts.embed(ctx.lattice, map(T, o))[k]
+    return haskey(ctx, :spacing) ? x * T(ctx.spacing[k]) : x
+end
+
+# `boundary_normal(s; reach)[axis]` (`site_normal`): one call per component, which
+# `_share_normals` binds once
+function _lower_site_normal(args, env)
+    rel = env.relname[_normal_relation(args[2])]
+    axis = _literal_axis("boundary_normal(s)[k]", args[3])
+    return :(
+        CorePotts.boundary_normal(
+            $(env.T), st.ownership, ctx, ctx.$rel, $(lower(args[1], env))
+        )[$axis]
+    )
+end
+# the ball that a normal of literal reach `r` reads
+_normal_relation(r) =
+    CorePotts.EuclideanBall(Int(SymbolicUtils.unwrap_const(_unwrap(r))))
+
+"""
+Lowered code `ex` in which every boundary normal at one of the sites `sites` (the names of
+variables in scope at `ex`) that it reads more than once is computed once, just around the
+part of `ex` that reads it. A branch that reads no normal computes none. Code without a
+normal is returned unchanged.
+"""
+function _share_normals(ex, sites)
+    calls = Any[]
+    _normal_calls!(calls, ex, sites)
+    for (j, c) in enumerate(calls)
+        ex = _bind_normal(ex, c, Symbol(:normal_, last(c.args), :_, j))
+    end
+    return ex
+end
+# the statements `vals`, in one block when they share a normal
+function _share_normals(vals::Vector, sites)
+    ex = Expr(:block, vals...)
+    shared = _share_normals(ex, sites)
+    return shared == ex ? vals : Any[shared]
+end
+function _normal_calls!(out, ex, sites)
+    ex isa Expr || return out
+    if ex.head === :call && ex.args[1] == :(CorePotts.boundary_normal)
+        last(ex.args) in sites && !(ex in out) && push!(out, ex)
+        return out
+    end
+    foreach(a -> _normal_calls!(out, a, sites), ex.args)
+    return out
+end
+# how often `ex` evaluates `c`, with 2 for a read inside a loop
+function _count_code(ex, c)
+    ex == c && return 1
+    ex isa Expr || return 0
+    n = sum(a -> _count_code(a, c), ex.args; init = 0)
+    return ex.head === :for ? 2n : n
+end
+function _bind_normal(ex, c, v)
+    _count_code(ex, c) > 1 || return ex
+    # into the one operand or branch that holds every read
+    if ex.head in (:call, :ref, :if, :block, :&&, :||)
+        at = findall(a -> _count_code(a, c) > 0, ex.args)
+        if length(at) == 1
+            args = copy(ex.args)
+            args[only(at)] = _bind_normal(args[only(at)], c, v)
+            return Expr(ex.head, args...)
+        end
+    end
+    return Expr(:block, :($v = $c), first(_replace_code(ex, c, v)))
 end
 
 function _lower_gather(args, env)
@@ -2005,7 +2089,7 @@ function _lower_gather(args, env)
         end
     )
     condc = lower(cond, env)
-    bodyc = lower(body, env)
+    bodyc = _share_normals(lower(body, env), (nsym,))
     if op === :distinct
         k2, y2, in2, dup = map(p -> Symbol(p, :_, nsym), (:k2, :y2, :in2, :dup))
         init = :(Int32(0))
@@ -2111,12 +2195,20 @@ function _uses(x)
 end
 _uses_builtin(x, name) = (:builtin, name) in _uses(x)
 
-"""Gathers in `x`: (bound variable info, anchor)."""
+"""
+Reads of a relation in `x`, as (bound variable info, anchor): its gathers, and its boundary
+normals with `op = :normal`.
+"""
 function _gathers(x)
     out = Any[]
     _walk(x) do y
         iscall(y) && operation(y) === gather &&
             push!(out, (info(arguments(y)[1]), arguments(y)[2]))
+        if iscall(y) && operation(y) === site_normal
+            s, r, _ = arguments(y)
+            opts = (; relation = _normal_relation(r), op = :normal)
+            push!(out, (Entity(:bound, :n, nothing, opts), s))
+        end
     end
     return out
 end

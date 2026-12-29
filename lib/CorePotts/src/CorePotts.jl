@@ -87,7 +87,8 @@ public embed_covariance, centroid_position, AllMobile, MaskMobility, is_mobile, 
 # and generated code, and the frozen-kinds hook a model system extends (ExplicitImports
 # checks qualified accesses against this list).
 public Part, BindingScratch, coordinates, shift, interior, neighbor_index, fold_neighbors,
-    linear_index, draw, cell_entity, uniform, exponential, gaussian, bounded_gaussian,
+    boundary_normal, linear_index, draw, cell_entity, uniform, exponential, gaussian,
+    bounded_gaussian,
     radius, weight, RNGKey,
     frozen_kinds, DivisionNormalError, isfatal,
     TrackEnergyChange, track_eltype, phase_contexts, field_clamp, shell_offsets,
@@ -144,6 +145,7 @@ include("kernel_errors.jl")
 include("paired_words.jl")
 include("lattice.jl")
 include("piff.jl")
+include("boundary_normal.jl")
 include("model.jl")
 include("geometry.jl")
 include("phases.jl")

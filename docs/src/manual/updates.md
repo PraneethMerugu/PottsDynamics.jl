@@ -216,6 +216,57 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   sites, declare an unweighted neighborhood with the same offsets. Inside a contact term, the
   `weight` in a fold is the fold's own, not the weight of the contact pair. `shell(…)` and `distinct`
   have no weights and refuse `weight`.
+- **[Offsets and boundary normals](@id manual-boundary-normal)** (both experimental). In a fold over a
+  neighborhood, `offset(n)` is the displacement from the fold's site to `n`, a vector with one
+  component per axis. It has the units of `position` and `direction` (lattice coordinates times
+  `spacing`). It comes from the neighborhood's table, so it needs no `minimum_image` and is correct on
+  periodic and hexagonal lattices. `distinct` refuses it. With `@neighborhoods ball = EuclideanBall(3)`:
+
+  ```julia
+  @after_mcs gx ~ sum(offset(n)[1] for n in ball(site) if owner[n] != owner)
+  ```
+
+  `boundary_normal(s = site; reach = 3)` is the unit outward normal of the cell that owns site `s`. At a
+  site of the medium it points into the cells. It is the direction of the sum of the offsets to the
+  sites of other owners within `EuclideanBall(reach)`, with each component divided by the spacing of
+  its axis:
+
+  ```julia
+  @variables n(site)[1:2] = zeros(2)
+  @after_mcs n ~ boundary_normal()
+  ```
+
+  - **Zero off the boundary.** A site without a face neighbor of another owner reads the zero vector.
+    So does a boundary site where the sum cancels: an isolated site, or an arm one site wide.
+  - **Accuracy.** The table gives the RMS angle to the exact normal, on smooth shapes. The reach sets the error,
+    not the size of the cell. The boundary of a cell in a running model is rough, and its normals vary
+    more: 16 degrees RMS at reach 3 for a droplet of radius 10 at `T = 10`.
+
+    | `reach` | square | hexagonal | cubic |
+    |:---|:---|:---|:---|
+    | 1 | 19° | 13° | 24° |
+    | 2 | 9° | 6° | 7° |
+    | 3 (default) | 4° | 3° | 4° |
+    | 4 | 3° | 2° | 2° |
+
+  - **Closed walls are not a boundary.** The missing sites behind a `Closed()` wall are skipped, as in
+    every fold. Most sites that touch only the wall read zero, and normals within `reach` of a wall
+    are inaccurate.
+  - **Near a third cell** the normal belongs to the outline of the cell, not to one of its interfaces.
+    For the interface with cell `b`, write the sum over the sites of `b` minus the sum over the cell's
+    own sites with `offset(n)`.
+  - **Do not normalize `offset` sums by hand.** `normalize` of `sum(offset(n)[k] …)` does not divide by
+    the spacing, so it is not the normal when the spacing differs between the axes. In
+    `Float32` on a hexagonal lattice it can also turn a rounding error into a unit vector.
+    `boundary_normal` adds integers, so its zeros are exact, and it is faster.
+  - **For a traction**, the sum of `offset(n)` without `normalize` gives no net force on a cell in a
+    periodic lattice. It is spread over all sites within the reach of the boundary.
+  - **Where.** Updates, `@observed`, `integral` and folds over `sites`, `@fields` inputs,
+    [drives](@ref manual-drive) and on-copy updates. An energy refuses it, because a copy changes the
+    normals of all sites within the reach: compute it in `@before_mcs` and read the stored value.
+  - **GPU memory.** The table of offsets is passed as a kernel argument. At `reach = 4` in 3D it has
+    3072 bytes, and the arguments of a kernel can exceed the 4096 bytes that CUDA allows
+    before PTX 8.1. Use a smaller reach there.
 - **Picking folds.** `argmax` and `only` can give an element, not a value:
   - `argmax(cx for c in cells(k))`, or Julia's form `argmax(c -> cx[c], cells(k))`, is the
     cell with the largest `cx`. Over a neighborhood or `sites` it is a site.
