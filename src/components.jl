@@ -38,6 +38,118 @@ struct ComponentSpec
     end
 end
 
+"""
+The system of the component `name` of a model: `sys` under that name, with namespacing on,
+so that `name.x` is `name₊x`. A completed system (`complete(sys)`, as SBMLToolkit's
+`readSBML` returns by default) has it off.
+"""
+function _component_system(name::Symbol, sys)
+    if sys isa ModelingToolkitBase.PDESystem
+        throw(
+            PottsCompileError(
+                "component `$name` is a `PDESystem`; declare its fields with `@fields`"
+            )
+        )
+    elseif sys isa ModelingToolkitBase.AbstractSystem &&
+            !(sys isa Union{ModelingToolkitBase.System, PottsSystem})
+        throw(
+            PottsCompileError(
+                "component `$name` is a `$(nameof(typeof(sys)))`, not a ModelingToolkit \
+                    `System`; convert it first (a Catalyst reaction network `rn` with \
+                    `ode_model(complete(rn))`, `sde_model(complete(rn))` or \
+                    `jump_model(complete(rn))`)"
+            )
+        )
+    end
+    sys isa ModelingToolkitBase.System || return Symbolics.rename(sys, name)
+    # a completed system reads `name.x` from its parent, the system as
+    # written, which a `rename` leaves as it is: take the parent, as MTK's `compose` does
+    sys = _wrapped_reactants(something(ModelingToolkitBase.get_parent(sys), sys))
+    nameof(sys) === name || (sys = Symbolics.rename(sys, name))
+    return ModelingToolkitBase.toggle_namespacing(sys, true)
+end
+
+# The mass-action jumps of `sys` with wrapped species (`Num`). ModelingToolkitBase (1.86)
+# cannot namespace a jump `X → …` of an unwrapped `X`, as Catalyst's `jump_model` writes it:
+# it asks JumpProcesses whether `X` is zero, and gets an expression, not a `Bool`.
+function _wrapped_reactants(sys::ModelingToolkitBase.System)
+    jumps = ModelingToolkitBase.get_jumps(sys)
+    bare((x, _)) = x isa SymbolicUtils.BasicSymbolic
+    any(j -> j isa _MassAction && any(bare, j.reactant_stoch), jumps) || return sys
+    wrapped(stoich) = [Symbolics.wrap(x) => n for (x, n) in stoich]
+    new = map(jumps) do j
+        j isa _MassAction || return j
+        JumpProcesses.MassActionJump(
+            j.scaled_rates, wrapped(j.reactant_stoch), wrapped(j.net_stoch);
+            scale_rates = false
+        )
+    end
+    return ConstructionBase.setproperties(sys, (; jumps = convert(typeof(jumps), new)))
+end
+
+"""
+A continuous system with its equations solved for what they define, as `mtkcompile` of
+ModelingToolkitBase needs them (it does not rearrange an equation): `f ~ D(x)` is
+`D(x) ~ f`, and `0 ~ f - y` is `y ~ f` when `y` is the only variable without an equation of
+its own that has a constant coefficient there. SBMLToolkit writes each rate rule and each
+assignment rule of an SBML file in these forms. Any other implicit equation stays as it is
+(and is refused later).
+"""
+function _solved_equations(sys)
+    sys isa ModelingToolkitBase.System || return sys
+    M = ModelingToolkitBase
+    is_rate(x) = _is_derivative(_unwrap(x))
+    unknowns = Set{Any}(_unwrap(u) for u in M.unknowns(sys))
+    solved(eq) = is_rate(eq.lhs) || _unwrap(eq.lhs) in unknowns
+    all(solved, M.equations(sys)) || _is_discrete(sys) || return _solve_equations(sys)
+    return sys
+end
+function _solve_equations(sys)
+    M = ModelingToolkitBase
+    flat = M.flatten(sys)
+    eqs = copy(M.get_eqs(flat))
+    free = Set{Any}(_unwrap(u) for u in M.unknowns(flat))
+    pending = Int[]                                     # the implicit algebraic equations
+    for (i, eq) in enumerate(eqs)
+        if _is_derivative(_unwrap(eq.rhs)) && !_has_operator(eq.lhs, Differential)
+            eq = eqs[i] = eq.rhs ~ eq.lhs
+        end
+        lhs = _unwrap(eq.lhs)
+        if _is_derivative(lhs)
+            delete!(free, _unwrap(arguments(lhs)[1]))
+        elseif lhs in free
+            delete!(free, lhs)
+        elseif !any(x -> _has_operator(x, Differential), (eq.lhs, eq.rhs)) &&
+                !SymbolicUtils.is_array_shape(SymbolicUtils.shape(_unwrap(eq.rhs)))
+            push!(pending, i)
+        end
+    end
+    # `y => f` for each free variable `y` that equation `i` gives as `y = f`
+    function solutions(i)
+        f = _unwrap(eqs[i].rhs - eqs[i].lhs)
+        out = Pair{Any, Any}[]
+        for v in Symbolics.get_variables(f)
+            y = _unwrap(v)
+            y in free || continue
+            a, b, linear = Symbolics.linear_expansion(f, y)
+            linear || continue
+            c = SymbolicUtils.unwrap_const(_unwrap(a))
+            c isa Number && !iszero(c) && push!(out, y => c == -1 ? b : -b / c)
+        end
+        return out
+    end
+    # an equation with one such variable defines it; that can leave one in another equation
+    while true
+        k = findfirst(i -> length(solutions(i)) == 1, pending)
+        k === nothing && break
+        i = popat!(pending, k)
+        y, f = only(solutions(i))
+        delete!(free, y)
+        eqs[i] = Symbolics.wrap(y) ~ Symbolics.wrap(f)
+    end
+    return ConstructionBase.setproperties(flat, (; eqs))
+end
+
 function _mtkname(x)
     (
         u = _unwrap(x);
@@ -190,7 +302,8 @@ function _bind_components(sys::PottsSystem)
     slotnames_all = Set{Symbol}()
     # bound names no component equation reads → their error
     unread = Dict{Symbol, String}()
-    for comp in _p(sys, :components)
+    for written in _p(sys, :components)
+        comp = ComponentSpec(written.name, _solved_equations(written.system), written.domain)
         _reject_ignored_features(comp)
         discrete = _is_discrete(comp.system)
         noise = Set{Symbol}()                       # the component's brownians
@@ -669,6 +782,15 @@ function _reject_bindings(comp, cs, discrete::Bool, unread = Dict{Symbol, String
     reads(x) = (u = _unwrap(x); u in used && !(u in observed))
     for (x, v) in ModelingToolkitBase.bindings(cs)
         u = _unwrap(x)
+        if ismissing(SymbolicUtils.unwrap_const(_unwrap(v)))
+            msg = "component `$(comp.name)`: `$x` is bound to `missing`, so MTK's \
+                initialization would solve for its value, which PottsDynamics does not \
+                run; give `$x` a value (for a Catalyst reaction network, convert it \
+                without `remove_conserved = true`)"
+            reads(x) && throw(PottsCompileError(msg))
+            u in observed || (unread[Symbol(comp.name, :₊, _slot_name(u))] = msg)
+            continue
+        end
         # an expression of the component's parameters: a computed parameter (`k2 = 2k`) or
         # the initial value of a continuous unknown (`y(t) = 2k`), evaluated at build
         _reads_params_only(v) &&

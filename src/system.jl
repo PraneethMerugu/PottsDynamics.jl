@@ -314,7 +314,7 @@ sys = compose(model, [PottsDynamics.component(:decay, decay, model)])
 See also [`PottsDynamics.couple`](@ref), [`PottsDynamics.wrap_system`](@ref).
 """
 function component(name::Symbol, sys::ModelingToolkitBase.System, model::PottsSystem)
-    return wrap_system(name, sys, nothing, _component_part(model))
+    return wrap_system(name, _wrapped_reactants(sys), nothing, _component_part(model))
 end
 
 """
@@ -1628,13 +1628,7 @@ function _component_systems(components)
     out = ModelingToolkitBase.AbstractSystem[]
     for c in components
         c isa ComponentSpec && c.system isa ModelingToolkitBase.AbstractSystem || continue
-        push!(
-            out, if nameof(c.system) === c.name
-                c.system
-            else
-                Symbolics.rename(c.system, c.name)
-            end
-        )
+        push!(out, _component_system(c.name, c.system))
     end
     return out
 end
