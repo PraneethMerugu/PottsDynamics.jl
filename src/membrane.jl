@@ -415,7 +415,7 @@ function _check_membranes(sys::PottsSystem, rn)
                         store the value in a variable updated `@after_mcs`, and read that"
                 )
             )
-            _check_geometry(ex, length(_p(sys, :lattice).dims))
+            _check_geometry(ex, _p(sys, :lattice))
             lower(ex, _site_env(Float64, :i, rn; mcs = :mcs, key = :key))
         end
     end
