@@ -102,6 +102,13 @@ least one minor release. Names marked experimental are exempt.
   (experimental) (#245, #247, #248, #397).
 - `kind[a]`, `kind[b]` and `kind[pivot]` in link, angle and `interfaces` energies, and folds over
   static site values in `sites` energies (#233, #397).
+- `maximum(x)` and `minimum(x)` give the largest and smallest value of a site expression over a
+  cell's sites (#219, #399).
+- `@sweep Acceptance(expr; temperature = T)` takes the acceptance probability as an expression of
+  `ΔH`, `temperature` and parameters (`+Inf` accepts, `-Inf` rejects, `NaN` ends `Unstable`)
+  (#219, #399).
+- `@membrane` (experimental) couples a 1D periodic `PDESystem` to the outline of every cell of a
+  2D square lattice (#217, #399).
 - Two-sided face coefficients `DivKGrad(:face)(K, c)` and biased `DivKGrad(:face)(K, b, c)`
   with `across(u)` (in `PottsDynamics.Fields`) for cell-membrane permeability and active
   transport, plus manual recipes for membranes and per-cell mass conservation (#219, #177,
@@ -177,6 +184,8 @@ least one minor release. Names marked experimental are exempt.
 - `CheckerboardCPM()`, from CorePotts, now covers wide read/write footprints (over 7 sites in
   2D, over 3 in 3D) with more `parts` and `region = 1`, fixing the `19%` (2D) / `25%` (3D)
   kinetic slowdown of `region = 2` on large lattices (#398).
+- Indexing a vector cell variable with a value that is neither a cell, a site, nor a literal
+  component is now an error (#217, #399).
 
 ### Fixed
 
