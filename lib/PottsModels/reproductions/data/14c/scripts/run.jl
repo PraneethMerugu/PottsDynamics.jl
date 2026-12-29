@@ -12,14 +12,19 @@
 # the record from them. A dirty checkout is refused, except with `--trial`, which runs 2
 # replicates of 1500 MCS.
 #
+# `--backend cpu` runs the same problems, solver, precision and seeds on the CPU's threads,
+# without a GPU: about 13 to 19 ms per MCS and thread.
+#
 # On a Radeon 8060S a batch of 72 runs takes about 0.15 ms per MCS and run: about 4 minutes
 # for a pilot batch and 2.5 to 3 hours for a full one.
-using AMDGPU, PottsDynamics, PottsModels, Dates, Serialization, TOML
+using PottsDynamics, PottsModels, Dates, Serialization, TOML
+"rocm" in ARGS || "cpu" in ARGS || push!(ARGS, "--backend", "rocm")
+"rocm" in ARGS && @eval using AMDGPU
 include(joinpath(@__DIR__, "protocol.jl"))
 const P = DalCastelProtocol
 
 function options(args)
-    o = Dict("tier" => "", "phi" => "", "out" => "", "trial" => "false")
+    o = Dict("tier" => "", "phi" => "", "out" => "", "trial" => "false", "backend" => "")
     i = 1
     while i <= length(args)
         k = args[i][3:end]
@@ -30,6 +35,40 @@ function options(args)
     o["tier"] in ("pilot", "full", "crr") || error("run.jl: --tier pilot, full or crr")
     isempty(o["out"]) && error("run.jl: --out <dir> is required")
     return o
+end
+
+# One run on the CPU, recorded as `EnsembleBatched` records: every `every` MCS
+function record(prob, every)
+    integ = init(prob, CheckerboardCPM(); save_start = false, save_everystep = false)
+    ts, rows = Int[], NTuple{7, Float32}[]
+    for t in 1:prob.tspan[2]
+        step!(integ)
+        string(integ.sol.retcode) == "Terminated" && break
+        t % every == 0 || continue
+        c = integ.u.cell
+        fields = (c.r_cx, c.r_cy, c.r_nx, c.r_ny, c.volume, c.r_vn, c.r_vl)
+        push!(ts, t)
+        push!(rows, map(x -> Float32(x[1]), fields))
+    end
+    done = !isempty(ts) && ts[end] == prob.tspan[2]
+    names = (:cx, :cy, :nx, :ny, :vc, :vn, :vl)
+    cols = NamedTuple{names}(ntuple(i -> getindex.(rows, i), 7))
+    return (; retcode = done ? "Success" : "Terminated", observables = (; t = ts, cols...))
+end
+function cpu_runs(prob, prob_func, n, every)
+    out = Vector{Any}(undef, n)
+    Threads.@threads :greedy for i in 1:n
+        out[i] = record(prob_func(prob, (; sim_id = i)), every)
+    end
+    return out
+end
+function gpu_runs(prob, prob_func, n, every)
+    sol = solve(
+        EnsembleProblem(prob; prob_func), CheckerboardCPM(),
+        EnsembleBatched(; observe = P.OBSERVE, every); backend = ROCBackend(),
+        trajectories = n, save_start = false, save_everystep = false
+    )
+    return [(; retcode = string(s.retcode), s.observables) for s in sol.u]
 end
 
 function main(args)
@@ -58,27 +97,25 @@ function main(args)
         )
     end
     t0 = time()
-    sol = solve(
-        EnsembleProblem(prob; prob_func), CheckerboardCPM(),
-        EnsembleBatched(; observe = P.OBSERVE, every); backend = ROCBackend(),
-        trajectories = length(sets) * reps, save_start = false, save_everystep = false
-    )
+    cpu = o["backend"] == "cpu"
+    runs = (cpu ? cpu_runs : gpu_runs)(prob, prob_func, length(sets) * reps, every)
     wall = time() - t0
     serialize(
         stem * ".jls", (;
             tier, φ, sets, reps, every, tmax,
-            retcodes = [string(s.retcode) for s in sol.u],
-            observables = [s.observables for s in sol.u],
+            retcodes = [s.retcode for s in runs],
+            observables = [s.observables for s in runs],
         )
     )
     meta = Dict(
-        "tier" => string(tier), "phi" => φ, "runs" => length(sol.u), "mcs" => tmax,
+        "tier" => string(tier), "phi" => φ, "runs" => length(runs), "mcs" => tmax,
         "every" => every, "wall_s" => round(wall; digits = 1),
         "commit" => git("rev-parse", "HEAD"),
         "dirty" => dirty, "trial" => trial, "julia" => string(VERSION),
-        "gpu" => AMDGPU.HIP.name(AMDGPU.device()), "date" => string(today()),
+        "device" => cpu ? "$(strip(Sys.cpu_info()[1].model)), $(Threads.nthreads()) threads" :
+            Base.invokelatest(() -> AMDGPU.HIP.name(AMDGPU.device())), "date" => string(today()),
     )
     open(io -> TOML.print(io, meta; sorted = true), stem * ".toml", "w")
-    return println("run.jl: $stem, $(length(sol.u)) runs of $tmax MCS in $(round(wall)) s")
+    return println("run.jl: $stem, $(length(runs)) runs of $tmax MCS in $(round(wall)) s")
 end
 main(ARGS)
