@@ -196,6 +196,23 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   `sum(volume for c in cells)`, `mean`, `var`, `minimum`, `maximum`, `argmax`, `only`,
   `any`, `all`), over the sites (`sum(x[s] for s in sites)`) and over a neighborhood around a
   site (`sum(c[n] for n in Moore(1)(site))`).
+- **Folds over a weighted neighborhood.** In a fold over a neighborhood, `weight` is the weight of
+  the offset from the site to `n`: the value that [`Weighted`](@ref) (experimental) gives it, or 1 in an
+  unweighted neighborhood. Write it into the fold where it applies:
+
+  | Fold over `@neighborhoods wd = Weighted(Moore(1), o -> 1 / sqrt(sum(abs2, o)))` | Result |
+  |:---|:---|
+  | `sum(weight * c[n] for n in wd(site))` | the weighted sum ``\sum w c`` |
+  | `sum(weight for n in wd(site) if owner[n] != owner)` | the weight of the bonds to other owners |
+  | `sum(weight * c[n] for n in wd(site)) / sum(weight for n in wd(site))` | the weighted mean ``\sum w c / \sum w`` |
+  | `mean(weight * c[n] for n in wd(site))` | the mean of the products, ``\sum w c`` over the number of sites |
+  | `any(…)`, `all(…)` | the test alone: no weight is needed |
+
+  A fold that would ignore the weights is an error at `mtkcompile`: every `count` over a weighted
+  neighborhood, and a `sum`, `mean`, `maximum` or `minimum` that does not read `weight`. For a number
+  of sites, declare an unweighted neighborhood with the same offsets. Inside a contact term, the
+  `weight` in a fold is the fold's own, not the weight of the contact pair. `shell(…)` and `distinct`
+  have no weights and refuse `weight`.
 - **Picking folds.** `argmax` and `only` can give an element, not a value:
   - `argmax(cx for c in cells(k))`, or Julia's form `argmax(c -> cx[c], cells(k))`, is the
     cell with the largest `cx`. Over a neighborhood or `sites` it is a site.

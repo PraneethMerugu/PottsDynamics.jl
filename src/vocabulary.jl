@@ -1050,7 +1050,14 @@ gather(n, a, b, c) = throw(ArgumentError("`gather` is symbolic-only"))
 """
 population(n, b, c) = throw(ArgumentError("`population` is symbolic-only"))
 
+"""
+`bond_weight(n)`: `weight` in the body or the filter of a `gather` over `n`, the weight of
+the offset from the fold's anchor to `n` (1 in an unweighted neighborhood).
+"""
+bond_weight(n) = throw(ArgumentError("`weight` of a fold is symbolic-only"))
+
 Symbolics.@register_symbolic gather(n, a, b, c)
+Symbolics.@register_symbolic bond_weight(n)
 Symbolics.@register_symbolic population(n, b, c)
 """`cell_centroid(k)`: coordinate `k` of the current cell's centroid (cell scope)."""
 cell_centroid(k) = throw(ArgumentError("`cell_centroid` is symbolic-only"))
@@ -1622,9 +1629,28 @@ function _gather(fold, body, a::Around, cond = nothing; adjacency = nothing, kws
     end
     op in (:argmax, :only) && Threads.atomic_add!(_CHECKED_BUILT, 1)
     n = _tag(_sym(Symbol(:n_, _next_number!())), Entity(:bound, :n, nothing, opts))
-    b = body(n)
-    c = cond === nothing ? true : cond(n)
+    b = _bind_weight(op, a.relation, body(n), n)
+    c = cond === nothing ? true : _bind_weight(op, a.relation, cond(n), n)
     return _picked(gather(n, a.anchor, b, c), n, b)
+end
+
+# `x`, the body or the filter of a fold over a neighborhood, with `weight` as the weight of
+# the fold's bond to `n`. Bound to `n`, it stays apart from the `weight` of the pair of a
+# contact term around the fold, and from the one of a fold inside this one, whose own
+# `weight` is bound before this one's.
+function _bind_weight(op, relation, x, n)
+    _uses_builtin(x, :weight) || return x
+    what = relation isa ShellRelation ? "`shell(…)`" :
+        op === :distinct ? "`distinct`" : nothing
+    what === nothing || throw(
+        ArgumentError(
+            "`weight` in a fold is the weight of the bond to `n` in a neighborhood that \
+                `@neighborhoods` declares; $what has no weights. Fold over the weighted \
+                neighborhood with `sum`, `mean`, `maximum` or `minimum` instead"
+        )
+    )
+    w = Dict{Any, Any}(_unwrap(B.weight) => _unwrap(bond_weight(n)))
+    return Symbolics.wrap(Symbolics.substitute(_unwrap(x), w; fold = Val(false)))
 end
 
 # ---------------------------------------------------------------------------------------

@@ -763,6 +763,7 @@ function _compile_bound(
     _check_discrete_slots(sys)
     _check_brownians(sys)
     sys = _expand_terminations(sys)
+    _check_weighted_folds(sys)
     cell_terms = Tuple{Vector{Int}, Any}[]
     cluster_terms = Tuple{Vector{Int}, Any}[]
     contact_terms = Dict{Symbol, Any}()
@@ -2010,6 +2011,85 @@ function _check_static(x, what; exact = ())
                 cell terms, not in $what"))
     end
     return nothing
+end
+
+# A fold over a weighted neighborhood (`Weighted`) gives each bond the weight 1 unless it
+# reads `weight`. `count` is therefore refused over one, and `sum`, `mean`, `maximum` and
+# `minimum` are when neither the body nor the filter reads `weight`; `any` and `all` need no
+# weights. This runs at `mtkcompile`, not when the fold is built: an extension can replace a
+# named neighborhood.
+const _WEIGHED_FOLDS = (:sum, :mean, :maximum, :minimum)
+function _check_weighted_folds(sys::PottsSystem)
+    lat = core_lattice(_p(sys, :lattice))
+    rels = _p(sys, :relations)
+    known = IdDict{Any, Bool}()
+    function weighted(spec)
+        spec isa ShellRelation && return false
+        spec isa RelationRef &&
+            (spec = get(rels, spec.name, _p(sys, :lattice).neighborhood))
+        return get!(() -> _is_weighted(spec, lat), known, spec)
+    end
+    check(x) = _walk(x) do y
+        (iscall(y) && operation(y) === gather) || return
+        n, _, body, cond = arguments(y)
+        op, spec = info(n).options.op, info(n).options.relation
+        (op === :count || op in _WEIGHED_FOLDS) && weighted(spec) || return
+        op !== :count && (_reads_bond(body, n) || _reads_bond(cond, n)) && return
+        throw(_unweighted_fold_error(op, spec))
+    end
+    for (items, exprs) in (
+                (_p(sys, :energies), e -> (e.expr,)), (_p(sys, :drives), d -> (d.expr,)),
+                (_p(sys, :constraints), c -> c.kind === :expr ? (c.expr,) : ()),
+                (_p(sys, :updates), u -> (u.eq.lhs, u.eq.rhs)),
+                (_p(sys, :equations), eq -> (eq.rhs,)),
+                (
+                    _p(sys, :divisions), d -> (
+                        d.when, _along_exprs(d)...,
+                        (r for (_, r) in d.rules if !(r isa Halve))...,
+                    ),
+                ),
+                (_p(sys, :transitions), r -> (r.when, last.(r.rules)...)),
+                (_p(sys, :removals), _retire_exprs), (_p(sys, :creates), _create_exprs),
+                (_p(sys, :terminations), r -> (r.when,)),
+                (_p(sys, :converts), _convert_exprs),
+                (_p(sys, :link_rules), r -> (r.when,)), (_p(sys, :discrete), b -> b.next),
+                (_p(sys, :observed), o -> (o.rhs,)),
+                (map(_BcsLine, _p(sys, :bcs)), b -> (b.eq.lhs, b.eq.rhs)),
+                ((_p(sys, :sweep),), s -> (s.temperature,)),
+            ), item in items
+        _located(() -> foreach(check, exprs(item)), sys, item)
+    end
+    return nothing
+end
+# whether the neighborhood `spec` has weights on `lat`; a neighborhood that `lat` refuses is
+# reported where it is resolved
+function _is_weighted(spec, lat)
+    r = try
+        CP.relation(spec, lat)
+    catch e
+        e isa ArgumentError || rethrow()
+        return false
+    end
+    return length(r) > 0 && CP.weight(r, 1) isa AbstractFloat
+end
+# whether `x` reads the weight of the bond to `n`, the bound site of the fold around it
+_reads_bond(x, n) =
+    any(y -> isequal(_unwrap(arguments(y)[1]), _unwrap(n)), _calls(==(bond_weight), x))
+function _unweighted_fold_error(op, spec)
+    named = spec isa RelationRef
+    nb = named ? "the weighted neighborhood `$(spec.name)`" : "a weighted neighborhood"
+    R = named ? spec.name : "R"
+    return PottsCompileError(
+        if op === :count
+            "`count` over $nb would ignore its weights. For a weighted sum write \
+                `sum(weight for n in $R(site) if cond)`; for a number of sites declare an \
+                unweighted neighborhood with the same offsets"
+        else
+            "`$op` over $nb never reads `weight`, so it would ignore the weights. Write \
+                them into the fold, `$op(weight * x[n] for n in $R(site))`, or declare an \
+                unweighted neighborhood with the same offsets"
+        end
+    )
 end
 
 # Link and angle terms evaluate the copy's after side with the after-copy `volume`,
