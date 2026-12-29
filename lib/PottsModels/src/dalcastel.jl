@@ -40,7 +40,9 @@ concentrated. The gradient does not push the cell. It turns the cell's polarizat
   number over the sum of `P` over the base (at most 1), and each site draws on its own.
 - **Solver.** On the CPU use `SequentialCPM`. `CheckerboardCPM` runs the blocks of a phase
   in a fixed order there, and this cell then drifts to +y without a cause in the model. Its
-  runs on a GPU show no such drift.
+  runs on a GPU show no such drift, but the cell is slower: in the pilot record its drift
+  speed was on average 0.91 of the paper's there, against 1.02 with `SequentialCPM`. The two
+  ran at different `φ_l`, so part of the gap can come from `φ_l`.
 - **End of a run.** The lamellipodium is made only at the start. If it is lost, the run ends
   with `ReturnCode.Terminated` (`lam_births` counts re-creations by the nucleation rule).
 - **Observables**, read on the cytoplasm row (the cluster root): `nx`, `ny` (the nucleus

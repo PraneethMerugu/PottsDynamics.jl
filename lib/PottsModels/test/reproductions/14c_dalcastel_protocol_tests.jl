@@ -4,7 +4,8 @@
 # - the stationary series of one run: warm-up cut, unwrapping, the polarization;
 # - the reduction of a set of walkers with a known drift speed, terminal speed and heading;
 # - the verdict rules on the paper's own numbers (all pass) and on rows that break
-#   each rule.
+#   each rule;
+# - the committed tables: the pilot's verdicts, the hashes, and the screens of the defaults.
 
 @testsetup module DalCastelProtocolSetup
 include(joinpath(@__DIR__, "..", "shared", "common.jl"))
@@ -149,4 +150,45 @@ end
     V = P14C.verdicts(Dict{Any, Any}(setof(r) => r for r in sets), msds, crr)
     ids(rows) = [(r.id, r.result) for r in rows]
     @test ids(V) == ids(table("verdicts.tsv"))
+end
+
+@testitem "Dal-Castel protocol: the hashes and the screens of the record" setup = [
+    DalCastelProtocolSetup,
+] tags = [:pottsmodels, :reproductions] begin
+    using SHA: sha256
+    using TOML: TOML
+    data = joinpath(pkgdir(PottsModels), "reproductions", "data", "14c")
+    # provenance.toml has the hash of every table of its directory, and of no other file
+    for dir in ("pilot-2026-12-29", "screens-2026-12-29")
+        hashes = TOML.parsefile(joinpath(data, dir, "provenance.toml"))["sha256"]
+        tables = filter(endswith(".tsv"), readdir(joinpath(data, dir)))
+        @test Set(keys(hashes)) == Set(tables)
+        for f in tables
+            # a checkout on Windows can change the line ends
+            text = replace(read(joinpath(data, dir, f), String), "\r\n" => "\n")
+            @test bytes2hex(sha256(text)) == hashes[f]
+        end
+    end
+    checks = TOML.parsefile(joinpath(data, "pilot-2026-12-29", "provenance.toml"))
+    @test Set(c["file"] for c in checks["solver_check"]) ==
+        Set(["solver_sequential.tsv", "solver_checkerboard.tsv"])
+    # the evidence for the defaults: once per MCS the cell goes down the gradient, with both
+    # solvers; the default form goes up
+    function speeds(file, config)
+        l = split.(readlines(joinpath(data, "screens-2026-12-29", file)), '\t')
+        rows = [Dict(zip(l[1], r)) for r in l[2:end]]
+        q = filter(rows) do r
+            r["config"] == config && r["lambda"] == "125" && parse(Float64, r["mu"]) > 0
+        end
+        return [parse(Float64, r["V_T"]) for r in q]
+    end
+    function z(v)                                       # the mean over its error
+        m, n = sum(v) / length(v), length(v)
+        return m / sqrt(sum(abs2, v .- m) / (n - 1) / n)
+    end
+    @test length(speeds("screen.tsv", "C")) == 16
+    @test length(speeds("sequential.tsv", "A")) == 6
+    @test z(speeds("screen.tsv", "A")) < -10 && z(speeds("sequential.tsv", "A")) < -10
+    @test z(speeds("screen.tsv", "D")) < -10
+    @test z(speeds("screen.tsv", "C")) > 5
 end

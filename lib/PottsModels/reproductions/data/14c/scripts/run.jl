@@ -16,9 +16,15 @@
 # in Float64: about 9 to 15 ms per MCS and thread. `CheckerboardCPM` is not used there,
 # because on the CPU its cells drift to +y.
 #
+# The solver of the GPU path is `CheckerboardCPM`. In the pilot its cells were about 10 %
+# slower than the paper's, and those of `SequentialCPM` were not. The GPU ran the shares
+# 0.05 and 0.10 and the CPU 0.20, so the pilot cannot separate the solver from φ. Weigh this
+# when you choose the solver of the full tier. A GPU run is not reproducible bit for bit
+# from its seed: the order in which work items commit copies is not fixed. A CPU run is.
+#
 # On a Radeon 8060S a batch of 72 runs takes about 0.15 ms per MCS and run: about 4 minutes
 # for a pilot batch and 2.5 to 3 hours for a full one.
-using PottsDynamics, PottsModels, Dates, Serialization, TOML
+using PottsDynamics, PottsModels, Dates, Serialization, SHA, TOML
 "rocm" in ARGS || "cpu" in ARGS || push!(ARGS, "--backend", "rocm")
 "rocm" in ARGS && @eval using AMDGPU
 include(joinpath(@__DIR__, "protocol.jl"))
@@ -113,7 +119,9 @@ function main(args)
         "every" => every, "wall_s" => round(wall; digits = 1),
         "commit" => git("rev-parse", "HEAD"),
         "dirty" => dirty, "trial" => trial,
-        "solver" => cpu ? "SequentialCPM, Float64" : "CheckerboardCPM, Float32", "julia" => string(VERSION),
+        "solver" => cpu ? "SequentialCPM, Float64" : "CheckerboardCPM, Float32",
+        "julia" => string(VERSION),
+        "manifest_sha256" => bytes2hex(sha256(read(joinpath(root, "Manifest.toml")))),
         "device" => cpu ? "$(strip(Sys.cpu_info()[1].model)), $(Threads.nthreads()) threads" :
             Base.invokelatest(() -> AMDGPU.HIP.name(AMDGPU.device())), "date" => string(today()),
     )

@@ -6,8 +6,10 @@
 #
 # The record: sets.tsv (one row per set), headings.tsv (Fig 5), velocities.tsv (Figs 3, 4),
 # msd.tsv (Fig 6), crr.tsv (Fig 10), paths.tsv (the nucleus tracks, every 200 samples),
-# verdicts.tsv and provenance.toml.
-using Serialization, TOML
+# verdicts.tsv and provenance.toml. Copy the output of `solvers.jl` to <record dir> first:
+# the provenance lists the SHA-256 of every table there. Notes that are kept by hand (the
+# sections `solver_check`, `manifest` and `machine`) survive a rerun.
+using Serialization, SHA, TOML
 include(joinpath(@__DIR__, "protocol.jl"))
 const P = DalCastelProtocol
 
@@ -70,9 +72,12 @@ function main(series, record, tier)
         )
         table(joinpath(record, name * ".tsv"), t)
     end
-    open(joinpath(record, "provenance.toml"), "w") do io
-        TOML.print(io, Dict("tier" => tier, "batch" => runs_toml); sorted = true)
-    end
+    path = joinpath(record, "provenance.toml")
+    kept = isfile(path) ? TOML.parsefile(path) : Dict{String, Any}()
+    files = filter(endswith(".tsv"), readdir(record))
+    hashes = Dict(f => bytes2hex(sha256(read(joinpath(record, f)))) for f in files)
+    toml = merge(kept, Dict("tier" => tier, "batch" => runs_toml, "sha256" => hashes))
+    open(io -> TOML.print(io, toml; sorted = true), path, "w")
     for v in V
         println(
             rpad(v.result, 11), rpad(v.id, 26), num(v.value), " ± ", num(v.error),

@@ -87,8 +87,12 @@ const PAPER_EPS = Dict(
 # batch reads on the device
 
 @potts_model Recorded begin
-    @structural_parameters lattice = (59, 59, 21)
-    @extend nucleus, lamellipodium = base = DalCastelChemotaxis(; lattice)
+    @structural_parameters begin
+        lattice = (59, 59, 21)
+        drive = :extension_retraction
+        gate = :per_site
+    end
+    @extend nucleus, lamellipodium = base = DalCastelChemotaxis(; lattice, drive, gate)
     @variables begin
         r_cx(cell) = 0.0
         r_cy(cell) = 0.0
@@ -118,9 +122,12 @@ const OBSERVE = (;
     vl = first_cell(c -> c.r_vl),
 )
 
-"""The problem of the sets with fraction `φ` (they share a lattice)."""
-function problem(φ, tmax; T = Float32)
-    sys = Recorded(; name = :dalcastel, lattice = dalcastel_dims(R, φ))
+"""
+The problem of the sets with fraction `φ` (they share a lattice). `kw` are `drive` and
+`gate`, for the screens of `screens.jl`; the study uses the model's defaults.
+"""
+function problem(φ, tmax; T = Float32, kw...)
+    sys = Recorded(; name = :dalcastel, lattice = dalcastel_dims(R, φ), kw...)
     op = [dalcastel_state(R, φ, sys); :R => Float64(R); :φ_l => φ]
     return PottsProblem(sys, op, (0, tmax); T)
 end

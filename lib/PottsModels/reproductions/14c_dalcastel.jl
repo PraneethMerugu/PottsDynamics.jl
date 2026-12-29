@@ -12,10 +12,11 @@
 # > **666**, 130524 (2025),
 # > doi:[10.1016/j.physa.2025.130524](https://doi.org/10.1016/j.physa.2025.130524) · shipped
 # > as [`DalCastelChemotaxis`](@ref) · checked with a pilot of 1/50 of the paper's run
-# > length: the cells crawl at the paper's speeds and climb the gradient, but the pilot is
-# > too short to show the climb in half of the parameter sets, one efficiency is above the
-# > paper's, and the short-time recoil of the nucleus is not confirmed. The rule for new
-# > lamellipodium is our reading of the paper ([audit](@ref audit-dal-castel))
+# > length: the cells crawl within 20 % of the paper's speeds and climb the gradient, but
+# > the pilot is too short to show the climb in half of the parameter sets, one efficiency
+# > is above the paper's, and the short-time recoil of the nucleus is not confirmed. Our GPU
+# > solver makes the cells about 10 % too slow. The rule for new lamellipodium is our
+# > reading of the paper ([audit](@ref audit-dal-castel))
 #
 # ## A cell in a gradient at paper scale
 #
@@ -382,10 +383,12 @@ fig_paths #hide
 
 fig_heading #hide
 
-# ### The gradient does not make the cell faster
+# ### The gradient hardly changes the speed
 #
 # The speed along the cell's own axis, with and without the gradient (Fig. 4 and Tables S1
-# and S2). It grows with the push of F-actin.
+# and S2). It grows with the push of F-actin. The cells at 5 % and 10 % ran with another
+# solver than those at 20 %, and they are slower than the paper's
+# ([the solver](@ref solver-dal-castel)).
 
 fig_speed #hide
 
@@ -414,23 +417,48 @@ let s(φ, λ, μ) = only(of(sets, φ, λ, μ)), #hide
         pm(x, e) = "$(round(x; digits = 2)) ± $(round(e; digits = 2))", #hide
         slow = s(0.05, 125, 1.0e6), mid = s(0.05, 150, 1.0e6) #hide
 
-    ratio = [ #hide
-        1.0e4 * num(s(r...), "V_d") / v for (r, v) in ( #hide
-                ((φ, λ, μ), paper_vd[μ][φ][j]) for (μ, _, _) in conditions for φ in PHIS #hide
-                for (j, λ) in enumerate(LAMBDAS) if !isnan(paper_vd[μ][φ][j]) #hide
-            ) #hide
+    ratio_of(which) = [ #hide
+        1.0e4 * num(s(φ, λ, μ), "V_d") / paper_vd[μ][φ][j] #hide
+            for (μ, _, _) in conditions for φ in PHIS if which(φ) #hide
+            for (j, λ) in enumerate(LAMBDAS) if !isnan(paper_vd[μ][φ][j]) #hide
     ] #hide
+    ratio = ratio_of(φ -> true) #hide
+    mean(v) = sum(v) / length(v) #hide
+    two(x) = string(round(x; digits = 2)) #hide
+    pairs = [ #hide
+        (num(a, "V_d"), num(a, "V_d_se"), num(b, "V_d"), num(b, "V_d_se")) #hide
+            for φ in PHIS for λ in LAMBDAS if (φ, λ) != (0.2, 125) #hide
+            for (a, b) in ((s(φ, λ, 0.0), s(φ, λ, 1.0e6)),) #hide
+    ] #hide
+    gains = [(b / a, b / a * hypot(ea / a, eb / b)) for (a, ea, b, eb) in pairs] #hide
+    w = [1 / e^2 for (_, e) in gains] #hide
+    pooled, pooled_se = sum(w .* first.(gains)) / sum(w), 1 / sqrt(sum(w)) #hide
+    three(x) = string(round(x; digits = 3)) #hide
+    q(k) = "$(three(gains[k][1])) ± $(three(gains[k][2]))" #hide
     Markdown.parse( #hide
         "**The pilot agrees with the paper on the main result.** $(tally("pass")) of " * #hide
             "$(length(verdicts)) checks pass, $(tally("fail")) fail and " * #hide
             "$(tally("unresolved")) are unresolved, because the runs are too few and too " * #hide
             "short to tell.\n\n" * #hide
-            "- **The gradient steers the cell and does not speed it up.** The drift speeds " * #hide
-            "with and without it agree within our band for $(passed("C2")) pairs.\n" * #hide
+            "- **The gradient steers the cell and speeds it up by at most " * #hide
+            "about 10 %.** " * #hide
+            "The drift speeds with and without it agree within our band for " * #hide
+            "$(passed("C2")) pairs. Their ratio is $(q(1)) and $(q(2)) " * #hide
+            "at a share of 5 % " * #hide
+            "and a push of 125 and 150. Over all pairs it is $(three(pooled)) ± " * #hide
+            "$(three(pooled_se)) (inverse-variance mean), a small but clear " * #hide
+            "excess. The " * #hide
+            "paper's tables have $(three(5.75 / 5.32)) and " * #hide
+            "$(three(7.61 / 7.31)) for the " * #hide
+            "same two pairs.\n" * #hide
             "- **The drift speeds match.** $(passed("C5/")) with a gradient and " * #hide
             "$(passed("C6/")) without are within 25 % of the paper. Ours are " * #hide
             "$(round(minimum(ratio); digits = 2)) to $(round(maximum(ratio); digits = 2)) " * #hide
-            "times the paper's.\n" * #hide
+            "times the paper's. All 12 sets of the GPU solver are below the " * #hide
+            "paper, on " * #hide
+            "average $(two(mean(ratio_of(φ -> φ < 0.15)))) times its speed; " * #hide
+            "the 4 of the " * #hide
+            "sequential solver average $(two(mean(ratio_of(φ -> φ > 0.15)))).\n" * #hide
             "- **Cells turn up the gradient.** The mean axis is up the gradient in " * #hide
             "$(count(r -> num(r, "value") > 0, group("C1/peak"))) of 8 sets. In " * #hide
             "$(count(r -> r["result"] == "pass", group("C1/peak"))) sets the excess is above " * #hide
@@ -487,8 +515,8 @@ nothing #hide
 
 # Three changes to try:
 #
-# - `remake(prob; p = [:μ => 0.0])` removes the gradient. The cell crawls as fast, in any
-#   direction.
+# - `remake(prob; p = [:μ => 0.0])` removes the gradient. The cell crawls about as fast, in
+#   any direction.
 # - `DalCastelChemotaxis(; name = :cell, gate = :per_mcs)` reads Eq. (2) literally, and the
 #   cell crawls down the gradient.
 # - `dalcastel_dims(R, φ_l)` and `dalcastel_state(R, φ_l, cell)` give another radius or
@@ -529,7 +557,9 @@ let rows = provenance["batch"] #hide
                     "$(get(r, "gpu", get(r, "device", ""))) | " * #hide
                     "$(round(r["wall_s"] / 60; digits = 1)) min |" for r in rows #hide
             ), "\n" #hide
-        ) * "\n\n$(Int(sum(num.(sets, "ended_early")))) of $(18 * 12) pilot runs ended " * #hide
+        ) * #hide
+            "\n\n$(Int(sum(num.(sets, "ended_early")))) of $(18 * 12) pilot " * #hide
+            "runs ended " * #hide
             "early because the cell lost its lamellipodium." #hide
     ) #hide
 end #hide
@@ -539,6 +569,12 @@ end #hide
 # and discarded them: on the CPU its cells drift sideways ("The solver" below). They were
 # run again, with the same seeds, with the sequential solver, which the paper used. Other
 # jobs shared the machine, so the wall times are not a benchmark.
+#
+# **The seeds of the GPU batches do not reproduce their runs bit for bit.** Work items on
+# the GPU commit copies in an order that is not fixed. Two runs of the same seed differ
+# within the first MCS or two, and only their statistics agree. The two CPU batches do
+# repeat from their seeds. The file `provenance.toml` of the record has the SHA-256 of every
+# table and of the `Manifest.toml` of the runs.
 #
 # | Name in the figures | Rows of the verdict table |
 # |:---|:---|
@@ -585,44 +621,86 @@ end #hide
 # | Persistence times, diffusion constants and the mean-square displacement fits (Tables S1, S2; Figs. 6, 7) (**not tested**) | — | Tables S1 and S2 | a pilot run is shorter than most of the times at which the terminal regime starts | not an author question |
 # | When the memory switch closes | per site: each site of the base draws on its own, and the mean number of new sites is the number missing from the mean (`gate = :per_mcs` for the literal form) | Eq. (2) tests φ_f of the current MCS (p. 5); code: tests again after each new site (SS:162–172) | read literally, Eq. (2) converts half of the base at once and the cell crawls down the gradient, against the paper's result. Provisional | not asked (open question 1 below) |
 # | J cytoplasm–lamellipodium | 10 | not printed; Fortuna et al. Table 1: 20; code: 10 (SC:120, 139) | with 20 the drift speed is about half of the paper's, and 16 cells show no clear response to the gradient (table below) | not asked (open question 3 below) |
-# | The push on a retraction | acts on extension and retraction (`drive = :extension_only` for the other form) | supplement § I describes the extension; code: CompuCell3D's default, both | the default of the code's chemotaxis plugin | not asked (on our open question list, README §5) |
+# | The push on a retraction | acts on extension and retraction (`drive = :extension_only` for the other form) | supplement § I describes the extension; code: both, the default of CompuCell3D 4.2.3 (CP:40, 604–674; SC:147–149 sets no other) | the default of the code's chemotaxis plugin | not asked (on our open question list, README §5) |
 # | Sign of Eq. (1) | the push favors extension | as printed, the term opposes extension for the positive λ_F of the paper; code: λ = −175 (SC:22) | a sign convention of CompuCell3D | not an author question |
 # | Margin δ of the switch | none | none in the text; code: 0 (SC:47), its README suggests 0.01 | a parameter of the code only | not asked (open question 2 below) |
 # | Equality in the switch | strict: φ_f below its mean | "falls below an average" (p. 5); code: ≤ (SS:162–172) | the paper's wording | not an author question |
 # | Volume in φ_f | the current volumes of the three compartments | relative to the cell's volume (supplement § I); code: the cytoplasm's target volume (SS:107) | the paper's wording; the volumes stay near their targets | not an author question |
 # | First 100 MCS of the memory | the mean is held at φ_l | not stated; code: the same (SS:41, 110–114) | — | not asked (on our open question list, README §5) |
-# | Base over which ⟨Q⟩ and σ_Q are taken | every cytoplasm and lamellipodium site on the substrate | the same (p. 5); code: only the boundary pixels (SS:121–149) | the paper's wording | not an author question |
 # | Target volumes | φV, with V = 4πR³/3 | not stated; code: φ · 4.19 R³ + 0.5 (SC:14, 26–28) | rounding in the code, below 0.1 % of V | not an author question |
 # | Tracked point | the nucleus; cytoplasm and nucleus together is column `V_d_cn` of the record | not stated | the convention of Fortuna et al. (2020) | not asked (open question 4 below) |
 # | Terminal speed V_T | mean velocity up the gradient | square root of B in the fit of Eq. (12) | the same limit without a fit; pilot runs are too short to fit | not an author question |
 # | Table S1, column S | not used | 0.81 to 0.95, against 0.003 to 0.10 in Table S2 | paper-internal: the two columns disagree for the same cells | not asked (open question 5 below) |
 # | Caption of Fig. 8 | the set left out is 20 %, 125 | the caption names φ_f = 0.05, but the figure plots that set | paper-internal misprint; Fig. 6 and Table S2 leave out 0.20 | not asked (open question 6 below) |
 # | Lattice size | 59, 67 and 80 sites square, 21 high | "we adjust the lattice to the cell" (p. 5) | the rule of the code (SC:32–33); the axes of Fig. 1c show the same 67 sites | not an author question |
-# | Algorithm and precision (D-029) | shares of 5 % and 10 %: `CheckerboardCPM`, Float32; 20 % and the autocorrelation: `SequentialCPM`, Float64 | CompuCell3D, sequential, Float64 | speed of computation. See "The solver" below | not an author question |
+# | Algorithm and precision (D-029) | shares of 5 % and 10 %: `CheckerboardCPM`, Float32; 20 % and the autocorrelation: `SequentialCPM`, Float64 | CompuCell3D, sequential, Float64 | speed of computation. See [the solver](@ref solver-dal-castel) | not an author question |
+# | Drift speed of the GPU solver (**bias**) | about 7 to 15 % slower than `SequentialCPM` at 5 % and a push of 125; the 12 GPU sets average 0.91 of the paper's speeds, the 4 sequential sets 1.02 | Tables S1 and S2 | the checkerboard solver. The GPU ran 5 % and 10 % and the CPU 20 %, so the pilot cannot separate the solver from the share | not an author question |
 #
 # #### The memory switch, the adhesion and the retraction
 #
-# These three choices decide whether the cell follows the gradient. We compared them before
-# the pilot, at a lamellipodium share of 5 % and `λ_F = 125`, in the gradient: 16 cells of
-# 10⁴ MCS each. ``v_x`` is the mean velocity up the gradient ± SE. The bias is the mean of
-# ``\cos θ``. The paper has a drift speed of 5.75 and ``v_x = V_T = 3.28``.
+# These three choices decide whether the cell follows the gradient. The authors' code has
+# all three of our defaults. It tests the switch again after each new site (SS:162–172), so
+# it converts only the sites that are missing from the mean. It sets J to 10 (SC:120, 139).
+# It leaves the chemotaxis plugin at its default, and in CompuCell3D 4.2.3 that default
+# applies the push when the lamellipodium gains a site and when it loses one (CP:604–674).
 #
-# | Switch in Eq. (2) | J (cytoplasm–lamellipodium) | Push acts on | Drift speed | ``v_x`` | Bias |
-# |:---|---:|:---|---:|---:|---:|
-# | once per MCS | 20 | extensions | 4.82 | −4.64 ± 0.07 | −0.98 |
-# | once per MCS | 10 | both | 2.50 | −2.27 ± 0.05 | −0.90 |
-# | per site | 20 | extensions | 1.81 | 0.13 ± 0.20 | 0.04 |
-# | per site | 20 | both | 3.09 | 0.21 ± 0.45 | 0.11 |
-# | per site | 10 | extensions | 2.09 | 1.46 ± 0.08 | 0.63 |
-# | **per site** | **10** | **both** | **5.23** | **3.12 ± 0.36** | **0.52** |
+# We also compared the choices before the pilot, at a lamellipodium share of 5 % and a push
+# of 125, in the gradient. The first six rows are 16 cells of 10⁴ MCS each on the GPU. The
+# last two repeat the test of the switch with `SequentialCPM` in Float64, with 6 cells of
+# 4000 MCS. ``v_x`` is the mean velocity up the gradient ± SE. The bias is the mean of
+# ``\cos θ``. The paper has a drift speed of 5.75 and ``v_x = V_T = 3.28``. Speeds are in
+# 10⁻⁴ R/MCS.
+
+let dir = joinpath(dirname(rec_dir), "screens-2026-12-29") #hide
+    rows = [ #hide
+        (r..., "solver" => solver) for (file, solver) in #hide
+            (("screen.tsv", "GPU"), ("sequential.tsv", "sequential")) #hide
+            for r in rec_rows(joinpath(dir, file)) #hide
+            if num(r, "lambda") == 125 && num(r, "mu") > 0 #hide
+    ] #hide
+    rows = [Dict(r) for r in rows] #hide
+    m(v) = sum(v) / length(v) #hide
+    se(v) = sqrt(sum(abs2, v .- m(v)) / (length(v) - 1) / length(v)) #hide
+    two(x) = replace(string(round(x; digits = 2)), "-" => "−") #hide
+    gate = Dict("per_mcs" => "once per MCS", "per_site" => "per site") #hide
+    push_on = Dict("extension_only" => "extensions", "extension_retraction" => "both") #hide
+    function line(r1, solver) #hide
+        q = filter( #hide
+            r -> r["config"] == r1["config"] && r["solver"] == solver, rows #hide
+        ) #hide
+        vx = 1.0e4 .* num.(q, "V_T") #hide
+        cells = [ #hide
+            gate[r1["gate"]], r1["J"], push_on[r1["drive"]], solver, #hide
+            two(1.0e4 * m(num.(q, "V_d"))), "$(two(m(vx))) ± $(two(se(vx)))", #hide
+            two(m(num.(q, "bias"))), #hide
+        ] #hide
+        r1["config"] == "C" && (cells = "**" .* cells .* "**") #hide
+        return "| " * join(cells, " | ") * " |" #hide
+    end #hide
+    keys_of = [("A", "GPU"), ("D", "GPU"), ("B", "GPU"), ("F", "GPU"), ("E", "GPU")] #hide
+    append!(keys_of, [("C", "GPU"), ("A", "sequential"), ("B", "sequential")]) #hide
+    first_of(c, z) = first(r for r in rows if r["config"] == c && r["solver"] == z) #hide
+    Markdown.parse( #hide
+        "| Switch in Eq. (2) | J (cytoplasm–lamellipodium) | Push acts on | " * #hide
+            "Solver | Drift speed | ``v_x`` | Bias |\n" * #hide
+            "|:---|---:|:---|:---|---:|---:|---:|\n" * #hide
+            join((line(first_of(k...), k[2]) for k in keys_of), "\n") #hide
+    ) #hide
+end #hide
+
+# The bold row is the default. The sequential solver also gives motion down the gradient for
+# the switch once per MCS, so the checkerboard is not the cause. We chose the defaults with
+# these runs in view. The results at a share of 5 % are therefore not an independent test of
+# them; those at 10 % and 20 % are. The pilot has its own seeds.
 #
-# Speeds are in 10⁻⁴ R/MCS. The last row is the default. `SequentialCPM` in Float64 also
-# gives motion down the gradient for the first row (−4.91 ± 0.16; 6 cells of 4000 MCS), so
-# the checkerboard is not the cause. We chose the defaults with these runs in view. The
-# results at a share of 5 % are therefore not an independent test of them; those at 10 % and
-# 20 % are. The pilot has its own seeds.
+# The rows of every cell and the seeds are in `reproductions/data/14c/screens-2026-12-29/`.
+# The six GPU rows come from a prototype that was not committed. Its rules are those of the
+# shipped model, but its conversion rule had another name, and the name selects the random
+# numbers. With the name made equal, prototype and shipped model give the same lattice at
+# every one of 400 MCS of `SequentialCPM`, from the same seed. `scripts/screens.jl` repeats
+# both parts with the shipped model.
 #
-# #### The solver
+# #### [The solver](@id solver-dal-castel)
 #
 # The paper used a sequential solver. We compared it with our checkerboard solver on one
 # set, a share of 5 % and a push of 125, over the same 6000 MCS, both on the CPU. The last
@@ -657,23 +735,67 @@ end #hide
 # error of the solver, not of the model: it runs the blocks of a phase in a fixed order, and
 # every block reads the volume that the blocks before it have changed. When we reversed the
 # order, the drift changed sign (from 0.44 ± 0.11 to −0.62 ± 0.07; 12 cells of 3000 MCS at a
-# share of 10 % and a push of 125, without a gradient). The pilot has no run of this kind.
+# share of 10 % and a push of 125, without a gradient). This last test is an exploratory
+# diagnostic: it changed the solver in a scratch process, and its runs are not in the
+# record. The error is being fixed separately, in the solver. The pilot has no run of this
+# kind.
 #
-# The GPU batches of the pilot do not drift:
+# **On the GPU the checkerboard cells do not drift, but they are too slow.** At a share of
+# 5 % and a push of 125 the sequential cells above crawl at 5.31 without and 5.71 with the
+# gradient. The GPU gives 4.74 and 5.25 in the pilot (12 cells of 2 × 10⁴ MCS), and 4.53
+# and 5.30 in a separate check that is not in the record (96 cells of 5000 MCS). That is 11
+# to 15 % slower without and 7 to 8 % slower with the gradient. The table below compares the
+# pilot with the paper:
 
-let μy(rows) = begin #hide
-        w = [1 / num(q, "bias_y_se")^2 for q in rows] #hide
-        (sum(w .* num.(rows, "bias_y")) / sum(w), 1 / sqrt(sum(w))) #hide
-    end #hide
+let gpu(q) = num(q, "phi") < 0.15 #hide
+    m(v) = sum(v) / length(v) #hide
     show2(t) = "$(round(t[1]; digits = 3)) ± $(round(t[2]; digits = 3))" #hide
-    gpu = filter(q -> num(q, "phi") < 0.15, sets) #hide
-    cpu = filter(q -> num(q, "phi") > 0.15, sets) #hide
+    function weighted(rows) #hide
+        w = [1 / num(q, "bias_y_se")^2 for q in rows] #hide
+        return (sum(w .* num.(rows, "bias_y")) / sum(w), 1 / sqrt(sum(w))) #hide
+    end #hide
+    function plain(rows) #hide
+        e = num.(rows, "bias_y_se") #hide
+        return (m(num.(rows, "bias_y")), sqrt(sum(abs2, e)) / length(e)) #hide
+    end #hide
+    function ratios(rows) #hide
+        out = Float64[] #hide
+        for q in rows #hide
+            j = findfirst(==(num(q, "lambda")), LAMBDAS) #hide
+            v = paper_vd[num(q, "mu")][num(q, "phi")][j] #hide
+            isnan(v) || push!(out, 1.0e4 * num(q, "V_d") / v) #hide
+        end #hide
+        return out #hide
+    end #hide
+    function line(name, rows) #hide
+        r = ratios(rows) #hide
+        lo, hi = round.(extrema(r); digits = 2) #hide
+        mid = round(m(r); digits = 2) #hide
+        return "| $name | $mid ($lo to $hi; $(length(r)) sets) | " * #hide
+            "$(show2(weighted(rows))) | $(show2(plain(rows))) |" #hide
+    end #hide
     Markdown.parse( #hide
-        "their mean of ``\\sin θ`` is $(show2(μy(gpu))) over 12 sets, and that of the " * #hide
-            "sequential batch at 20 % is $(show2(μy(cpu))) over 6 sets." #hide
+        "| Pilot batches | Drift speed over the paper's " * #hide
+            "| Sideways, inverse-variance mean | Sideways, plain mean |\n" * #hide
+            "|:---|---:|---:|---:|\n" * #hide
+            line("GPU checkerboard, shares 5 % and 10 %", filter(gpu, sets)) * "\n" * #hide
+            line("CPU sequential, share 20 %", filter(!gpu, sets)) #hide
     ) #hide
 end #hide
 
+# The errors of the sideways columns come from the errors of the single sets. The two means
+# differ because the plain one gives full weight to the sets with the widest spread. One GPU
+# set (5 %, 175, with the gradient) is at 2.9 SE by itself, 0.34 ± 0.12. The separate check
+# ran that set again with 96 cells and new seeds and found 0.04 ± 0.06, so we read the 2.9
+# SE as noise. It is one of 12 sets.
+#
+# **The solver and the share are confounded in the pilot.** The GPU ran 5 % and 10 %, and
+# the sequential solver ran 20 %. The table alone cannot say how much of the gap is due to
+# the solver. The runs at 5 % and 125 above, with equal parameters, say that the solver has
+# a part in it. For the full tier this matters: a GPU run would carry this bias into every
+# drift speed. `SequentialCPM` avoids it at a much higher cost in time, and at least one
+# share below 20 % should run with both.
+#
 # ### Verdicts at a glance
 
 let result = Dict("pass" => "PASS", "fail" => "**FAIL**", "unresolved" => "unresolved") #hide
@@ -728,6 +850,8 @@ end #hide
 #   at commit `c1353d35286ba3ef0362356fbc6b6f4c1f69a670`. `SC` is
 #   `SCellSign_DISTRIBUTED/Simulation/SCellSign.py`, and `SS` is
 #   `SCellSignSteppables.py` beside it.
+# - The source of CompuCell3D 4.2.3, for the defaults that the code leaves open. `CP` is
+#   [ChemotaxisPlugin.cpp](https://github.com/CompuCell3D/CompuCell3D/blob/4.2.3/CompuCell3D/core/CompuCell3D/plugins/Chemotaxis/ChemotaxisPlugin.cpp).
 # - The base model: I. Fortuna et al., *Biophys. J.* **118**, 2801 (2020),
 #   doi:[10.1016/j.bpj.2020.04.024](https://doi.org/10.1016/j.bpj.2020.04.024).
 # - The specification: `docs/design/research/model-specs/14_nucleus_migration.md`, § 4, 5.2,
@@ -805,7 +929,8 @@ end #hide
 #   paper's plots use R = 10 as well.
 # - **Seeds.** `1_430_000_000 + 10_000 s + 100 + k` for set `s` and cell `k` of the pilot,
 #   and `+ 200` in place of `+ 100` for the autocorrelation set. No run shares a seed with
-#   the screens above.
+#   the screens above. The seeds repeat the CPU batches exactly, and the GPU batches only in
+#   their statistics.
 # - **Stationary part.** After 1000 MCS. The paper names no warm-up; Thomas et al. (2022) use
 #   1000 for the same cell.
 # - **Tracked point.** The nucleus, as in Fortuna et al. (2020). The paper does not say.
