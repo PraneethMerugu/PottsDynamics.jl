@@ -62,7 +62,7 @@ end
 
 # Eq. 1 without the chemotaxis term, as written: each unordered pair of neighbors once.
 # Two uncovered sites of different type count `J_fm` when `fluid_matrix` is on.
-function hamiltonian(σ, kinds, fiber, targets; steps = SHELL3, pieces = FACES, J_fm = 0.0)
+function hamiltonian(σ, kinds, fiber, targets; steps = MOORE, pieces = FACES, J_fm = 0.0)
     kindof(c) = c == 0 ? 0 : Int(kinds[c])
     H = 0.0
     for I in CartesianIndices(σ), o in steps

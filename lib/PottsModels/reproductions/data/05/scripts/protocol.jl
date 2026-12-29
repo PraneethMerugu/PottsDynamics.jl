@@ -54,6 +54,8 @@ key(j::Job) = string(j.arm, "_r", lpad(j.rep, 2, '0'))
 # The screen of the rules that the paper does not state (S1, S3 and S5 of spec §8b.3): the
 # neighborhood of the contact energy, the copies that feel the gradient, and when a base
 # cell has left the wall. Then one change at a time: 8-connected pieces, and J_fm.
+# Those two ran from `EXTRA`, the defaults of `Bauer2009` at the time of the screen.
+const EXTRA = (; adhesion = 3, chemotaxis = :gain_or_loss, detached = :center)
 const SCREEN = [
     [
         (
@@ -61,8 +63,8 @@ const SCREEN = [
             (; adhesion = o, chemotaxis = c, detached = d),
         ) for o in (2, 1, 3) for c in (:gain_or_loss, :gain) for d in (:contact, :center)
     ];
-    ("full_pieces", 840, (:random, 0.4), [], (; continuity = :full));
-    ("fluid_matrix", 840, (:random, 0.4), [], (; fluid_matrix = true));
+    ("full_pieces", 840, (:random, 0.4), [], (; EXTRA..., continuity = :full));
+    ("fluid_matrix", 840, (:random, 0.4), [], (; EXTRA..., fluid_matrix = true));
 ]
 # (arm, MCS, matrix, parameters, structure); the seeds are 100 · (index of the arm) + rep
 const ARMS = [

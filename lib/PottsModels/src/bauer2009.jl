@@ -26,7 +26,7 @@ module Bauer2009Fields
 end
 
 """
-    Bauer2009(; name, lattice = (300, 192), adhesion = NeighborOrder(3),
+    Bauer2009(; name, lattice = (300, 192), adhesion = NeighborOrder(2),
         chemotaxis = :gain_or_loss, continuity = :face, fluid_matrix = false,
         detached = :center, …)
 
@@ -69,7 +69,7 @@ other values.
 # Keywords
 - `name::Symbol`: the system name (`@named` passes it).
 - `lattice = (300, 192)`: the lattice size (structural), see [`bauer2009_dims`](@ref).
-- `adhesion = NeighborOrder(3)`: the neighborhood of the contact energy (structural). The
+- `adhesion = NeighborOrder(2)`: the neighborhood of the contact energy (structural). The
   paper states neither this rule nor `chemotaxis` and `detached`. A screen of 12
   combinations chose them.
 - `chemotaxis = :gain_or_loss`: which copies feel the gradient (structural). `:gain` leaves
@@ -118,7 +118,7 @@ See also [`bauer2009_state`](@ref), [`bauer2009_fibers`](@ref), [`bauer2009_cord
 @potts_model Bauer2009 begin
     @structural_parameters begin
         lattice = (300, 192)
-        adhesion = NeighborOrder(3)
+        adhesion = NeighborOrder(2)
         chemotaxis = :gain_or_loss
         continuity = :face
         fluid_matrix = false

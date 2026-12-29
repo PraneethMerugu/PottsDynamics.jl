@@ -77,7 +77,7 @@ end
     cases = (
         ((;), (;)),
         ((; adhesion = NeighborOrder(1)), (; steps = FACES)),
-        ((; adhesion = NeighborOrder(2)), (; steps = MOORE)),
+        ((; adhesion = NeighborOrder(3)), (; steps = SHELL3)),
         ((; continuity = :full), (; pieces = MOORE)),
         ((; fluid_matrix = true), (; J_fm = 85.0)),
     )
