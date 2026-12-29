@@ -5,7 +5,7 @@ note = "The commits are those of the feature branch. A squash merge leaves them 
 path_length = 360
 replicate_wall_summed_h = 4.558
 runs = 949
-seeds = "The random seed of a run is the seed column of its table. Rod starts of the clusters: 13 000 000 + 1000 seed + try, with try = 0, 1, ... until the rods fit."
+seeds = "The random seed of a run is the seed column of its table. Cluster rod starts of this pilot used 13 000 000 + 1000 seed + try (try = 0, 1, ... until the rods fit); protocol.jl now draws placement seeds from PottsDynamics.layer_rng(j.seed, :starruss_place)."
 speed_interval_mcs = 1000
 threads = 1
 

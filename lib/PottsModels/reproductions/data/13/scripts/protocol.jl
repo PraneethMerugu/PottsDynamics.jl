@@ -222,23 +222,25 @@ system(j) = @lock SYSTEMS_LOCK get!(
     () -> build(j), SYSTEMS, (j.chord, j.shell, dims(j), get(j, :pin, ""))
 )
 # The start and the placement seed. A placement that jams (long rods at 30 %) is drawn again
-# from the next seed of the run's own sequence, at most 50 times; the seed is recorded
+# from the run's `:starruss_place` sub-stream, at most 50 times; the seed is recorded
 function start(j, sys)
+    rep = j.seed
     j.kind === :psi || return (
         starruss_rod_state(
             sys; j.segments, shape = j.kind === :relax ? :bent : :straight,
-            angle = 2π * (j.seed - 1) / 15
+            angle = 2π * (rep - 1) / 15
         ), 0,
     )
-    for try_ in 0:49
-        seed = 13_000_000 + 1000 * j.seed + try_
+    rng = PottsDynamics.layer_rng(j.seed, :starruss_place)
+    for _ in 1:50
+        placement = rand(rng, UInt64)
         op = try
-            starruss_state(sys; j.rods, j.segments, seed)
+            starruss_state(sys; j.rods, j.segments, seed = placement)
         catch e
             (e isa ArgumentError && occursin("jammed", e.msg)) || rethrow()
             continue
         end
-        return op, seed
+        return op, placement
     end
     error("no start for $(j.key): 50 placements jammed")
 end

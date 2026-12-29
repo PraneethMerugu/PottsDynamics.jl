@@ -38,8 +38,8 @@ end
         j for j in P.jobs("population")
             if j.convention == "c2" && j.density == 0.3 && j.segments == 20 && j.seed == 1
     )
-    op, seed = P.start(j, P.system(j))
-    @test maximum(op[1].second) == 2000 && seed ÷ 1000 == 13_001
+    op, placement = P.start(j, P.system(j))
+    @test maximum(op[1].second) == 2000 && placement isa UInt64 && placement != 0
 end
 
 @testitem "Starruß protocol: the pinned heads" setup = [StarrussProtocolSetup] tags = [
