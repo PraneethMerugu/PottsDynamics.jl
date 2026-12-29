@@ -376,6 +376,12 @@ end #hide
 # paper is silent. "Not asked" means that the question is on our open question list. The
 # suspected causes are hypotheses unless the row says that they were tested.
 
+kinetics = rec_rows("kinetics_cpu.tsv") #hide
+function checker(metric) #hide
+    r = only(r for r in kinetics if r["arm"] == "cb_cpu" && r["metric"] == metric) #hide
+    f(k) = round(num(r, k); digits = 2) #hide
+    return "$(f("ratio")) (95 % interval $(f("lo")) to $(f("hi")))" #hide
+end #hide
 NA(q) = "not asked (on our open question list: spec 13 §8b.3 $q; README §5)" #hide
 let causes = Dict( #hide
         "S-S1" => ("the rule counts a segment that sheds one site as split. Tested: with length 1 the rod was never in pieces, and 0.2 % of its sites were loose; with the full chord it was in pieces in 94 % of the frames, although its mean speed and efficiency agree with the paper at 8 to 16 segments", NA("Q-S8")), #hide
@@ -408,7 +414,7 @@ let causes = Dict( #hide
                 "| Time | 1 MCS is one attempt per lattice site | not stated | the usual definition | not an author question |", #hide
                 "| Losing a segment | forbidden (`no_extinction`) | the number of segments is fixed (p.272) | a segment without sites would shorten the rod | not an author question |", #hide
                 "| Random start | rods that would overlap are drawn again | \"chosen at random\" (p.276) | overlap is not described | not asked (spec 13 §7 item 8) |", #hide
-                "| Solver | `SequentialCPM` in the record | random single copies (p.274) | none. `CheckerboardCPM` runs the same model on CPU and GPU; its kinetics have not been compared with `SequentialCPM` for this model | not an author question |", #hide
+                "| Solver | `SequentialCPM` in the record | random single copies (p.274) | none. `CheckerboardCPM` on the CPU moves the rods at $(checker("speed")) of the speed of `SequentialCPM` (24 runs each, 100 rods); the cluster share is undecided, $(checker("psi")). Not compared on a GPU | not an author question |", #hide
             ], "\n" #hide
         ) #hide
     ) #hide
@@ -539,7 +545,8 @@ end #hide
 # ```
 #
 # Before a GPU sweep, `benchmark/kinetics/rods.jl` must show that `CheckerboardCPM` moves the
-# rods as `SequentialCPM` does. That check has not been made.
+# rods there as `SequentialCPM` does. On the CPU the speed passes its rule (within 5 %), and a
+# control with 20 % less propulsion fails it (`kinetics_cpu.tsv`). The GPU run is open.
 #
 # ### Open questions for the authors
 #

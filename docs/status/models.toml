@@ -129,7 +129,7 @@ deviations = [
     "S-S1, S-S2 and V14 FAIL: segments shed single sites in 3 to 47 % of the frames, against the registered 1 %. The rods themselves never broke in 1200 frames.",
     "V8 to V13 (clusters): a pilot of 10 000 MCS and 3 runs a point, not judged. Long rods cluster more, but less than in the paper, also in nine runs of the full length at 30 %. The stiffness scan (V12) has not been run.",
     "Provisional defaults: the direction of the propulsion has length 1 (Eq. 9 prints a norm), contacts reach shells 1 and 2, and 100 rods at every density.",
-    "CheckerboardCPM has not been compared with SequentialCPM for the motion of these rods.",
+    "CheckerboardCPM agrees with SequentialCPM on the speed of the rods on the CPU (ratio 0.99, 95 % interval 0.96 to 1.01); the cluster share is undecided, and a GPU has not been compared.",
 ]
 
 [[model]]
