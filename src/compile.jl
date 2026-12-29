@@ -3175,16 +3175,10 @@ end
 # a field equation as the user wrote it in its PDESystem: each field or site variable read
 # at its site, `c(t)`, as `c(t, x, y)`, and `Differential(t, 1)` as `Differential(t)`
 function _field_eq_text(eq::Equation, sys::PottsSystem)
-    folds = _calls(==(population), eq.rhs)
-    if !isempty(folds)                             # as the model writes them
-        named = Dict{Any, Any}(
-            y => _unwrap(Symbolics.variable(Symbol(_population_text(y)))) for y in folds
-        )
-        eq = eq.lhs ~ Symbolics.substitute(eq.rhs, named; fold = Val(false))
-    end
+    eq = eq.lhs ~ _name_populations(eq.rhs)
     s = replace(
-        _eq_text(eq, _p(sys, :kinds)), "Differential(t, 1)(" => "Differential(t)(",
-        r"var\"([^\"]* for c in [^\"]*)\"" => s"\1"
+        _plain_names(_eq_text(eq, _p(sys, :kinds))),
+        "Differential(t, 1)(" => "Differential(t)("
     )
     names = Set{String}(
         string(info(x).name)

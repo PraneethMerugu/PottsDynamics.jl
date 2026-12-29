@@ -4,7 +4,7 @@
 module LivePDE
     using ..FieldPDE
     using PottsDynamics.LatticePDE: DivKGrad
-    @variables N(..) G(..) M(..) L(..) K(..)
+    @variables N(..) G(..) M(..) L(..) K(..) J(..)
     @variables free(..) [input = true] pool(..) [input = true] Da(..) [input = true]
     const X = (t, x, y)
     # dN/dt = k · free (no diffusion)
@@ -47,17 +47,23 @@ module LivePDE
     # an aux field `K` of the pool. `which`: no equation reads it (`:out`), the rate of `N`
     # reads it (`:in`), it reads a face value that depends on the time (`:face`), `N` is a
     # map (`:map`), or there is a second field `M`: it reads none of them (`:beside`), it
-    # reads `K` (`:read`), or it is in the sum with `N` (`:both`, by the model)
+    # reads `K` (`:read`), it is in the sum with `N` (`:both`, by the model), or `K` reads
+    # it: itself (`:times`), or through the aux field `J` (`:through`; in `:chain`, `J`
+    # holds the sum)
     function aux(which, dims = (20, 20))
-        n, m, k, f = N(X...), M(X...), K(X...), free(X...)
+        n, m, k, j, f = N(X...), M(X...), K(X...), J(X...), free(X...)
         eqs = [
             which === :map ? Shift(t, 1)(n) ~ n + 0.01 * f :
                 Dt(n) ~ (which === :in ? 0.1 * k : 1.0) - 0.1 * n,
-            k ~ f * n + (which === :face ? laplacian(n) : 0.0),
+            k ~ (which === :chain ? j : f) *
+                (which in (:times, :chain) ? m : which === :through ? j : n) +
+                (which === :face ? laplacian(n) : 0.0),
         ]
         dvs, bcs = Any[n, k, f], [N(0, x, y) ~ 1.0]
         which === :face && push!(bcs, N(t, 0, y) ~ 1 + 0.5 * t)
-        if which in (:beside, :read, :both)
+        which in (:through, :chain) &&
+            (push!(eqs, j ~ which === :chain ? 2 * f : 2 * m); push!(dvs, j))
+        if which in (:beside, :read, :both, :times, :through, :chain)
             push!(eqs, Dt(m) ~ (which === :read ? k : 1.0) - 0.2 * m)
             push!(dvs, m)
             push!(bcs, M(0, x, y) ~ 0.5)
@@ -281,6 +287,18 @@ end
     end
     @sweep Metropolis(; temperature = 1.0e-9)
 end
+# … and a second aux field `J`
+@potts_model FieldAuxThree begin
+    @structural_parameters which = :through
+    @kinds medium cell other
+    @variables free(cell)
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    pde = LivePDE.aux(which)
+    @fields N, K, M, J = pde (free => free[owner])
+    @equations free ~ 10 - 0.1 * integral(N)
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
 function field_aux(which, n; T = Float64, tspan = (0, 3), P = 10.0, stops = false)
     solver = which === :map ? ExplicitMap() : ExplicitEuler(; substeps = n)
     return PottsProblem(
@@ -299,6 +317,7 @@ end
 function aux_definition(st, which, t; P = 10.0)
     N, σ = st.site.N, st.ownership
     free = [c == 0 ? 0.0 : P - 0.1 * sum(N[σ .== c]) for c in σ]
+    which === :times && return free .* st.site.M
     which === :face || return free .* N
     # zero flux, but the value 1 + t/2 on the face x = 0
     g = 1 + 0.5t

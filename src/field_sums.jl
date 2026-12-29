@@ -156,8 +156,10 @@ function _needed_aux(sys::PottsSystem, names, aux)
 end
 
 # The aux fields that the group of the fields `names` leaves to another group of `order`
-# (`(key, solver, names)` each): their live sums are of the other group's fields only, and
-# nothing in this group reads them. Empty in a model without live sums and with one group.
+# (`(key, solver, names)` each, in the order of the steps): nothing in this group reads
+# them, their live sums are of the other group's fields only, and they read no field of a
+# group that steps after that one (its step would leave them stale). Empty in a model
+# without live sums and with one group.
 function _skipped_aux(sys::PottsSystem, names, order)
     length(order) > 1 || return Symbol[]
     aux = _field_aux(sys)
@@ -175,12 +177,32 @@ function _skipped_aux(sys::PottsSystem, names, order)
         return out
     end
     needed = _needed_aux(sys, names, aux)
-    return sort!(
-        Symbol[
-            k for k in keys(rhs) if !(k in needed) && !issubset(sums(k), names) &&
-                any(g -> issubset(sums(k), g[3]), order)
-        ]
-    )
+    function skips(k)
+        (k in needed || issubset(sums(k), names)) && return false
+        i = findfirst(g -> issubset(sums(k), g[3]), order)
+        i === nothing && return false
+        read = _aux_site_reads(rhs, k)
+        return !any(g -> any(in(read), g[3]), order[(i + 1):end])
+    end
+    kept = Symbol[k for k in keys(rhs) if !skips(k)]
+    # (an aux field that stays here needs the aux fields that it reads)
+    for k in copy(kept)
+        union!(kept, filter(in(keys(rhs)), _aux_site_reads(rhs, k)))
+    end
+    return sort!(setdiff!(collect(keys(rhs)), kept))
+end
+
+# The fields that aux field `k` reads at the sites (not in a cell sum), also through the aux
+# fields `rhs` (`name => definition`). A condition adds none: a face value reads no field,
+# and a mask is part of the step of the field it clamps.
+function _aux_site_reads(rhs, k, read = Set{Symbol}())
+    for v in _steady_reads((; rhs = rhs[k])).all
+        n = info(v).name
+        n in read && continue
+        push!(read, n)
+        haskey(rhs, n) && _aux_site_reads(rhs, n, read)
+    end
+    return read
 end
 
 # What reads the live input `ex` in the group of the fields `names`, for a message: the
@@ -202,7 +224,7 @@ function _live_reader(sys::PottsSystem, names, ex)
 end
 
 # an input as the model writes it, in a message
-_live_input_text(ex) = _live_text(_cpm_read_text(ex))
+_live_input_text(ex) = _live_text(_plain_names(_cpm_read_text(_name_populations(ex))))
 
 # The live inputs that the group of the fields `names` reads, as `_field_inputs` lists them.
 # `keys` are the fields of the group's program. Refuses what cannot follow the substeps.

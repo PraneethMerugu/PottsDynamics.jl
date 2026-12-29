@@ -77,12 +77,19 @@ end
 @potts_model LiveFold begin
     @structural_parameters direct = true
     @kinds medium cell other
-    @variables S(model) = 0.0
+    @variables begin
+        S(model) = 0.0
+        g(model)
+    end
     @lattice Lattice((20, 20))
     @energy cells => (volume - 25.0)^2
     @fields N, M = LivePDE.pair() (free => 1.0)
+    @equations g ~ sum(integral(N) for c in cells)
     second = LivePDE.linear(; u = LivePDE.L)
-    @fields L = second (free => direct ? sum(integral(N) for c in cells) : S)
+    @fields L = second (
+        free => direct === :algebraic ? g :
+            direct ? sum(integral(N) for c in cells) : S,
+    )
     @after_mcs S ~ sum(integral(N) for c in cells)
     @sweep Metropolis(; temperature = 1.0e-9)
 end
@@ -233,6 +240,10 @@ end
     )
     @test says(() -> macroexpand(@__MODULE__, own), words..., "fold over cells")
     @test mtkcompile(LiveFold(; name = :fold, direct = false)) isa CompiledPottsSystem
+    @test says(
+        () -> mtkcompile(LiveFold(; name = :fold, direct = :algebraic)), words...,
+        "`g ~ sum(integral(N) for c in cells)`"
+    )
     @test says(() -> choice(:bare), "[owner]")
     @test says(() -> choice(:fold), "free[owner]", "`sum(integral(N) for c in cells)`")
     # the solvers
@@ -415,9 +426,10 @@ end
         end
     end
     e(n) = ExplicitEuler(; substeps = n)
-    two(which, solvers) = PottsProblem(
-        FieldAuxTwo(; name = :aux, which), field_two(), (0, 3); solvers
-    )
+    function two(which, solvers)
+        model = which in (:through, :chain) ? FieldAuxThree : FieldAuxTwo
+        return PottsProblem(model(; name = :aux, which), field_two(), (0, 3); solvers)
+    end
     # two solver groups: the group that neither reads `K` nor holds its sums leaves it out,
     # whatever its solver
     whole = solve(two(:beside, [:N => e(20), :M => e(20)]), SequentialCPM())
@@ -441,6 +453,22 @@ end
         () -> two(:both, [:N => e(20), :M => e(5)]), "aux field `K` reads",
         "another solver group"
     )
+    # a `K` that reads `M` too: refused when `M` steps after `N`, exact when it steps before
+    for (which, k) in ((:times, "K"), (:through, "K"), (:chain, "J"))
+        for other in (e(5), BackwardEuler())
+            @test says(
+                () -> two(which, [:N => e(20), :M => other]), "aux field `$k` reads",
+                "another solver group"
+            )
+        end
+        @test two(which, [:N => e(20), :M => QuasiSteady()]) isa PottsProblem
+    end
+    for solvers in ([:N => e(20), :M => QuasiSteady()], [:N => e(20), :M => e(20)])
+        s = solve(two(:times, solvers), SequentialCPM())
+        for (u, t) in zip(s.u, s.t)
+            @test u.site.K ≈ aux_definition(u, :times, t) rtol = 1.0e-12
+        end
+    end
 end
 
 @testitem "live field sums: boundary normals" setup = [LiveFieldSetup] tags = [

@@ -214,7 +214,9 @@ is accurate: compare a run with twice as many substeps.
 - `BackwardEuler`, `CrankNicolson`, `BDF2` and `QuasiSteady` are errors with a live sum. They would hold
   it over the MCS.
 - The sum is of fields of the same solver group. With several groups, a field that reads the sum of
-  another group's field is an error: give both one solver.
+  another group's field is an error: give both one solver. An aux field may read
+  such a sum if no equation reads the aux field, and the other fields that it reads step in the group of
+  the sum or before it (`QuasiSteady` fields step first).
 - A sum over other cells (`sum(integral(G) for c in cells)`) is an error in such a definition. Store it in
   a cell or model variable. The same holds for such a sum written in an input.
 - Derivatives with ForwardDiff are errors. Take finite differences.
