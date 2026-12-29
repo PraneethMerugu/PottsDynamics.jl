@@ -91,8 +91,8 @@ Base.propertynames(a::_LaunchArgs) =
 #
 # A `deepcopy` copies the converted arguments as they are: pointers to the original's
 # arrays, on the CPU too (KernelAbstractions 0.10 converts an `Array` to a device pointer).
-# On a device the identity check then fails, because GPUArrays copies a device array at
-# each reference (its `deepcopy_internal` ignores the `IdDict`). On the CPU the copy's
+# On AMDGPU the identity check then fails, because GPUArrays copies a device array at each
+# reference (its `deepcopy_internal` ignores the `IdDict`). On the CPU and on CUDA the copy's
 # objects are consistent among themselves, so the check alone would pass and the copy
 # would write into the original's arrays: every owner of converted arguments gives its
 # copy a task that never runs (`_never_current`, in its `deepcopy_internal`), so the copy's

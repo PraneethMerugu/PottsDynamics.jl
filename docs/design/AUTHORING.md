@@ -70,6 +70,7 @@ inner System). Everything the macro does is also available as the plain construc
 | `@initialization_equations` | conditions on initial cell and model values (`Vt ~ 2volume`, `D(x) ~ 0`), solved per cell before the first MCS (D-170) | `initialization_eqs` |
 | `@before_mcs`, `@after_mcs`, `@on_copy` | discrete updates as equations with `Pre` | discrete events |
 | `@divide`, `@remove`, `@create`, `@transition` | lifecycle rules | — |
+| `@terminate` | the end of the run: `@terminate when = cond, check_every = k` | — |
 | `@convert_sites` | a site conversion pass: single sites move from one cell to another, each with a probability (D-233) | — |
 | `@relationship`, `@link`, `@unlink` | cell–cell links | — |
 | `@components` | MTK subsystems (ODE, or discrete-time clocked `Shift` systems such as Boolean networks) coupled to the model | same |
@@ -481,8 +482,8 @@ end
   - With no element or several (`only`), or no element (`argmax`), the fold reads 0 (a
     site fold reads its anchor site, or site 1 over `sites`, so that indexing stays in
     bounds). It sets the bit `CorePotts.STATUS_FOLD_SIZE` of the model's status word, and
-    the run ends with `ReturnCode.Failure` at the next host read point. Kernels never
-    throw.
+    the run ends with `ReturnCode.Failure`: after that MCS on the CPU, at the next host
+    read point on a device. Kernels never throw.
   - `var(x for …)` is `Statistics.var`: the sample variance, or the population variance
     with `corrected = false`. It is NaN for fewer than two values, or for no value with
     `corrected = false`.
@@ -598,7 +599,9 @@ snapshot on a device), so adaptive trajectories changed within tolerance.
   only the results go back (D-092). The domain mask is copied once per run (it never
   changes); parameters are isbits and need no copy. A rate that uses the state in a way
   the scan does not follow copies the whole state, as before.
-- The fixed-step `ExplicitEuler`/`RK4` stay the GPU-resident default.
+- The fixed-step `ExplicitEuler`/`RK4` stay the GPU-resident default. For stiff ODEs on a GPU or in
+  `EnsembleBatched`, `PottsDynamics.Rosenbrock23(; reltol, abstol, maxiters)` controls the error in
+  the kernel.
 
 **Model scope (implemented).**
 - `D(x) ~ rhs` on a model variable advances with the problem's `ode_solver`, in a
@@ -1052,6 +1055,11 @@ end
   - `Aspherity(kinds…; target = α, strength = λ)` ≡
     `cells(kinds…) => λ * (surface(; per_length = true) - α S(volume))^2`, with
     `S = 2√(πV)` (2D) or `4π (3V/4π)^(2/3)` (3D), Morpheus's aspherity mode.
+  - `Bending(kinds…; modulus = B, reach = 5)` (experimental) ≡ `contacts(bending_pair_5) =>
+    weight * (ifelse(kind ∈ kinds, B, 0) + ifelse(kind′ ∈ kinds, B, 0))`: the 2D energy
+    `B∮κ² ds` of each cell, so a wall between two cells of `kinds` counts twice. The system
+    constructor adds the reserved neighborhood `bending_pair_<reach>`, a `BendingPair(reach)`
+    whose weight table is chosen by the lattice geometry and the reach (`src/bending.jl`).
   - `ExternalPotential(λ⃗; kinds)` ≡ `copy => Σ_{c ∈ new, old} λ⃗[c] · displacement(c)`
     (gated by `kind[c] ∈ kinds`): a drive, because `centroid` is refused in energies. The
     sign is CompuCell3D's (`ExternalPotentialPlugin.cpp`, center-of-mass form): a positive
@@ -1099,8 +1107,8 @@ end
 ```
 
 (On periodic axes use a wrapped difference for the velocity.) `displacement(c)` without an
-axis is the vector of the shifts (the table's `δcentroid[c]`). `normal`, `velocity[c]`
-and `PersistentMotion` are still to come.
+axis is the vector of the shifts (the table's `δcentroid[c]`). `normal` and
+`velocity[c]` are still to come.
 
 Library: `DirectedMotion(d; strength, update_direction, kinds)` (**implemented**, #216,
 Morpheus's `directed_motion.cpp`: `copy => Σ_{c ∈ new, old, c ≠ 0} -μ[c] · u(c) ·
@@ -1113,9 +1121,9 @@ cell variable, or a built-in such as `kind` or `volume`) is read at each cell, s
 `strength = μ[kind]` is per kind; `θ[new]` and `kind[new]` there are refused. Morpheus's `protrusion`, `retraction`, `mode = "oriented"` and
 `surface-normal` are not built. The raw law
 `copy => -μ * Σ_c dot(d[c], displacement(c))` stays a hand-written line),
-`PersistentMotion(; memory, strength)` (not built: it
-needs per-cell state and an `@after_mcs` rule, so it is not one term; write the memory
-update and use `DirectedMotion(p; …)`),
+`PersistentMotion(; persistence_memory, persistence_strength)` (**implemented**, #216, as a
+base model of `PottsModels` for `@extend`, not as a term: it needs per-cell state and an
+`@after_mcs` rule. A `@divide` rule adds `centroid_known => 0.0`),
 `Chemotaxis(c; law = Linear() | Saturating(s) | MichaelisMenten(K) | LogScaled(),
 mode = Extension() | Retraction() | Reciprocal() | Interface(filter))`.
 
@@ -1177,6 +1185,16 @@ end
     neighborhood that `surface` uses,
     `sum(common_surface_area(id, n) for n in neighbors(id)) + common_surface_area(id, 0)`
     equals `surface`.
+  - `relation = name` on `neighbors` and `common_surface_area` reads a neighborhood of
+    `@neighborhoods` other than `contact`, from a contact table of its own; in a fold, the
+    pair `(id, n)` reads the fold's neighborhood. `per_length = true` on
+    `common_surface_area` divides by the constant of `surface(; per_length = true)`.
+  - `mean(x for n in neighbors(id); weights = w, default = d)` is `Σ w x / Σ w`, and `d`
+    (0 if absent) when `Σ w` is 0.
+  - `contact_point(a, b)` and its component form `contact_point(a, b, k)` are the mean
+    contact point of two cells (the D-386 mean: minimum image about `a`, each link once),
+    and 0 without a contact. Its sums are a column of the contact table that only a model
+    that reads the name has.
   - They are read between sweeps only: cell updates and cell equations, lifecycle
     conditions, `@remove` destinations (`@remove … sites => heir` with
     `heir ~ argmax(common_surface_area(id, n) for n in neighbors(id))`, or the `argmax`
@@ -1200,7 +1218,8 @@ end
   - `max_neighbors` defaults to 16 in 2D and 32 in 3D; the largest value among a model's
     reads applies. A cell that touches more cells sets `STATUS_CONTACT_OVERFLOW` in the
     model status word, and the run ends with `ReturnCode.Failure` and a warning naming
-    `max_neighbors` and the MCS at the next host read (as D-150 and D-383).
+    `max_neighbors` and the MCS: after that MCS on the CPU, at the next host read point on
+    a device (as D-150 and D-383).
   - Planned: `contact_point(a, b)` (per-pair sums of the contact points),
     `Pre(neighbors)`, a `neighborhood` keyword and `per_length`.
 - Reductions over a cell's sites (`sum`, `mean`, `integral`, `maximum`, …) and over
@@ -1321,11 +1340,11 @@ reached 11 % of the total. The workaround is `CheckerboardCPM(; region = 3)`, wh
 the work items 21 sites apart: the error falls to Float32 rounding, and a run takes about
 10 times as long on that lattice (2.1 s against 0.2 s for 20 MCS).
 
-The limits are enforced: a model with an `interfaces` term cannot have `@divide`,
-`@transition`, `@create`, `@remove` or `@convert_sites` yet; a cell that touches more than
-`max_neighbors` cells within one MCS fails the run; a weighted `contact` neighborhood is
-refused; and a term that is not symmetric in `a` and `b` takes the mean of its two orders
-when a pair matches the filter in both orders.
+The lifecycle rules and `@convert_sites` keep the store exact (#215). The limits are
+enforced: a cell that touches more than `max_neighbors` cells within one MCS fails the run
+(in a round of events its neighbors from before and after them count together); a weighted
+`contact` neighborhood is refused; and a term that is not symmetric in `a` and `b` takes the
+mean of its two orders when a pair matches the filter in both orders.
 
 ### 12.5 Fields
 
@@ -1355,7 +1374,10 @@ end
   `contact_with(kind_a, kind_b)`, `centroid(kind)`, with optional `clamp = cmax`.
 - Substeps are chosen automatically from the stability limit; secretion is split
   across substeps.
-- `@brownians` inside `@equations` gives cell SDEs and noisy fields (StochasticDiffEq).
+- `@brownians W` declares noise for cell and model `@equations`, `D(x) ~ f + g * W` (Itô;
+  `EulerMaruyama`). Noise in fields is a separate item (#179).
+- A component that is a `JumpSystem` with symbolic rates and affects is simulated exactly per cell
+  (`PottsDynamics.SSA`). Julia functions as rates or affects are refused.
 
 ### 12.6 Kind-scoped dynamics and intracellular models
 
@@ -1364,8 +1386,8 @@ end
     D(x) ~ k1 - k2 * x
 end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
 @components cells(tumor) grn = grn                          # MTK discrete (clocked, `Shift`) System
-@components cells(tumor) stoch = JumpSystem(...)            # or Catalyst.jl ReactionSystem
-@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml")
+@components cells(tumor) stoch = JumpSystem(...)            # symbolic jumps, `SSA`
+@components cells(tumor) sbml = SBMLToolkit.readSBML("model.xml", ODESystemImporter())
 ```
 
 **Implemented (D-038).**
@@ -1376,7 +1398,7 @@ end; solver = Tsit5(), dt = 0.1, time_scale = 1.0
     expression. Uncoupled parameters become model parameters (`clock₊τ`), which can be
     set by `remake(prob; p = [:clock₊τ => …])`.
 - Cell ODEs advance with the problem's `PottsProblem(…; ode_solver = ExplicitEuler(substeps = n) |
-  RK4(substeps = n) | Adaptive(alg))`, or per variable with `solvers` (§6).
+  RK4(substeps = n) | Rosenbrock23(; reltol, abstol) | Adaptive(alg))`, or per variable with `solvers` (§6).
 
 **Discrete-time components: Boolean and discrete networks (P6.0k, D-065 Q9, implemented).**
 A Boolean or discrete network is a plain MTK discrete-time `System`; PottsDynamics has no network
@@ -1622,9 +1644,17 @@ PottsProblem(sys, [ownership => σ, kind => kinds, cluster => groups], tspan)
     (so a layout in another package passes ExplicitImports' qualified-access check), as
     are CorePotts' `shift`, `relation` and `embed`. Ids are those of the paint so far;
     cells with no site are dropped after the whole layout. A random layout owns its seed,
-    so adding a layer never changes another layer's draws. Planned: Eden growth and splits, BrickWall, Chains,
-    Fibres, FromImage/FromMask. Spheres and Plane are not separate layers (D-087): they are
+    so adding a layer never changes another layer's draws. Spheres and Plane are not separate layers (D-087): they are
     `Objects(Interior(Sphere(r)), points)` and a one-layer `Fill(kind; region = …)` slab (P6.5c, D-244).
+- **Layers from data (#218, implemented, experimental).** `FromImage(labels; kinds, medium
+  = 0)`: one cell per distinct value but `medium`, numbered by ascending value; `kinds` is
+  cycled or a dictionary `value => kind`; colors need an explicit `medium`. `FromMask(mask;
+  kind)`: one cell on the true sites, as `Fill`. `FromTable(table; radius, kinds, columns)`:
+  one cell per row, a ball at the Cartesian position in the columns `x`, `y`, `z` (one site
+  without `radius`), the first row winning; `columns` become `set_column!` columns. They
+  take plain arrays indexed as the lattice and tables of the two forms of `table_reduction`
+  (a `NamedTuple` of vectors, a vector of `NamedTuple`s), so no image or CSV package is a
+  dependency. A domain from an image is the lattice's `domain = mask`: no layer for it.
 - **PIFF import/export** (pure Julia).
 - **MorpheusML importer** (pure Julia, EzXML.jl + expression translation to Symbolics):
   makes the Morpheus model repository a test corpus.

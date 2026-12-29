@@ -1110,7 +1110,8 @@ end
 # `q`: `(; lc, p, ctx, key, refresh)` of the model
 function LifecycleCache(backend, st, q)
     D = LifecyclePipeline(backend, st, q.lc, q.p, q.ctx, q.key, q.refresh)
-    return LifecycleCache(D)
+    o = (; st, q.ctx, q.key, q.lc, q.refresh)
+    return LifecycleCache(_run_record(backend, D, o))
 end
 
 """
@@ -1229,11 +1230,7 @@ function _rebuild_trackers!(stats, st, ctx, backend)
     lat = host_lattice(stats, ctx.lattice)
     ctx = merge(ctx, (; lattice = lat))
     cap = length(st.cell.kind)
-    volume = zeros(Int32, cap)
-    for s in σ
-        s > 0 && (volume[s] += Int32(1))
-    end
-    counted_copy!(stats, st.cell.volume, volume)
+    counted_copy!(stats, st.cell.volume, _volumes(_site_counts, σ, cap))
     if haskey(st.cell, :surface) && haskey(ctx, :surface)
         T = eltype(st.cell.surface)
         counted_copy!(

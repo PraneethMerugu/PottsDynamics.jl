@@ -6,7 +6,8 @@
 
 PottsModels holds published cellular Potts models as ordinary `@potts_model` constructors,
 with their initial states, analysis functions (`PottsModels.Analysis`) and reproductions of
-the papers' figures.
+the papers' figures. It also holds `PersistentMotion`, a base model that is not from one paper:
+other models add its mechanism with `@extend`.
 
 ```julia
 using PottsDynamics, PottsModels

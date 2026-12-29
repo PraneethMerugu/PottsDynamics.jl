@@ -7,11 +7,12 @@
 # with the medium (owner 0) of kind 0. With M every kind it is the unweighted surface over
 # R. The count is exact after every accepted copy: `commit_contact_count!` updates the old
 # and new cells and every third cell next to the target, atomically (concurrent checkerboard
-# copies share third cells). Lifecycle events (divisions, removals, transitions) recompute
-# it from σ, on the host (`rebuild_trackers!`) or on the device (`_dcount_*_body!`).
+# copies share third cells). The site walk of a lifecycle event or a conversion pass updates
+# it by exact deltas (`site_walk.jl`); `rebuild_trackers!` recomputes it from σ on the host.
 #
-# The trackers a lifecycle must rebuild are named in the run context as `ctx.contact_counts`
-# (a `ContactCounts`, passed among a problem's `relations`). Models without one pay nothing.
+# The trackers that the site walk updates are named in the run context as
+# `ctx.contact_counts` (a `ContactCounts`, passed among a problem's `relations`). Models
+# without one pay nothing.
 
 """
     ContactCount(column, relation, mask; kinds = 64)
@@ -158,12 +159,12 @@ See also [`recompute_contact_count`](@ref), [`ContactCount`](@ref).
         if q != 0 && q != o && q != n && bn != bo
             # a third cell: partner old → new. bounds: q ≠ 0 is a cell ≤ capacity, the
             # length of count
-            @inbounds Atomix.@atomic count[q] += bn - bo
+            @inbounds Atomix.@atomic :monotonic count[q] += bn - bo
         end
     end
     # bounds: o, n ≠ 0 are the copy's cells ≤ capacity
-    o != 0 && δo != 0 && @inbounds Atomix.@atomic count[o] += δo
-    n != 0 && δn != 0 && @inbounds Atomix.@atomic count[n] += δn
+    o != 0 && δo != 0 && @inbounds Atomix.@atomic :monotonic count[o] += δo
+    n != 0 && δn != 0 && @inbounds Atomix.@atomic :monotonic count[n] += δn
     return nothing
 end
 

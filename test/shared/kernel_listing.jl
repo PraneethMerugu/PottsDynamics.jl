@@ -13,18 +13,18 @@
 # compile results for it under one of these configurations (GPUCompiler's
 # `cached_results`) hold a function or a pipeline loaded on the current device. A
 # specialization that was only inferred has none, so it does not count. Checked on AMDGPU
-# 2.8 (gates) and 2.13 (trial); Metal untested. The per-package kernel dicts
-# (`AMDGPU.Compiler._kernel_instances`, `Metal.kernel_instances`) are gone in the newer
-# versions.
+# 2.8 (gates) and 2.13 (trial), and CUDA 6.6 (`cufunction`); Metal untested. The per-package
+# kernel dicts (`AMDGPU.Compiler._kernel_instances`, `Metal.kernel_instances`) are gone in
+# the newer versions.
 
 """
     compiled_kernels(pkg::Module) -> Vector{Tuple{DataType, DataType}}
 
 The `(F, tt)` pairs (kernel function type, argument tuple type) of every kernel that `pkg`
-(`AMDGPU` or `Metal`) compiled and loaded on its current device in this process.
+(`AMDGPU`, `Metal` or `CUDA`) compiled and loaded on its current device in this process.
 """
 function compiled_kernels(pkg::Module)
-    G = pkg.GPUCompiler
+    G = nameof(pkg) === :CUDA ? pkg.CUDACore.GPUCompiler : pkg.GPUCompiler
     if nameof(pkg) === :AMDGPU
         lookup, R, dev = pkg.Compiler.hipfunction, pkg.Compiler.HIPResults, pkg.device()
         configs = collect(values(pkg.Compiler._compiler_configs))
@@ -33,6 +33,11 @@ function compiled_kernels(pkg::Module)
         lookup, R, dev = pkg.mtlfunction, pkg.MetalResults, pkg.device()
         configs = collect(values(pkg._compiler_configs))
         loaded = r -> any(p -> first(p) == dev, r.pipelines)
+    elseif nameof(pkg) === :CUDA
+        C = pkg.CUDACore
+        lookup, R, ctx = C.cufunction, C.CUDACompilerResults, C.context()
+        configs = collect(values(C._compiler_configs))
+        loaded = r -> any(k -> first(k) === ctx, r.kernels)
     else
         throw(ArgumentError("no kernel listing for $pkg"))
     end

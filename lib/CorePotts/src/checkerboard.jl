@@ -155,10 +155,16 @@ end
 end
 
 # attempts in one stay: n / s, the fractional part rounded up with probability rem(n, s) / s
-# (n < 2^16 sites and s ≥ 1 switches, `CheckerboardCache`)
+# (n < 2^16 sites and s ≥ 1 switches, `CheckerboardCache`). The remainder is `a - q * b`,
+# not `_urem(a, b)`: LLVM's `DivRemPairs` makes the same rewrite of a division and
+# remainder pair, but freezes the operands, and `InstCombine` moves the freeze of `s` up to
+# the whole launch argument. GPUCompiler (`read_byval_in_place!`) then no longer reads that
+# argument in place, and each work item of a CUDA phase kernel keeps a copy of it on its
+# stack.
 @inline function _stay_attempts(n, s, r::UInt32)
     a, b = n % UInt32, s % UInt32
-    return Int(_udiv(a, b)) + (bounded(r, s) < Int(_urem(a, b)))
+    q = _udiv(a, b)
+    return Int(q) + (bounded(r, s) < Int(a - q * b))
 end
 
 # draw local index of attempt k (1:n; 0 draws the stay's length) in the MCS's phase number q
@@ -217,7 +223,12 @@ end
         @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
         return nothing
     end
-    _accept(law, st.ownership, ctx, prop, T(dH), temperature, uniform(T, ra)) ||
+    q = _probability(law, p, T(dH), temperature)
+    if !_valid_probability(q)
+        @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
+        return nothing
+    end
+    _accept(law, q, st.ownership, ctx, prop, T(dH), temperature, uniform(T, ra)) ||
         return nothing
     # the whole-cell veto after the draw, as `SequentialCPM`
     if has_post(f)
@@ -269,12 +280,13 @@ end
 # The arguments of a work item's stay (`block_stay!` after the block coordinates) from the
 # sweep's launch arguments `a` (a `_LaunchArgs`: the cache's run-constant `args` with the
 # round's `p`, `mcs`, `off` and `q`). The copy functions see the number of completed MCS as
-# `ctx.mcs` (`sweep_ctx`). The kernel unpacks them in its body, so a work item's loop reads
+# `ctx.mcs` (`sweep_ctx`). A fused MCS passes the phase number and the offset, which change
+# in the kernel. The kernel unpacks them in its body, so a work item's loop reads
 # no field of `a`: a call per work item that unpacks them costs about 10% of a CPU sweep.
-function _stay_args(a)
+function _stay_args(a, q = a.q, off = a.off)
     return (
-        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, a.off, a.s,
-        a.q, a.tk, a.cnt, a.status, a.sl,
+        a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, off, a.s,
+        q, a.tk, a.cnt, a.status, a.sl,
     )
 end
 
@@ -346,54 +358,115 @@ function _drawn_offset(l::BlockLayout{N}, key, mcs, q, kN) where {N}
     return _coords(bounded(r, kN) % UInt32, ntuple(_ -> l.k, Val(N)))
 end
 
-# The arguments of a work item's stay (as `_stay_args`) in phase number `q` with offset
-# `off` of a fused MCS, for replica `r` with key `key`: the per-replica arrays through the
-# slice `a.m` (`_rs`), the parameters through `_rp`. A solo MCS has `m = _NoSlice()`, so
-# every argument is the one in the launch arguments (ensembles.jl).
-function _fused_stay_args(a, q, off, r, key)
-    m = a.m
-    return (
-        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), a.mcs),
-        a.law, key, a.mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
-        _rs(a.status, r, m), _rs(a.sl, r, m),
-    )
-end
-
-# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup per replica (see
-# "Launches" in the file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the
-# k^N phase offsets), for a model without the serial pass. Work item i ≤ nblocks runs block
-# i's stay; the barrier after each phase makes its writes visible to the workgroup before
-# the next phase reads them. The loop around the barrier is uniform (its bounds are round
-# values), and the local index is read inside it, so no value lives across a barrier.
-# After the last phase the work items re-center the cells, `c`, `c + G`, … (G the
-# workgroup size).
-#
-# Replicas (`EnsembleBatched`, ensembles.jl): workgroup r runs replica r, with the round
-# values `m` (the slice: `_NoSlice()` for one run, `_ArenaSlice` for a batch), `keys` (the
-# replicas' keys, or `nothing`: `a.key`) and `ps` (their parameters, or `nothing`: `a.p`).
-# The marker types choose the code at compile time: a solo run compiles to the kernel
-# without them.
+# The phases `q0:q1` of MCS `mcs + 1` in one launch of one workgroup (see "Launches" in the
+# file header), with the round values `p`, `mcs`, `q0`, `q1` and `kN` (the k^N phase
+# offsets), for a model without the serial pass. Work item i ≤ nblocks runs block i's stay;
+# the barrier after each phase makes its writes visible to the workgroup before the next
+# phase reads them. The loop around the barrier is uniform (its bounds are round values),
+# and the local index is read inside it, so no value lives across a barrier. After the last
+# phase the work items re-center the cells, `c`, `c + G`, … (G the workgroup size).
 @kernel function fused_mcs_kernel!(a)
     for q in (a.q0):(a.q1)
-        r = @index(Group, Linear)
         i = @index(Local, Linear)
-        key = _rk(a.keys, a.key, r)
-        off = _drawn_offset(a.layout, key, a.mcs, q, a.kN)
+        off = _drawn_offset(a.layout, a.key, a.mcs, q, a.kN)
         if i <= nblocks(a.layout)
-            block_stay!(block_coords(a.layout, i), _fused_stay_args(a, q, off, r, key)...)
+            block_stay!(block_coords(a.layout, i), _stay_args(a, q, off)...)
         end
         @synchronize
     end
     if _recenters(a.st.cell, a.ctx)
-        r = @index(Group, Linear)
-        cell = _rs(a.st.cell, r, a.m)
         c = @index(Local, Linear)
         G = prod(@groupsize())
         # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
-        while c <= length(cell.volume)
-            _between_sweeps!(cell, a.ctx, c)
+        while c <= length(a.st.cell.volume)
+            _between_sweeps!(a.st.cell, a.ctx, c)
             c += G
         end
+    end
+end
+
+# The kernels of a batch (`EnsembleBatched`, ensembles.jl). They are not the solo kernels
+# with one replica: a kernel for both spilled more registers in solo runs (Zajac 150²: 120
+# SGPRs and 97 VGPRs against 89 and 89; D-416). In a batch, launch position g runs replica
+# `slots[g]`, or nothing when that is 0: a trajectory that ended leaves the batch
+# (`_run_slot`). The round values are the slots, the slice `m`, the replicas' keys `keys`
+# and their parameters `ps` (`nothing`: they share `a.p`).
+
+# The arguments of a work item's stay (as `_stay_args`) of replica `r` with key `key`: the
+# per-replica arrays through the slice (`_rs`), the parameters through `_rp`.
+# Inlined, as an exception to the rule for leaf functions (D-416): without it, CUDA calls it
+# and returns the tuple through the stack of each work item, 544 to 904 bytes, which made
+# batches on an NVIDIA L4 up to 3.5 times slower with at most 2^15 blocks at once, and 4.4
+# times with 2^16. It has no loop, and after inlining no call. The ROCm kernels are the
+# same with and without it.
+@inline function _replica_stay_args(a, q, off, r, key, mcs)
+    m = a.m
+    return (
+        _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(_rs_ctx(a.ctx, r, m), mcs),
+        a.law, key, mcs, a.layout, off, a.s, q, _rs(a.tk, r, m), _rs(a.cnt, r, m),
+        _rs(a.status, r, m), _rs(a.sl, r, m),
+    )
+end
+
+# `K` MCS after `mcs`, or one pass `q0:q1` of one, in one launch of one workgroup per
+# replica. Work item i runs the stays of the blocks i, i + G, i + 2G, … of a phase (G the
+# workgroup size; the blocks of a phase are independent). A barrier follows each phase and
+# each re-centering, as in `fused_mcs_kernel!`, and every MCS draws what a solo run draws
+# for it.
+@kernel function batched_mcs_kernel!(a)
+    for mcs in (a.mcs):(a.mcs + a.K - 1)
+        for q in (a.q0):(a.q1)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                key = _rk(a.keys, r)
+                off = _drawn_offset(a.layout, key, mcs, q, a.kN)
+                args = _replica_stay_args(a, q, off, r, key, mcs)
+                blk = @index(Local, Linear)
+                while blk <= nblocks(a.layout)
+                    block_stay!(block_coords(a.layout, blk), args...)
+                    blk += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+        if _recenters(a.st.cell, a.ctx)
+            r = _run_slot(a.slots, @index(Group, Linear))
+            if r != 0
+                cell = _rs(a.st.cell, r, a.m)
+                c = @index(Local, Linear)
+                # bounds: c ≤ length(volume), the capacity (see `_between_sweeps!`)
+                while c <= length(cell.volume)
+                    _between_sweeps!(cell, a.ctx, c)
+                    c += prod(@groupsize())
+                end
+            end
+            @synchronize
+        end
+    end
+end
+
+# One phase of a batch in one launch over an (n, R) grid, n the blocks rounded up to whole
+# workgroups of (BLOCK_GROUP, 1): the launch boundary is the barrier of every replica, as in
+# a solo run's per-phase launches, and a workgroup holds blocks of one replica.
+@kernel unsafe_indices = true function batched_phase_kernel!(a)
+    blk, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if blk <= nblocks(a.layout) && r != 0
+        key = _rk(a.keys, r)
+        off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+        block_stay!(
+            block_coords(a.layout, blk), _replica_stay_args(a, a.q, off, r, key, a.mcs)...
+        )
+    end
+end
+
+# `recenter_kernel!` of a batch in one launch over (capacity rounded up, R) work items
+@kernel unsafe_indices = true function batched_recenter_kernel!(a)
+    c, g = @index(Global, NTuple)
+    r = _run_slot(a.slots, g)
+    if r != 0
+        cell = _rs(a.st.cell, r, a.m)
+        c <= length(cell.volume) && _between_sweeps!(cell, a.ctx, c)
     end
 end
 
@@ -506,7 +579,8 @@ end
 
 """
 The default `parts` of a `d`-dimensional lattice: about 64 phases per MCS (8 in 2D, 4 in
-3D), the density that matched `SequentialCPM` kinetics in 2D and 3D.
+3D), the density that matched `SequentialCPM` kinetics in 2D and 3D. A model whose copies
+read and write farther than `default_parts(d) - 1` sites gets more (`_wide_parts`).
 """
 default_parts(N::Int) = max(2, round(Int, 64^(1 / N)))
 
@@ -515,10 +589,12 @@ default_parts(N::Int) = max(2, round(Int, 64^(1 / N)))
 # moments live, so the energy change of an accepted copy can be approximate. A notice at
 # `init`, silent with `verbose = false`; `maxlog` keeps it to one for all the trajectories
 # of an ensemble, and one per session. `b`, `k`: the side of a sub-region that the default
-# chose and the parts. Returns whether the run is such a run.
-function _live_pairs_notice(backend, region, ctx, b, k)
+# chose and the parts. An explicit `region` alone takes the default parts, so the notice
+# names `parts` too when they are others. Returns whether the run is such a run.
+function _live_pairs_notice(backend, region, ctx, b, k, N::Int)
     (region === nothing && !Exec.ishost(backend) && _contact_pairs(ctx) !== nothing) ||
         return false
+    keep = k == default_parts(N) ? "`region = $b`" : "`region = $b, parts = $k`"
     Exec.VERBOSE[] && @warn string(
         "CheckerboardCPM on a device at the default `region`, with a per-pair contact \
             store (an `interfaces` term): copies on neighboring cells, ",
@@ -527,11 +603,66 @@ function _live_pairs_notice(backend, region, ctx, b, k)
             (to rounding), pass a `region` with (parts - 1) × region at least about twice \
             the longest cell length: `CheckerboardCPM(; region = 3)` with the default \
             `parts` for 18-site cells in 2D, a slower run. To keep the default without \
-            this warning, pass `region = ", b, "`. See the docs page Known issues and \
+            this warning, pass ", keep, ". See the docs page Known issues and \
             https://github.com/PraneethMerugu/PottsDynamics.jl/issues/242. This warning \
             shows once"
     ) maxlog = 1
     return true
+end
+
+# The side `b` of a sub-region and the parts `k` of a block on an `N`-dimensional lattice:
+# `region` and `parts`, or their defaults. Work items that run at once are `(k - 1) * b`
+# sites apart, at least the distance `need` that a copy with the proposal relation
+# `proposal` reads and writes (`min_read`: the read distance of the copy step's relations).
+#
+# With neither given, the sub-regions are one site wide, because a wider one slows the
+# relaxation: with `region = 2` a droplet's half time was 19 % longer than that of
+# `SequentialCPM` in 2D and 25 % in 3D. A model that needs more than the default parts gives
+# gets more parts (`_wide_parts`), and a wider region only when those make too many phases.
+function _region_parts(f::CPMFunction, proposal, N::Int; region, parts, switches, min_read)
+    r, w = reach(f.footprint, proposal)
+    r = max(r, min_read, _window(f.connectivity))
+    need = max(r + w, 1)
+    k = parts === nothing ? default_parts(N) : parts
+    k >= 2 || throw(ArgumentError("CheckerboardCPM(; parts = $k): use at least 2"))
+    if region === nothing && parts === nothing && need > k - 1
+        wide = _wide_parts(need, N, widen(switches) * f.attempts, _sweep_passes(f.phases))
+        wide === nothing || return 1, wide, need
+    end
+    b = region === nothing ? cld(need, k - 1) : region
+    b >= 1 && (k - 1) * b >= need || throw(
+        ArgumentError(
+            "CheckerboardCPM(; region = $b, parts = $k): the model's copy footprint needs \
+                (parts - 1) × region ≥ $need. Pass `region = $(cld(need, k - 1))` or more, \
+                or `parts = $(cld(need, max(b, 1)) + 1)` or more with \
+                `region = $(max(b, 1))`, or neither for the default layout"
+        )
+    )
+    return b, k, need
+end
+
+# The smallest even number of parts k > `need` for which the k^N · `repeats` phases of the
+# MCS (`repeats`: `switches · attempts`) split into the `passes` of a sub-MCS `Repeat`, or
+# `nothing` when the phases would reach 2^16, the limit of the draw addresses. Even, because
+# an odd k^N is divisible by no even count.
+function _wide_parts(need::Int, N::Int, repeats::Int128, passes::Int)
+    k = need + 1 + iseven(need)
+    while k < 2^16                      # k^N < 2^48 in 3D: no overflow in 128 bits
+        P = widen(k)^N * repeats
+        P < 2^16 || return nothing
+        P % passes == 0 && return k
+        k += 2
+    end
+    return nothing
+end
+
+# the passes of the `Repeat` that holds the sweep (an order has one `SweepPhase`), or 1: they
+# must divide the phases of an MCS (`_check_repeat`)
+function _sweep_passes(phases::Phases)
+    for r in phases.mcs
+        r isa Repeat && any(x -> x isa SweepPhase, r.entries) && return r.n
+    end
+    return 1
 end
 
 # `launch`: the sweep's run-constant kernel arguments `(; st, f, ctx, law, key)` (the
@@ -543,19 +674,8 @@ function CheckerboardCache(
         parts = nothing,
         switches = 1, min_read = 0, launch, p, arena = nothing
     ) where {N}
-    r, w = reach(f.footprint, proposal)
-    r = max(r, min_read, _window(f.connectivity))
-    need = max(r + w, 1)
-    k = parts === nothing ? default_parts(N) : parts
-    k >= 2 || throw(ArgumentError("CheckerboardCPM(; parts = $k): use at least 2"))
-    b = region === nothing ? cld(need, k - 1) : region
-    b >= 1 && (k - 1) * b >= need || throw(
-        ArgumentError(
-            "CheckerboardCPM(; region = $b, parts = $k): the model's copy footprint needs \
-                (parts - 1) × region ≥ $need"
-        )
-    )
-    _live_pairs_notice(backend, region, launch.ctx, b, k)
+    b, k, need = _region_parts(f, proposal, N; region, parts, switches, min_read)
+    _live_pairs_notice(backend, region, launch.ctx, b, k, N)
     layout = BlockLayout(lat.dims, b, k)
     nbox = boxsize(layout)
     switches >= 1 ||
@@ -702,13 +822,9 @@ function checkerboard_mcs!(
     return launches
 end
 
-# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`): one
-# run, so no slice and the launch's own key and parameters
+# The round values of a fused pass over the phases `q0:q1` (see `fused_mcs_kernel!`)
 function _fused_round(cache::CheckerboardCache{N}, p, mcs::Integer, q0, q1) where {N}
-    return (;
-        p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N, m = _NoSlice(), keys = nothing,
-        ps = nothing,
-    )
+    return (; p, mcs = Int(mcs), q0, q1, kN = cache.layout.k^N)
 end
 function _fused_mcs!(cache::CheckerboardCache, p, mcs::Integer, part::NTuple{2, Int})
     j, np = part

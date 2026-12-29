@@ -18,19 +18,38 @@ _same(a, b) = DQ.dimension(a) == DQ.dimension(b)
 
 # unit rules for PottsDynamics' symbolic operations
 function MTK.get_unit(
-        ::Union{typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral)},
-        args
+        ::Union{
+            typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
+            typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
+            typeof(PottsDynamics.membrane_read), typeof(PottsDynamics.membrane_at),
+        }, args
     )
     return get_unit(args[1])
 end
 function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
-            typeof(PottsDynamics.random_uniform),
+            typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
+            typeof(PottsDynamics.axis_minimum_image),
         }, args
     )
     return UNITLESS
 end                    # lattice units
+# contact measures and points are in lattice units too, as `surface` and `centroid` are
+MTK.get_unit(::typeof(PottsDynamics.cell_contact), args) = UNITLESS
+MTK.get_unit(::PottsDynamics.ContactRead, args) = UNITLESS
+MTK.get_unit(::typeof(PottsDynamics.neighbor_fold), args) = _fold_unit(args[1], args[3])
+# `mean(x …; weights = w, default = d)`: `d` has the unit of `x`, or is a literal zero
+function MTK.get_unit(::typeof(PottsDynamics.neighbor_weighted), args)
+    u = get_unit(args[1])
+    get_unit(args[2])
+    _iszeroconst(args[3]) || _same(get_unit(args[3]), u) || throw(
+        ValidationError(", the `default` of a mean has units [$(get_unit(args[3]))], \
+            expected [$u].")
+    )
+    return u
+end
 MTK.get_unit(::typeof(PottsDynamics.gather), args) = _fold_unit(args[1], args[3])
 MTK.get_unit(::typeof(PottsDynamics.population), args) = _fold_unit(args[1], args[2])
 
@@ -76,6 +95,14 @@ function _zero_free(x)
             _isunitless(u) || throw(ValidationError(", in $op, [$u] is not dimensionless."))
         end
         return args[1]
+    end
+    # `atan(y, x)`: two quantities of one unit give an angle, which has none
+    if op === atan && length(args) == 2
+        if !any(_iszeroconst, args)
+            u, v = get_unit(args[1]), get_unit(args[2])
+            _same(u, v) || throw(ValidationError(", in atan, units [$u] and [$v] differ."))
+        end
+        return _with_unit(UNITLESS, SymbolicUtils.symtype(x))
     end
     # keep the condition (it must be unitless)
     if op === ifelse && length(args) == 3
@@ -146,6 +173,19 @@ function PottsDynamics._check_units(sys::PottsSystem)
             )
         end
     end
+    # the acceptance probability: `ΔH` and `temperature` have the unit of H
+    accept = PottsDynamics._p(sys, :sweep).acceptance
+    if accept !== nothing
+        H = first_term === nothing ? UNITLESS : first_term[2]
+        sub = Dict{Any, Any}(
+            x => _with_unit(H, SymbolicUtils.symtype(x)) for x in Symbolics.unwrap.(
+                    (PottsDynamics.ACCEPT_DH, PottsDynamics.ACCEPT_TEMPERATURE)
+                )
+        )
+        label = "@sweep Acceptance($accept)"
+        x = Symbolics.substitute(Symbolics.unwrap(accept), sub; fold = Val(false))
+        _require(label, _unit(label, x), UNITLESS, "the acceptance probability")
+    end
     for u in PottsDynamics._p(sys, :updates)
         label = PottsDynamics._describe(u)
         _literal_zero(u.eq.rhs) ||
@@ -157,15 +197,37 @@ function PottsDynamics._check_units(sys::PottsSystem)
     # dimensionless or a pure inverse time
     for eq in PottsDynamics._p(sys, :equations)
         label = PottsDynamics._describe(eq)
-        r = _unit(label, eq.rhs)
-        _literal_zero(eq.rhs) && continue
         x = SymbolicUtils.arguments(Symbolics.unwrap(eq.lhs))[1]
-        q = DQ.dimension(r / _unit(label, x))
-        pertime = q.time == -1 &&
-            all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
-        (iszero(q) || pertime) ||
+        # [y]/[x] is dimensionless or a pure power `p` of time
+        function per_time(y, p)
+            q = DQ.dimension(_unit(label, y) / _unit(label, x))
+            return iszero(q) || q.time == p &&
+                all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q)))
+        end
+        # a jump: its rate is per unit of time (or a plain number), and it sets `x` to a
+        # value in the unit of `x`
+        jumps = PottsDynamics._jump_terms(eq.rhs)
+        for (j, rate, new) in jumps
+            q = DQ.dimension(_unit(label, rate))
+            iszero(q) || q.time == -1 &&
+                all(f -> f === :time || iszero(getfield(q, f)), fieldnames(typeof(q))) ||
+                throw(PottsDynamics.PottsCompileError("units: in $label, the rate of `$j` \
+                    has units [$(_unit(label, rate))]; expected a number per unit of time"))
+            _literal_zero(new) ||
+                _require(label, _unit(label, new), _unit(label, x), "the value `$j` sets")
+        end
+        isempty(jumps) || continue
+        f, noise = PottsDynamics._split_noise_checked(eq.rhs, label)
+        _literal_zero(f) || per_time(f, -1) ||
             throw(PottsDynamics.PottsCompileError("units: in $label, the rate has units \
-                [$r]; expected [$(_unit(label, x))] per unit of time"))
+                [$(_unit(label, f))]; expected [$(_unit(label, x))] per unit of time"))
+        # `D(x) ~ f + g W`: the variance of x grows by g² per unit of time
+        for (w, g) in noise
+            per_time(g, -1 // 2) ||
+                throw(PottsDynamics.PottsCompileError("units: in $label, the amplitude of \
+                    `$w` has units [$(_unit(label, g))]; expected [$(_unit(label, x))] per \
+                    square root of a unit of time"))
+        end
     end
     for c in PottsDynamics._p(sys, :constraints)
         c.kind === :expr &&
@@ -182,6 +244,17 @@ function PottsDynamics._check_units(sys::PottsSystem)
                 _require(label, _unit(label, r), _unit(label, x), "the rule \
                     for $(info(x).name)")
         end
+    end
+    # an input of a `@membrane` PDESystem that declares a unit takes an expression of it
+    for m in PottsDynamics._p(sys, :membranes), (k, x, _) in m.inputs
+        label = "the input `$k` of $(PottsDynamics._membrane_label(m))"
+        u = _unit(label, x)
+        want = PottsDynamics._membrane_input_unit(m, k)
+        want === nothing || _literal_zero(x) || _require(label, u, want, "the expression")
+    end
+    for r in PottsDynamics._p(sys, :terminations)
+        label = PottsDynamics._describe(r)
+        _require(label, _unit(label, r.when), UNITLESS, "the condition")
     end
     for o in PottsDynamics._p(sys, :observed)
         _unit(PottsDynamics._describe(o), o.rhs)

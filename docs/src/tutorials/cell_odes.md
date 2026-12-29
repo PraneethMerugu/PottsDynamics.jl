@@ -110,13 +110,28 @@ count(>(0), sol_rk4[:volume][end])
 ```
 
 `Adaptive(alg; kwargs...)` integrates with any adaptive SciML solver. Use it for stiff or
-precise chemistry. Load the solver package first:
+precise chemistry. The solver is in its own package. Install it once:
+
+```julia
+using Pkg; Pkg.add("OrdinaryDiffEqTsit5")
+```
+
+Then load it and pass its algorithm to `Adaptive`:
 
 ```@example odes
 using OrdinaryDiffEqTsit5: Tsit5
 prob_adaptive = remake(prob; ode_solver = Adaptive(Tsit5(); reltol = 1e-8))
 sol_adaptive = solve(prob_adaptive, SequentialCPM(); save_everystep = false)
 count(>(0), sol_adaptive[:volume][end])
+```
+
+`Adaptive` runs on the CPU. For stiff chemistry on a GPU or in an `EnsembleBatched` run, use
+`PottsDynamics.Rosenbrock23(; reltol, abstol)`, which needs no other package:
+
+```@example odes
+prob_stiff = remake(prob; ode_solver = PottsDynamics.Rosenbrock23(reltol = 1e-5))
+sol_stiff = solve(prob_stiff, SequentialCPM(); save_everystep = false)
+count(>(0), sol_stiff[:volume][end])
 ```
 
 `solvers = [p => PottsDynamics.RK4(substeps = 4)]` gives one variable (or one component, `cycle`)

@@ -145,10 +145,20 @@ end
 ] tags = [
     :latticepde, :precond, :device, :gpu_only,
 ] begin
-    if lowercase(get(ENV, "POTTS_GPU", "")) == "rocm"
-        using AMDGPU: AMDGPU
+    pgpu = lowercase(get(ENV, "POTTS_GPU", ""))
+    if pgpu in ("rocm", "cuda")
+        dev = if pgpu == "cuda"
+            using CUDA: CUDA
+            isdefined(Main, :CUDANoFMA) || Base.include(
+                Main,
+                joinpath(@__DIR__, "..", "..", "..", "test", "shared", "cuda_no_fma.jl")
+            )
+            CUDA.CUDABackend()
+        else
+            using AMDGPU: AMDGPU
+            AMDGPU.ROCBackend()
+        end
         @testset "FBDF matrix-free on the device with LatticeMultigrid" begin
-            dev = AMDGPU.ROCBackend()
             sys = qsys(0.02)
             pd = discretize(
                 sys,

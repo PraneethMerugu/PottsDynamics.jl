@@ -181,8 +181,12 @@
         @test all(x -> abs(x[1]) <= 1.0e-4, exact_closed)
         # the documented bound at the default (256², the worst of 16 seeds was 1.43 %)
         @test all(x -> abs(x[1]) <= 0.02, default)
-        # D-370's 1 % does not hold at the default on the device
-        @test_broken all(x -> abs(x[1]) <= 0.01, small)
+        # D-370's 1 % does not hold at the default on ROCm and on a T4 (`sm_75`: 1.1 to
+        # 2.7 %, D-419); it holds on an L4 (`sm_89`)
+        pkg = PottsDevices.device_package()
+        holds = PottsDevices.device_name() == "cuda" &&
+            pkg.capability(pkg.device()) >= v"8.6"
+        @test all(x -> abs(x[1]) <= 0.01, small) broken = !holds
     end
     @testset "the energy and the term's observables against the CPU" begin
         # (total energy, mean eccentricity, cell-cell contact links) after 20 MCS

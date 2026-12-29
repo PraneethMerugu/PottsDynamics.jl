@@ -156,14 +156,18 @@ ring(u, n) = getfield(u.history, Symbol("#", n))
 born_stamp(u, n) = getfield(u.history, Symbol("#born_#", n))
 fill_stamp(u, n) = getfield(u.history, Symbol("#filled_#", n))
 
-# The state with every ring holding its source's current value (every lag reads `x`)
+# The state with every ring holding its source's current value (every lag reads `x`). A
+# descriptor's source is the value the last boundary computed (`#now_#eccentricity`): the
+# current one of a saved state
 function flat(u)
     v = deepcopy(u)
     for n in keys(v.history)
         str = string(n)
-        any(p -> startswith(str, p), ("#born_", "#filled_", "#clock")) && continue
+        any(p -> startswith(str, p), ("#born_", "#filled_", "#now_", "#clock")) && continue
         r = getfield(v.history, n)
-        src = if startswith(str, "#")
+        src = if haskey(v.history, Symbol("#now_", n))
+            getfield(v.history, Symbol("#now_", n))
+        elseif startswith(str, "#")
             getfield(v.cell, Symbol(str[2:end]))
         elseif hasproperty(v.cell, n)
             getfield(v.cell, n)
@@ -624,9 +628,8 @@ end
     using PottsDynamics: CorePotts
     # H − H(every lag at its current value) from the saved states alone, as for `volume`
     # above: Σ a (x − x two boundaries back)² over the live cells, a daughter's from its
-    # birth on. `eccentricity` reads the rings of `volume`, `m1` and `m2` (a moment column
-    # has a row per moment), so a wrong row, a transposed index or a wrong ring source
-    # shows here; `surface` has its own ring
+    # birth on. `eccentricity` reads the ring of its values, which each boundary computes
+    # from `volume`, `m1` and `m2`; `surface` has its own ring
     surf(u, lat, c) = Float64(host(u.cell.surface)[c])
     ecc(u, lat, c) = CorePotts.eccentricity(Float64, hoststate(u).cell, lat, c)
     σ3 = zeros(Int32, 16, 16, 16)
@@ -1008,10 +1011,10 @@ end
         @test length(born) >= 3
         for c in born
             @test all(==(w.cell.volume[c]), ring(w, :volume)[c, :])
-            for n in (:m1, :m2)
-                r = ring(w, n)
-                @test all(k -> r[:, c, k] == getfield(w.cell, n)[:, c], axes(r, 3))
-            end
+            # the descriptor's ring: its value at birth, computed on the device in
+            # Float32, against the host's
+            ε = CorePotts.eccentricity(Float32, w.cell, hostp.lattice, c)
+            @test all(x -> isapprox(x, ε; atol = 1.0f-5), ring(w, :eccentricity)[c, :])
             @test all(==(w.cell.u[c]), w.history.u[c, :])
             g = w.cell.generation[c]
             @test fill_stamp(w, :volume)[c] == g != born_stamp(w, :volume)[c]

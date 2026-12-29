@@ -120,6 +120,12 @@ const DCSURFACE = _tag(
     _sym(:δcluster_surface),
     Entity(:delta, :cluster_surface, nothing, (;))
 )
+# The two quantities of the expression of `@sweep Acceptance(expr; temperature)`, bound there
+# only: the copy's energy change (drives and biases included) and its temperature
+const ACCEPT_DH = _tag(_sym(:ΔH), Entity(:acceptance, :ΔH, nothing, (;)))
+const ACCEPT_TEMPERATURE = _tag(
+    _sym(:temperature), Entity(:acceptance, :temperature, nothing, (;))
+)
 # not deltas: the cell's moment-tensor descriptors after the copy (not additive)
 const DMAJOR = _tag(_sym(:δmajor_length), Entity(:delta, :major_length, nothing, (;)))
 const DMINOR = _tag(_sym(:δminor_length), Entity(:delta, :minor_length, nothing, (;)))
@@ -653,6 +659,7 @@ const SCOPE_KEYWORDS = SCOPES
 # What a quantity of role `role` is, in a message: `a link variable`, `a field`
 function _role_noun(role::Symbol)
     role === :field && return "a field"
+    role === :membrane && return "a membrane quantity"
     role in SCOPES && return "a $role variable"
     role === :param && return "a parameter"
     role === :kindtable && return "a kind table"
@@ -662,7 +669,8 @@ function _role_noun(role::Symbol)
 end
 # A declared quantity written `x(t)`, a scoped variable or a built-in input: one leaf of an
 # expression (walks never descend into its call of `t`).
-_is_quantity_call(i) = i !== nothing && (i.role in SCOPES || i.role === :builtin)
+_is_quantity_call(i) =
+    i !== nothing && (i.role in SCOPES || i.role === :builtin || i.role === :membrane)
 
 """
 `variable(x, scope; default, guess, options...)`: tag an `x(t)` variable with its scope.
@@ -951,9 +959,10 @@ _normalize(a::AbstractVector) = (n = _norm(a); [ifelse(n > 0, x / n, zero(x)) fo
 """
 State of one model build: the bound-variable and draw counter, the spatial dimension of
 the lattice being declared (for `centroid()`, `displacement(c)`) and a one-shot flag set
-just before an `@extend` base's constructor runs. Every constructor call gets its own state
-(`_in_build`) except that base, so builds on other threads or tasks, or other models built
-inside a model's body, never share or reset it.
+just before an `@extend` base's constructor runs. `vecdim` is the dimension for which this
+model wrote out a vector (`_lattice_dim`), 0 if it wrote none. Every constructor call gets
+its own state (`_in_build`) except that base, so builds on other threads or tasks, or other
+models built inside a model's body, never share or reset it.
 """
 mutable struct _Build
     count::Int
@@ -963,8 +972,9 @@ mutable struct _Build
     # there and not in `count`
     indefault::Bool
     initcount::Int
+    vecdim::Int
 end
-_Build(count, dim, enter) = _Build(count, dim, enter, false, 0)
+_Build(count, dim, enter) = _Build(count, dim, enter, false, 0, 0)
 const _BUILD = Base.ScopedValues.ScopedValue{Union{Nothing, _Build}}(nothing)
 """The current build's state (task-local outside a constructor, e.g. at the REPL)."""
 function _build()
@@ -980,17 +990,18 @@ function _in_build(f)
     return Base.ScopedValues.with(f, _BUILD => _Build(0, 0, false))
 end
 """`f(args...; kws...)` as an `@extend` base: numbering continues, and the outer model's
-lattice dimension is kept. Only `f`'s own build continues the outer state; any other model
+lattice dimensions are kept. Only `f`'s own build continues the outer state; any other model
 built meanwhile (in `f`'s body) gets its own."""
 function _nested(f, args...; kws...)
     b = _build()
-    dim = b.dim
+    dim, vecdim = b.dim, b.vecdim
     b.enter = true
+    b.vecdim = 0
     try
         return f(args...; kws...)
     finally
         b.enter = false
-        b.dim = dim
+        b.dim, b.vecdim = dim, vecdim
     end
 end
 _set_dim!(d) = (_build().dim = d)
@@ -1019,7 +1030,9 @@ end
 _draw_number!() = (b = _build(); b.indefault ? -(b.initcount += 1) : _next_number!())
 _in_default() = _build().indefault
 function _lattice_dim()
-    if (d = _build().dim) > 0
+    b = _build()
+    if (d = b.dim) > 0
+        b.vecdim = d
         return d
     else
         throw(ArgumentError("`centroid()` and `displacement(c)` need the model's @lattice \
@@ -1045,7 +1058,14 @@ gather(n, a, b, c) = throw(ArgumentError("`gather` is symbolic-only"))
 """
 population(n, b, c) = throw(ArgumentError("`population` is symbolic-only"))
 
+"""
+`bond_weight(n)`: `weight` in the body or the filter of a `gather` over `n`, the weight of
+the offset from the fold's anchor to `n` (1 in an unweighted neighborhood).
+"""
+bond_weight(n) = throw(ArgumentError("`weight` of a fold is symbolic-only"))
+
 Symbolics.@register_symbolic gather(n, a, b, c)
+Symbolics.@register_symbolic bond_weight(n)
 Symbolics.@register_symbolic population(n, b, c)
 """`cell_centroid(k)`: coordinate `k` of the current cell's centroid (cell scope)."""
 cell_centroid(k) = throw(ArgumentError("`cell_centroid` is symbolic-only"))
@@ -1142,6 +1162,49 @@ Folds that draw `rand()`, and folds nested inside a fold that reads the site, st
 """
 cell_integral(x) = throw(ArgumentError("`integral` is symbolic-only"))
 Symbolics.@register_symbolic cell_integral(x)
+"""
+`maximum(x)` and `minimum(x)`: the largest and the smallest value of the site expression `x`
+over the cell's sites (cell scope). They are `integral(x)` with another reduction: they are
+read in the same places, and refreshed at the same points (`integral`'s rules for `Pre(x)`
+and for folds in `x` hold too). A NaN at any site of the cell gives NaN. A slot without a
+cell has no sites and reads the identity of the reduction: `-Inf` for `maximum`, `Inf` for
+`minimum`.
+"""
+cell_maximum(x) = throw(ArgumentError("`maximum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_maximum(x)
+"""The smallest value of `x` over the cell's sites: see `cell_maximum`."""
+cell_minimum(x) = throw(ArgumentError("`minimum(x)` of a cell is symbolic-only"))
+Symbolics.@register_symbolic cell_minimum(x)
+
+# The reductions of a site expression over a cell's sites. They share one path: a stored
+# cell column per distinct (operation, operand), with one refresh order.
+_is_cell_reduction(op) = op === cell_integral || op === cell_maximum || op === cell_minimum
+_has_cell_reduction(x) = !isempty(_calls(_is_cell_reduction, x))
+# the name a user writes, and the operation of the `CellReduce`
+_reduction_name(op) =
+    op === cell_maximum ? "maximum" : op === cell_minimum ? "minimum" : "integral"
+_reduction_op(op) = op === cell_maximum ? max : op === cell_minimum ? min : +
+# the text of a call for an error message: the user's names, not the registered ones
+_reduction_text(x) = replace(
+    string(x), r"\S*cell_integral" => "integral", r"\S*cell_maximum" => "maximum",
+    r"\S*cell_minimum" => "minimum"
+)
+
+# `maximum(x)`, `minimum(x)` of one argument in a model body (`rewrite`): the cell's
+# reduction of a scalar model expression, and ordinary Julia for every other argument (a
+# vector of components, a tuple, numbers) and for a function of the user's own
+function _extremum(f::F, x...; kws...) where {F}
+    (f === maximum || f === minimum) && length(x) == 1 && only(x) isa Num ||
+        return f(x...; kws...)
+    isempty(kws) || throw(
+        ArgumentError(
+            "`$(nameof(f))(x)` over a cell's sites takes no keywords; got \
+                `$(first(keys(kws)))`"
+        )
+    )
+    return f === maximum ? cell_maximum(only(x)) : cell_minimum(only(x))
+end
+
 """`cluster_integral_sum(y)`: `y = cell_integral(x)` summed over the alive members of the
 current cell's compartment cluster (`integral(x; over = cluster)`, E7)."""
 function cluster_integral_sum(y)
@@ -1180,8 +1243,11 @@ function _integral_over(x, over)
 end
 # named by content (`_symkey`), not by Symbolics' hash, which differs between builds
 # (D-107), of the operand as stored (its site-independent folds read from slots, D-110)
-function _integral_name(x)
-    return Symbol(:integral_, string(_fnv64(_symkey(_integral_operand(x))); base = 62))
+_integral_name(x) = _reduction_column(cell_integral, x)
+function _reduction_column(op, x)
+    return Symbol(
+        _reduction_name(op), :_, string(_fnv64(_symkey(_integral_operand(x))); base = 62)
+    )
 end
 
 """`history_lag(x, k)`: `x` at the end of the MCS `k` before the current one."""
@@ -1298,6 +1364,38 @@ _nonzero(x::Real) = !iszero(x)
 _nonzero(x::Bool) = x
 Symbolics.@register_symbolic _nonzero(x)::Bool
 
+"""`membrane_read(m, k)`: bin `k` of the membrane quantity `m` of the current cell."""
+membrane_read(m, k) = throw(ArgumentError("`membrane_read` is symbolic-only"))
+"""
+`membrane_at(m, s, c)`: the membrane quantity `m` of cell `c` in the bin of site `s`, seen
+from the centroid of `c`.
+"""
+membrane_at(m, s, c) = throw(ArgumentError("`membrane_at` is symbolic-only"))
+Symbolics.@register_symbolic membrane_read(m, k)
+Symbolics.@register_symbolic membrane_at(m, s, c)
+
+# `m[k]` (a literal bin), `m[target]` (the bin of a site in the cell `new`) and
+# `m[site, cell]`. Any other index is refused: a number computed in the model would name
+# neither
+function _membrane_index(m::Num, i, c = B.new)
+    e = info(m)
+    n, k = e.options.bins, _unwrap_number(i)
+    if k isa Integer && !(k isa Bool) && c === B.new
+        1 <= k <= n || throw(
+            ArgumentError("`$(e.name)[$k]`: the membrane quantity `$(e.name)` has bins 1:$n")
+        )
+        return membrane_read(m, Int(k))
+    end
+    _sort(i) === :site && _sort(c) === :cell && return membrane_at(m, i, c)
+    throw(
+        ArgumentError(
+            "`$(e.name)[$i$(c === B.new ? "" : ", $c")]`: a membrane quantity is read as a \
+                literal bin, `$(e.name)[3]`, or at a site in a drive, `$(e.name)[target]` \
+                (the bin of `target` in the cell `new`) or `$(e.name)[target, old]`"
+        )
+    )
+end
+
 """`random_uniform(n)`: the `n`-th authored draw of a model, uniform in (0, 1)."""
 random_uniform(n) = throw(ArgumentError("`random_uniform` is symbolic-only"))
 Symbolics.@register_symbolic random_uniform(n)
@@ -1317,7 +1415,8 @@ _rand() = random_uniform(Num(_draw_number!()))
 """`x[i...]` inside a model: indexing of symbolic quantities, `getindex` otherwise."""
 # a Bool quantity (a node of a discrete component) read at a cell stays a Bool
 function _index(x::Num, i)
-    (
+    role(x) === :membrane && return _membrane_index(x, i)
+    return (
         _no_class_index(i);
         if SymbolicUtils.symtype(Symbolics.unwrap(x)) <: Bool
             _nonzero(value_at(x, i))
@@ -1327,7 +1426,23 @@ function _index(x::Num, i)
     )
 end
 # the vector at a cell/site
-_index(x::QuantityVector, i::Num) = Num[value_at(c, i) for c in x.components]
+# (a component index that is not a literal would read a cell slot of that number)
+function _index(x::QuantityVector, i::Num)
+    (_sort(i) !== :unknown || _is_ref(i) || _plain_index(i)) || throw(
+        ArgumentError(
+            "`$(x.name)[$i]`: an index of the vector `$(x.name)` is a literal component, \
+                `$(x.name)[2]`, or a cell or site, `$(x.name)[new]`; `$i` is neither. \
+                To choose a component by a value, write `ifelse` over the components"
+        )
+    )
+    return Num[value_at(c, i) for c in x.components]
+end
+# `m[site, cell]` of a membrane quantity
+function _index(x::Num, i, j)
+    role(x) === :membrane && return _membrane_index(x, i, j)
+    _no_class_index(i, j)
+    return getindex(x, i, j)
+end
 _index(x::QuantityVector, i::Integer) = x.components[i]
 _index(x::Symbolics.Arr, i) = (_no_class_index(i); value_at(x, i))           # a kind table
 _index(x::Symbolics.Arr, i, j) = (_no_class_index(i, j); value_at(x, i, j))
@@ -1387,6 +1502,7 @@ _around(spec, anchor) = Around(spec, anchor)
 fold for `cells(k)`, else plain Julia."""
 function _fold_or_gather(fold, body, R, s, cond; kws...)
     R isa ShellRelation && return _shell_fold(fold, body, Around(R, s), cond; kws...)
+    R === neighbors || _refuse_weights(fold, kws)
     R isa Union{CorePotts.AbstractRelationSpec, RelationRef} &&
         return _gather(fold, body, Around(R, s), cond; kws...)
     (isempty(kws) || (_symbolic_kws(fold) && (R in (cells, members, neighbors)))) ||
@@ -1418,6 +1534,7 @@ function _fold_iter(fold, body, itr, cond; kws...)
     itr === cells && (itr = CellDomain(Int[]))
     pop = itr isa _Population
     nb = itr isa NeighborsDomain
+    nb || _refuse_weights(fold, kws)
     (isempty(kws) || ((pop || nb) && _symbolic_kws(fold))) || return if cond === nothing
         _plain_fold(fold)((body(n) for n in itr); kws...)
     else
@@ -1461,6 +1578,20 @@ const _POPULATION_FOLDS = (
 # Keywords on a population fold stay symbolic: `_fold_options` accepts `var`'s `corrected`
 # and names any other keyword in its error, instead of a host fold over no cells
 _symbolic_kws(fold) = nameof(fold) in _POPULATION_FOLDS
+
+# `weights` weights the cells of `neighbors(…)` alone (#248)
+function _refuse_weights(fold, kws)
+    haskey(kws, :weights) || return nothing
+    nameof(fold) in _POPULATION_FOLDS || return nothing
+    f = nameof(fold)
+    throw(
+        ArgumentError(
+            "`$f(…; weights = …)`: `weights` needs a `mean` over `neighbors(…)`, such as \
+                `mean(x[n] for n in neighbors(id); weights = common_surface_area(id, n))`. \
+                For another fold, write the sums: `sum(w * x for …) / sum(w for …)`"
+        )
+    )
+end
 
 # The options of the fold `op` with keywords `kws` (`var`'s `corrected`, default `true`)
 function _fold_options(op, kws)
@@ -1601,9 +1732,28 @@ function _gather(fold, body, a::Around, cond = nothing; adjacency = nothing, kws
     end
     op in (:argmax, :only) && Threads.atomic_add!(_CHECKED_BUILT, 1)
     n = _tag(_sym(Symbol(:n_, _next_number!())), Entity(:bound, :n, nothing, opts))
-    b = body(n)
-    c = cond === nothing ? true : cond(n)
+    b = _bind_weight(op, a.relation, body(n), n)
+    c = cond === nothing ? true : _bind_weight(op, a.relation, cond(n), n)
     return _picked(gather(n, a.anchor, b, c), n, b)
+end
+
+# `x`, the body or the filter of a fold over a neighborhood, with `weight` as the weight of
+# the fold's bond to `n`. Bound to `n`, it stays apart from the `weight` of the pair of a
+# contact term around the fold, and from the one of a fold inside this one, whose own
+# `weight` is bound before this one's.
+function _bind_weight(op, relation, x, n)
+    _uses_builtin(x, :weight) || return x
+    what = relation isa ShellRelation ? "`shell(…)`" :
+        op === :distinct ? "`distinct`" : nothing
+    what === nothing || throw(
+        ArgumentError(
+            "`weight` in a fold is the weight of the bond to `n` in a neighborhood that \
+                `@neighborhoods` declares; $what has no weights. Fold over the weighted \
+                neighborhood with `sum`, `mean`, `maximum` or `minimum` instead"
+        )
+    )
+    w = Dict{Any, Any}(_unwrap(B.weight) => _unwrap(bond_weight(n)))
+    return Symbolics.wrap(Symbolics.substitute(_unwrap(x), w; fold = Val(false)))
 end
 
 # ---------------------------------------------------------------------------------------
@@ -2386,22 +2536,24 @@ matches in both orders and `E` is not symmetric in `a` and `b`, the energy of th
 the mean of the two orders.
 
 The model keeps a per-pair contact store of `max_neighbors` slots per cell (default 16;
-a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must touch
-at most that many cells within one MCS: a full row fails the run with a message that
-names `max_neighbors`. 2D lattices only. A model with an `interfaces` term cannot
-have `@divide`, `@transition`, `@create`, `@remove` or `@convert_sites` yet. The energy
-change of a copy is exact on `SequentialCPM`, and on `CheckerboardCPM` on one thread or for
-a phase of at most 256 blocks (D-370). With more threads or on a device, concurrent work
-items read other cells live. On a device at the default `region`, work items about one cell
-apart read the moments of neighboring cells while those cells change, so the energy change
-is relatively exact only to about 10 % of the term's own energy change (about 1 % of the
+a between-sweep `neighbors(…)` read defaults to 16 in 2D and 32 in 3D). A cell must
+touch at most that many cells within one MCS: a full row fails the run with a message
+that names `max_neighbors`. `@divide`, `@transition`, `@remove`, `@create` and
+`@convert_sites` keep the store exact. In their round a row holds the neighbors of its
+cell from before and after the events together, so leave a margin over the number of
+neighbors at one time. 2D lattices only. The energy change of a copy is exact on
+`SequentialCPM`, and on `CheckerboardCPM` on one thread or for a phase of at most 256
+blocks (D-370). With more threads or on a device, concurrent work items read other cells
+live. On a device at the default `region`, work items about one cell apart read the
+moments of neighboring cells while those cells change, so the energy change is
+relatively exact only to about 10 % of the term's own energy change (about 1 % of the
 total on a 256² tiling of 18-site cells). `CheckerboardCPM(; region = 3)` keeps the work
 items 21 sites apart (default `parts`) and makes it exact to Float32 rounding, at about 10
 times the device time on that lattice. `init` warns once per session about a device run
 at the default `region`; an explicit `region` silences the warning. `region = 3` is
 measured for these 18-site cells with the default `parts`: for larger or elongated cells,
 `(parts - 1) * region` must cover about two cell lengths. To keep the default spacing,
-pass the value that the warning prints (1 for most 2D models).
+pass what the warning prints (`region = 1` for most 2D models).
 
 # Arguments
 - `k1`, `k2`: kinds or kind classes; the medium (kind 0) is not allowed.
@@ -3328,6 +3480,67 @@ function create(
     )
 end
 
+"""
+    @terminate when = cond, check_every = 1
+    @terminate cond
+
+End the run when the model-scope condition `cond` is true. The condition is checked at the
+MCS boundary, after the lifecycle, and reads the state that a save of that MCS holds: `mcs`
+is the number of completed MCS, `sol.t[end]` of a run that ends there. The run ends with
+that MCS and the return code `ReturnCode.Terminated`. A model with several `@terminate`
+rules ends when one of them holds, and `@extend` keeps the rules of the base.
+"""
+struct TerminateRule
+    when::Any
+    check_every::Int
+end
+
+"""
+    PottsDynamics.terminate(cond; check_every = 1)
+    PottsDynamics.terminate(; when, check_every = 1)
+
+The rule of `@terminate`, for models built without the macro.
+
+# Arguments
+- `cond` or `when`: the condition, a model-scope expression: parameters, model variables,
+  `@observed` quantities, `mcs` (the number of completed MCS) and folds over `cells` and
+  `sites`.
+
+# Keywords
+- `check_every = 1`: check only when the number of completed MCS is a multiple of
+  `check_every`. On a device each check is one host read. The run then ends at the first
+  checked MCS at which the condition holds, with that MCS's state.
+
+# Returns
+- A `TerminateRule`, for the `terminations` of a [`PottsSystem`](@ref).
+
+See also [`PottsDynamics.remove`](@ref), [`PottsDynamics.create`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function terminate(conds...; when = nothing, check_every = 1)
+    length(conds) + (when !== nothing) == 1 || throw(
+        ArgumentError(
+            "@terminate takes one condition, such as \
+                `@terminate when = count(true for c in cells(tumor)) == 0`"
+        )
+    )
+    cond = when === nothing ? only(conds) : when
+    cond isa Union{Bool, Num, SymbolicUtils.BasicSymbolic} || throw(
+        ArgumentError("@terminate: the condition is a Boolean expression; got `$cond`")
+    )
+    (check_every isa Integer && !(check_every isa Bool) && check_every >= 1) || throw(
+        ArgumentError(
+            "@terminate: `check_every` is a number of MCS, an integer of at least 1; got \
+                `$check_every`"
+        )
+    )
+    return TerminateRule(cond, Int(check_every))
+end
+
 # the expressions of a creation rule: its condition, its ball and its values
 _create_exprs(r::CreateRule) = Any[r.when; r.center; r.radius; [v for (_, v) in r.rules]]
 
@@ -3496,6 +3709,176 @@ Base.@kwdef struct RK4
     substeps::Int = 1
 end
 
+"""
+    EulerMaruyama(; substeps = 1)
+
+The Euler–Maruyama method for cell and model ODEs with noise, with `substeps` steps per MCS.
+
+It integrates `D(x) ~ f + g * W`, where `W` is a brownian (`@brownians`), in the Itô sense:
+each step of length `h` adds `h f + √h g ξ`, with `f` and `g` at the start of the step and
+`ξ` a standard normal. It has strong order 1/2 and weak order 1. For an equation without
+noise it is the explicit Euler method.
+
+It is the default `ode_solver` of a cell or model scope whose equations have noise. The
+other ODE solvers throw an `ArgumentError` for an equation with noise. `ξ` is a counter
+draw addressed by the seed, the cell, the MCS, the substep and the brownian, so it does not
+depend on the algorithm, the thread order or the backend. Another `substeps` gives another
+noise path.
+
+A step can make `x` negative, also where the exact solution stays positive. Write the
+amplitude `sqrt(x)` as `sqrt(max(x, 0))`: on the CPU, `sqrt` of a negative number throws a
+`DomainError`.
+
+# Keywords
+- `substeps::Int = 1`: the number of equal steps per MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(sys, op, (0, 100); ode_solver = EulerMaruyama(; substeps = 4))
+```
+
+See also [`PottsDynamics.RK4`](@ref), [`Adaptive`](@ref).
+"""
+struct EulerMaruyama
+    substeps::Int
+    function EulerMaruyama(; substeps::Integer = 1)
+        substeps >= 1 || throw(
+            ArgumentError("`EulerMaruyama(; substeps)`: `substeps` is at least 1; got \
+                $substeps")
+        )
+        return new(substeps)
+    end
+end
+
+"""
+    PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)
+
+An error-controlled solver for stiff cell and model ODEs that runs in the kernel of the
+phase: on the CPU, on a GPU, and in an `EnsembleBatched` run.
+
+Use it as a `PottsProblem`'s `ode_solver`, or as a variable's or component's entry in its
+`solvers` map. It is the linearly implicit method of order 2 with an error estimate of
+order 3 by Shampine and Reichelt (`ode23s`). Each cell has its own step sizes. The Jacobian
+is the symbolic derivative of the rates, and the linear systems are solved by an LU
+factorization without pivoting that is written out for the model. Equations that do not
+read each other are stepped apart. A derivative that is infinite (`sqrt(x)` at 0) is taken
+as 0, and the error control shortens the step.
+
+A step is accepted when the error estimate of every variable `x` is at most
+`abstol + reltol * |x|`. This bounds the error of one step, not of the trajectory: compare
+runs with two tolerances. The default `reltol` is for `T = Float32` and `Float64`. When a
+stiff system with several variables needs a smaller error, use `reltol = 1e-5` with
+`T = Float64`: in `Float32`, rounding makes a smaller `reltol` unreliable.
+
+`Float32` also rounds the `time`, to 0.008 at `10^5`. A stiff rate that reads `time` late in
+a run then sees a staircase and can end the run with `ReturnCode.Failure`: use
+`T = Float64` for it.
+
+A rate may jump at a threshold (`ifelse(x > 1, a, b)`): the steps shrink until they pass it.
+As in every solver with step-size control, a pulse that is shorter than a step and that no
+rate shows before can be missed: use `PottsDynamics.RK4(; substeps)` or a shorter
+`mcs_duration`.
+
+When a cell does not reach the end of the MCS in `maxiters` attempts, a rate is not finite,
+or the solution goes to infinity, the run ends with `ReturnCode.Failure` and a warning.
+
+What a rate reads of other cells, of fields and of folds is held over the MCS, as for every
+ODE solver here. A rate must be differentiable in the unknowns: a registered function
+without a derivative rule is an `ArgumentError`. Use it for small systems: each cell holds
+the factorization in registers, so a GPU is slow for a dense system of more than about 8
+unknowns.
+
+`PottsDynamics.Rosenbrock23` is not exported, because OrdinaryDiffEq exports a different
+`Rosenbrock23`.
+
+# Keywords
+- `reltol::Float64 = 1e-4`: the relative tolerance, in `(0, 1)`.
+- `abstol::Float64 = 1e-6`: the absolute tolerance, positive, and at least the smallest
+  normal number of `T`.
+- `maxiters::Int = 1000`: the most attempted steps per cell and MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(sys, op, (0, 100); ode_solver = PottsDynamics.Rosenbrock23())
+```
+
+See also [`Adaptive`](@ref), [`PottsDynamics.RK4`](@ref).
+"""
+struct Rosenbrock23
+    reltol::Float64
+    abstol::Float64
+    maxiters::Int
+    function Rosenbrock23(;
+            reltol::Real = 1.0e-4, abstol::Real = 1.0e-6, maxiters::Integer = 1000
+        )
+        0 < reltol < 1 || throw(
+            ArgumentError("`Rosenbrock23(; reltol)`: `reltol` is in (0, 1); got $reltol")
+        )
+        0 < abstol < Inf || throw(
+            ArgumentError(
+                "`Rosenbrock23(; abstol)`: `abstol` is positive and finite; got $abstol"
+            )
+        )
+        maxiters >= 1 || throw(
+            ArgumentError(
+                "`Rosenbrock23(; maxiters)`: `maxiters` is at least 1; got $maxiters"
+            )
+        )
+        return new(reltol, abstol, maxiters)
+    end
+end
+
+"""
+    PottsDynamics.SSA(; max_events = 1000)
+
+The exact stochastic simulation algorithm (Gillespie's direct method) for the jumps of a
+component (`JumpSystem`), run for each cell over each MCS.
+
+It is the default solver of a component with jumps, and the only one. To set `max_events`,
+give it in `solvers = [model.gene => PottsDynamics.SSA(; max_events = 5000)]`, or as the
+`ode_solver` of a model without ODEs.
+
+The waiting time to the next event is exponential with the sum of the rates, and the event
+is a jump with a probability in proportion to its rate. Between events nothing changes, so
+no time step is involved. What a rate reads outside its component (`volume`, a coupled
+parameter) is held over the MCS. Event `k` of a cell uses one counter draw, addressed by the
+seed, the cell and its generation, the MCS, the component and `k`, so the events do not
+depend on the thread order or the backend.
+
+When a cell needs more than `max_events` events in one MCS, or a rate is negative or not
+finite, the run ends with `ReturnCode.Failure` and a warning: events are never dropped. The
+state of that run holds the failure, so do not start another run from its `sol.u[end]`.
+
+With `T = Float32`, a jump that has less than about `1e-7` of the sum of the rates is not
+resolved in the choice between the jumps.
+
+`PottsDynamics.SSA` is not exported, because the name is short.
+
+# Keywords
+- `max_events::Int = 1000`: the most events per cell, component and MCS, at least 1.
+
+# Examples
+```julia
+prob = PottsProblem(
+    sys, op, (0, 100); solvers = [sys.gene => PottsDynamics.SSA(; max_events = 5000)]
+)
+```
+
+See also [`EulerMaruyama`](@ref).
+"""
+struct SSA
+    max_events::Int
+    function SSA(; max_events::Integer = 1000)
+        1 <= max_events < typemax(Int32) || throw(
+            ArgumentError(
+                "`SSA(; max_events)`: `max_events` is at least 1 and below 2^31 - 1; got \
+                    $max_events"
+            )
+        )
+        return new(max_events)
+    end
+end
+
 """The sweep protocol: acceptance law, temperature expression, MCS duration and attempts per
 site. The solvers are `PottsProblem` keywords, not part of the model."""
 struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}
@@ -3505,18 +3888,78 @@ struct SweepSpec{O <: AbstractFloat, M <: AbstractFloat}
     offset::O                 # `float` of the given value
     mcs_duration::M           # `float` of the given value
     attempts::Int             # copy attempts per mobile site per MCS
+    # `law === :acceptance`: the probability, an expression of `ACCEPT_DH`,
+    # `ACCEPT_TEMPERATURE` and parameters; `nothing` for a built-in law
+    acceptance::Any
     # D-126: the `offset`, `combine`, `mcs_duration` and `attempts` checks live here, in
     # that order, so a hand-built `SweepSpec` passed to `PottsSystem(; sweep)` is checked as
     # `@sweep` checks it
     function SweepSpec(
-            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1
+            law::Symbol, temperature, combine, offset, mcs_duration, attempts = 1,
+            acceptance = nothing
         )
         o = _sweep_offset(offset)
         _sweep_combine(combine)
         md = _sweep_mcs_duration(mcs_duration)
         k = _sweep_attempts(attempts)
-        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k)
+        _sweep_acceptance(law, acceptance, o)
+        return new{typeof(o), typeof(md)}(law, temperature, combine, o, md, k, acceptance)
     end
+end
+# The expression belongs to the law `:acceptance`, and reads `ΔH`, `temperature` and
+# parameters only (its names are checked against the model in `mtkcompile`)
+function _sweep_acceptance(law, acceptance, offset)
+    (law === :acceptance) == (acceptance !== nothing) || throw(
+        ArgumentError(
+            "`SweepSpec`: the law `:acceptance` has a probability expression, and no \
+                other law has one; got `$law` with $(repr(acceptance))"
+        )
+    )
+    acceptance === nothing && return nothing
+    offset == 0 || throw(
+        ArgumentError("`@sweep Acceptance(…)` takes no `offset`; write the shift in the \
+            expression, `ΔH - offset`")
+    )
+    acceptance isa Real || _unwrap(acceptance) isa SymbolicUtils.BasicSymbolic || throw(
+        ArgumentError(
+            "`@sweep Acceptance(expr; temperature = T)`: `expr` is an expression of `ΔH`, \
+                `temperature` and parameters that gives the acceptance probability, not a \
+                function; got $(repr(acceptance))::$(typeof(acceptance))"
+        )
+    )
+    bad = _acceptance_misread(acceptance)
+    bad === nothing || throw(ArgumentError(_acceptance_read_message(bad)))
+    return nothing
+end
+# The first thing in `x` that an acceptance law may not read, as text, or `nothing`. A name
+# is a quantity's; a call is a fold, a draw or a helper that reads the state.
+function _acceptance_misread(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return nothing
+    SymbolicUtils.isconst(x) && return nothing
+    i = info(x)
+    if i !== nothing
+        i.role in (:acceptance, :param, :kindtable) && return nothing
+        return string(i.name)
+    end
+    iscall(x) || return string(nameof(x))
+    op = operation(x)
+    # the package's own operations read the state (an entry of a table does not); any
+    # other is a function of numbers
+    op isa Function && op !== value_at && parentmodule(op) === @__MODULE__() &&
+        return _is_cell_reduction(op) ? _reduction_name(op) :
+        op === random_uniform ? "rand()" : string(nameof(op))
+    op isa SymbolicUtils.BasicSymbolic && return string(op)
+    for a in arguments(x)
+        bad = _acceptance_misread(a)
+        bad === nothing || return bad
+    end
+    return nothing
+end
+function _acceptance_read_message(name)
+    return "`@sweep Acceptance(…)`: the acceptance probability reads `$name`; it may read \
+        `ΔH`, `temperature` and parameters only. A term that depends on the copy or the \
+        state belongs in `ΔH` (`@energy`, `@drive`) or in `temperature`"
 end
 # an integer of at least 1; a fraction of an MCS is a `repeat` of `@schedule`
 function _sweep_attempts(attempts)
@@ -3646,6 +4089,34 @@ function sweep_spec(
     # `offset`, `combine`, `mcs_duration` and `attempts` are checked by the constructor, in
     # that order
     return SweepSpec(law, temperature, combine, offset, mcs_duration, attempts)
+end
+
+"""
+    acceptance_spec(expr; temperature, combine = min, mcs_duration = 1.0, attempts = 1)
+
+The `SweepSpec` built by `@sweep Acceptance(expr; temperature = T)` (`law = :acceptance`):
+a copy is accepted with the probability `expr`, an expression of `ΔH`, `temperature` (the
+copy's temperature, the value of the keyword) and parameters. Any other name is an
+`ArgumentError` that names it. The other keywords are those of [`sweep_spec`](@ref).
+"""
+function acceptance_spec(
+        expr...; temperature, combine = min, mcs_duration = 1.0, attempts = 1, kwargs...
+    )
+    haskey(kwargs, :offset) && _sweep_acceptance(:acceptance, 1.0, 1.0)     # throws
+    isempty(kwargs) || throw(
+        ArgumentError(
+            "`@sweep Acceptance(…)`: unknown keyword(s) " *
+                "$(join(("`$k`" for k in keys(kwargs)), ", ")); it takes `temperature`, " *
+                "`combine`, `mcs_duration` and `attempts`"
+        )
+    )
+    length(expr) == 1 || throw(
+        ArgumentError("`@sweep Acceptance(expr; temperature = T)` takes one expression, \
+            the acceptance probability; got $(length(expr))")
+    )
+    return SweepSpec(
+        :acceptance, temperature, combine, 0.0, mcs_duration, attempts, only(expr)
+    )
 end
 
 # ---------------------------------------------------------------------------------------
@@ -3820,6 +4291,74 @@ function Aspherity(kinds::_KindArg...; target, strength = 1)
     S = d == 2 ? 2 * sqrt(π * B.volume) : 4 * π * (3 * B.volume / (4 * π))^(2 / 3)
     return cells(kinds...) => strength * (_surface(; per_length = true) - target * S)^2
 end
+"""
+    Bending(kinds...; modulus, reach = 5)
+
+The 2D bending energy ``B ∮ κ^2 ds`` of the boundary of every cell of `kinds` (without
+`kinds`, of every cell), with `modulus = B`:
+
+`Bending(cell; modulus = B, reach = 5)` ≡
+
+```julia
+contacts(bending_pair_5) =>
+    weight * (ifelse(kind == cell, B, 0.0) + ifelse(neighbor_kind == cell, B, 0.0))
+```
+
+`bending_pair_5` is the neighborhood [`BendingPair`](@ref)`(5)`, which the term adds to the
+model. `reach` is a literal: 5 or 6 on a square lattice, 5 on a hexagonal one.
+
+- **The energy is counted per cell**, as in `Volume` and `Surface`. A wall between two cells
+  of `kinds` bounds both, so it feels the modulus `2B`; a wall between a cell and the
+  medium, or a cell that is not of `kinds`, feels `B`.
+- **Large moduli freeze the walls.** Keep the modulus that a wall feels, divided by the
+  temperature, at or below 7.5 (reach 5) or 15 (reach 6). In a tissue the limit on `B` is
+  half of that.
+- `modulus` is a number, a parameter or an expression of the cell: `B[kind]` for a kind
+  vector, or a cell variable `kb` for a modulus per cell. Each cell's own value is used on
+  its side of a wall.
+- The weights are in lattice units, so `B` has the unit of an energy and stands for energy
+  times site length: divide a modulus in J·m by the length of a site.
+
+```julia
+@energy begin
+    Volume(cell; target = 100.0, strength = 1.0)
+    Bending(cell; modulus = B, reach = 5)
+end
+```
+
+3D lattices, a `spacing` that differs between the axes and other reaches are refused.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+function Bending(kinds::_KindArg...; modulus, reach = 5)
+    reach isa Integer && reach in _BENDING_REACHES || throw(
+        ArgumentError(
+            "`Bending(…; reach = $reach)`: no bending weights of reach $reach; `reach` is \
+                a literal, 5 or 6 on a square lattice and 5 on a hexagonal one"
+        )
+    )
+    ks = _flat_kinds(kinds)
+    0 in ks && throw(
+        ArgumentError("`Bending(…)` cannot include the medium kind; list only cell kinds")
+    )
+    _uses_builtin(modulus, :weight) && throw(
+        ArgumentError(
+            "`Bending(…; modulus = $modulus)`: the term multiplies the modulus by the \
+                bending weights itself; give a modulus that does not read `weight`"
+        )
+    )
+    own(k) = isempty(ks) ? k != 0 : foldl(|, [k == j for j in ks])
+    # the modulus of the cell on each side of the pair
+    here = _cellvars_at_owner(_unwrap(modulus))
+    there = _mirror_pair(here)
+    return CONTACTS(_bending_name(reach)) => B.weight * (
+        ifelse(own(B.kind), Symbolics.wrap(here), 0.0) +
+            ifelse(own(B.neighbor_kind), Symbolics.wrap(there), 0.0)
+    )
+end
 # `AspherityConstraint` was renamed `Aspherity` in v0.5 (D-394)
 function _old_aspherity_constraint(args...; kw...)
     throw(
@@ -3949,8 +4488,8 @@ and `strength = μ[kind]` is per kind. Write `θ`, not `θ[new]`, and `μ[kind]`
 Morpheus's `protrusion = false`, `retraction = false`, `mode = "oriented"` and
 `surface-normal` direction are not built. The raw drive without normalization or volume is
 one line by hand: `copy => -μ * (dot(d[new], displacement(new)) + dot(d[old],
-displacement(old)))`. For persistent motion, keep `d` as a running mean of the cell's own
-displacement in an `@after_mcs` update (AUTHORING §12.2). See also
+displacement(old)))`. For persistent motion, extend `PersistentMotion` of PottsModels: it
+keeps `d` as a running mean of the cell's own displacement. See also
 [`ExternalPotential`](@ref).
 """
 function DirectedMotion(d; strength, update_direction::Symbol = :copy, kinds = ())
@@ -4421,14 +4960,17 @@ end
 members(cl, kinds::_KindArg...) = MembersDomain(cl, _flat_kinds(kinds))
 
 """
-    neighbors(r; medium = false, max_neighbors)
+    neighbors(r; medium = false, max_neighbors, relation)
 
 The fold domain of the distinct alive cells that touch the cell that reference `r` names
-over the contact neighborhood (#172), in increasing cell number. A reference of 0 or of a
-dead cell gives no elements. The generator's variable is the neighbor, a reference: `x[n]`,
-`kind[n]`, `common_surface_area(id, n)`. Bare names in the body keep naming the enclosing
-cell, as in a fold over a neighborhood:
-`sum(common_surface_area(id, n) * (u[n] - u) for n in neighbors(id))`.
+over the contact neighborhood (#172), in increasing cell number. `relation = name` takes the
+neighborhood `name` of `@neighborhoods` instead (#247): two cells then touch when one of its
+offsets joins them, and `common_surface_area(r, n)` and `contact_point(r, n)` in the body
+read the same neighborhood, unless they name another. A reference of 0 or of a dead cell
+gives no elements. The generator's variable is the neighbor, a reference: `x[n]`, `kind[n]`,
+`common_surface_area(id, n)`. Bare names in the body keep naming the enclosing cell, as in a
+fold over a neighborhood: `sum(common_surface_area(id, n) * (u[n] - u) for n in
+neighbors(id))`.
 
 By default the medium is not an element; `common_surface_area(r, 0)` is the interface with
 the medium. With `medium = true` the medium is one more element, the reference 0, first and
@@ -4464,17 +5006,19 @@ lists the removed cell. The neighbors come from a contact table rebuilt from σ 
 read (as `integral(x)` is), so they are exact there.
 `max_neighbors` (a positive integer; default 16 in 2D, 32 in 3D) is the number of neighbor
 cells a cell may have (the medium element does not count); the largest value among a
-model's reads applies. A cell with more fails the run with `ReturnCode.Failure` and a
-warning that names `max_neighbors`.
+model's reads over the same neighborhood applies. A cell with more fails the run with
+`ReturnCode.Failure` and a warning that names `max_neighbors`.
 """
 struct NeighborsDomain
     anchor::Any
     medium::Bool
     # 0: the lattice default
     max_neighbors::Int
+    relation::Symbol
 end
 function neighbors(
-        r; medium::Bool = false, max_neighbors::Union{Integer, Nothing} = nothing
+        r; medium::Bool = false, max_neighbors::Union{Integer, Nothing} = nothing,
+        relation = nothing
     )
     max_neighbors === nothing || max_neighbors > 0 || throw(
         ArgumentError(
@@ -4483,7 +5027,23 @@ function neighbors(
         )
     )
     return NeighborsDomain(
-        _unwrap(_symarg(r)), medium, max_neighbors === nothing ? 0 : Int(max_neighbors)
+        _unwrap(_symarg(r)), medium, max_neighbors === nothing ? 0 : Int(max_neighbors),
+        relation === nothing ? :contact : _table_relation("neighbors", relation)
+    )
+end
+"""A named neighborhood declared in `@neighborhoods`."""
+struct RelationRef
+    name::Symbol
+end
+# the neighborhood that a contact read names, by its name in `@neighborhoods`
+_table_relation(who, r::RelationRef) = r.name
+function _table_relation(who, r)
+    throw(
+        ArgumentError(
+            "`$who(…; relation = …)`: the relation is the name of a neighborhood that \
+                `@neighborhoods` declares, such as `relation = wide` with \
+                `@neighborhoods wide = Moore(2)`; got `$(repr(r))`"
+        )
     )
 end
 """
@@ -4496,7 +5056,55 @@ Symbolics.@register_symbolic neighbor_fold(n, a, b, c)
 cell_contact(a, b) = throw(ArgumentError(_GEOMETRY_DEFAULT("common_surface_area(a, b)")))
 Symbolics.@register_symbolic cell_contact(a, b)
 """
-    common_surface_area(a, b)
+`ContactRead(what, relation)`: the symbolic operation of a read of the contact table over
+the neighborhood `relation` (`Symbol("")`: not named, which is the neighborhood of an
+enclosing fold over `neighbors(a)`, or `contact`). `what` is `:measure` (`cell_contact` over
+another neighborhood), `:length` (the measure per unit length: `_fold_per_length` turns it
+into a measure times a number) or `:point` (`contact_point(a, b, k)`). Symbolic only.
+"""
+struct ContactRead
+    what::Symbol
+    relation::Symbol
+end
+const _FOLD_RELATION = Symbol("")
+_relation_of(q::ContactRead) = q.relation === _FOLD_RELATION ? :contact : q.relation
+Base.nameof(q::ContactRead) = q.what === :point ? :contact_point : :common_surface_area
+Base.show(io::IO, q::ContactRead) = print(io, nameof(q), "{", _relation_of(q), "}")
+function (q::ContactRead)(args...)
+    throw(ArgumentError(_GEOMETRY_DEFAULT("$(nameof(q))(a, b)")))
+end
+SymbolicUtils.promote_symtype(::ContactRead, args...) = Real
+function SymbolicUtils.promote_shape(::ContactRead, ::SymbolicUtils.ShapeT...)
+    return SymbolicUtils.ShapeVecT()
+end
+function _contact_read(what, relation, args...)
+    Threads.atomic_add!(_FOLDS_BUILT, 1)
+    who = what === :point ? "contact_point" : "common_surface_area"
+    r = relation === nothing ? _FOLD_RELATION : _table_relation(who, relation)
+    xs = map(x -> _unwrap(_symarg(x)), args)
+    return Symbolics.wrap(SymbolicUtils.term(ContactRead(what, r), xs...))
+end
+# `x`, the body or filter of a fold over the neighbors `n` of `anchor` in `relation`, with
+# the reads of the pair (anchor, n) that name no neighborhood at the fold's
+function _at_relation(x, anchor, n, relation::Symbol)
+    (relation === :contact || !(_unwrap(x) isa SymbolicUtils.BasicSymbolic)) && return x
+    sub = Dict{Any, Any}()
+    pair(p, q) = (isequal(p, anchor) && isequal(q, n)) ||
+        (isequal(q, anchor) && isequal(p, n))
+    _walk(_unwrap(x)) do y
+        iscall(y) || return
+        op, args = operation(y), map(_unwrap, arguments(y))
+        unnamed = op === cell_contact ||
+            (op isa ContactRead && op.relation === _FOLD_RELATION)
+        unnamed && pair(args[1], args[2]) || return
+        q = ContactRead(op === cell_contact ? :measure : op.what, relation)
+        sub[y] = SymbolicUtils.term(q, args...)
+    end
+    isempty(sub) && return x
+    return Symbolics.wrap(Symbolics.substitute(_unwrap(x), sub; fold = Val(false)))
+end
+"""
+    common_surface_area(a, b; per_length = false, relation)
 
 The shared interface of the cells that references `a` and `b` name: the sum of the
 contact neighborhood's weights over the links `(s, s′)` with `s` in `a` and `s′` in `b`.
@@ -4505,6 +5113,12 @@ On an unweighted neighborhood it is the number of contact links. It is symmetric
 cells that do not touch, a dead referent, or `a == b`. It is read where `neighbors` is
 (between sweeps, #172), from the same contact table: a cell keeps at most `max_neighbors`
 neighbors (default 16 in 2D, 32 in 3D), and a cell with more fails the run.
+
+`relation = name` reads the neighborhood `name` of `@neighborhoods` instead of the contact
+neighborhood (#247). Inside a fold over `neighbors(a; relation = name)`, the pair
+`(a, n)` reads the fold's neighborhood without the keyword. With `per_length = true` the
+value is divided by the lattice and neighborhood constant, as
+`surface(; per_length = true)`: a length in 2D and an area in 3D, in lattice units.
 
 In an `interfaces(k1, k2)` energy term, the bare `common_surface_area` (or
 `common_surface_area(a, b)`) is the same quantity for the term's pair `a`, `b`, read from
@@ -4518,17 +5132,48 @@ temperature) the name is refused (D-392). Between sweeps the bare name is refuse
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-function common_surface_area(a, b)
-    Threads.atomic_add!(_FOLDS_BUILT, 1)
-    return Symbolics.wrap(cell_contact(_symarg(a), _symarg(b)))
+function common_surface_area(a, b; per_length::Bool = false, relation = nothing)
+    if !per_length && relation === nothing
+        Threads.atomic_add!(_FOLDS_BUILT, 1)
+        return Symbolics.wrap(cell_contact(_symarg(a), _symarg(b)))
+    end
+    return _contact_read(per_length ? :length : :measure, relation, a, b)
 end
 function common_surface_area(args...; kws...)
     throw(
         ArgumentError(
             "`common_surface_area` takes two cell references, \
-                `common_surface_area(id, n)` (the medium is 0)"
+                `common_surface_area(id, n)` (the medium is 0), and the keywords \
+                `per_length` and `relation`"
         )
     )
+end
+"""
+    contact_point(a, b; relation)
+    contact_point(a, b, k; relation)
+
+The mean contact point of the cells that references `a` and `b` name (#245): the mean of the
+midpoints of the links `(s, s′)` with `s` in `a` and `s′` in `b`, each link counted once. It
+is `interface_centroid` of an `interfaces` term, read between sweeps: the mean is taken in
+the minimum image about `a`. The result has one component per lattice axis
+(`contact_point(a, b)[k]`), and the three-argument form is component `k`, in the convention
+of `centroid(c, k)`: lattice units, embedded on a hexagonal lattice, periodic axes wrapped.
+`contact_point(a, 0)` is the mean point of the interface with the medium.
+
+Cells that do not touch, a dead referent and `a == b` have no contact point: every component
+is 0, as for the centroid of a dead cell. Guard a read of a pair that may not touch with
+`common_surface_area(a, b) > 0`. It is read where `common_surface_area(a, b)` is, from the
+same table, and takes the same `relation`.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+contact_point(a, b, k; relation = nothing) =
+    _contact_read(:point, relation, a, b, Num(k))
+function contact_point(a, b; relation = nothing)
+    return Num[contact_point(a, b, k; relation) for k in 1:_lattice_dim()]
 end
 """A bare `common_surface_area` in a model body: in an `interfaces` term the `let` binds the
 built-in, which passes through; elsewhere it is this function, refused (#172)."""
@@ -4543,24 +5188,50 @@ function _bare_csa(::typeof(common_surface_area))
 end
 _bare_csa(x) = x
 
-# `fold(body(n) for n in neighbors(r) if cond(n))`
-function _neighbor_fold(fold, body, d::NeighborsDomain, cond; kws...)
+"""
+`neighbor_weighted(x, w, d)`: the body of `mean(x for n in neighbors(r); weights = w,
+default = d)` (#248): the value, its weight, and the mean of a zero total weight.
+"""
+neighbor_weighted(x, w, d) = throw(ArgumentError("a weighted `mean` is symbolic-only"))
+Symbolics.@register_symbolic neighbor_weighted(x, w, d)
+
+# `fold(body(n) for n in neighbors(r) if cond(n))`; `weights` is a function of the neighbor
+# (the macro makes it from `weights = …`), evaluated here
+function _neighbor_fold(
+        fold, body, d::NeighborsDomain, cond; weights = nothing, default = nothing, kws...
+    )
     op = nameof(fold)
     op in _POPULATION_FOLDS ||
         throw(ArgumentError("`$op` over `neighbors` is not supported; use one \
             of $_POPULATION_FOLDS"))
     opts = _fold_options(op, kws)
+    weighted = weights !== nothing || default !== nothing
+    weighted && op !== :mean && throw(
+        ArgumentError(
+            "`$op(… for n in neighbors(…))`: `weights` and `default` are keywords of `mean`"
+        )
+    )
+    weighted && (op = :weighted_mean)
+    over = d.relation === :contact ? (;) : (; relation = d.relation)
     Threads.atomic_add!(_FOLDS_BUILT, 1)
     op in (:argmax, :only) && Threads.atomic_add!(_CHECKED_BUILT, 1)
     name = Symbol(:nb_, _next_number!())
     n = _tag(
         _sym(name), Entity(
             :bound_cell, :n, nothing,
-            (; op, kinds = Int[], neighbors = d.max_neighbors, medium = d.medium, opts...)
+            (;
+                op, kinds = Int[], neighbors = d.max_neighbors, medium = d.medium, over...,
+                opts...,
+            )
         )
     )
-    b = body(n)
-    c = cond === nothing ? true : cond(n)
+    at(x) = _at_relation(x, _unwrap(d.anchor), _unwrap(n), d.relation)
+    b = at(body(n))
+    if weighted
+        w = weights === nothing ? 1 : at(weights(n))
+        b = neighbor_weighted(_symarg(b), _symarg(w), _symarg(something(default, 0)))
+    end
+    c = cond === nothing ? true : at(cond(n))
     _warn_unbound_neighbor_body(b, c, n, op)
     return _picked(neighbor_fold(n, d.anchor, b, c), n, b)
 end
@@ -4786,6 +5457,7 @@ const DSL = (;
     pieces = PIECES, distinct = DISTINCT,
     Volume, Surface, Adhesion, Chemotaxis, saturating, saturating_linear,
     HomophilicAdhesion, HeterophilicAdhesion, AdditiveAdhesion, Aspherity,
+    Bending, BendingPair,
     AspherityConstraint = _old_aspherity_constraint,
     DirectedMotion, ExternalPotential, Haptotaxis, FreezeMotion,
     principal_axis = _no_principal_axis, major_axis = _major_axis, minor_axis = _minor_axis,
@@ -4796,7 +5468,8 @@ const DSL = (;
     centroid = _centroid, displacement = _displacement, integral = _integral,
     dot = _dot, norm = _norm, normalize = _normalize, geomean, log1p_geomean, mean, var,
     window_mean = _window_mean, lag = _lag,
-    CellRef, alive, sibling, root, members, neighbors, common_surface_area, Fresh,
+    CellRef, alive, sibling, root, members, neighbors, common_surface_area,
+    contact_point, Fresh,
     created = CONVERT_CREATED, transfer,
     minimum_image = _minimum_image, separation = _separation, ismember,
     neighbor = _primed, angles = _angles, prev = _rel_prev, next = _rel_next,
@@ -4977,3 +5650,21 @@ end
 # parameters, compared exactly at registration (the collision guard)
 const _DERIVATIONS = Dict{Any, Any}()
 const _DERIVATIONS_LOCK = ReentrantLock()
+
+"""
+    MembraneSpec
+
+A `@membrane` line: the PDESystem `source` on `(t, φ)` as given, its unknowns `names` with
+`bins` angular bins each, and its input bindings `inputs` (input, site expression, element
+type). `eqs`, `dvs` and `ps` are the system written on the grid of bins and cell slots
+(`membrane.jl`).
+"""
+struct MembraneSpec
+    names::Vector{Symbol}
+    bins::Int
+    source::Any
+    eqs::Vector{Equation}
+    dvs::Vector{Any}
+    ps::Vector{Any}
+    inputs::Vector{Tuple{Symbol, Any, Type}}
+end

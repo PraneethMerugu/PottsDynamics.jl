@@ -13,11 +13,11 @@ using Random: Xoshiro
 
 const NMODEL = Ref(0)
 # A chain model: cells near 25 sites, an ordered relationship `chain` (unordered when
-# `ordered = false`), the energy terms `body` (a `quote` of `domain => energy` lines) and
-# the lattice `lattice`
+# `ordered = false`), the kinds `kinds`, the energy terms `body` (a `quote` of
+# `domain => energy` lines) and the lattice `lattice`
 function chain_model(
         body; lattice = :(Lattice((40, 24); boundary = Closed())), extra = (),
-        ordered = true
+        ordered = true, kinds = [:medium, :seg]
     )
     m = Module()
     Core.eval(m, :(using PottsDynamics))
@@ -25,7 +25,7 @@ function chain_model(
     return Core.eval(
         m, quote
             @potts_model $name begin
-                @kinds medium seg
+                @kinds $(kinds...)
                 @parameters begin
                     k = 1.0
                     V₀ = 25.0
@@ -308,12 +308,12 @@ end
         @test r.finite && r.worst < 1.0e-8
         @test count(p -> p.old == 3, props) > 0         # copies that kill cell 3
     end
-    # Float32: the generated total energy sums its nonnegative terms one after another, so
-    # its rounding error is at most (n − 1) eps |H| for n terms (recursive summation,
-    # Higham, Accuracy and Stability, §4.2), and each term is rounded to a few eps of
-    # itself (allow 20 eps). ΔH sums fewer, smaller terms. So |ΔH − (H(a) − H(u))| ≤
-    # (n + 20) eps (H(u) + H(a)), with n the cells, links and triples. A missing
-    # descriptor change (k Δε d ≈ 0.05) is far larger.
+    # Float32: each term of the generated total energy is rounded to a few eps of itself
+    # (allow 20 eps). The terms are summed in Float64 and the sum is rounded once, which is
+    # within the (n − 1) eps |H| of a Float32 sum of n nonnegative terms (recursive
+    # summation, Higham, Accuracy and Stability, §4.2). ΔH sums fewer, smaller terms. So
+    # |ΔH − (H(a) − H(u))| ≤ (n + 20) eps (H(u) + H(a)), with n the cells, links and
+    # triples. A missing descriptor change (k Δε d ≈ 0.05) is far larger.
     @testset "Float32" begin
         prob = problem(
             quote

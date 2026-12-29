@@ -7,6 +7,7 @@ argument, that says where it lives:
 |---|---|---|---|
 | `act(site) = 0.0` | site | lattice site | memory of protrusions, labels |
 | `c(..) = 0.0` in a `PDESystem` | field | lattice site, integrated by a PDE | chemicals (see [`@fields`](@ref manual-equations)) |
+| `m(..) = 0.0` in a `PDESystem` on an angle | membrane | angular bin of each cell | polarity (see [`@membrane`](@ref manual-membrane)) |
 | `V_target(cell) = 25.0` | cell | cell | target sizes, clocks, protein levels |
 | `g(model) = 0.0` | model | whole model | global signals, counters |
 | `rest(bond) = 6.0` | link of relationship `bond` | link | rest lengths of links |
@@ -359,11 +360,13 @@ These names are always available where they make sense:
 | `euler`, `euler(; adjacency = :full)` | Euler characteristic of the cell (see [below](@ref "Euler characteristic")) | cell; `euler[c]`, `euler(c; adjacency)` in drives |
 | `centroid(k)` | coordinate `k` of the centroid | cell (not energies) |
 | `integral(x)` | sum of the site expression `x` over the cell's sites | cell (not energies, drives, constraints or on-copy updates) |
+| `maximum(x)`, `minimum(x)` | largest and smallest value of the site expression `x` over the cell's sites; `-Inf` and `Inf` for a cell with no sites | as `integral(x)` |
 | `integral(x; over = cluster)` | sum of the site expression `x` over the sites of the cell's compartment cluster (its alive members); `volume`, `kind` in `x` are each site's owner's | as `integral(x)` |
 | `centroid(c, k)`, `separation(a, b)` | another cell's centroid; the minimum-image centroid difference (see [Cell references](@ref manual-references)) | between sweeps, and in drives as the centroids before the copy (not energies, constraints or on-copy updates) |
 | `minimum_image(d, k)` | `d` wrapped to the image nearest 0 on axis `k` | everywhere (square lattices) |
 | `owner`, `kind`, `position` | owner, its kind, coordinates (`position[1]`) of a site | site |
-| `neighbor_kind`, `neighbor_owner`, `weight` | the other side of a contact pair, the neighborhood weight | contacts |
+| `neighbor_kind`, `neighbor_owner` | the other side of a contact pair | contacts |
+| `weight` | the neighborhood weight of the pair (of a [bending](@ref manual-bending) pair too), or of the bond from a fold's site to `n` (1 in an unweighted neighborhood) | contacts; folds over a neighborhood ([Updates](@ref manual-updates)) |
 | `source`, `target`, `new`, `old` | the sites and cells of a copy | drives, constraints, on-copy |
 | `direction[k]`, `position[target][k]` | the copy's source→target offset (minimum image on periodic axes), a copy site's coordinates | drives, constraints, on-copy |
 | `displacement(c, k)` | shift of cell `c`'s centroid along `k` if the copy is accepted | drives, on-copy |

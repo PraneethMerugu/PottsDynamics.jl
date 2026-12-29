@@ -24,7 +24,7 @@ using SciMLBase: ReturnCode
 
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
-    ShearedFoam, FortunaMigration, StarrussMyxobacteria
+    ShearedFoam, FortunaMigration, PersistentMotion, StarrussMyxobacteria
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
@@ -49,6 +49,7 @@ public openvt_snapshot, openvt_frame, stop_at_cells, edge_guard
 include("akeeb.jl")
 include("foam.jl")
 include("fortuna.jl")
+include("persistent_motion.jl")
 include("starruss.jl")
 
 include("benchmarks/openvt_analysis.jl")

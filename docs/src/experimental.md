@@ -24,6 +24,8 @@ it belongs to, as experimental.
 | `@schedule` | The order of one MCS ([`@schedule`](@ref manual-schedule)). Only `@schedule fields, sweep` is public; every other form is experimental. |
 | `@create` | A rule that creates cells when a condition holds. |
 | `@convert_sites` | A site conversion pass: single sites move from one cell to another, each with a probability. |
+| `@membrane` | A quantity per angular bin of each cell, with a 1D periodic PDE ([`@membrane`](@ref manual-membrane)). |
+| `@terminate` | Ends the run when a condition of the model holds ([`@terminate`](@ref manual-terminate)). |
 | `transfer` | In `@convert_sites`, moves an amount of a cell variable from `from` to `to`, once per entity and pass. |
 | `created` | In a `@convert_sites` write, true for the conversion that made `to`. |
 | `neighbors` | The fold domain of the cells that touch a cell. |
@@ -31,6 +33,9 @@ it belongs to, as experimental.
 | `interface_links` | Reserved: every use is refused at build time. |
 | `axis_distance` | In an `interfaces` term, the distance of a point from a cell's major axis. |
 | `common_surface_area` | The shared interface of two cells. |
+| `contact_point` | The mean contact point of two cells. |
+| `Bending` | The 2D bending energy of the boundary of each cell ([Bending energy](@ref manual-bending)). |
+| `BendingPair` | The weighted neighborhood of a 2D bending energy. |
 | `angles` | The energy domain of each chain member with both neighbors. |
 | `minor_length`, `eccentricity`, `orientation`, `polar_moment` | Cell shape descriptors, from the cell's moment tensor. `major_length` is public. |
 | `RandomSide`, `CanonicalSide` | The side of the division plane that the daughter takes. |
@@ -41,6 +46,8 @@ it belongs to, as experimental.
 |:-- | :-- |
 | `PottsDynamics.assign!` | Paint a site or a box with a cell. |
 | `PottsDynamics.Bar` | A straight bar of `length` by `width` (Cartesian), a shape for `InsertUntil` and `Fibers`. |
+| `PottsDynamics.Bending` | The 2D bending energy of the boundary of each cell, a term of `@energy`. |
+| `PottsDynamics.BendingPair` | The weighted neighborhood of a 2D bending energy, by its reach. |
 | `PottsDynamics.Chains` | A layer of chains of cells, one chain along each polyline of `paths`, each chain cut into `segments` cells of equal arc length. |
 | `PottsDynamics.core_lattice` | Convert a layout `LatticeSpec` into a CorePotts `Lattice`. |
 | `PottsDynamics.count_contacts` | A contact fold, as `PottsDynamics.updates`, `PottsDynamics.hamiltonian` and `PottsDynamics.drives` print it. |
@@ -49,6 +56,9 @@ it belongs to, as experimental.
 | `PottsDynamics.drives` | Return the `@drive copy => expr` expressions of a model, in declaration order. |
 | `PottsDynamics.Fibers` | A layer of straight fiber bundles at random positions and directions. |
 | `PottsDynamics.field_inputs` | Return the current values of the CPM inputs of a model's fields. |
+| `PottsDynamics.FromImage` | A layer of the cells of a label image, one cell per value. |
+| `PottsDynamics.FromMask` | A layer of one cell that owns every site where a mask is true. |
+| `PottsDynamics.FromTable` | A layer of one cell per row of a table, at the row's position. |
 | `PottsDynamics.generated_code` | Return the code that PottsDynamics generates for model `sys`, as expressions. |
 | `PottsDynamics.get_potts_entity` | Return the `potts_entity` metadata of `x`. |
 | `PottsDynamics.hamiltonian` | Return the energy of a model as written. |
@@ -72,6 +82,7 @@ it belongs to, as experimental.
 | `PottsDynamics.remove` | The removal rule of `@remove`, for models built without the macro. |
 | `PottsDynamics.Rod` | A straight rod of `n` segments, each `length` long and `width` wide, a shape for `InsertUntil`. |
 | `PottsDynamics.set_column!` | Record a per-cell value in a column of the operating point that `layout` returns. |
+| `PottsDynamics.terminate` | The stop rule of `@terminate`, for models built without the macro. |
 | `PottsDynamics.transition` | The transition rule of `@transition`, for models built without the macro. |
 | `PottsDynamics.updates` | Return the update rules of a model as written. |
 
@@ -80,6 +91,11 @@ it belongs to, as experimental.
 `major_length` in a model is public; the CorePotts function `CorePotts.major_length` that
 it calls is experimental, as are the other CorePotts shape functions.
 
+The keyword `devices` of `solve(::EnsembleProblem, …)`, which runs an ensemble on several GPUs, is
+experimental too. It is tested with a mock backend of two devices and with one AMD GPU. It is not
+yet tested on two or more physical GPUs
+([Run many replicates at once](@ref gpu-many-replicates)).
+
 | Name | What it is |
 |:-- | :-- |
 | `CorePotts.AbstractFrameWriter` | The supertype of the destinations that `FrameWritingCallback` writes frames to. |
@@ -87,6 +103,7 @@ it calls is experimental, as are the other CorePotts shape functions.
 | `CorePotts.AlongMajorAxis` | A division plane functor that divides along the cell's long axis. |
 | `CorePotts.AlongMinorAxis` | A division plane functor that divides across the cell's long axis. |
 | `CorePotts.ArithmeticMean` | The arithmetic mean, a fold of `neighborhood_mean`. |
+| `CorePotts.BatchObservable` | One number per trajectory, folded on the device while a batch runs. |
 | `CorePotts.CanonicalSide` | The division side that a plane's normal fixes. |
 | `CorePotts.cell_shape` | Return CompuCell3D's shape descriptors of a cell, from the eigenvalues of its covariance. |
 | `CorePotts.CellPhase` | A phase that runs a function for every cell slot, in parallel. |
@@ -151,8 +168,13 @@ it calls is experimental, as are the other CorePotts shape functions.
 | `CorePotts.StateIndex` | A SymbolicIndexingInterface index of a named state array. |
 | `CorePotts.Stencil` | A relation with explicit offsets. |
 | `CorePotts.SweepPhase` | The copy sweep, as an entry of an MCS order (`Phases(; mcs)`). |
+| `CorePotts.table_reduction` | Construct the `reduction` of an `EnsembleProblem` that writes the tables of its trajectories to disk. |
+| `CorePotts.TerminatePhase` | A phase that ends the run when its condition holds. |
+| `CorePotts.TiffFrames` | A frame writer and reader of TIFF images, for Fiji and other image programs. |
+| `CorePotts.VTKFrames` | A frame writer of VTK files, for ParaView. |
 | `CorePotts.Weighted` | A relation with a weight on each offset. |
 | `CorePotts.write_frame!` | Append the frame `u`, saved at MCS `t`, to `writer`. |
+| `CorePotts.ZarrFrames` | A frame writer and reader of a Zarr group, which is also an OME-Zarr 0.5 label image. |
 
 ## Fields (LatticePDE and LatticeFields)
 
@@ -161,6 +183,7 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | Name | What it is |
 |:-- | :-- |
 | `LatticeFields.Exec.kernel_argument_bytes` | The kernel-argument budget of a backend, in bytes. |
+| `LatticeFields.Exec.launch_limit` | The most work items of a launch along one axis on a backend. |
 | `LatticeFields.isfatal` (also `CorePotts.isfatal`) | True for the fatal runtime exceptions that are always rethrown. |
 | `LatticePDE.AbstractAdvectionScheme` | The supertype of the discretization schemes of an `Advect` term. |
 | `LatticePDE.check_vocabulary` | Check the system against the LatticePDE surface. |

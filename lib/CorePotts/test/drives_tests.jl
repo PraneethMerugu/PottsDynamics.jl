@@ -228,6 +228,19 @@ end
                     alg
                 ).u[end]
                 @test ub.ownership == ue.ownership
+                # a model's own acceptance probability reads the same effective ΔH, with
+                # the bias in it: Metropolis written out gives the run of Metropolis
+                law = CorePotts.AcceptanceProbability(
+                    (p, ΔH, T) -> ifelse(ΔH <= 0, one(ΔH), exp(-ΔH / T))
+                )
+                fa = CPMFunction(
+                    gg_delta_H; temperature = gg_temperature, bias = b, acceptance = law
+                )
+                ua = solve(
+                    PottsProblem(fa, initial_state(σ, kinds), lat, (0, 10), pb),
+                    alg
+                ).u[end]
+                @test ua.ownership == ub.ownership
             end
         end
 

@@ -70,7 +70,8 @@ outside the lattice, so contacts, surfaces, gathers, proposals and field stencil
 flux) all stop there.
 
 # Arguments
-- `dims::NTuple{N, Integer}`: the number of sites along each axis, all positive.
+- `dims::NTuple{N, Integer}`: the number of sites along each axis, all positive and below
+  2^30.
 
 # Keywords
 - `boundary = Periodic()`: one [`AbstractBoundary`](@ref) for all axes, or a tuple with
@@ -119,6 +120,9 @@ function Lattice{N, M}(dims, periodic, mask) where {N, M}
     return Lattice{N, M, Square}(dims, periodic, mask, Square())
 end
 
+# `shift` adds an offset to a coordinate in 32 bits: axes and offsets below 2^30 fit.
+const MAX_AXIS = 2^30
+
 function Lattice(
         dims::NTuple{N, Integer}; boundary = Periodic(), domain = nothing,
         geometry::AbstractGeometry = Square()
@@ -129,6 +133,9 @@ function Lattice(
     b = boundary isa AbstractBoundary ? ntuple(_ -> boundary, N) : Tuple(boundary)
     length(b) == N || throw(ArgumentError("need $N boundaries, got $(length(b))"))
     all(>(0), dims) || throw(ArgumentError("lattice dimensions must be positive"))
+    all(<(MAX_AXIS), dims) || throw(
+        ArgumentError("each lattice axis must have fewer than 2^30 sites, got $dims")
+    )
     d = Int.(dims)
     mask = _domain_mask(domain, d, geometry)
     mask === nothing || any(mask) ||
@@ -482,20 +489,18 @@ julia> CorePotts.shift(l, (1, 1), (Int32(0), Int32(-1)))
 See also [`neighbor_index`](@ref).
 """
 @inline function shift(l::Lattice{N}, x::NTuple{N, Int}, off::NTuple{N, Int32}) where {N}
+    # In 32 bits, widened at the end: a sweep keeps the coordinates of all neighbors live,
+    # and in 64 bits they take twice the registers on a device. Unchecked: the axes are
+    # below `MAX_AXIS`, and so are the offsets.
     # No captured mutable state in the closure (it would be boxed).
-    y = ntuple(d -> x[d] + Int(off[d]), Val(N))
-    inside = all(ntuple(d -> l.periodic[d] || 1 <= y[d] <= l.dims[d], Val(N)))
+    o = one(Int32)
+    y = ntuple(d -> x[d] % Int32 + off[d], Val(N))
+    inside = all(ntuple(d -> l.periodic[d] || o <= y[d] <= l.dims[d] % Int32, Val(N)))
     w = ntuple(Val(N)) do d
-        n = l.dims[d]
+        n = l.dims[d] % Int32
         v = y[d]
-        ifelse(
-            v < 1, ifelse(l.periodic[d], v + n, 1), ifelse(
-                v > n, ifelse(
-                    l.periodic[d], v -
-                        n, n
-                ), v
-            )
-        )
+        p = l.periodic[d]
+        Int(ifelse(v < o, ifelse(p, v + n, o), ifelse(v > n, ifelse(p, v - n, n), v)))
     end
     return inside && _in_domain(l.mask, l, x, w), w
 end
@@ -1192,6 +1197,29 @@ end
 # chosen once from the site count, so a lattice that fits keeps the Int32 arrays; there is
 # no per-site branch.
 const _FORCE_WIDE_SITES = Ref(false)    # tests: the Int64 width on a small lattice
+"""
+    site_index_type(nsite) -> Type
+
+The integer type of a stored site index, or of a count of sites, on a lattice of `nsite`
+sites: `Int32` below 2^31 - 1 sites, `Int64` from there. Host only; an array takes the type
+when it is made.
+
+# Arguments
+- `nsite::Integer`: the number of lattice sites.
+
+# Returns
+- `Int32` or `Int64`.
+
+# Examples
+```jldoctest
+julia> using CorePotts
+
+julia> CorePotts.site_index_type(1024^3), CorePotts.site_index_type(2048^3)
+(Int32, Int64)
+```
+
+See also [`site_width_ctx`](@ref).
+"""
 function site_index_type(nsite::Integer)
     return (_FORCE_WIDE_SITES[] || nsite >= typemax(Int32)) ? Int64 : Int32
 end
@@ -1200,6 +1228,45 @@ end
 # lattice of 2³¹ − 1 sites or more whose mask follows the state, or with an `@convert_sites`
 # pass, is refused at `init` (`_mobility_scratch`, `_check_convert_atomics`).
 _atomic64(backend) = true
+
+# The width of a site index that generated code keeps in a variable (a fold that picks a
+# site, a count of sites): part of the run context's type, as the pick regime is
+# (`PICK_KEY`). A context without the key compiles to `Int32`. The key is not an identifier,
+# so no relation can take it.
+struct WideSites end
+const SITES_KEY = Symbol("#sites")
+"""
+    site_width_ctx(nsite) -> NamedTuple
+
+The entry of the run context that gives generated code the site index type of a lattice of
+`nsite` sites ([`site_int`](@ref)): empty where [`site_index_type`](@ref) is `Int32`.
+
+# Arguments
+- `nsite::Integer`: the number of lattice sites.
+
+# Returns
+- `(;)`, or a `NamedTuple` with one entry without data.
+"""
+function site_width_ctx(nsite::Integer)
+    site_index_type(nsite) <: Int64 || return (;)
+    return NamedTuple{(SITES_KEY,)}((WideSites(),))
+end
+"""
+    site_int(ctx) -> Type
+
+The integer type in which generated code holds a site index or a count of sites, read from
+the type of the run context `ctx`: `Int64` with the entry of [`site_width_ctx`](@ref), else
+`Int32`.
+
+# Arguments
+- `ctx::NamedTuple`: the run context.
+
+# Returns
+- `Int32` or `Int64`.
+"""
+@inline site_int(ctx::NamedTuple{names}) where {names} = _site_int(Val(SITES_KEY in names))
+@inline _site_int(::Val{false}) = Int32
+@inline _site_int(::Val{true}) = Int64
 
 # ---------------------------------------------------------------------------------------
 # Mobility: frozen sites (walls, obstacles, fixed owners) are neither copy targets nor

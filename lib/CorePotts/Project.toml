@@ -1,6 +1,6 @@
 name = "CorePotts"
 uuid = "047998c1-3edd-4edf-b561-cee99549c5a6"
-version = "0.3.0-DEV"
+version = "0.3.0"
 authors = ["Praneeth Merugu <merugufam@gmail.com>"]
 
 [deps]
@@ -20,11 +20,17 @@ SymbolicIndexingInterface = "2efcf032-c050-4f8e-a9bb-153293bab1f5"
 [weakdeps]
 AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+ColorTypes = "3da002f7-5984-5a60-b8a6-cbb66c0b333f"
 DiffEqBase = "2b5f629d-d688-5b77-993f-72d75c75574e"
+FixedPointNumbers = "53c48c17-4a7d-5ca2-90c5-79b7896eea93"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
+TiffImages = "731e570b-9d59-4bfa-96dc-6df516fadf69"
+WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
+ZarrCore = "77f5b75c-4c08-499f-ba13-550b0a0af171"
+ZarrZstd = "1a1ab68b-db27-4b87-8dee-6752e2bcfa1e"
 
 [sources]
 LatticeFields = {path = "../LatticeFields"}
@@ -37,14 +43,19 @@ CorePottsForwardDiffExt = "ForwardDiff"
 CorePottsJLD2Ext = "JLD2"
 CorePottsMakieExt = "Makie"
 CorePottsMetalExt = "Metal"
+CorePottsTiffExt = ["ColorTypes", "FixedPointNumbers", "TiffImages"]
+CorePottsVTKExt = "WriteVTK"
+CorePottsZarrExt = ["ZarrCore", "ZarrZstd"]
 
 [compat]
 AMDGPU = "2.13"
 Adapt = "4"
 Atomix = "1"
-CUDA = "6.5"
+CUDA = "6.6"
+ColorTypes = "0.11, 0.12"
 CommonSolve = "0.2"
 DiffEqBase = "7"
+FixedPointNumbers = "0.8, 0.9"
 ForwardDiff = "0.10, 1"
 JLD2 = "0.6"
 KernelAbstractions = "0.10"
@@ -58,4 +69,8 @@ SciMLBase = "3"
 Serialization = "1.11.0"
 StaticArrays = "1"
 SymbolicIndexingInterface = "0.3"
+TiffImages = "0.11.9"
+WriteVTK = "1.21"
+ZarrCore = "0.11.2"
+ZarrZstd = "0.11"
 julia = "1.12 - 1.13"

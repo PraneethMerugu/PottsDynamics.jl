@@ -170,7 +170,7 @@ end
 The front end's record of a field runtime's binding (`Problems.GroupRuntime`'s `host`): the
 parameter object and the state arrays the launches were bound from, and the parameter and
 table values they depend on. The runtime is bound again when the parameters or the state
-arrays change.
+arrays change, and in a deep copy on a device (`copied`).
 """
 mutable struct FieldBinding{P, A}
     p::P
@@ -178,6 +178,18 @@ mutable struct FieldBinding{P, A}
     # the parameter and table values the launches were bound with
     pvals::Vector{Any}
     tvals::Vector{Any}
+    copied::Bool
+end
+FieldBinding(p, arrays, pvals, tvals) = FieldBinding(p, arrays, pvals, tvals, false)
+# A deep copy's launches hold device pointers to the original's arrays. The identity check
+# alone does not find that: CUDA copies a shared array once, so the copy's record and the
+# copy's state hold the same new array (AMDGPU copies it at each reference). The host's
+# launches hold the arrays themselves, so a host copy keeps its binding.
+function Base.deepcopy_internal(b::FieldBinding, d::IdDict)
+    haskey(d, b) && return d[b]
+    y = invoke(Base.deepcopy_internal, Tuple{Any, IdDict}, b, d)
+    y.copied = any(t -> any(a -> a isa AbstractArray && _ondevice(a), t), y.arrays)
+    return y
 end
 
 # The run-context entry of a field phase: the runtime behind an untyped reference, so the
@@ -190,6 +202,8 @@ FieldHandle(rt) = FieldHandle{typeof(rt)}(Ref{Any}(rt))
 _runtime(h::FieldHandle{R}) where {R} = h.ref[]::R
 Adapt.adapt_structure(to, ::FieldHandle) = nothing
 
+# whether the launches of the binding `b` hold the state arrays `now`
+@inline _same_arrays(b::FieldBinding, now) = !b.copied && b.arrays === now
 _arrays(arrays::Tuple, st) = map(_PhaseArrays(st), arrays)
 # a phase's (array, partner) parts of state `st` (every MCS): a functor, not a per-call
 # closure
@@ -432,7 +446,9 @@ function phase_context(
     rt.totals.where = ph.start ? Problems.StartText() : _MCSWindow(ph.period, per)
     # on a device the kernels of a step (its launches, the masks, the clamp at the step's
     # start and the slot-1 copies) compile on host tasks, awaited before the first enqueue
-    Exec.ishost(backend) || (rt.pending = Threads.@spawn _field_compile!(backend, rt))
+    # (a batch launches its own kernels: `batched_field_cache`)
+    Exec.ishost(backend) || _RUN_ARENA[] !== nothing ||
+        (rt.pending = KernelAbstractions.@spawn backend _field_compile!(backend, rt))
     return NamedTuple{(K,)}((FieldHandle(rt),))
 end
 
@@ -479,19 +495,15 @@ visited.
 function phase_contexts(
         phases::Phases, st, p, backend; abstol = 1 // 10^6, reltol = 1 // 10^3
     )
+    _check_cell_site_names(phases)
     ctx = (;)
-    for e in (phases.mcs..., phases.at_init)
-        for t in (e isa Repeat ? e.entries : (e,))
-            t isa Tuple || continue
-            for ph in t
-                c = if ph isa FieldPhase
-                    phase_context(ph, st, p, backend; abstol, reltol)
-                else
-                    phase_context(ph, st, p, backend)
-                end
-                ctx = merge(ctx, c)
-            end
+    for ph in _all_phases(phases)
+        c = if ph isa FieldPhase
+            phase_context(ph, st, p, backend; abstol, reltol)
+        else
+            phase_context(ph, st, p, backend)
         end
+        ctx = merge(ctx, c)
     end
     return ctx
 end
@@ -514,11 +526,8 @@ end
 # once
 function _field_phases(phases::Phases)
     out = FieldPhase[]
-    for e in phases.mcs, t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
-        end
+    for ph in _order_phases(phases.mcs)
+        ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
     end
     return out
 end
@@ -571,7 +580,7 @@ end
 function _rebind!(rt::Problems.GroupRuntime, ph::FieldPhase, st, p, backend)
     _await!(rt)
     b = rt.host
-    same_arrays = b.arrays === _arrays(ph.arrays, st)
+    same_arrays = _same_arrays(b, _arrays(ph.arrays, st))
     same_tables = _same_tables(ph, b, p)
     if same_arrays && same_tables && _same_params(ph, b, p)
         b.p = p
@@ -645,7 +654,7 @@ function (ph::FieldPhase{K})(
     rt.pending === nothing || Base.invokelatest(_await!, rt)
     # the rebinding is cold host work (the substep bound, new launches): called past an
     # inference barrier, so the warm path compiles without it
-    (rt.host.p === p && rt.host.arrays === _arrays(ph.arrays, st)) ||
+    (rt.host.p === p && _same_arrays(rt.host, _arrays(ph.arrays, st))) ||
         Base.invokelatest(_rebind!, rt, ph, st, p, backend)
     # the at-init clamp: one substep of length zero from the step's launches
     n = ph.init ? 1 : rt.n
@@ -664,6 +673,88 @@ function (ph::FieldPhase{K})(
     )
     isodd(n) && (launches += length(rt.copies))
     return launches
+end
+
+# ---------------------------------------------------------------------------------------
+# The field phase of a batch of trajectories (ensemble_fields.jl binds it to
+# `EnsembleBatched`)
+
+"""
+    BatchedFieldCache
+
+A [`FieldPhase`](@ref) of R trajectories in batched launches: the phase and the
+`Problems.GroupBatch` of the trajectories' field runtimes. Made by
+[`batched_field_cache`](@ref), stepped by [`batched_field_step!`](@ref).
+"""
+struct BatchedFieldCache{P <: FieldPhase, B <: Problems.GroupBatch}
+    phase::P
+    batch::B
+end
+
+"""
+    batched_field_cache(ph::FieldPhase, sts, ps, ctxs, backend; record = 0,
+        device = nothing) -> BatchedFieldCache
+
+Bind the field phase `ph` of R trajectories as one batch. Each trajectory keeps its own
+field runtime in its run context, so its substep count, its parameters and its tables are
+those of its solo run; they can differ between trajectories.
+
+On a device the state arrays of trajectory `r` must lie `(r - 1) * record` bytes after those
+of trajectory 1, or in dense `(sites..., R)` arrays. The cache holds the parameter values:
+make it again after a parameter change.
+
+# Arguments
+- `ph::FieldPhase`: the phase of an explicit algorithm.
+- `sts`, `ps`, `ctxs`: the state, the parameter object and the run context
+  (`phase_contexts`) of each trajectory.
+- `backend`: the KernelAbstractions backend.
+
+# Keywords
+- `record::Integer = 0`: the bytes between the records of two trajectories.
+- `device = nothing`: whether to use the batched kernels (`Problems.group_batch`).
+
+# Returns
+- The [`BatchedFieldCache`](@ref). A batch that cannot be made (an implicit algorithm,
+  derivative parts, arrays at no fixed distance) throws a `Problems.BatchRefusal`.
+"""
+function batched_field_cache(
+        ph::FieldPhase{K}, sts, ps, ctxs, backend; record::Integer = 0, device = nothing
+    ) where {K}
+    (ph.init || ph.start) &&
+        throw(Problems.BatchRefusal("the phase runs once, at the start of each run"))
+    any(ctx -> tangent_on(ctx) === Val(true), ctxs) &&
+        throw(Problems.BatchRefusal("the parameters have derivative parts"))
+    rts = map(sts, ps, ctxs) do st, p, ctx
+        rt = _runtime(getfield(ctx, K))
+        return _rebind!(rt, ph, st, p, backend)
+    end
+    scratch = [i for (i, a) in enumerate(ph.arrays) if a[1] isa BindingScratch]
+    batch = Problems.group_batch(rts; record, scratch, device)
+    Problems.compile!(backend, batch)
+    return BatchedFieldCache(ph, batch)
+end
+
+"""
+    batched_field_step!(c::BatchedFieldCache, mcs, part = (1, 1), ended = nothing) -> Int
+
+Run the field phase of every active trajectory after `mcs` completed MCS, as the phase runs
+in each solo run: its masks, its substeps and the copy back to the state's array. `part =
+(r, R)` is the pass of a sub-MCS [`Repeat`](@ref). `Problems.set_active!(c.batch, active)`
+chooses the trajectories, and one with `ended[r] >= 0` in the backend vector `ended` does
+nothing (`Problems.advance_batch!`).
+
+# Returns
+- The number of device launches (0 on the host).
+"""
+function batched_field_step!(
+        c::BatchedFieldCache, mcs::Integer, part::NTuple{2, Int} = (1, 1),
+        ended = nothing
+    )
+    ph = c.phase
+    # a map, and a group with no state, run in the first pass only (as in a solo run)
+    (ph.alg isa Problems.ExplicitMap || _stateless(ph)) && part[1] != 1 && return 0
+    t0 = mcs * ph.period + (part[1] - 1) * ph.dt
+    return Problems.advance_batch!(c.batch, (t0, mcs), ended)
 end
 
 # a field phase takes the pass of a sub-MCS `repeat` (`run_phases`); other phases do not.
@@ -963,11 +1054,8 @@ end
 # aux-only evaluations; the at-init clamps read their step's), each once
 function _bound_phases(phases::Phases)
     out = FieldPhase[]
-    for e in (phases.mcs..., phases.at_init), t in (e isa Repeat ? e.entries : (e,))
-        t isa Tuple || continue
-        for ph in t
-            ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
-        end
+    for ph in _all_phases(phases)
+        ph isa FieldPhase && !ph.init && !any(q -> q === ph, out) && push!(out, ph)
     end
     return out
 end

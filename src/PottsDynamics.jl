@@ -78,7 +78,8 @@ for name in names(CorePotts)
 end
 export @potts_model, @named, PottsSystem, CompiledPottsSystem, mtkcompile, compose, extend,
     total_energy, energy_change, generated_code, observe, kind_names, Adaptive,
-    ExplicitEuler, ExplicitMap, BackwardEuler, CrankNicolson, BDF2, QuasiSteady,
+    EulerMaruyama, ExplicitEuler, ExplicitMap, BackwardEuler, CrankNicolson, BDF2,
+    QuasiSteady,
     LatticeNewton, FieldGroups, substep_counts, steady_fields, field_series, field_report,
     LatticePCG, LatticeGMRES, LatticeMultigrid, LatticeBlockSolve, Coarse
 # the field plot, beside CorePotts' `pottsplot` (the methods are in Makie extensions)
@@ -86,8 +87,8 @@ export fieldplot, fieldplot!
 # `LatticeMultigrid(; cycle = VCycle(ν₁, ν₂))` (not exported: a short name)
 public VCycle
 # the declared parameters and variables of a model (MTK's `parameters` lists the compiled
-# ones); `RK4` (OrdinaryDiffEq exports a different `RK4`)
-public declared_parameters, declared_variables, RK4
+# ones); `RK4` and `Rosenbrock23` (OrdinaryDiffEq exports others) and `SSA` (a short name)
+public declared_parameters, declared_variables, RK4, Rosenbrock23, SSA
 
 """
     PottsCompileError(msg)
@@ -125,6 +126,7 @@ public PottsSolveError
 
 include("seeds.jl")
 include("draws.jl")
+include("bending.jl")
 include("vocabulary.jl")
 include("system.jl")
 include("macro.jl")
@@ -135,8 +137,11 @@ include("sweep_spec.jl")
 include("contact_folds.jl")
 include("neighbor_folds.jl")
 include("solvers.jl")
+include("jumps.jl")
+include("rosenbrock.jl")
 include("fields.jl")
 include("field_components.jl")
+include("membrane.jl")
 include("field_vocabulary.jl")       # `using PottsDynamics.Fields`
 # names the docs teach, public and not exported (D-395): the field vocabulary, the time,
 # the time derivative and the name lookup of `@extend`
@@ -147,6 +152,7 @@ include("analysis.jl")
 include("observed.jl")
 include("compose.jl")
 include("components.jl")
+include("noise.jl")
 include("odes.jl")
 include("initialization.jl")
 include("precompile.jl")
@@ -186,6 +192,7 @@ export kind, cluster
 
 include("layouts.jl")
 include("layouts_bands.jl")
+include("layouts_data.jl")
 # the initial-state vocabulary is opt-in: `using PottsDynamics.Layouts`
 public Layouts
 """
@@ -205,6 +212,7 @@ The module of the initial-state vocabulary.
 - Bands and chains: the shapes [`Bar`](@ref) and [`Rod`](@ref) for random placement with
   `InsertUntil`, fiber bundles [`Fibers`](@ref) and chains of linked cells along polylines
   [`Chains`](@ref).
+- Cells from data: [`FromImage`](@ref), [`FromMask`](@ref) and [`FromTable`](@ref).
 - [`AbstractLayout`](@ref), the supertype of a layer.
 
 Each layout name is also public as `PottsDynamics.name`.
@@ -213,7 +221,8 @@ module Layouts
 
     using ..PottsDynamics: AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay,
         layout, Center, RandomPoints,
-        Voronoi, Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains
+        Voronoi, Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains,
+        FromImage, FromMask, FromTable
     using GeometryBasics: HyperSphere, Circle, Sphere, Point
 
     export AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay, layout
@@ -221,13 +230,15 @@ module Layouts
     export Eden, Splits
     export Interior, Fill, Objects, Group
     export Bar, Rod, Fibers, Chains
+    export FromImage, FromMask, FromTable
 
 end
 # the layout words, also public on PottsDynamics; `set_column!` is the custom layer's seam
 # for per-cell columns
 public AbstractLayout, Tiling, Scattered, Border, InsertUntil, overlay, layout, Center,
     RandomPoints, Voronoi,
-    Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains
+    Eden, Splits, Interior, Fill, Objects, Group, Bar, Rod, Fibers, Chains, FromImage,
+    FromMask, FromTable
 public set_column!, link!
 public points, layer_rng
 # the layout extension API (D-091): `PottsDynamics.paint!(op::LayoutState, l, lat)`, the
@@ -237,6 +248,8 @@ public lattice, paint!, LayoutState, new_cell!, assign!, owner, kindof, ncells, 
     core_lattice, LatticeSpec
 # measurements of a state beside `total_energy` (D-139)
 public boundary_lengths, anneal
+# the 2D bending energy and its weighted neighborhood
+public Bending, BendingPair
 # a named set of kinds declared in `@kinds` (`g = (k, …)`); for programmatic `PottsSystem(;
 # kind_classes)`
 public KindClass
@@ -264,6 +277,8 @@ public updates, Every, count_contacts
 # the lifecycle rules of `@divide`, `@transition`, `@remove` and `@create`, for models built
 # without the macro
 public divide, transition, remove, create
+# the rule of `@terminate`, for models built without the macro
+public terminate
 
 # The session token (D-130, `_SESSION_TOKEN` in solvers.jl), made at every load: `__init__`
 # runs when PottsDynamics loads, never into the precompile image. It reads the clock and the

@@ -573,6 +573,8 @@ Base.@kwdef mutable struct PottsStats
     # `skip_interior`, and without a window); under `CheckerboardCPM` brought up to date at
     # the host read points
     connectivity_deferred::Union{Nothing, Int} = nothing
+    # a `TerminatePhase` found its condition true in this MCS; `_after_mcs!` takes it
+    terminated::Bool = false
 end
 
 """
@@ -623,15 +625,30 @@ end
 
 The integrator of a [`PottsProblem`](@ref), a `SciMLBase.DEIntegrator`, made by `init`.
 
-`step!` enqueues one MCS without synchronizing; `step!(integrator, n, true)` lands on MCS
-`t + n`. A write into `integrator.u` takes effect from the next MCS; after one, call
-`derivative_discontinuity!(integrator, true)` so that the frozen mask and the field groups
-follow it.
+`step!` runs one MCS; `step!(integrator, n, true)` lands on MCS `t + n`. On a device it
+enqueues the MCS without synchronizing. A write into `integrator.u` takes effect from the
+next MCS; after one, call `derivative_discontinuity!(integrator, true)` so that the frozen
+mask and the field groups follow it.
 
 `check_error(integrator)` is the cheap read of the run's health inside a callback:
 `Success` while the run goes on, else the code that ended it. It reads a host field and
-does not synchronize; a device failure is found at the next synchronization (a save, a
-host read, the end of the run).
+does not synchronize.
+
+# Failures in a loop of `step!`
+A kernel cannot throw: it records a failure in a status word, for example a full row of the
+contact store, a non-finite energy change, or a draw or fold without a value.
+
+- On the CPU, `step!` reads the words after each MCS. The MCS that failed sets `retcode`
+  and warns, and the next `step!` throws an `ArgumentError`.
+- On a device, `step!` does not read them, because a read synchronizes. The run goes on
+  from a wrong state until the next host read point, which sets `retcode` and warns: a
+  save, [`current_state`](@ref), `checkpoint`, a read of `integrator.stats` or
+  `integrator.sol`, or the end of `solve!`. Read `integrator.stats` before
+  `check_error(integrator)` to check a run without a copy of its state. A frame of a
+  `FrameWritingCallback` and an array read from `integrator.u` are not host read points.
+
+A cell sum outside the range of its number type is no failure: the sum is stored as ±Inf
+and the run goes on. The host read points warn about it on every backend.
 
 # Fields
 - `t`: the current MCS.
@@ -1200,6 +1217,7 @@ Base.@nospecializeinfer function _init(
     lat = prob.lattice
     _device_float_notice(prob, backend)
     _check_convert_atomics(backend, prob.u0)
+    _check_site_launches(backend, prob.f, prob.u0, prob.frozen)
     # the proposal relation as `ctx.proposal`; a law other than the uniform draw is a key of
     # the context's type (`_law_ctx`)
     proposal = _proposal(alg, prob)
@@ -1208,7 +1226,7 @@ Base.@nospecializeinfer function _init(
         proposal = relation(proposal_relation(proposal), lat),
         contact = prob.contact,
         mobility = _alloc_mobility(arena, backend, mobility(prob.frozen, lat)),
-        prob.relations..., _law_ctx(proposal)...,
+        prob.relations..., _law_ctx(proposal)..., site_width_ctx(nsites(lat))...,
     )
     prob.spacing === nothing || (ctx = merge(ctx, (; spacing = prob.spacing)))
     # whole-cell connectivity: the flood scratch and the evaluation mode; nothing otherwise
@@ -1258,7 +1276,8 @@ Base.@nospecializeinfer function _init(
         prob, alg, law, state, cache, lcache, prob.f, kf, p, ctx, backend, key,
         prob.tspan[1], prob.tspan[2], opts, Int[], Any[],
         SciMLBase.ReturnCode.Default, _initial_stats(prob.f),
-        _callbacks(callback), prob.frozen === nothing ? nsites(lat) : count(!, prob.frozen),
+        _callbacks(_batch_callback!(arena, callback)),
+        prob.frozen === nothing ? nsites(lat) : count(!, prob.frozen),
         _mobility_scratch(backend, prob, ctx.mobility), 0, false
     )
     # compile the handler of each MCS entry before `step!` is compiled: if `step!` is
@@ -1322,9 +1341,9 @@ end
 function _fire!(integ::PottsIntegrator, cb)
     at = _saveat_due(integ)
     at && (_check_status!(integ); _save!(integ))
-    cb.save_positions[1] && !at && _save!(integ)
+    cb.save_positions[1] && !at && (_check_status!(integ); _save!(integ))
     cb.affect!(integ)
-    cb.save_positions[2] && _save!(integ)
+    cb.save_positions[2] && (_check_status!(integ); _save!(integ))
     return nothing
 end
 # the MCS is a `saveat` time not saved yet (nothing is saved at an MCS before its callbacks
@@ -1439,7 +1458,8 @@ Return a host snapshot of the integrator's current state.
 The snapshot is independent of the live state on every backend (`Adapt.adapt(Array, …)`
 alone would alias host arrays). It synchronizes the device and is counted in
 `integ.stats`. It is a host read point: the device lifecycle's statistics and frozen-mask
-counts are folded into `integ.stats`. For a run with derivative parts, the fields of the
+counts are folded into `integ.stats`, and a failure recorded on the device sets
+`integ.retcode` with a warning. For a run with derivative parts, the fields of the
 snapshot carry them as `Dual`s. The live state is `integ.u`.
 
 # Arguments
@@ -1458,6 +1478,11 @@ volumes(current_state(integ))
 See also [`PottsIntegrator`](@ref).
 """
 function current_state(integ::PottsIntegrator)
+    _check_status!(integ)
+    return _host_state(integ)
+end
+# the snapshot without the status words (`_save!`, whose callers read them)
+function _host_state(integ::PottsIntegrator)
     _fold_all!(integ)
     snap = snapshot(_stats(integ), integ.backend, integ.state)
     # (a run with derivative parts: its fields as Duals)
@@ -1470,21 +1495,24 @@ function Base.getproperty(integ::PottsIntegrator, name::Symbol)
     name === :u && return getfield(integ, :state)
     name === :ps && return SymbolicIndexingInterface.ParameterIndexingProxy(integ)
     name === :tdir && return 1
-    name === :sol && return invokelatest(PottsSolution, integ)
-    # a read of `integ.stats` is a host read point on every backend: on a device the field
-    # groups' status words are read first, so `integ.stats.fields` counts every window so
-    # far, as `field_stats` does; then every count kept on the device or in per-block
-    # counters is folded in (`_fold_all!`; one synchronization on a device), so a read
-    # gives the same counts on every backend. The solver itself reads `_stats(integ)`
+    name === :sol && return invokelatest(_checked_solution, integ)
+    # a read of `integ.stats` is a host read point on every backend: the status words are
+    # read first (on a device the field groups' too, so `integ.stats.fields` counts every
+    # window so far, as `field_stats` does); then every count kept on the device or in
+    # per-block counters is folded in (`_fold_all!`; one synchronization on a device), so a
+    # read gives the same counts on every backend. The solver itself reads `_stats(integ)`
     name === :stats && _read_stats!(integ)
     return getfield(integ, name)
 end
+# (the status check reads `integ`'s properties, so `getproperty` calls it past an inference
+# barrier: in an inference cycle of the two, the type of `integ.backend` is lost, and `step!`
+# on the CPU keeps the device's dynamic loop over the field groups)
 function _read_stats!(integ)
-    Exec.ishost(getfield(integ, :backend)) ||
-        _read_statuses!(_stats(integ), getfield(integ, :ctx))
+    invokelatest(_check_status!, integ, nothing)
     _fold_all!(integ, nothing)
     return nothing
 end
+_checked_solution(integ) = (_check_status!(integ); PottsSolution(integ))
 # the host read point of the counts: a synchronization, then the lifecycle and conversion
 # statistics with the frozen-mask counts, the accepted energy change, the deferred
 # refusals and the copy counts folded into `integ.stats`. `count_stats` is the stats
@@ -1559,7 +1587,7 @@ end
 function _save!(integ::PottsIntegrator)
     push!(integ.saved_t, integ.t)
     l = integ.opts.save_idxs
-    u = current_state(integ)
+    u = _host_state(integ)
     # (a part of the state: its type follows the names given at run time, so the selection
     # is a dynamic call, kept out of the compiled MCS loop)
     push!(integ.saved_u, l === nothing ? u : invokelatest(_select, u, l))
@@ -1584,23 +1612,46 @@ function _phase_failed_code(stats::PottsStats)
     _fields_failed(stats.fields.code) && return stats.fields.code
     return SciMLBase.ReturnCode.Default
 end
-function _check_status!(integ::PottsIntegrator)
-    _status_failure!(integ, _model_status(_stats(integ), integ.state.model))
-    _check_pair_status!(integ)
-    _check_reduce_status!(_stats(integ), integ.state, integ.t, integ.backend)
+# The status words at a host read point. `count_stats` is charged for the transfers, as in
+# `_fold_all!`.
+function _check_status!(integ::PottsIntegrator, count_stats = _stats(integ))
+    _check_failures!(integ, count_stats)
+    _check_reduce_status!(count_stats, integ.state, integ.t, integ.backend)
     # the field groups' status words (on the host they are read after every window already)
     Exec.ishost(integ.backend) || _read_statuses!(_stats(integ), integ.ctx)
     (c = _phase_failed_code(_stats(integ))) != SciMLBase.ReturnCode.Default &&
-        integ.retcode == SciMLBase.ReturnCode.Default && (integ.retcode = c)
-    integ.alg isa CheckerboardCPM || return integ.retcode
-    st = _readback(_stats(integ), integ.cache.status)
-    _status_failure!(integ, st)
+        !_run_failed(integ.retcode) && (integ.retcode = c)
     return integ.retcode
+end
+# The words that fail the run: the contact store's, then the model's and the sweep's as one
+# (so a run with bits in both warns once and keeps one code)
+function _check_failures!(integ, count_stats)
+    _check_pair_status!(integ, count_stats)
+    st = _model_status(count_stats, integ.state.model)
+    integ.alg isa CheckerboardCPM && (st |= _readback(count_stats, integ.cache.status))
+    _status_failure!(integ, st)
+    return nothing
+end
+# After every MCS of a solo run on the CPU, where the words are host memory (three loads,
+# no allocation). On a device a read is a synchronization, so the host read points do it
+# (#375).
+function _check_host_failures!(integ)
+    Exec.ishost(integ.backend) && _check_failures!(integ, nothing)
+    return nothing
+end
+# Whether `code` is a failure. `Terminated` and `MaxIters` end a run too, but a failure that
+# is found after them replaces them.
+function _run_failed(code::SciMLBase.ReturnCode.T)
+    return !(
+        code == SciMLBase.ReturnCode.Default || code == SciMLBase.ReturnCode.MaxIters ||
+            SciMLBase.successful_retcode(code)
+    )
 end
 
 # A nonzero status word fails the run, with a warning naming each reason (once per run)
 const _STATUS_REASONS = (
-    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf)",
+    STATUS_NONFINITE => "an energy change was not finite (NaN or Inf), or the probability \
+        of the model's `Acceptance` law was NaN",
     STATUS_DRAW_EXHAUSTED => "a bounded randn(μ, σ; lower_bound) draw exhausted \
         its $MAX_DRAW_ATTEMPTS attempts",
     STATUS_DRAW_NEGATIVE_SD => "a bounded randn(μ, σ; lower_bound) draw was given σ < 0",
@@ -1609,16 +1660,27 @@ const _STATUS_REASONS = (
     STATUS_CONTACT_OVERFLOW => "a cell touched more cells than its row of the contact \
         table holds: give more slots (`maxdeg` of `empty_contacts`; in a Potts model, \
         `max_neighbors` of `neighbors(…)`)",
+    STATUS_ODE_STEPS => "an error-controlled ODE step did not reach the end of the MCS: \
+        its attempts ran out (`maxiters` of `Rosenbrock23`), a rate is not finite, or the \
+        solution goes to infinity. In `Float32` a stiff rate that reads `time` can also \
+        cause this late in a run, because the time is rounded: use `T = Float64`",
+    STATUS_JUMP_EVENTS => "a stochastic simulation reached its largest number of events in \
+        one MCS (`max_events` of `SSA`)",
+    STATUS_JUMP_RATE => "the rate of a jump was negative or not finite",
 )
-function _status_failure!(integ, st::UInt32)
+# (`t`: the MCS of the failure)
+function _status_failure!(integ, st::UInt32, t::Int = integ.t)
     st == 0 && return nothing
     code = _status_code(st)
-    if integ.retcode != code
-        why = [r for (bit, r) in _STATUS_REASONS if st & bit != 0]
-        isempty(why) && push!(why, "status word $(repr(st))")
-        @warn "the run failed at MCS $(integ.t): $(join(why, "; "))"
-    end
+    integ.retcode == code || _warn_failure(t, st)
     integ.retcode = code
+    return nothing
+end
+# (a function of its own: `step!` on the CPU reaches it, and it runs once per run)
+@noinline function _warn_failure(t::Int, st::UInt32)
+    why = [r for (bit, r) in _STATUS_REASONS if st & bit != 0]
+    isempty(why) && push!(why, "status word $(repr(st))")
+    @warn string("the run failed at MCS ", t, ": ", join(why, "; "))
     return nothing
 end
 # the return code of a nonzero status word: a non-finite energy change is SciML's `Unstable`
@@ -1660,8 +1722,12 @@ function _step!(integ::PottsIntegrator)
     return _after_mcs!(integ, attempts)
 end
 # The end of an MCS of `attempts` attempts: the clock, the counts, the stops, the
-# callbacks and the saves (`step!`; a batched MCS ends each of its runs with it)
-function _after_mcs!(integ::PottsIntegrator, attempts::Int)
+# callbacks and the saves (`step!`; a batched MCS ends each of its runs with it). `check`
+# reads the status words on the CPU (`_check_host_failures!`). A batch passes `false`: it
+# runs on a device (`EnsembleBatched` refuses the CPU), where no step reads them. The flag
+# matters for the tests' batches on the CPU: one launch runs several MCS there too, and a
+# check in each `_after_mcs!` would name the first of them.
+function _after_mcs!(integ::PottsIntegrator, attempts::Int, check::Bool = true)
     # a field or adaptive ODE solve that failed ends the run
     (c = _phase_failed_code(_stats(integ))) != SciMLBase.ReturnCode.Default &&
         (integ.retcode = c)
@@ -1670,8 +1736,18 @@ function _after_mcs!(integ::PottsIntegrator, attempts::Int)
     _stats(integ).mcs += 1
     _stats(integ).attempts += attempts
     _drop_reached!(integ.opts.tstops, integ.t)
+    check && _check_host_failures!(integ)
     isempty(integ.callbacks) || _apply_callbacks!(integ)
     _save_due(integ) && (_check_status!(integ); _save!(integ))
+    # the model's `TerminatePhase`: after the callbacks and the save of its last MCS
+    if _stats(integ).terminated
+        _stats(integ).terminated = false
+        # a run that failed in this MCS or before is no normal end: on a device this is the
+        # first read of the status words in a loop of `step!`
+        _check_status!(integ)
+        integ.retcode == SciMLBase.ReturnCode.Default &&
+            (integ.retcode = SciMLBase.ReturnCode.Terminated)
+    end
     _past_maxiters(integ) && _maxiters!(integ)
     integ.opts.progress && integ.iter % integ.opts.progress_steps == 0 && _progress!(integ)
     return integ
@@ -1734,7 +1810,8 @@ function _sequential_sweep!(integ::PottsIntegrator, ctx, part::NTuple{2, Int})
     _compact_pairs_host!(integ.state.cell, _contact_pairs(ctx))
     _stats(integ).accepted = max(_stats(integ).accepted, 0) + acc
     tracked === nothing || (_stats(integ).accepted_energy_change += tracked)
-    status != 0 && (integ.retcode = _status_code(status))
+    # (the clock advances after the sweep)
+    _status_failure!(integ, status, integ.t + 1)
     return nothing
 end
 
@@ -1890,6 +1967,39 @@ function _check_convert_atomics(backend, u0)
         )
     )
     return nothing
+end
+
+# A backend that cannot launch one work item per site (ROCm above 2³² − 1024 sites): a run
+# with such a launch is refused at `init`, before its arrays go to the device. The sweep
+# launches blocks and is not limited; a field's launches are checked where they are built
+# (`Exec.Launch`).
+function _check_site_launches(backend, f, u0, frozen)
+    Exec.launch_limit(backend) === nothing && return nothing
+    for ph in _all_phases(f.phases)
+        n = _site_items(ph, u0, backend)
+        Exec._check_launch(backend, n, "a `$(nameof(typeof(ph)))`")
+    end
+    frozen === nothing || frozen_kinds(f.sys) === nothing ||
+        Exec._check_launch(backend, length(u0.ownership), "the refresh of the frozen mask")
+    return nothing
+end
+# the work items of the longest launch of a phase over sites, 0 for a phase without one
+_site_items(ph, u0, backend) = 0
+_site_items(::Union{SitePhase, ContactPhase, MembraneFill}, u0, backend) =
+    length(u0.ownership)
+_site_items(ph::Union{CopyPhase, HistoryPush}, u0, backend) = length(ph.src(u0))
+function _site_items(ph::CellReduce, u0, backend)
+    n = length(u0.ownership)
+    # a float sum takes a run of sites per work item (`_CrPart`)
+    exact = ph.op !== (+) || eltype(ph.dst(u0)) <: Integer
+    return exact ? n : _cr_runs(n, _cr_run_length(backend))
+end
+
+# a run of sites per work item in the build of the lists (`_build_cell_sites!`), and a
+# workgroup per cell slot (`_launch_cells!`)
+function _site_items(::CellSitePhase, u0, backend)
+    runs = _cr_runs(length(u0.ownership), _cr_run_length(backend))
+    return max(runs, CELL_LANES * ncells(u0))
 end
 
 # Statistics of a new run: `accepted_energy_change` is 0.0 when `f` tracks, else `nothing`;
@@ -2117,7 +2227,9 @@ end
 
 Step `integ` until MCS `integ.t + n` (`n` a whole number of MCS; with `stop_at_tdt`, a stop
 there is added too, as SciML's integrators do). It stops earlier when the run ends (a
-callback's `terminate!`, a failure).
+callback's `terminate!`, a failure). Test `integ.retcode` or `check_error(integ)` after it.
+On a device, read `integ.stats` first: a failure on the device is found at a host read
+point only ([`PottsIntegrator`](@ref)).
 """
 function CommonSolve.step!(integ::PottsIntegrator, dt, stop_at_tdt::Bool = false)
     n = _mcs(dt, "step!(integ, dt)")
@@ -2195,7 +2307,9 @@ function SciMLBase.terminate!(
         integ::PottsIntegrator,
         retcode = SciMLBase.ReturnCode.Terminated
     )
-    integ.retcode = retcode
+    # a failure keeps its code: a callback that stops the run in the MCS of a failure does
+    # not hide it (#375)
+    _run_failed(integ.retcode) || (integ.retcode = retcode)
     return integ
 end
 
@@ -2229,6 +2343,8 @@ with [`pottsplot`](@ref).
   read it).
 - `divisions`: the division records of the run's event log, or `nothing` when the run
   kept no cell serials. Read them with [`division_log`](@ref).
+- `observables`: the values sampled by [`EnsembleBatched`](@ref)`(; observe)`, else
+  `nothing`.
 
 # Examples
 ```julia
@@ -2249,6 +2365,7 @@ struct PottsSolution{S, P, A} <: SciMLBase.AbstractTimeseriesSolution{S, 1, Vect
     dense::Bool
     tslocation::Int
     divisions::Union{Nothing, Vector{_DivisionRecord}}
+    observables::Union{Nothing, NamedTuple}
 end
 
 function PottsSolution(integ::PottsIntegrator)
@@ -2259,7 +2376,14 @@ function PottsSolution(integ::PottsIntegrator)
     return PottsSolution(
         convert(Vector{S}, integ.saved_u), copy(integ.saved_t),
         integ.prob, integ.alg, integ.retcode, _stats(integ), false, 0,
-        _division_records(integ)
+        _division_records(integ), nothing
+    )
+end
+# the solution with the values that a batch sampled (`EnsembleBatched(; observe)`)
+_with_observables(sol::PottsSolution, ::Nothing) = sol
+function _with_observables(s::PottsSolution, o::NamedTuple)
+    return PottsSolution(
+        s.u, s.t, s.prob, s.alg, s.retcode, s.stats, s.dense, s.tslocation, s.divisions, o
     )
 end
 
@@ -2572,7 +2696,8 @@ function SciMLBase.EnsembleProblem(
 end
 
 """
-    solve(ens::EnsembleProblem, alg::AbstractCPMAlgorithm; backend = CPU(), trajectories, …)
+    solve(ens::EnsembleProblem, alg::AbstractCPMAlgorithm; backend = CPU(), trajectories,
+        devices = nothing, …)
 
 An ensemble solved without an ensemble algorithm, with `backend` forwarded to every
 trajectory's `solve`. `EnsembleSerial()` runs the trajectories one after another. Each
@@ -2583,23 +2708,64 @@ has threads. Use `SequentialCPM` and start Julia with all hardware threads, SMT 
 included (`--threads=auto`). A CPU `CheckerboardCPM` trajectory in an ensemble runs its
 phases on its own thread. It is slower per site than `SequentialCPM`.
 
-On ROCm, a `CheckerboardCPM` ensemble of at least two trajectories whose whole MCS
-batches runs as one batch ([`EnsembleBatched`](@ref)): each MCS of all of them is one
-kernel launch. Every other device ensemble (a callback, a field phase, a lifecycle, a host
-phase, a lattice whose blocks do not fit in one workgroup, trajectories of different sizes,
-a backend other than ROCm) runs `EnsembleThreads()`: as many trajectories at once as Julia
-has threads, each on its own queue, so their kernels overlap. A waiting
+On ROCm, a `CheckerboardCPM` ensemble runs in batches ([`EnsembleBatched`](@ref)) when every
+phase of the MCS and the lifecycle batch, there is no `callback` other than a
+[`FrameWritingCallback`](@ref), and the lattice and the number of trajectories are within
+the limits that the docstring of `EnsembleBatched` lists. The trajectories
+of a batch share their kernel launches.
+
+Every other device ensemble runs `EnsembleThreads()`: a model with a phase that runs on the
+host or once per trajectory (an implicit field), too few trajectories for the lattice,
+trajectories of different sizes, or another backend. It runs several trajectories at once,
+each on its own queue, so their kernels overlap: as many as Julia has threads, at most 16,
+and at most as many as make 2^17 blocks together (at the default `region` and `parts`, 8 of
+a 1024² lattice, 4 of 128³ and 1 of 256³). On an AMD Radeon 8060S, more at once took longer
+per trajectory. On an NVIDIA T4, the limit was the best of 1, 2, 4 and 8 at 128³, and 12 %
+slower than one at a time at 1024². Other GPUs have the same limits, not measured. A waiting
 trajectory yields its CPU thread. On ROCm, HIP puts all queues of a process on 4 hardware
 queues by default. Export `GPU_MAX_HW_QUEUES=8` (or `16`) before Julia loads AMDGPU. Set
 from Julia after `using AMDGPU`, it has no effect. On an AMD Radeon 8060S, about 8 queues
 run at once. Other GPUs are not measured.
+
+# Several GPUs
+`devices` gives the GPUs of `backend` that the ensemble runs on, as a collection of ids from
+1 (`devices = 1:4`, `devices = [1, 3]`). `nothing` is the current device of the calling
+task.
+```julia
+sol = solve(ens, CheckerboardCPM(); backend, trajectories = 256, devices = 1:4)
+```
+Each device runs a contiguous part of the trajectories, as `EnsembleThreads()` or
+[`EnsembleBatched`](@ref) runs them on one device. Without an ensemble algorithm, the choice
+between the two counts the trajectories per device. `sol.u[i]` is trajectory `i`, with the
+random stream that it has on one device. The calling task keeps its device.
+
+- With more than one device, `prob_func`, `output_func` and `rng_func` must be thread-safe,
+  also with `EnsembleBatched`: the devices call them at the same time.
+- The arrays of the problem, and those that `prob_func` captures, must be host arrays. A
+  device array belongs to one GPU.
+- The devices share the Julia threads. Start Julia with at least 4 threads per device.
+- `batch_size` splits the trajectories first, and each batch then runs on all the devices. A
+  `batch_size` below the number of devices leaves some of them idle.
+- An error on one device stops the others, and is thrown when they have stopped.
+- `EnsembleSerial()` and the distributed ensembles take no `devices`. On several nodes, use
+  one Julia process per GPU with a distributed ensemble.
+
+!!! warning "Experimental"
+    The keyword `devices` is experimental: it can change or be removed in any 0.x release,
+    without deprecation. It is tested with a mock backend of two devices and with one AMD
+    GPU. It is not yet tested on two or more physical GPUs.
 """
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem,
-        alg::AbstractCPMAlgorithm; backend = CPU(), kwargs...
+        alg::AbstractCPMAlgorithm; backend = CPU(), devices = nothing, kwargs...
     )
-    ens = _default_ensemble(prob, alg, backend, NamedTuple(kwargs))
-    return SciMLBase.__solve(prob, alg, ens; backend, kwargs...)
+    ids = _device_ids(devices, backend)
+    kw = NamedTuple(kwargs)
+    # the default's rule counts the trajectories of one device
+    (ids === nothing || !haskey(kw, :trajectories)) ||
+        (kw = merge(kw, (; trajectories = fld(kw.trajectories, length(ids)))))
+    ens = _default_ensemble(prob, alg, backend, kw)
+    return SciMLBase.__solve(prob, alg, _sharded(ens, ids); backend, kwargs...)
 end
 
 # SciMLBase hands every trajectory an `rng`; it seeds the trajectories only when the
@@ -2607,14 +2773,15 @@ end
 # problem's seed.
 function SciMLBase.__solve(
         prob::SciMLBase.AbstractEnsembleProblem, alg::AbstractCPMAlgorithm,
-        ensemble::SciMLBase.BasicEnsembleAlgorithm; kwargs...
+        ensemble::SciMLBase.BasicEnsembleAlgorithm; devices = nothing, kwargs...
     )
+    ens = _sharded(ensemble, _device_ids(devices, get(kwargs, :backend, CPU())))
     seeded = haskey(kwargs, :seed) || haskey(kwargs, :rng)
     return invoke(
         SciMLBase.__solve, Tuple{
             SciMLBase.AbstractEnsembleProblem, Any, SciMLBase.BasicEnsembleAlgorithm,
         },
-        prob, alg, ensemble; kwargs..., _rng_seeds = seeded
+        prob, alg, ens; kwargs..., _rng_seeds = seeded
     )
 end
 
@@ -2623,7 +2790,7 @@ struct _ReplicaProbFunc{F}
 end
 function (r::_ReplicaProbFunc)(prob, ctx)
     q = r.f(prob, ctx)
-    (q.seed == prob.seed && q.replica == prob.replica) || return q
+    (q.seed == prob.seed && q.replica == prob.replica) || return _check_stream(q, prob)
     return remake(
         q; replica = prob.replica + UInt32(ctx.sim_id), repeat = UInt32(
             ctx.repeat -
@@ -2730,8 +2897,10 @@ function SymbolicIndexingInterface.set_state!(integ::PottsIntegrator, v, i::Stat
     end
     # the owner or kind decides which sites are frozen
     (i.scope === :cell && i.name === :kind) && refresh_frozen!(integ)
-    # a field written: its group's algorithm takes the new values as a start (`reset!`)
-    i.scope === :site && reset_fields!(integ.ctx)
+    # a field (or a membrane, a matrix of the cells) written: its group's algorithm takes the
+    # new values as a start (`reset!`)
+    (i.scope === :site || _state_array(integ.state, i) isa AbstractMatrix) &&
+        reset_fields!(integ.ctx)
     return v
 end
 function SymbolicIndexingInterface.set_parameter!(integ::PottsIntegrator, v, i)

@@ -11,7 +11,7 @@
                    declared = false, fuse = true)
 
 Compile options. `T`: compute value type; `I`: site index type (switched to Int64
-automatically when an array has more than 2³¹ − 1 elements);
+automatically when an array has 2³¹ − 255 elements or more);
 `index`: `:auto | :linear | :cartesian`; `float64_ok = false` on Metal; `lanes`: what a
 float lane holds ([`lanetype`](@ref)): `:fixed` (its own type) or `:state` (problems: the
 F32/F64 lanes hold `T`). `T = nothing` (the default) compiles raw IR in Float32; problems

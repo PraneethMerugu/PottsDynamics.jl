@@ -3482,6 +3482,8 @@ Amended by D-349 (2026-11-27): `@discrete_events` and `@terminate` (G1d) are off
 
 ## D-185 OpenVT consortium figures follow the other frameworks' style; paper-model pages are rewritten and merged into one section (2026-10-08; user rulings, confirmed in the coordinator session)
 
+Amended by D-415 (2026-12-25 in PR #371): seven bands replace the five-part page order, and the pages 01, 04, 09 and 10 are frozen again in that layout. Page 15, which this entry also re-froze, is no longer in `reproductions/`.
+
 - **Consortium figures (amends D-156 and D-172 for these figures only).** This covers F1's Potts.jl panel and closeup, the F7 and F8 snapshots, and everything in the submission package (D-180).
   - **F1 colour.** Cells are coloured by area with `coolwarm`, scaled to the panel's own cell-area min–max, on the case (a) 10⁴-cell run.
     - The evidence: CC3D, TST and Artistoo closeups are coolwarm by area. Spearman(area, red−blue) is 0.995, 1.000 and 0.825 respectively.
@@ -4751,6 +4753,8 @@ Amended by D-330: drives may read `centroid(c, k)` and `separation(a, b)` of ref
 - **Separate, not approved yet.** Shrinking the BIOS VRAM carve-out (64 GiB) in favour of GTT, so the OS sees about 120 GB. This needs the maintainer at the PC.
 - **Switch-over.** Between items, after q3, q5, q6 and q7. Those items' scripts and checkouts are not changed.
 
+Amended by PR #362 (`5b0135c64`, 2026-12-25): pueue and its lanes, `item.sh`, `gate.sh` and `ci-busy.sh` are removed. One `flock`, `~/potts-queue/ab.lock`, keeps timed runs alone: `ab.sh` and `nightly-bench.sh` hold it exclusively, `julia-scoped.sh` and Kaimon test runs hold it shared. The rules are in `tools/kaimon.md` and `tools/pc/README.md`.
+
 ## D-249 American spelling in docs and comments; `openvt_colony_panel!` keywords `color`/`state_colors`; 15_openvt_f1_f4.jl re-frozen (2026-10-14; maintainer: "yes the style pass is mine, commit it"; re-freeze approved by the user, 2026-10-14; amends D-175's pin)
 - **Style.** Prose in the docs, docstrings and comments uses American spelling (`docs/design/STYLE.md`; CLAUDE.md points docs prose there). No identifier was renamed except the two keywords below.
 - **Keywords.** `PottsModels.openvt_colony_panel!` takes `color` and `state_colors`. `colour` and `state_colours` are gone: a plain rename, every caller updated, no alias (amendment of 2026-10-15 below).
@@ -4845,6 +4849,8 @@ Amended by D-330: drives may read `centroid(c, k)` and `separation(a, b)` of ref
 ## D-253 Site lists and mask counters take Int64 above 2³¹ − 1 sites (2026-10-15; maintainer's request, "fix the Int32 site lists now"; number reserved by the coordinator; supersedes D-247 rule 4's refusal; P6.0cd)
 
 Amended by D-342 (2026-11-27): Int64 values work on Metal; only 64-bit atomic adds are missing, which `_atomic64` names. Every lifecycle stage uses the paired 32-bit form there.
+
+Amended by D-417 (2026-12-27): folds over sites, batched Cartesian fields and host counts take the same width. The limits that stay have clear errors.
 
 - **Gap.** Three structures stored site indices or site counts as `Int32`:
   - the boundary-site sweep's list and positions (`BoundaryCache.list`/`pos`);
@@ -5000,6 +5006,8 @@ The Manifest is git-ignored (one per checkout), and the CI checkout removes it, 
 - The repository still has no committed Manifest (the workspace rule is unchanged). The lock was seeded from run 42175663532 (98b2e7e2, green).
 
 Amended by D-382 (CI plan PR 3): the lock is the newest `potts-lock-` cache entry. `ci.yml`'s `lock` job (ubuntu-latest) saves `potts-lock-ci-<sha>-<run>` only when the GPU job and the CI (CPU) run of the commit passed with the same Manifest; the next `ci.yml` run copies a `potts-lock-ci-` entry to the mirror `~/potts-ci/Manifest.toml`.
+
+Superseded by D-414: CI keeps no lock. The hosted jobs start from the Manifest of the shared depot, and every depot build resolves afresh.
 
 ## D-273 Ensembles run their trajectories at once on a device too (2026-11-06; maintainer-approved: "lets do that. i have an amd strix halo with 64gb of vram available, ensembles seem like a smart idea")
 
@@ -5561,6 +5569,8 @@ Amended by D-343 (2026-11-27): the CPU checkerboard is reproducible at any threa
   Amended by #158 (2026-12-03): the runner is `GROUP=Gate` of `test/test_groups.toml`: the `[Gate]` lane table, run by `PottsTestRunner.run_gate`. It starts from `~/potts-queue/gate.sh <worktree> [lanes]` (by hand or as a pueue `suites` task) or from Kaimon `run_tests(profile = "Gate")`. It runs the groups and shards of `gate-parallel.sh`, but each library group is its own lane (set `Libs`), and the lanes start longest first. At most 5 run at once, 5400 s per process. A lane takes the first free slot (a core pair and its SMT siblings) and frees it when it ends, so the short lanes fill the cores that the long ones leave (maintainer choice, 2026-12-03). Each lane's scope is bound to the gate's scope, so cancelling the gate stops its lanes. `~/potts-queue/gate.lock` keeps a gate (exclusive) and Kaimon test runs (shared) apart. `gate-parallel.sh` is deleted.
 - **Limits.** No gate runs during an A/B window or alongside a CI run (both use cores 0-11/16-27). Cores 12-15/28-31 stay free. Small fixups still rerun only the affected suites or files.
 
+Amended by PR #362 (`5b0135c64`, 2026-12-25): no parallel gate runs by hand on the PC. Only `ci.yml` runs `GROUP=Gate`, and a branch runs targeted patterns (`tools/kaimon.md`). A direct run has its own 40G scope. The 55G slice `potts-gates.slice` holds the Kaimon test runs.
+
 ## D-290 Solver composition, first pass: the lattice solvers are LinearSolve algorithms (2026-11-17; user rulings 2026-11-17 in `research/conformance/SUMMARY.md`, "Solver composition rulings")
 
 - **Names.** All lattice solvers are `Lattice*`: `DevicePCG` and the SciML-path `LatticePCG` are one `LatticePCG`, `DeviceGMRES` is `LatticeGMRES`, and the stationary `Multigrid` is merged into `LatticeMultigrid` (one `LatticeMultigrid` type that is both a `SciMLLinearSolveAlgorithm` for stationary solves and a `precs` callable). These are plain renames with no aliases.
@@ -5792,6 +5802,12 @@ The last batch of the conformance series, one commit per package per change.
 - **Test data.** `test/privileged_allow.txt`: the entry for the example `act[target] ~ …` in a `src/compile.jl` error message names the string chunk that holds it after wrapping. No assertion changed.
 
 ## D-300 Frame writer: states written to disk while the run continues (2026-11-20)
+
+Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a second format, on `ZarrCore` and `ZarrZstd` without the cloud packages. `FrameFile` stays the default.
+
+Amended by D-422 (2026-12-27 in PR #384): `FrameWritingCallback` has the keyword `region`, which writes some of the sites.
+
+Amended by D-425 (#387) (2026-12-28): the host buffers of 64 KiB or more are pinned on CUDA too. CUDA.jl releases these pins itself, so the CUDA extension has no `_unpin!`. The `copyto!` of a pinned buffer does not block the host on an NVIDIA T4. AMDGPU 2.13 still blocks.
 
 - **API** (CorePotts). `FrameWritingCallback(writer; saveat, save_everystep, save_start, save_end, save_idxs)` is an ordinary `DiscreteCallback` with `save_positions = (false, false)`; it does not change what the solution saves (R6). Writers subtype `AbstractFrameWriter` and add `open_frames!(w, u)`, `write_frame!(w, t, u)` and `close(w)`; a readable source adds `frame_times` and `read_frame`. `FrameFile(path; checkpoint = 10)` is the built-in writer: a directory of JLD2 segment files. `PottsFrames(path_or_source; prob)` reads lazily: `frames[i]`, `frames(t)`, `frames.t`, `frames.u`, iteration. MakiePotts `record_potts` and `explore_potts` read and render a `PottsFrames` one frame at a time; `renderframes` stays eager.
 - **Design.**
@@ -7124,6 +7140,10 @@ Amended (2026-12-09, #173 PR 2): the 2D `eccentricity` is total on sums that no 
 
 Amended by D-413: the Hub flow, `pr-cpu-review.yml` and the `ci-notify.yml` alerts are removed. The rest stands.
 
+Amended by D-414: the "Lock" item is retired. The rest stands.
+
+Amended by PR #362 (`5b0135c64`, 2026-12-25): `gate.sh` and `tools/pc/ci-busy.sh` are removed, and the runner refuses the Kaimon profile `Gate`. Reproduce a failure on `rocm-pc` with a targeted Kaimon run or a direct run through `julia-scoped.sh` (`tools/kaimon.md`).
+
 ## D-383 The per-pair contact store (RL3) is built on the lockless checkerboard without RL1; a full row fails the run; read contract (2026-12-08; W5.3c G6b, issue #111, PR #194; amends `parallel-mechanisms.md` §5.1 and §5.9)
 
 Amended by D-386 (2026-12-09): "Geometry": `pair_sum` serves the mean contact point, the provisional default of `interfaces(k, k)`; the per-link reading (P-Z9) is a test reference only.
@@ -7438,6 +7458,18 @@ Amended by D-411 (2026-12-24 in PR #356): the root package is registered as `Pot
 
 Amended by D-412 (2026-12-24): `EnsembleBatched` (D-408) is a freeze exception.
 
+Amended by D-418 (2026-12-27): the `solve` keyword `devices` is a freeze exception.
+
+Amended by D-420 (2026-12-27 in PR #381): `table_reduction` is a freeze exception.
+
+Amended by D-421 (2026-12-27 in PR #382): `ZarrFrames` is a freeze exception.
+
+Amended by D-422 (2026-12-27 in PR #384): the keyword `region` of `FrameWritingCallback` is a freeze exception.
+
+Amended by D-423 (2026-12-27 in PR #385): `FrameWritingCallback` inside `EnsembleBatched` is a freeze exception.
+
+Amended by D-426 (#388) (2026-12-28): `region` in a batch, `VTKFrames`, `TiffFrames`, and the layers `FromImage`, `FromMask` and `FromTable` are freeze exceptions.
+
 - **Goal.** Register the six packages in Julia's General registry, tag v0.5.0, and mint a Zenodo DOI. The focus is the most stable API and the best developer experience for modelers: Jiang lab members and new PhD students. Versions follow 0.x semver: a minor release may break, with a changelog. 1.0 is reserved for the reproduction paper.
 - **Freeze.** No new features unless a paper model or a named lab user needs one. The maintainer rules on each exception, and each exception gets one DECISIONS line. Agents do not start or propose other features.
 - **No dates.** Each phase ends on an exit criterion:
@@ -7458,6 +7490,8 @@ Amended by D-412 (2026-12-24): `EnsembleBatched` (D-408) is a freeze exception.
 Amended by D-410 (2026-12-24 in PR #352): the plotting calls of the frozen reproductions 01, 09 and 10, and item (i) of `01_merks_page_tests.jl`, may change beyond a rename, in one separate commit.
 
 Amended by D-411 (2026-12-24 in PR #356): the rename `Potts` to `PottsDynamics` also covers the `.jl` scripts under `lib/PottsModels/reproductions/data/`, in a separate commit.
+
+Amended by D-415 (2026-12-25 in PR #371): the frozen reproduction pages 01, 04, 09 and 10 may also change their layout and prose.
 
 - **N1.** `@divide … along =` takes named planes only (`minor_axis()`, `major_axis()`, `RandomPlane()`). A vector plane is `normal = v` (`normal = (1.0, 0.0)`, `normal = o`), and the `normal(v)` wrapper goes. Why: a named plane names an axis the plane contains, while a vector was the plane's normal, so one keyword read two ways 90° apart.
 - **N2.** `Pre(x, k)` becomes `lag(x, k)`. One-argument `Pre(x)` stays ModelingToolkit's (the value before the update).
@@ -7740,9 +7774,15 @@ Amended by D-410 (2026-12-24 in PR #352): the experimental MakiePotts render-fra
 - **Not done.** Batched replicas (one workgroup per replica, one launch per MCS; prototype in `REPORT.md`) measured 6–10× the best streams on sweep-dominated small lattices (GG72, compartments, Wortel). They measured 0.6–3.7× on Zajac, Merks2008 and OpenVT: Zajac fits one workgroup per compute unit (192 VGPRs), and the Merks2008 and OpenVT phases were not batched. That is a separate design item; D-273's "not done: batched replicas" stays open.
 - **Tests.** `sciml_tests.jl`: CPU `EnsembleThreads` equals `EnsembleSerial` on 10 trajectories. `gpu_lockless_ir_tests.jl`: a device ensemble of 10 trajectories keeps consistent volumes and distinct states.
 
+Amended by PR #362 (`5b0135c64`, 2026-12-25): `tools/pc/gate.sh` is removed. `tools/pc/kaimon-julia.sh` and `ci.yml` export `GPU_MAX_HW_QUEUES=8`; a direct ROCm run sets it by hand (`tools/kaimon.md`).
+
+Amended by D-418 (2026-12-27): `EnsembleThreads()` on a device has a limit of 16 trajectories and 2^17 blocks at once, and CorePotts runs it with its own tasks. The queue settings and the CPU rule are unchanged.
+
 ## D-408 A device ensemble of a fused `CheckerboardCPM` MCS runs as one batch: R trajectories in one launch of R workgroups, their per-run arrays in one arena (`EnsembleBatched`) (2026-12-23; maintainer-approved in PR #330, from the probe reports `REPORT.md` and `REPLICA_SLICE.md` of `/tmp/ensemble-probe`; amends D-273 ("not done: batched replicas") and D-407 (the default device ensemble, and "CorePotts adds no ensemble code"); extends D-406 (the fused kernel runs R workgroups); follows D-370 and D-046)
 
 Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exception to the D-393 freeze.
+
+Amended by D-416 (2026-12-26): larger lattices, fields, conversions and lifecycles batch, the default limits change, and the solo and batched kernels are separate.
 
 - **Decision.** `EnsembleBatched <: SciMLBase.BasicEnsembleAlgorithm` (experimental, exported) runs the trajectories of a `CheckerboardCPM` ensemble on a device as one batch. Each MCS of all R trajectories is one launch of `fused_mcs_kernel!` with R workgroups of the fused size G (D-406). Each `SitePhase`, `CellPhase`, `ModelPhase`, `CopyPhase` and `HistoryPush` is one launch over `(n, R)` (`Exec.launch_batched!`). Other phases and the lifecycle run once per trajectory on the same queue.
 - **The default batches only a whole MCS.** `solve(ens, CheckerboardCPM(); backend)` without an ensemble algorithm batches only when every MCS entry batches: sweeps, phases of `:batched` kind, `Repeat`s of them, and a lifecycle entry without a lifecycle (`_auto_order_refusal`), with the phases running as batched launches (`_EnsembleBatch.phases`). It also needs a backend whose batches are tested (`_auto_batched_supported`: ROCm), at least two trajectories and no callback. Every other ensemble runs `EnsembleThreads()` (D-407). A model with a field phase, a lifecycle, a conversion or a cell reduction runs each of them once per trajectory in a batch, which measured slower than the best `EnsembleThreads()` streams (probe `REPORT.md`, prototype at R = 160: Merks2008 0.90×, OpenVT monolayer 0.61×). An explicit `EnsembleBatched()` stays permissive: it batches such models, and Metal.
@@ -7848,6 +7888,8 @@ Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exc
 - Neither commit changes a seed, target, tolerance, parameter, run length or record.
 - **History keeps the old name.** These are not edited: past entries of this file (except the "Amended by" lines), `docs/design/research/`, `docs/design/cutover/`, `AUDIT.md`, `MONOREPO_MIGRATION_PLAN.md`, `ROADMAP.md`, `PROGRESS.md` and `docs/agent-memory/`. The active files of `docs/agent-memory/` follow in #357.
 
+Amended by D-414: `lock_rename.sh` is removed, because CI keeps no lock. In an old local checkout, delete `Manifest.toml` and run `Pkg.instantiate()`.
+
 ## D-412 Deprecation shims after registration, and the freeze exception for `EnsembleBatched` (2026-12-24; maintainer rulings of 2026-12-16 and 2026-12-23, recorded late; amends D-254, D-393 and D-408)
 
 - **Status.** Active (maintainer-approved 2026-12-24). It records maintainer rulings of 2026-12-16 and 2026-12-23. The approval includes the exemption of the experimental names (D-397).
@@ -7856,6 +7898,10 @@ Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exc
   - D-254 set its end at the paper. Registration comes first (D-393), so the rule now ends there.
   - Unchanged: the experimental names (D-397). Their docstring note says that they can change or be removed in any 0.x release, without deprecation.
 - **`EnsembleBatched` is an exception to the feature freeze (maintainer, 2026-12-23, in PR #330; amends D-393).** D-408 adds an exported, experimental name during the freeze. It records the maintainer's approval but not the exception, and D-393 asks for one DECISIONS line for each exception. This is that line. It covers `EnsembleBatched` as D-408 describes it. Batched ensembles v2 (#350) is v0.7 work and is not covered.
+
+Amended by D-416 (2026-12-26): #350 is part of v0.5.0, and the freeze exception covers it.
+
+Amended by D-418 (2026-12-27): the freeze exceptions include the experimental `solve` keyword `devices`.
 
 ## D-413 No Hub automation: CPU schedules run on GitHub-hosted runners, and the nightly A/B is a workflow on `rocm-pc` (2026-12-24; retires the Hub part of D-374 and the `stats:review` workflow of D-371; amends D-382 (Hub flow), D-390 (the nightly batch) and AUTONOMY §7)
 
@@ -7867,3 +7913,589 @@ Amended by D-412 (2026-12-24): records the export of `EnsembleBatched` as an exc
   - Only GitHub's `schedule` (04:30 UTC) and `workflow_dispatch` start it (maintainer, 2026-12-24: "whatever is more idiomatic with julia CI"). GitHub starts scheduled runs hours late, so the start time varies.
   - A range that changes no package source, benchmark or `Project.toml` advances the last benchmarked commit without an A/B.
   - An unresolved range has one open issue. A later night with a new head or the other result comments on it, and so does a pass.
+
+Amended by PR #362 (`5b0135c64`, 2026-12-25): `.paseo/` is removed completely, and its Kaimon rules move to `tools/kaimon.md`. The nightly A/B holds `~/potts-queue/ab.lock` and pauses no lanes, because pueue is gone (D-248).
+
+Amended by D-414: `compat-1.12.yml` resolves the Project files directly and starts from no lock.
+
+## D-414 Standard Julia caching in CI: no dependency lock, one shared depot built for several CPUs and its Manifest (2026-12-25; #238; supersedes D-272; amends D-382 (Lock), D-411 (`lock_rename.sh`) and D-413 (the lock of the 1.12 lane))
+
+- **Status.** Active (maintainer-approved 2026-12-25 in PR #364). The rulings of 2026-12-24 set the direction: standard Julia caching, #238 on GitHub-hosted runners only, and `docs.yml` stays on `rocm-pc` for now.
+- **No lock.** No Manifest is in git, and no green run saves one. `cache-warm.yml`, `compat-1.12.yml` and the jobs on `rocm-pc` run `Pkg.instantiate()` in a checkout without a Manifest: Pkg updates the registry and resolves the Project files, so new releases are tested continuously. In `determinism-nightly.yml` a temporary depot comes first, so `Pkg.instantiate()` reads the registry of `~/.julia` and does not refresh it. Removed: the `potts-lock-` cache entries, the `lock` job of `ci.yml`, the `seed-lock` job of `cache-warm.yml`, the `update_deps` inputs, the copies from `~/potts-ci/Manifest.toml`, `lock_rename.sh` and `manifest_diff.jl`.
+  - Reason: the lock had stopped working. The last entry that a green run saved is from 2026-12-10. After it, every run started from a hand-seeded entry of 2026-12-18.
+  - Cost: a new release of a dependency can break a green commit again, which is what D-272 prevented. The `[compat]` entries are the only bound, and no test runs before a depot with new versions is saved. The CPU jobs and the GPU job upload the Manifest that they resolved, so two runs can be compared.
+- **One depot, saved only on `main`.** `cache-warm.yml` saves the Julia depot with `julia-actions/cache`. The other GitHub-hosted jobs restore it with `actions/cache/restore`, in `.github/actions/julia-depot`.
+  - Reason: `julia-actions/cache` v3.5.0 has no restore-only mode. A depot is about 1.5 GB compressed, a pull request runs up to 23 jobs that need it, and GitHub keeps 10 GB of caches for the repository. Saves from pull requests would push out the depot of `main`.
+  - The action repeats the path list of `julia-actions/cache`, because GitHub matches an entry by its paths. `cache-warm.yml` pins the version, and its second job fails when it cannot restore the new depot.
+  - A push to `main` updates the last depot. The scheduled and dispatched runs build a new one, because the action removes no old packages, artifacts or compile caches from a depot on `main`.
+  - The 1.12 lane has no saved depot.
+- **The depot holds its Manifest.** `cache-warm.yml` copies the Manifest that it resolved to `compiled/depot-Manifest.toml` in the depot. The hosted jobs that restore the depot start from it. Every depot build replaces it, with no gate and no step by hand.
+  - Reason: without it, a job resolves each dependency release after the build and compiles every package that uses it. In run 51753464356, LinearSolve, Symbolics and BracketingNonlinearSolve were released in the 2 h after the depot was resolved. The restoring job rebuilt 24 packages and 38 extensions in 1472 s. LinearSolve had 15 releases in the 7 days before.
+  - A changed Project file: the job runs `Pkg.resolve()`, which keeps the versions of the depot and applies the change. When they do not fit, `Pkg.resolve()` throws, and the job resolves afresh. `Pkg.instantiate()` alone only warns and keeps the old versions.
+- **LinearSolve and MKL.** LinearSolve 5.26 reads the CPU model when it compiles and uses MKL except on AMD EPYC. The runner that builds the depot thus sets this for all jobs that restore it. The suites pass with both, so no `LoadMKL_JLL` preference is set.
+- **`JULIA_CPU_TARGET` (#238).** Only the job of `cache-warm.yml` that builds the depot sets it, to the target list of the official Julia binaries: `generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)`. Every other job, hosted or on `rocm-pc`, compiles for its own CPU and loads the caches of the depot.
+  - Reason: Julia rejects a compile cache that does not fit the CPU, and GitHub mixes AMD and Intel runners. In 14 docs jobs of pull requests (2026-12-23 to 2026-12-25), all with a restored depot, 9 rebuilt 515 to 554 packages in 1255 to 2006 s, and 5 rebuilt 2 to 13 packages in 401 to 726 s.
+  - Result (PR #364): runners with `emeraldrapids`, `graniterapids`, `znver3` and `znver4` CPUs (7 runs) restored a depot built on `graniterapids` and rebuilt no package of the test and docs environments.
+  - Why only there: a package takes longer to compile for four targets, and a job that saves nothing gains nothing. The median times of the workspace packages were 684 s against 399 s (PottsDynamics), 427 s against 232 s (LatticePDE) and 274 s against 149 s (PottsModels).
+- **Open.** The docs build of `docs.yml` moves to `ubuntu-latest` in a later change, when the hosted docs job is fast enough with a restored depot.
+
+## D-415 The paper reproductions are the model pages of the docs; `POTTS_DOCS_PUBLISHED` is retired (2026-12-25; maintainer approval of 2026-12-25; code in #366 and #371; refs #124, #254; amends D-394 (frozen files) and D-185 (page order and layout freeze))
+
+- **Status.** Active (maintainer-approved 2026-12-25).
+- **Frozen files (exception to D-394, layout and prose only).** The reproduction pages `01_merks.jl`, `04_foam.jl`, `09_cell_sorting.jl` and `10_akeeb.jl` may change their layout and prose: the new layout (#366), and the links to the downloads (#371).
+  - Unchanged: seeds, parameters of the existing runs, run lengths, targets, tolerances, pass rules, assertions, the rows of the deviations tables (D-154) and `reproductions/data/**`.
+  - #366 added short illustrative runs. No verdict reads them.
+  - `test/reproductions/01_merks_page_tests.jl` follows the layout: items (f), (g), (h) and (k) changed and item (l) is new in #366. In #371 the opt-in docs build of item (j) no longer sets the retired variable.
+- **Page order (amends D-185).** D-185 set five parts: a short intro, the `@potts_model` code, a minimal run, the results with the deviations table, and a collapsed "Details" section. It re-froze pages 01, 09, 10 and 15 for that layout only; page 15 is no longer in `reproductions/`. #366 replaces the order with seven bands: the question, the runs at paper scale, a quickstart, the model at a glance, visual validation, explore and measure, and one collapsed audit that now holds the deviations table. Pages 01, 04, 09 and 10 are frozen again in this layout. The rest of D-185 stands, including one section with one page per paper.
+- **One docs build.** `docs/make.jl` always renders the four reproductions at `published/<stem>/`, and they carry the `@id model-<name>`. `POTTS_DOCS_PUBLISHED` is removed, with no replacement. Why: with two builds, the deployed site showed the short model pages and not the comparison with the papers, and no CI workflow ran the second build.
+- **Old addresses.** `models/merks/`, `models/foam/`, `models/graner_glazier/` and `models/akeeb/` stay as short pages that link to the reproduction, as D-185 asks for old URLs.
+- **Downloads.** `docs/models/render.jl` writes a script for all seven models and copies the cell-sorting notebook. For the four models the script is a short tour of the model, not the source of the reproduction page.
+- **Ignore rules.** Generated pages are listed in the root `.gitignore`, never in a `.gitignore` under `docs/src`: that file would reach the site and hide pages from the deploy. `docs/make.jl` stops on one.
+- **Models without a reproduction.** Fortuna, OpenVT and Wortel Act keep their pages in `docs/models/`. When a model gets a reproduction page, it gets a line in `REPRODUCTION_PAGES` (`docs/models/render.jl`).
+
+## D-416 Batched device ensembles for lattices of any size, fields, conversions and lifecycles, in v0.5.0 (2026-12-26; maintainer ruling of 2026-12-26; #350; amends D-408 and D-412)
+
+- **Status.** Active (maintainer-approved 2026-12-26). The measurements are in `research/v05/ensemble-multiwg/README.md` (Radeon 8060S, gfx1151) and, for CUDA, `CUDA_L4_RESULTS.md` in the same directory.
+- **Scope (amends D-412).** #350 is part of `v0.5.0` and comes before the registration in General. The freeze exception for `EnsembleBatched` now covers it. D-254 holds without exception: no shims, no deprecated wrappers, no old internal names. The changelog entries are in CorePotts `[0.3.0]`, LatticeFields `[0.1.0]` and PottsDynamics `[0.5.0]`.
+- **Launches (amends D-408, which batched only an MCS that fits one workgroup).**
+  - A lattice of at most 1024 blocks runs one workgroup per trajectory (`batched_mcs_kernel!`) with all phases of an MCS in one launch. A pure sweep runs up to 64 MCS in one launch.
+  - A larger lattice launches per checkerboard phase (`batched_phase_kernel!`), as up to 4 batches at once. Each has its own arena, device queue and Julia task.
+  - The trajectories run in rounds of equal size: at most 512 trajectories, half of the free device memory, and 2^18 blocks, or 2^17 with one launch per phase. More at once takes longer per trajectory.
+- **What batches.** Besides the phases of D-408: `CellReduce`, `ContactPhase`, `HistoryFill`, explicit fields (`Problems.group_batch`), `ConvertPass`, the lifecycle, and the serial pass of whole-cell connectivity. Implicit fields run once per trajectory. `HostPhase` and adaptive ODEs still refuse a batch.
+  - One trait, `_batch_trait`, says for each phase whether it batches, whether it is heavy, and whether the host must poll the stop rule for it. It replaces `_batch_phase_kind`.
+- **Observables and stop rules.** `EnsembleBatched(; observe, every, stop)` folds `CorePotts.BatchObservable`s on the device. A trajectory that ends leaves the batch, and the others run on in it.
+- **Default on ROCm (amends D-408).** Only when the whole MCS batches, and without a callback:
+  - a light model: from 2 trajectories up to 1024 blocks, from 16 up to 32768 blocks;
+  - a model with a field, a conversion, a lifecycle or a cell reduction: from 16 trajectories, up to 1024 blocks. Field models lose at 4096 blocks.
+  - Metal and CUDA need an explicit `EnsembleBatched()`. Metal was not run on a device. The CUDA suites passed on an NVIDIA L4 (`research/v05/ensemble-multiwg/CUDA_L4_RESULTS.md`) at `811c02b06`. That is before `c16f452bc`, the `@inline` below and the removal of `_batch_blocks_max`: the merged branch has not run on CUDA yet. Field models of 200² and more do not gain on the L4, so the ROCm rules do not carry over.
+  - The limits of blocks at once are the same on every device. The L4 run had a limit of 2^15. In a scratch build with the inlining, Graner–Glazier gained up to 2^17 blocks with one launch per phase, and Graner–Glazier and Merks2006 lost at most 5 % at 2^16 blocks with one workgroup per trajectory. 2^17 and 2^18 blocks in that form are not timed on CUDA.
+- **`@inline` on `_replica_stay_args` (maintainer, 2026-12-26; an exception to "`@inline` only on leaf primitives").** It has no loop, and after inlining no call. Without it, CUDA returns its tuple of 15 entries through 544 to 904 bytes of stack per work item, which made batches on the L4 up to 3.5 times slower with at most 2^15 blocks at once, and 4.4 times with 2^16. On ROCm, all 70 kernels that 8 batched cases compile are the same instruction by instruction with and without it.
+  - Rejected: unrolling the `map` of `_map_entries` too. It changes no ROCm kernel, so it has no gain there. On the L4 it gains 9 to 12 % for Merks2008 and a factor of 2.7 for OpenVT, and costs 15 % on Zajac.
+- **Solo and batched kernels are separate (amends "one kernel source" of D-408).** `fused_mcs_kernel!` holds no batch code, and `_NoSlice` is removed. One kernel for both was built and rejected: it spills more registers in 6 of the 14 gate cases (Zajac 150²: 89 → 120 SGPRs, 89 → 97 VGPRs).
+- **Commit atomics are `:monotonic`.** The commutative adds of a copy commit no longer use the sequentially consistent default order. A barrier or a launch boundary orders the phases, and inside a phase the copies read live values in no fixed order (D-370). `_euler_add!`, the status word and the serial counters keep the default.
+- **Repeatability.** Each trajectory draws the random numbers of its solo run. Where the order of the work items cannot change the result, a trajectory equals its solo run bit for bit. Elsewhere device runs are not repeatable (D-370), and a batch agrees with solo runs in its statistics only.
+- **Pending.** Metal on a device. The merged branch on an NVIDIA T4, an A100 and the L4 again. A CUDA default rule of its own (replica counts and lattice sizes) before `_auto_batched_supported(::CUDABackend)`. CUDA in CI.
+
+Amended (2026-12-27, PR 2 of the v0.5 HPC work): `_stay_attempts` computes its remainder as `a - q * b`. With a `urem` beside the `udiv`, LLVM freezes the whole launch argument, and each work item of a CUDA phase kernel keeps a copy of it on its stack. Compiled for `sm_89` on the host, the stack of the Graner–Glazier phase kernels falls from 536 bytes (solo) and 600 bytes (batched) to 0. No draw changes. The time on CUDA is not measured. On ROCm (gfx1151), 58 sweep kernels of the 14 gate cases and Zajac 384² have the same registers and spills as `main` and 0 to 4 instructions fewer, the selected device tests (batches, GG, Zajac) pass, and the paired A/B of all 14 cases passes with no measurable gain or loss. A CorePotts host test checks the IR. Details: `CUDA_L4_RESULTS.md`, "The cause of the phase kernels' stack".
+
+Amended by D-419 (2026-12-27 in PR #380): the merged code ran on an NVIDIA T4. The root device suite has 3 failures and 4 errors there. The T4 has 0 bytes of stack in the Graner–Glazier kernels. CUDA keeps the limits of blocks at once and stays without a default batch.
+
+Amended by D-423 (2026-12-27 in PR #385): a batch, also the default one on ROCm, accepts `FrameWritingCallback` without a `region`. Every other callback is still refused.
+
+Amended by D-424 (#386) (2026-12-28): on CUDA, the sweep, lifecycle, conversion and per-site field kernels are compiled with `always_inline = true`. On an NVIDIA T4, batches of field models take 9 to 15 % of the earlier time and are faster than `EnsembleThreads()`. The batched whole-MCS kernel has at most 512 threads.
+
+## D-417 Site folds, batched fields and host counts follow the site index width; clear refusals for the limits that stay (2026-12-27; maintainer ruling: full Int64 widening of site-valued folds; #378; amends D-253)
+
+- **Gap.** D-253 widened the site lists and counters. These places still held a site index or a count of sites in 32 bits:
+  - folds that pick a site (`argmax`, `only`), folds that count sites, and cluster volumes: they wrapped silently from 2³¹ sites;
+  - the site division of batched Cartesian fields (`_replica_site`);
+  - reducing field kernels on 2³¹ − 255 to 2³¹ − 1 sites, whose last block numbers items past the last site;
+  - the free-site count of a Newton test (`UInt32`).
+- **Rule.** The width follows the lattice through `site_index_type(nsite)`. Generated code reads it from `CorePotts.site_int(ctx)`: `site_width_ctx(nsite)` adds one type-level marker to the context of a wide lattice, and nothing to that of a smaller one. The model slot of a hoisted fold takes the same type. Every field kernel takes `Int64` from 2³¹ − 255 sites × components, one 256-item block below 2³¹, because the last block of a reducing kernel numbers items past the last site.
+- **Refusals (`ArgumentError`).**
+  - An implicit field solver on 2³¹ − 1 sites or more, and a Newton test that counts more than 2³² − 1 values.
+  - A launch with one work item per site above 2³² − 1024 sites on ROCm, at `init`. `Exec.launch_limit(backend)` (experimental) holds the limit. AMDGPU passes the global size of an axis in 32 bits, and KernelAbstractions pads it to whole workgroups of at most 1024 items. A batch past the limit is refused with `BatchRefusal`.
+  - A cell or cluster of more than 2³¹ − 1 sites in a host count, also when its pieces are counted.
+- **Smaller lattices.** They keep `Int32`. The CPU LLVM IR of the `WideFolds` phases equals that of `114bf15a5` after normalization, in `Float32` and `Float64`, and the 10 models of `tools/fingerprint_compare.jl` keep their fingerprints. On ROCm, the kernels of three batched explicit fields (Cartesian bodies in 2D and 3D, and a linear 3D body) are the same instruction by instruction as at `114bf15a5`, with the same registers and no spills. The fingerprint of a model with a fold that picks or counts sites changes, so its old checkpoints do not load.
+- **Tested.** Index arithmetic to 2048³ sites, with sparse arrays and a mock 32-bit backend. On ROCm, the small-folds device items pass at both widths (`Int64` forced on a 16² lattice), the batched fields equal their solo runs bit for bit, and a launch of 65535 × 65537 items is refused. No run of 1024³ sites or more was made, on any backend, so no launch near the ROCm limit was made either. CUDA and Metal were not run.
+- **Not covered.**
+  - The growth of a cell past 2³¹ − 1 sites during a run is not checked.
+  - A site index stored in a variable takes the type of the variable: `Float32` is exact only to 2²⁴.
+  - Surface and contact counts of a cell stay `Int32`.
+
+Amended by D-419 (2026-12-27 in PR #380): a run of 1024³ (2³⁰) sites was made on ROCm, and the `WideFolds` device items pass on an NVIDIA T4. No run of 2³¹ sites or more was made.
+
+## D-418 A limit of solo runs at once per device, and the experimental `solve` keyword `devices` (2026-12-27; maintainer approval of 2026-12-27; #379; amends D-393, D-407 and D-412)
+
+- **Status.** Active (maintainer-approved 2026-12-27).
+- **Freeze exception (amends D-393 and D-412).** The keyword `devices` of `solve(::EnsembleProblem, …)` is an exception to the feature freeze of v0.5.0. It is experimental (D-397), so it can change without a deprecation shim.
+- **Limit of `EnsembleThreads()` on a device (amends D-407, which had no limit and used SciMLBase's batch on every backend).** At most `clamp(2^17 ÷ blocks, 1, 16)` trajectories run at once, and at most as many as Julia has threads. `blocks` is the block count of the run. The limit of blocks is `BATCH_PHASE_ITEMS_MAX` (D-416).
+  - Large lattices: on a Radeon 8060S, 16 runs at once took 1.4 times (1024²) and 1.8 times (128³) as long per trajectory as 4 runs. D-407 measured small lattices only.
+  - Small lattices: D-407 rejected a limit of 8, which lost 6 to 19 % on 5 of 6 rows with 4 hardware queues. The limit of 16 keeps the 16 tasks of that measurement. With enough hardware queues, about 7 kernels ran at once with 16 and with 32 tasks. The throughput of 16 against 32 tasks was not compared for this decision.
+  - There is no public override in v0.5.0. On the CPU, `EnsembleThreads()` is still SciMLBase's method, without a limit.
+  - The rest of D-407 stands: `GPU_MAX_HW_QUEUES=8`, and `SequentialCPM` for CPU ensembles.
+- **Several GPUs.** `devices` is a collection of device ids from 1. Each device runs a contiguous part of the trajectories with `EnsembleThreads()` or `EnsembleBatched()`, and an equal share of the Julia threads. The default ensemble counts the trajectories per device.
+  - Unchanged: `sim_id`, the seeds, the order of the results and the caller's device.
+  - `prob_func`, `output_func` and `rng_func` must be thread-safe with more than one device, also with `EnsembleBatched()`. The arrays of the problem must be host arrays.
+  - A failure stops the other devices, also when a device cannot be chosen. It is thrown when all tasks ended: an `ArgumentError` as it is, any other as a `TaskFailedException`.
+- **Device of a new task.** The solo runs, the batches, the field compile tasks, `compile_all!` and the frame writer run on the caller's device. The last three use `KernelAbstractions.@spawn`. A plain task starts on the default device.
+- **Tested.** On the CPU, with mock backends of two devices. On one AMD GPU (Radeon 8060S), `devices = [1]` and two shards on device 1 equal the solo runs bit for bit, for a model that is repeatable on a device.
+- **Rejected.** `EnsembleBatched(; devices)` leaves out the models that do not batch. An `EnsembleMultiGPU` type is a second way to choose an ensemble.
+- **Pending.** A run on two or more physical GPUs. The limit on CUDA, which has no measurement between 1 and 12 runs at once.
+
+Amended by D-419 (2026-12-27 in PR #380): the limit is measured on an NVIDIA T4 at 1, 2, 4 and 8 runs at once, and it stays.
+
+## D-419 CUDA keeps the shared limits and stays without a default batch, after an NVIDIA T4 run of the merged code (2026-12-27; #380; amends D-416, D-417 and D-418)
+
+- **Status.** Active (maintainer-approved 2026-12-27). The maintainer approved the merge of #380 from the Radeon 8060S, T4 and L4 data, without more tries for an L4 or an A100. That was before the full T4 suites ended with the failures below. The measurements are in `research/v05/ensemble-multiwg/`: `CUDA_T4_RESULTS.md`, `CUDA_L4_RESULTS.md` and `LARGE_3D_RESULTS.md`. No executable code changes.
+- **What ran where.**
+
+  | GPU | Code | Tests | Timings |
+  |---|---|---|---|
+  | NVIDIA T4 (`sm_75`) | `80135d38e` for the full suites. `fbc75b555` for the rest: the same source except for one test file | LatticeFields (219), LatticePDE (180) and CorePotts (11,024) pass; **PottsDynamics: 6,460 passes, 3 failures, 4 errors, 4 broken** | yes |
+  | NVIDIA L4 (`sm_89`) | `811c02b06`, before the merge of D-416; some timings are of a scratch build | full suites of the four packages, on that code | yes, on that code |
+  | NVIDIA A100 | none | none | none |
+  | Radeon 8060S (`gfx1151`) | `fbc75b555` | CI | 128³ to 1024³ |
+
+  Colab gave no L4 and no A100 for the merged code (HTTP 503). So the merged code has no timing on an L4, and nothing ran on `sm_80`. The tests on CUDA turn multiply-add contraction off.
+- **The CUDA suites do not pass on the T4.** All failures are in the root suite:
+  - *4 errors, a crash of `ptxas` 13.5.79.* The solo phase kernel of the periodic Zajac model of the tests does not compile for `sm_75`, although `maxthreads = 512` is active. The model cannot run on a T4 at 288² and 672², where each phase is a launch. The error is loud, and no result is wrong. At 48², where one launch runs a whole MCS, it runs, and so does the closed Zajac 384² lattice. The PTX of the T4, compiled on a host, also crashes with the target `sm_80` (A100) and compiles for `sm_86`, `sm_89`, `sm_90` and `sm_120`. Those are not device results.
+  - *1 failure.* The energy bookkeeping of `interfaces` on 36 × 30 at the default `region` is off by 1.26 to 2.67 %, over the 1 % limit. It depends on the order of the work items (D-370), and the test marks the limit as broken on the other backends. On 256² at `region = 3` the difference is at most 3.1e-7.
+  - *2 failures.* The negative control of a timing test (`launch_fusion_tests.jl:369`), with 4 test lanes on the GPU. The check itself passes. That the load caused them is a hypothesis: the rerun did not finish.
+  - So a condition of 0 failures on CUDA is not met. The user docs and the changelogs name the crash.
+- **`_auto_batched_supported(::CUDABackend)` stays off (confirms D-416).** `EnsembleBatched()` is an explicit choice on CUDA. Times of `EnsembleThreads()` over batch on the T4, so above 1 the batch is faster:
+  - Gain at 64 trajectories: 3.1 to 5.6 (Graner–Glazier 128² and 256²), 1.6 to 1.8 (OpenVT), 2.6 (Akeeb).
+  - About equal: Graner–Glazier 512² to 1024² (0.93 to 1.07).
+  - Loss: Graner–Glazier 128³ (0.66 to 0.69), Zajac 384² (0.43 to 0.58), Merks2006 100² (0.53 to 0.65), and Merks2006 256² and Merks2008 202² (0.15 to 0.18).
+  - The ROCm default rule would select all these losing cases from 16 trajectories. On the L4, the older code also lost on Zajac and on field models of 200² and more.
+- **The limits of blocks at once stay the same on every device (confirms D-416 and D-418).** They are not the best value on each lattice:
+  - *Batches, 2^17 blocks on 4 queues.* On the T4, 4 to 5 % slower than the best limit at 512² and 14 % at 1024². The best was 2^15 in both. On the L4, a scratch build was 14 to 21 % faster with 2^17 than with 2^15.
+  - *`EnsembleThreads()`, `clamp(2^17 ÷ blocks, 1, 16)`.* On the T4, the best of 1, 2, 4 and 8 runs at 128³ (4 runs), and 12 % slower than the best at 1024² (1 run). A limit of 2^15 blocks would take 39 % longer at 128³ and 7 % less at 1024².
+- **Stack of the phase kernels (D-416, amendment of PR 2).** On `sm_75`, all Graner–Glazier kernels have 0 bytes of stack, as compiled for `sm_89`. The gain in time is still not measured, because the code before the fix did not run on the T4.
+- **1024³ sites (amends "Tested" of D-417).** 2 runs on the Radeon 8060S, with 1,073,741,824 sites and 11,059,200 cells: 0.81 s per MCS, 1.33 × 10⁹ site attempts per second, and tracked volumes equal to a full recount after 27 MCS. 1024³ is 2³⁰ sites, so the run uses `Int32` site indices. It does not test the 64-bit folds or the refusals of D-417.
+- **Rejected.**
+  - A CUDA default rule of at least 32 trajectories, at most 1024 blocks and no explicit fields. It fits the T4 data, but it was fitted to them, and no other GPU has tested it on the merged code.
+  - A limit of 2^15 blocks on CUDA, for the 128³ loss above.
+- **Pending.**
+  - The `ptxas` crash on `sm_75`: #377 did not introduce it (compiled on a host, the kernel also crashes `ptxas` at `114bf15a5`, for `sm_75` and `sm_80`). Candidate workaround: `codegen = :nvvm`, which compiles with 80 B of stack but is experimental in CUDA 6.6 and has not run on a GPU.
+  - The two failing checks on a T4: the launch-fusion control on a quiet GPU, and the 1 % limit of `interfaces` on CUDA.
+  - The merged code on an L4 and an A100. A default rule for CUDA. CUDA in CI. Two or more physical GPUs.
+  - The cause of the batch losses on the T4 for Merks2006, Merks2008 and 128³.
+  - `total_energy` of a `Float32` problem on large lattices: it read 7.5 % low at 128³ and 79 % low at 256³ against an independent recount, probably from rounding in the running sum. The sweep does not use it. Not changed here (`LARGE_3D_RESULTS.md`).
+
+Amended by D-424 (#386) (2026-12-28): the `ptxas` 13.5 crash on the periodic Zajac model has a workaround (`codegen = :nvvm` below `sm_86`), and its 4 testsets pass on a T4. The batch losses of Merks2006 and Merks2008 are gone there. Zajac 384² and Graner–Glazier 128³ still lose. CUDA stays without a default batch.
+
+## D-420 Tables of an ensemble go to disk through SciML's `reduction` (`table_reduction`), one file per batch (2026-12-27; maintainer approval of 2026-12-27; #381; amends D-393)
+
+- **Scope (amends D-393).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **Gap.** An ensemble keeps every output of `output_func` until it ends, so observables and division logs of a large ensemble must fit in host memory. `FrameWritingCallback` (D-300) writes states, not tables.
+- **Rule.** `table_reduction(write, dir; ext)` (CorePotts, exported, experimental per D-397) makes the `reduction` of an `EnsembleProblem`. `output_func` returns a `NamedTuple` of tables: `NamedTuple`s of vectors (`sol.observables`) or vectors of row `NamedTuple`s (`division_log(sol)`). For each batch of `batch_size` trajectories and each table, it joins the tables, adds the column `trajectory`, and calls `write(path, table)`.
+  - The files are `dir/<table>/part-<first trajectory, 9 digits>.<ext>`. `write` gets the hidden name `.part-<n>.<ext>`, which is renamed when `write` returns, so a killed process keeps every finished file. A failed write removes the hidden file and stops the ensemble with its error. The tables of that batch written before it stay, so a batch is complete only when every table has its part.
+  - The accumulator stays empty, so host memory does not grow with the number of trajectories. The peak is the outputs of one batch and a joined copy of one table, or two copies of a table of rows (about two or three times the batch when one table holds most of it). `EnsembleBatched` also holds the solutions of a round until it ends.
+  - Table and column names are checked within each batch, not across batches.
+  - A table without rows adds none. A batch without rows still writes its file, with typed columns when the element type names them.
+  - A directory with part files is refused by the constructor and at the first batch of each `solve`. So a second `solve` with one reducer fails only after its first batch ran, which is the whole run at the default `batch_size`.
+- **`batch_size` stays SciMLBase's.** Its default is `trajectories`, which writes only at the end. A batch of more than 4096 trajectories warns once per reducer. The default is documented, not changed.
+- **No dependency.** The caller passes `Arrow.write`, `CSV.write` or a function of their own. SciMLBase calls a reduction on the calling task, so no lock is needed.
+- **Tested.** The repository tests cover `EnsembleSerial()`, `EnsembleThreads()` and the CPU fallback of `EnsembleBatched()`, and a ROCm item covers a batch with `observe`. They write with JLD2 and with plain functions. `Arrow.write` (3.0.0) and `CSV.write` (1.3.0) were tested once in a scratch environment, not in the repository's test suite. No test kills a process. CUDA, Metal, two or more physical GPUs and distributed ensembles were not run.
+- **Rejected.** A `sink` keyword of `solve` (it repeats `reduction`, and each ensemble algorithm would need it), an Arrow extension or writer type (one format, one dependency), and one open file for the whole run (a killed process can lose all of it).
+
+## D-421 `ZarrFrames`: the frames of a run in an OME-Zarr 0.5 group (2026-12-27; maintainer approval of 2026-12-27; #382; amends D-393 and D-300)
+
+Amended by D-425 (#387) (2026-12-28): `ZarrFrames` ran on an NVIDIA T4, for single runs and in a batch, and its frames equal the saves bit for bit.
+
+- **Scope (amends D-393).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **API** (CorePotts, experimental, D-397). `ZarrFrames(path; chunks, compressor) <: AbstractFrameWriter` is a second built-in writer and reader beside `FrameFile`, which stays the default. `PottsFrames(path)` picks it when the directory holds a `zarr.json`. No new callback, sink or keyword of `solve`.
+- **Packaging.** The extension `CorePottsZarrExt` on `ZarrCore` (0.11.2) and `ZarrZstd` (0.11); `using Zarr` also loads it. CorePotts gains no hard dependency. D-300 rejected Zarr for its cloud stack; `ZarrCore` does not have it.
+- **Layout.** One Zarr v3 group per run: `ownership`, `cell/<name>`, `site/<name>`, `model/<name>`, `history/<name>` and `mcs`. The parts are subgroups, so that a cell and a site quantity can have the same name. Julia's `(x, y[, z], t)` is `(t[, z], y, x)` on disk. A history ring whose leading axes are those of the ownership or a site array has the lattice's chunks, one for each slot.
+- **Metadata.** `ome` (version 0.5, one-level `multiscales`, `image-label`) and `potts` (format, array names in order) are attributes of the root group, because OME-Zarr puts `multiscales` on a group and because ZarrCore's `resize!` drops an array's attributes. No `colors`. No units: a frame does not know the lattice spacing. The time axis counts frames.
+- **Commit.** A chunk of a frame array holds one frame. `mcs` is written last, and its fill value (`typemin(Int64)`) marks an entry that was not written. The reader trusts only `mcs`, so a kill loses at most the 2 frames in the host buffers. There is no fsync: after an operating system crash, or in an incomplete copy, a missing chunk reads as zeros (medium) without an error.
+- **Replacing a run.** Only a directory that holds a `ZarrFrames` run and nothing else is replaced. The check looks at the group, the group of each part and each array (not among the chunks), and ignores the temporary files that a kill can leave (files named `jl_` and 10 letters or digits). The compressor and the element types are checked before the old run is removed. A `FrameFile` at the path of a Zarr group is refused.
+- **One writer per path.** `FrameFile` and `ZarrFrames` share one claim of the directory (`_claim_frames!` in `frames.jl`), compared by real path, so one process cannot open a directory twice. Other processes are not checked. The writers resolve a relative path at construction.
+- **Element types.** Real numbers and `Bool`. Other element types are refused before anything is written.
+- **Codec: plain zstd level 1.** Codec alone, one thread, `Int32` ownership of real runs (Graner-Glazier 256² and 128³, Merks 500²). Shuffles use Blosc with a 4-byte item. "Permuted" renumbers the cells at random: the two Graner-Glazier starts number their cells in lattice order, which favors shuffling.
+
+  | Frames | zstd-1 | byte shuffle | bitshuffle |
+  |---|---|---|---|
+  | 2D, as run | 11.33×, 757 MB/s | 8.87×, 1219 MB/s | 7.56×, 1500 MB/s |
+  | 2D, permuted | 10.43×, 795 MB/s | 6.41×, 851 MB/s | 5.34×, 1283 MB/s |
+  | 3D, as run | 9.50×, 775 MB/s | 9.21×, 1018 MB/s | 11.50×, 1300 MB/s |
+  | 3D, permuted | 9.04×, 761 MB/s | 5.52×, 813 MB/s | 4.93×, 1091 MB/s |
+  | Merks, as run | 52.65×, 2864 MB/s | 48.19×, 2820 MB/s | 26.52×, 1868 MB/s |
+  | Merks, permuted | 52.73×, 2866 MB/s | 48.48×, 2822 MB/s | 26.35×, 1850 MB/s |
+
+  Plain zstd has the best ratio except for 3D cells numbered in lattice order. Bitshuffle is faster on both Graner-Glazier cases. The `Float64` Merks field barely compresses: 1.06× plain, 1.17× with bitshuffle.
+- **Known upstream defect.** ZarrBlosc 0.11.0's v3 codec ignores `typesize` and shuffles with 1-byte items, so `compressor = BloscCompressor(...; shuffle)` does not give the shuffled numbers above. Not reported upstream (needs approval).
+- **Cost** (4 threads, whole states, minimum of 5; `FrameFile` does not compress).
+
+  | Frames | Raw frame | Ratio | `ZarrFrames` | `FrameFile` |
+  |---|---|---|---|---|
+  | Graner-Glazier 256² | 0.280 MB | 11.27× | 331 MB/s, 0.85 ms | 2047 MB/s, 0.14 ms |
+  | Graner-Glazier 128³ | 8.438 MB | 9.48× | 567 MB/s, 14.9 ms | 5727 MB/s, 1.47 ms |
+  | Merks 500², with fields | 6.017 MB | 1.58× | 772 MB/s, 7.80 ms | 5201 MB/s, 1.16 ms |
+
+  A 256³ frame of 8 chunks (128³ frames tiled, not a 256³ run) writes 542, 1484 and 1875 MB/s with 1, 4 and 8 threads. The timings are one-off runs on the CPU of a shared host at load 2.5 to 3.7; their scripts and logs are not in the repository.
+- **Load time** (5 fresh processes, after CorePotts): `using ZarrCore, ZarrZstd` with the extension 143 to 146 ms, `using JLD2` 67 to 79 ms, `using Zarr` 0.42 to 0.43 s.
+- **Interop checks** (run once in a scratch environment, not in the test suite; the 256², 128³ and Merks groups). zarr-python 3.5.0 reads every group, and the last ownership frame equals Julia's bytes. ome-zarr-models 1.9.1 validates the group as a v0.5 `ImageLabel` and `Image`. The reader of napari-ome-zarr 0.11.0, called without a window, returns one labels layer with the right shape and data and `visible = False`.
+- **Not checked.** The napari and Fiji GUIs were not opened. `ZarrFrames` was not run on a GPU. No process was killed: the tests copy a running solve's group and build partly written frames by hand. Julia 1.12 was not run.
+
+## D-422 `region` of `FrameWritingCallback` writes some of the sites (2026-12-27; maintainer approval of 2026-12-27; #384; amends D-393 and D-300)
+
+Amended by D-425 (#387) (2026-12-28): the device test of `region` passes on an NVIDIA T4. Metal, and `ZarrFrames` with a `region` on a GPU, are still not run.
+
+Amended by D-426 (#388) (2026-12-28): `EnsembleBatched` accepts a `region`. `VTKFrames` and `TiffFrames` write the site arrays that are on the lattice before the cut.
+
+- **Scope (amends D-393).** The maintainer approved this keyword as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`.
+- **`region`.** A tuple with one `:`, index or integer range per lattice axis. Each lattice-shaped leaf (`ownership`, site arrays, history rings of site arrays) is written as `a[region...]`, so an axis with a single index is dropped. Cell and model arrays, coarser site arrays and site arrays with an axis before the lattice's are written whole. `region = nothing` keeps the copy of D-300.
+- **Copy.** A region that is one run of a leaf's memory, such as `(:, :, k)`, is copied straight from the leaf, without a kernel or a device array. Any other region is gathered by a kernel into a device array of the region's size, and then copied. One such array per leaf serves both host buffers, because the run's task queues the gathers and copies in order. A slice of a history ring with a depth above 1 is gathered, because the ring has a depth axis after the lattice axes.
+- **Checks.** A selector that is no `:`, index or range of integers with a positive step is refused at construction. A region outside the lattice, and a gather above the backend's launch limit, are refused at the start of the run, before the writer opens.
+- **Writers.** A writer gets an ordinary host `CPMState`, so every `AbstractFrameWriter` works without a change, `ZarrFrames` (D-421) included.
+- **Limits.**
+  - Such a frame cannot restart a run. A step larger than 1 can skip thin cells.
+  - The frames do not record their `region`. The user records the plane, or the first site and the step of each axis. An external viewer takes the sites of a frame for neighbors. In a `ZarrFrames` group the scale of each axis stays 1, and the axes that remain are named `x`, `y` and `z` in order.
+  - With a `prob`, `pottsplot`, `pottsboundaries` and `contactmap` refuse such frames, and `fieldplot` refuses a cut site array. Without `prob`, `pottsplot` and `pottsboundaries` draw 2D and 3D frames.
+  - A state does not name the source of a history ring. A ring whose shape without the depth is that of a cell array is written whole, also when its source is a site array of the same shape.
+- **Tested.** Bitwise equality with the slice of the whole saved state in 2D and 3D, on the CPU (1 and 4 threads) and on ROCm. On ROCm a contiguous region compiles no gather kernel, and a frame transfers the bytes of the region only. The gather kernels hold no `double`. On the CPU, `ZarrFrames` reads back a plane, a line, one site and a strided block equal to the slices of the saves.
+- **Rejected.** An arbitrary function as `region`, and a maximum projection of cell numbers, which are labels.
+- **Pending.** Runs on CUDA and Metal. `ZarrFrames` with a `region` on a GPU. An A/B of the frame path. A docs build. Julia 1.12.
+
+## D-423 `FrameWritingCallback` inside `EnsembleBatched` (2026-12-27; maintainer approval of 2026-12-27; #385; amends D-393 and D-416)
+
+Amended by D-425 (#387) (2026-12-28): frames in a batch ran on CUDA. On an NVIDIA T4 they equal those of single runs bit for bit, with `FrameFile` and with `ZarrFrames`. The slabs of 64 KiB or more are pinned there.
+
+Amended by D-426 (#388) (2026-12-28): a batch accepts `FrameWritingCallback` with a `region`, also the default batch on ROCm. Every other callback is still refused.
+
+- **Scope (amends D-393 and D-416).** The maintainer approved this feature as an exception to the v0.5.0 feature freeze on 2026-12-27. It is part of `v0.5.0`. D-416 refused every callback.
+- **Contract.** A batch accepts `FrameWritingCallback` (alone, or several in a `CallbackSet`) and refuses every other callback with an `ArgumentError`. It also refuses the keyword `region` (D-422), because a batch copies whole arrays: an explicit `EnsembleBatched()` throws an `ArgumentError` that names `EnsembleThreads()`, and the default ensemble runs `EnsembleThreads()`. User code is the same for `EnsembleSerial`, `EnsembleThreads`, `EnsembleBatched` and `devices`. The default ensemble may now batch a run whose only callback writes frames.
+- **Mechanism** (`frames_batch.jl`). `init` hands the callback to the batch, so the integrators of a batch hold none. A batch has two reused host slabs, one writer task and one event per frame time, on its own device queue. Batches and devices share no buffer, task or lock on the frame path, except the process-wide path check of `FrameFile` and `ZarrFrames`, taken when a writer opens and closes.
+- **Gate.** Arena record over whole-state frame, `Float32` models:
+
+  | Model | ROCm | CPU sizing |
+  |---|---|---|
+  | Graner-Glazier 256² | 1.016 | 1.016 |
+  | Merks 256² | 1.004 | 1.004 |
+  | Merks 2006 100², Merks 2008 202² | not measured | 1.076, 1.065 |
+  | Zajac 150², Fortuna 80×80×21 | not measured | 1.030, 1.313 |
+  | Divisions 100², capacity 1024 | 2.811 | 3.041 |
+  | Akeeb 99×60 (growth, division) | 2.390 | 2.577 |
+  | OpenVT monolayer, reference 100² | not measured | 2.276, 2.364 |
+  | Divisions with an event log 100² | not measured | 3.491 |
+
+- **Copy strategy.** Two copies, chosen per batch by the ratio. The state arrays come first in each record, so a frame is one contiguous range of it. With a ratio of at most 2, a slot is a whole record and neighboring due trajectories share one copy. Above 2 (lifecycles, or few leaves in `save_idxs`), a slot is the state's range, with one copy per trajectory. A copy per leaf was rejected. Copy times in µs (gfx1151, pinned, minimum of 15, on a host with other jobs at load 4.5 to 5.2):
+
+  | Model, trajectories | whole arena | one range each | one per leaf |
+  |---|---|---|---|
+  | Graner-Glazier 256², 16 / 64 | 54 / 199 | 145 / 502 | 530 / 2157 |
+  | Merks 256², 16 / 64 | 192 / 959 | 272 / 1351 | 1317 / 5575 |
+  | Divisions 100², 16 / 64 | 57 / 204 | 109 / 374 | 860 / 2841 |
+  | Akeeb 99×60, 16 / 64 | 58 / 205 | 143 / 394 | 1204 / 4234 |
+
+  On this integrated GPU the whole arena is the fastest copy for lifecycles too. The range copy is kept there because it makes the pinned slabs 2.4 to 2.8 times smaller, for at most 0.2 ms per frame time. On a discrete GPU the scratch would also cross the bus (not measured).
+- **Slices.** Writers get plain `Array`s over the slab (`unsafe_wrap`), so JLD2 stores plain arrays. A finalizer on each array's `Memory` keeps the slab alive, also for `vec` and `reshape` of the array: a writer that keeps the buffer reads later frames, not freed memory. Its closure needs `Base.donotdelete`, because the optimizer of Julia 1.13 drops the `finalizer` call without it. Writers must not change a frame: two writers of one trajectory share its memory.
+- **Timing rules.** `_fuse_count` stops at the next frame of any running trajectory, and the stop rule is read before a frame. A trajectory that ends early gets its `save_end` frame at its own end, written when the batch ends.
+- **Memory.** Two slabs per batch, each about the size of the states of all its trajectories that write. The launch limits of a round (`_batch_plan`) bound them; there is no host memory planner. One was written and removed: under a control group, the free memory that Julia reports counts the page cache of frames already written as used, so it refused runs that fit. Users lower `batch_size` or set `save_idxs`.
+- **Failure.** A failed writer stops the batch and the ensemble. One batch on one device throws `FrameWriteError`. When several batches run at once, or with `devices`, each runs in a task, and the error is a `TaskFailedException` (nested for batches inside `devices`) whose root cause is the `FrameWriteError`. An `ArgumentError` is always thrown as it is. After any failure, abort or interrupt, the writer task ends, every writer is closed, the queue is drained and the slabs are unpinned.
+- **Cost.** Graner-Glazier 256², 64 trajectories, 1000 MCS, ROCm, whole `solve`, minimum of 3, host load 8 to 10: 1.149 s without frames, 1.197 s with a frame every 100 MCS (+4 %), 1.366 s every 20 MCS (+19 %). `EnsembleThreads`: 6.191 s and 6.281 s. Indicative only: this is not an A/B.
+- **Open files.** 512 trajectories with `FrameFile` held up to 536 file descriptors; the limit of this host is 1048576. `N` devices hold about `N × 512`. The manual says so.
+- **No frames, no change.** The AMDGPU instructions of the 7 batched and solo sweep kernels of Graner-Glazier 256² and Zajac 384² are the same as at `80135d38e`.
+- **When it was measured.** The gate, the copy times, the cost, the open files and the instruction comparison are from before the rebase onto #380 to #384. They were not repeated.
+- **Tested.** On the CPU, with 4 threads and `--check-bounds=yes`: 12 items (10465 checks) on batches, ensemble scheduling and mock devices, and 27 items (554 checks) on frames, `region` and `ZarrFrames`. Most of the 10465 are checks of the batch plan and the ensemble schedule that were there before, not checks of frames. This is not the full CorePotts suite. On ROCm, one item (55 checks) compares the frames of `EnsembleThreads`, a batch, rounds, `devices = [1]` and two shards on one GPU with `EnsembleSerial`, bit for bit, with divisions and removals. `ZarrFrames` in a batch was run on the CPU only.
+- **Pending, not tested.** CUDA; `region` in a batch (refused); Metal (its `_arena_offset` method was written without a Mac); two or more physical GPUs (one ROCm GPU ran two shards); the docs build; a full A/B (`ab.sh`); Julia 1.12; the full CPU suite (CI).
+
+## D-424 CUDA kernels are compiled with every call inlined, and libNVVM compiles the solo phase kernel below `sm_86` (2026-12-28; maintainer approval of the combined PR; #386; amends D-416 and D-419)
+
+Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some of the pending items below. `cuda_codegen_tests.jl` with its fix passes on the GPU (8 of 8 checks). The GPU suites of LatticeFields (18 of 18 items, 219 checks) and LatticePDE (26 of 26 items, 180 checks) pass completely. Frames in a batch (D-423) ran on CUDA. Still pending: the L4 timing, and the 53 items of the root suite.
+
+- **Status.** Active. #386 combines three changes that were reviewed one by one: the per-site kernels of LatticeFields (A), the kernels of CorePotts (B) and the solo phase kernel (C). They were timed and tested together on an NVIDIA T4 (`sm_75`). **They were not run on an L4**, although B had named an L4 timing as its own condition for a merge. Measurements: `research/v05/ensemble-multiwg/CUDA_T4_RESULTS.md`.
+- **Cause.** CUDA.jl does not force inlining, and AMDGPU.jl does. A call that Julia leaves as a call passes its arguments and its result through the stack of each work item, in `_walk_regions!` up to 4,496 B in single runs and 6,504 to 14,864 B in batches. This confirms the stack hypothesis of D-419 for the field models.
+- **A. `LatticeFieldsCUDAExt`.** `always_inline = true` for `Exec._kernel!`, `Exec._batched_kernel!` and `Exec._kernel_cart!`. CUDA.jl's `maxthreads` of a static workgroup stays.
+- **B. `CorePottsCUDAExt`.** `always_inline = true` for 32 kernels, through one `compiler_options` method.
+  - Exempt: `block_kernel!` (its PTX is the same with it), `recenter_kernel!`, `_groupsize_probe!` and `handoff_kernel!`. A host test fails for a new `@kernel` that is neither inlined nor exempt with a reason.
+  - `maxthreads = 512` stays on the batched phase kernel and is new on the batched whole-MCS kernel. Without this bound, Merks2006 256² holds 384 threads per workgroup, needs 3 passes in place of 2, and takes 12 % longer (0.1621 against 0.1452 ms).
+  - `_concurrent_groups` compiles its kernel with the options of its launches, those of the backend included.
+- **C. The code generator of `gpu_block_kernel!`.** `codegen = :nvvm` (NVIDIA's libNVVM, **experimental in CUDA.jl 6.6**) below `sm_86` with a CUDA compiler of 13.5 or later, else CUDA.jl's default. It applies to every model on those GPUs. A `codegen` preference of CUDACore that the user set, `"nvptx"` too, always holds. The batched and fused kernels keep the default generator. CorePotts requires CUDA.jl 6.6 (was 6.5).
+- **Times on the T4.** ms per trajectory and MCS, medians of 8 windows, arms interleaved in the order A B B A. 64 trajectories, or 16 for Zajac and 128³. "Gain" is `main` over #386.
+
+  | Case | Form | `main` | #386 | Gain |
+  |---|---|---|---|---|
+  | Merks2008 202² | batch | 0.7478 | 0.0638 | 11.7 |
+  | Merks2008 202² | threads | 0.1284 | 0.1042 | 1.23 |
+  | Merks2006 256² | batch | 1.1987 | 0.1468 | 8.2 |
+  | Merks2006 100² | batch | 0.1908 | 0.0294 | 6.5 |
+  | Zajac 384² | batch | 3.7273 | 1.7119 | 2.18 |
+  | Zajac 384² | threads | 1.6545 | 1.2095 | 1.37 |
+  | Divisions in every MCS, 128² | batch | 0.7549 | 0.0397 | 19 |
+  | OpenVT 256² | batch, whole MCS and per phase | 0.0679, 0.1338 | 0.0182, 0.0299 | 3.7, 4.5 |
+  | Akeeb 99×60 | batch, fastest 4 windows and median | 0.0279, 0.0375 | 0.0114, 0.0127 | 2.4, 3.0 |
+  | Graner–Glazier 128³ | batch | 1.7075 | 1.6104 | 1.06 |
+  | Graner–Glazier 256² | batch | 0.0337 | 0.0339 | 0.99 (no change) |
+  | Merks 200², `BackwardEuler` with PCG | threads (8 trajectories) | 1.0131 | 0.9957 | 1.02 (no change) |
+  | Merks 200², `BackwardEuler` with multigrid | threads (8 trajectories) | 0.9380 | 0.9399 | 1.00 (no change) |
+
+  - Akeeb with threads is not resolved: its noise is above 5 % in every arm. Graner–Glazier 256² with threads is 5 % slower by its paired ratio, inside a spread of 0.98 to 1.15 between visits.
+  - The software power cap was active in 34 % of the samples, in all arms.
+- **Cost of `:nvvm`.** Against `:nvptx` within one run, solo and per phase: 1 to 5 % slower in the first 1000 MCS of OpenVT, about 2 % slower on Graner–Glazier 128³, and 2 % faster on Merks2006 256². Zajac 384² is 10 % faster. Accepted, because the alternative on these GPUs is a crash.
+- **Tests on the T4.**
+  - CorePotts: 66 of 66 GPU items pass.
+  - The 4 testsets of the periodic Zajac model that crashed `ptxas` pass, with multiply-add contraction off and on (494 checks each).
+  - Solo runs (`:nvvm`) equal batched runs (`:nvptx`) bit for bit over 10 MCS at `region = 3`, with contraction off and on: Zajac 672² and 288², and Graner–Glazier 288². At the default `region` this was not checked, because a run there depends on the order of the work items (D-370).
+  - A warm step with one launch per phase allocates 0 bytes.
+  - Root suite: 29 of 82 items finished, with 3 failed checks. All 3 are the failures of D-419 (`gpu_interfaces_tests.jl:185`, and `launch_fusion_tests.jl:369` twice).
+  - One new test failed, `cuda_codegen_tests.jl:63`: it measured its own lookup through a global that is not constant (48 and 16 bytes). It is fixed here and passes on a host with mock devices. The fixed file has not run on a GPU.
+- **Tests of this tree, without an NVIDIA GPU.** With CUDA.jl 6.6 on a host, the option, code generator and PTX items pass (435 checks in CorePotts, 60 in the root suite), and so do the device options on mock devices of capability 7.5, 8.0, 8.6 and 8.9. On ROCm, a warm step allocates 0 bytes, fused and per phase.
+- **What the T4 ran.** A tree with the same CUDA code on `main` at `d1a918009`. #385 (D-423), frames in a batch, was merged later and has not run on CUDA.
+- **`_auto_batched_supported(::CUDABackend)` stays off (confirms D-419).** Batches now beat threads on the T4 except for Zajac 384² (0.71) and Graner–Glazier 128³ (0.73). A default rule needs another GPU.
+- **Rejected.** `@inline` in the shared source: it leaves 64 to 144 B of stack in some field kernels, and it would change ROCm. `always_inline` as the fix of the crash: `ptxas` still crashes. No bound on the batched whole-MCS kernel (above).
+- **Pending, before the tag of v0.5.0.**
+  - **An L4 timing.** Colab had none (HTTP 503 on 2026-12-27 and 2026-12-28). It must cover the 512-thread bound on `sm_89` and Zajac: on an L4, an older build with one more loop inlined cost 15 % there (D-416).
+  - **The CUDA items that did not finish on this code:** 53 of the root suite, 16 of LatticeFields and 25 of LatticePDE.
+- **Pending, no date.** An A100: for `sm_80` the evidence is compile-only. CUDA in CI: no test environment has CUDA.jl, so CI skips the tests of the extension's options. The reduction kernel `Schedule._workgroups!`, which still has 48 to 160 B of stack.
+
+## D-425 CUDA pins the host buffers of `FrameWritingCallback` (2026-12-28; maintainer approval of 2026-12-28; #387; amends D-300, D-421, D-422, D-423 and D-424)
+
+- **Status.** Active. `CorePottsCUDAExt` adds `CorePotts._pin!(::CUDABackend, ::Array)` through `KernelAbstractions.pagelock!`, for the buffers of single runs and the slabs of `EnsembleBatched()`. No code in `src/` changes, and ROCm, Metal and the CPU keep their behavior.
+- **Scope (exception to D-393 and D-395).** On 2026-12-28 the maintainer approved the pins as a pull request of their own, split from #384, for v0.5.0. D-395 asks for a win in a paired A/B before a performance change lands in v0.5. That A/B was waived here in favor of the single-copy times on a T4 below, with an idle and a busy queue. The effect on the time of a whole run is not measured.
+- **Which buffers.** Those of at least 64 KiB (`PIN_MIN_BYTES`). Smaller arrays can share all of their pages with other small arrays. The device must report `DEVICE_ATTRIBUTE_HOST_REGISTER_SUPPORTED`. `_pin!` runs when a run or a batch makes its two buffers, never in a step.
+- **Failure.** When the device cannot pin, or when the query or the pin throws, the buffer stays pageable and the run continues. A warning says so, once per process for each of the two causes. An `InterruptException` is not caught. The choice and the fallback are in `ext/cuda_pin.jl` without CUDA.jl, so CI tests them.
+- **Release.** There is no `_unpin!`. `CUDACore.pin` (read in 6.5.0, 6.5.1 and 6.6.0) counts registrations, records one only after it succeeded, and keeps the array alive until it is unregistered. This replaces the reason of D-300 to pin on ROCm only.
+  - The buffers of a finished run therefore stay in host memory, locked, until CUDA.jl reclaims memory. `CUDA.reclaim()` does that. So does a device allocation that runs out of memory, because its retry goes through the same reclaim steps.
+  - A later pin also unregisters them, once more than 5 % of the system's memory waits. Only buffers that the garbage collector has already collected count toward these 5 %.
+  - A pin that itself runs out of memory is not retried. The warning therefore names `CUDA.reclaim()`.
+- **Tests on an NVIDIA T4** (`sm_75`; Julia 1.13.4, CUDA.jl 6.6.0, driver 580.82.07). The tree was #386 merged with this branch. Its code is the code of #387; only a test comment, a line break and documentation changed after it. No failure, no error, and no warning of a failed pin.
+  - The pinned buffers: 79 of 79 checks. They cover the size limit, `FrameFile` and `ZarrFrames` for single runs and in a batch against the saves bit for bit, 40 cycles of opening and closing without a leak, and a warm step of 0 bytes.
+  - Of these, 19 are copies into bytes next to a registered range with unaligned ends, on a shared page and across pages. They passed in 2 processes. A copy across the end of a range was not tested. No frame makes one.
+  - The frames of single runs, of a `region` and of a batch (#385): 218 of 218 checks in 3 items.
+- **Copy times on the T4.** Medians in µs of 30 copies, or of 10 from 64 MiB. "Return" is the time until `copyto!` returns, and "sync" the time until `synchronize` returns, from the same start. "Busy" has 20.0 ms of kernels in the queue before the copy.
+
+  | Size | Idle, pageable: return | sync | Idle, pinned: return | sync | Busy, pageable: return | sync | Busy, pinned: return | sync |
+  |---|---|---|---|---|---|---|---|---|
+  | 64 KiB | 25.7 | 28.4 | 2.4 | 13.8 | 15,496.5 | 15,519.8 | 22.1 | 15,393.5 |
+  | 256 KiB | 78.0 | 81.0 | 2.9 | 32.0 | 15,331.7 | 15,348.4 | 23.7 | 15,477.4 |
+  | 1 MiB | 288.2 | 292.0 | 4.5 | 101.4 | 15,563.1 | 15,583.0 | 22.9 | 15,448.7 |
+  | 4 MiB | 950.2 | 960.5 | 14.1 | 446.0 | 16,318.7 | 16,339.2 | 22.9 | 15,928.6 |
+  | 16 MiB | 3,472.9 | 3,500.4 | 15.1 | 1,561.3 | 18,834.6 | 18,860.4 | 25.1 | 17,119.4 |
+  | 64 MiB | 14,293.8 | 14,317.7 | 32.1 | 5,963.9 | 29,397.2 | 29,423.3 | 26.0 | 21,917.7 |
+  | 256 MiB | 55,721.0 | 55,747.3 | 37.7 | 22,282.1 | 75,182.5 | 75,208.8 | 31.8 | 41,136.4 |
+
+  - A pageable copy blocks the host until the queued kernels and the copy are done. A pinned copy returns after 2.4 to 38 µs. At 256 MiB with a busy queue this is 31.8 µs against 75,182.5 µs.
+  - The copy itself is 2.1 to 2.9 times as fast when pinned (idle queue, sync).
+- **Limits of the evidence.** One T4 only. The probe times single copies: the time saved in a whole simulation with frames was not measured. A refusal by the driver was tested only with stand-in functions on the host.
+  - In a single run, each array is copied by itself, and arrays under 64 KiB stay pageable. A frame that holds one, such as a cell array of a small model, is therefore expected to block the host still. This was not timed. A batch copies from one slab and does not have this limit when the slab is 64 KiB or more.
+  - An `Int32` or `Float32` cell array is under 64 KiB below 16,384 cells. The larger arrays of such a frame still gain the faster transfer. A single run whose saved arrays are all 64 KiB or more, such as `save_idxs = [:ownership]` on a large lattice, does not have the limit.
+- **More results of the same run, for D-424.** `cuda_codegen_tests.jl` 8 of 8 checks, LatticeFields 18 of 18 GPU items (219 checks), LatticePDE 26 of 26 GPU items (180 checks).
+- **Pending.** The L4 timing and the 53 root items of D-424, and the whole CorePotts GPU suite with pinned buffers. An A100. A device that cannot pin.
+
+## D-426 `region` in a batch, image frames for ParaView and Fiji, and layouts from data (2026-12-28; maintainer approval of 2026-12-28; #388, refs #218; amends D-393, D-422 and D-423)
+
+- **Scope (exception to D-393).** The maintainer approved this combined pull request on 2026-12-28 as an exception to the v0.5.0 feature freeze. It is part of `v0.5.0`. It holds the `region` of a batch, which D-423 refused, and the host input and output of #218. `VTKFrames`, `TiffFrames`, `FromImage`, `FromMask` and `FromTable` are experimental (D-397). No package gets a new hard dependency.
+- **`region` in a batch.** The frames of a region lie packed in the two slabs of the batch, after the slots of the trajectories that write whole arrays, so the slabs hold the selected sites and not the arena. The code of single runs copies them, array by array (`_copy_frame!`). A region that is one run of memory is copied straight from the trajectory's array, any other through the gather kernel of D-422. Equal regions of equal states share one device array per gathered array. There is no new device code.
+- **Cost of a region.** Time per frame on ROCm (gfx1151, null writer, median of 15, one session, measured before the rebase onto #387). This is not an A/B.
+
+  | Batch | whole state | `ownership`, whole | plane, all arrays | plane, `ownership` | step 4, all arrays | step 4, `ownership` | one MCS |
+  |---|---|---|---|---|---|---|---|
+  | 256², 64 trajectories | 0.42 ms | 0.53 ms | 2.25 ms | 0.63 ms | 2.36 ms | 0.77 ms | 1.7 ms |
+  | 64², 512 trajectories | 0.20 ms | 3.1 ms | 16.1 ms | 4.9 ms | 18.7 ms | 6.0 ms | 0.75 ms |
+  | 128³, 4 trajectories | 1.06 ms | 0.40 ms | 0.15 ms | 0.08 ms | 0.21 ms | 0.08 ms | 1.9 ms |
+
+  - Each array copy costs about 8 to 10 µs, so hundreds of small trajectories pay the most. The manual advises `save_idxs` for them.
+  - This GPU shares its memory with the CPU. The effect of the smaller transfer on a discrete GPU was not measured.
+- **`VTKFrames` and `TiffFrames`.** Two frame writers, in extensions on WriteVTK and on TiffImages (with its dependencies ColorTypes and FixedPointNumbers). A frame is a set of images with one value per site: `ownership`, the site arrays on the lattice, and the cell arrays named in `cells`, with the value of each site's owner. Such frames cannot restart a run.
+  - `VTKFrames` writes one `.vti` file per frame and the time series `frames.pvd`. A site is a VTK cell, so labels are not interpolated. The series is extended in place after each frame, because WriteVTK writes a `.pvd` only when it is closed, which a killed run never does. The frames are not read back.
+  - `TiffFrames` writes one file per image and frame. Cell numbers are 16-bit by default, with an error above 65535. A run warns at its start when its state has room for more cells, free slots included. `PottsFrames` reads back `ownership` and the site arrays. The row of a pixel is its `y`, from the top, so `permutedims` turns an image into an array `[x, y]`.
+- **Which site arrays.** They are chosen by their size in the state, before a `region` cuts them. So a coarse array that has the size of the region is left out, with a warning, and is not written as an image of the lattice. The run passes the state to the image writers through the internal `_open_frames!`. The public interface `open_frames!(w, u)` for other writers is unchanged.
+- **Commit and replacement.** `frames.csv` lists each frame after its images are written, so a killed run keeps every listed frame. Its header records the folders of the images. A new run removes only files in these folders (for VTK, at the top) with a frame number up to the committed count + 1. Any other file, folder or link refuses the run. The index keeps its record during a removal, so that the next run can finish one that a kill cut. No folder is removed with its contents.
+- **One format per directory.** One check (`_frames_format`) finds which built-in writer's frames a directory holds. `FrameFile`, `ZarrFrames`, `VTKFrames` and `TiffFrames` use it before they remove anything, and `PottsFrames(path)` uses it to choose the reader. A `FrameFile` therefore also refuses a directory with a `frames.csv` that no writer wrote, as it refuses any `zarr.json`.
+- **Layouts from data.** `FromImage` paints one cell per value of a label image, `FromMask` one cell from a mask, and `FromTable` one cell per row of a table. They take plain arrays, and the two table forms of `table_reduction` (D-420), so the user loads the file with a package of their choice. Without `radius`, `FromTable` takes the site with the smallest Cartesian distance. Rounding the axial indices of a hexagonal lattice can miss it. There is no layer for a domain: `Lattice(size(mask); domain = mask)` takes a mask.
+- **Tested** after the rebase onto #387 (`1f0ebc807`), on the CPU with 4 threads and `--check-bounds=yes`: 11,505 checks in 50 items of frames, `region`, `ZarrFrames`, image frames and batches, and the QA of CorePotts (43 checks). On ROCm (gfx1151): 278 checks on the frames of single runs and batches, also with a `region`, and no `double` in 43 kernels. The full documentation build passes, with its doctests.
+- **Tested before that rebase**, which changed no code of the layouts: the layouts from data and the package names (1772 checks), and the QA of PottsDynamics (473 checks). The reader of VTK 9.7.3 and tifffile read the 2D and 3D files back exactly. That check ran on the first version of the writers. The code that writes the image files did not change later.
+- **Not run.**
+  - The ParaView and Fiji applications: no file was opened in them.
+  - The lower compat bounds WriteVTK 1.21 and TiffImages 0.11.9. The tests used 1.22.0 and 0.11.10.
+  - CUDA and Metal, for the `region` of a batch and for the image writers.
+  - The image writers on ROCm: their tests run on the CPU.
+- **Not built.** A gather over the whole batch, with the trajectory as one more axis, into one device array and one copy per frame. It would replace the copies per array. Its gain was not measured.
+
+### D-427 Failures in a loop of `step!`: after each MCS on the CPU, at the host read points on a device (#375, #389; amends D-150 and D-383)
+
+- **CPU.** `_after_mcs!` reads the words that fail a run after every MCS: `PAIR_STATUS`, `MODEL_STATUS` (every bit) and the sweep's word (`STATUS_NONFINITE`). They are host memory, so this is at most three loads and no allocation. The read comes before the callbacks. `terminate!` keeps the code of a failure, so a callback that stops the run in the same MCS does not hide it.
+- **Device.** A read is a synchronization, so `step!` makes none (D-101, D-233). The host read points check the words: a save (now also a callback's), `current_state`, `checkpoint`, symbolic reads, `integ.stats`, `integ.sol` and the end of a run. `check_error` stays a read of a host field, as documented. Frames of `FrameWritingCallback` do not check.
+- **`EnsembleBatched`.** It refuses the CPU, so a user's batch always follows the device rule. The `check = false` that it passes to `_after_mcs!` matters for the tests' batches on the CPU: one launch runs several MCS, and a check per MCS would name the first of them.
+- **Return, not throw.** The failing `step!` warns and sets `retcode`. A non-finite energy change under `SequentialCPM` set `retcode` before, without a warning; it now warns too. The next `step!` throws the existing `ArgumentError`.
+- **Codes.** An earlier failure keeps its code against a full row or a field failure. `Terminated` and `MaxIters` are no failures, so these now replace them. In the same MCS:
+  - The model's word and the word of the `CheckerboardCPM` sweep are read as one. A run with bits in both warns once, with every reason, and keeps one code.
+  - A full row is a word of its own. Under `CheckerboardCPM`, a full row and a non-finite energy change in one MCS warn twice, and `Unstable` replaces `Failure`. Under `SequentialCPM` the sweep reports the energy change first, so the run keeps `Unstable` and the full row does not warn.
+  - Under `SequentialCPM`, a bit of the model's word in the MCS of a non-finite energy change warns second, and `Failure` replaces `Unstable`. The order of these two codes is as before.
+- **Not a failure.** `REDUCE_STATUS` (a cell sum stored as ±Inf) keeps its contract: a warning at a host read point. A check per MCS would repeat the warning at every MCS.
+- **Cost on a device.** A step costs nothing. `current_state` (with `checkpoint` and symbolic reads), `integ.sol`, and callback saves (on by default, `save_positions = (true, true)`) now check every status word: one 4-byte transfer per active word (`STATUS_NONFINITE`, `MODEL_STATUS`, `PAIR_STATUS`, `REDUCE_STATUS`, counted in `integ.stats`), plus `Problems.check_status!` (`Array(w)` per implicit field group) and `Problems.check_declared!` (`mapreduce` over each field with declared bounds until a field leaves its bounds). `integ.stats` already read the field words and now reads the other words too.
+- **No new public name.** `integ.stats` is the check without a copy of the state.
+- **Tested** on `rocm-pc` (rebased onto `2beb9096e`, pass / broken): CorePotts CPU 14,146 / 3, CorePotts QA 42, root CPU 222, CorePotts ROCm 1,961, root ROCm 92 / 1 (known), PottsModels ROCm 43 (exact transfer counts: `current_state` +1 transfer of 4 B, `step!` unchanged). Independently rerun in review: CorePotts QA 42/42, CorePotts ROCm 173/173, exact transfer counts on ROCm 28/28. Not run: CPU A/B, full suites, CUDA, Metal.
+
+### D-428 One checkpoint per trajectory, `checkpoint(sol)`, implicit-field batch notice, and the plain-data rule (#390)
+
+- **The bug.** A checkpoint holds its run's seed, replica and repeat. Passing one `checkpoint` to an ensemble ran identical copies under `EnsembleSerial` and `EnsembleThreads` without warning; `EnsembleBatched` refused the keyword but not a checkpoint held by `ens.prob`.
+- **Refusal.** `solve(ens, …; checkpoint = ck)` with more than one trajectory throws an `ArgumentError` before `prob_func` runs, across every ensemble algorithm. A checkpoint held by `ens.prob` is refused only with the default `prob_func`, so a custom `prob_func` parameter scan can branch from one burn-in checkpoint (and `checkpoint = nothing` drops a held checkpoint). `trajectories = 1` works, including in `EnsembleBatched`.
+- **Seeds next to a checkpoint.** A `prob_func` that sets a `checkpoint` alongside a different `seed` or `replica` now throws an `ArgumentError` in `_ReplicaProbFunc` instead of silently overwriting the new stream with the checkpoint's stream.
+- **Independent replicates from one state.** `remake(prob; u0 = ck.state, tspan = (ck.t, tend))` starts fresh independent replicates (field clamps and steady starts run again, and statistics/division logs restart).
+- **`checkpoint(sol)`.** New method of the exported `checkpoint` (no new export, `D-394`–`D-397` unchanged). Continues from `sol.u[end]` and refuses failed runs, incomplete final states (`save_end = false`, `save_idxs`), and runs with derivative parts.
+- **Notice for unbatched implicit fields.** `EnsembleBatched` emits one `@info` per session (`maxlog = 1`, silenced by `verbose = false`, skipped for `trajectories = 1`) naming the implicit or `QuasiSteady` solver and `EnsembleThreads()`. Batched implicit solvers remain deferred.
+- **Plain-data rule.** New experiment options must have a plain-data form (numbers, names, arrays, or a struct of them); a Julia function may be an additional route, never the only one.
+- **Limits.** `CrankNicolson` and `BDF2` do not resume bit-for-bit (`BDF2`'s previous field is not in the checkpoint); a callback write after the final save is absent from `sol.u[end]`; mixed-start-MCS refusal in `EnsembleBatched` is per batch.
+- **Tested** on `rocm-pc`: CPU (`-t 4 --check-bounds=yes`) 2,780/2,780 checks, CorePotts QA 43/43, ROCm batched resume 31/31, ROCm `QuasiSteady` notice and exact resume 26/26 (0 field difference across all 56 MCS after checkpoint in 3 trajectories), existing ROCm batch items 96/96, plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA, Metal, `devices` with checkpoints.
+
+### D-429 Float32 population folds are double-single (#391)
+
+- **Problem.** A population `sum` or `mean` (`for s in sites`, `for c in cells`, `members`) in `Float32` was a plain left-to-right sum. For nearly equal values its rounding error is a bias: the mean of a constant `0.1` was −1.7 % at 128³ and +15.3 % at 256³. An energy term that multiplies such a mean had the same relative error in ΔH.
+- **Rule.** For `T` `Float32` or `Float16`, `_lower_population` accumulates in double-single `Float32` (TwoSum, then renormalization) with no `Float64`. A plain sum beside it gives the result when the double-single sum is not finite (`Inf`, `NaN`), so those cases read as before. `Dual` values take the plain sum.
+- **`Float64` is unchanged:** same generated code and same fingerprint as the base commit.
+- **Fingerprints** of `Float32` and `Float16` problems with a population `sum` or `mean` change. A checkpoint of such a problem from an earlier commit does not load.
+- **Cost.** The fold phase takes **7.3–7.5×** as long on the CPU and **1.6–1.7×** as long on ROCm (`gfx1151`). Median time of the fold phase per MCS (7 repeats, old and new code in one process, shared host):
+
+  | Lattice | CPU, plain | CPU, double-single | ROCm, plain | ROCm, double-single |
+  |---|---:|---:|---:|---:|
+  | 128³ | 0.98 ms | 7.35 ms | 46.7 ms | 72.8 ms |
+  | 256³ | 7.3 ms | 53.4 ms | 458 ms | 773 ms |
+
+  Only models with such a fold in `Float32` pay this. The serial work item dominates on ROCm; a parallel model-scope reduction could reduce both costs.
+- **Not covered.** `var` over a population (Welford, in `T`): the same recurrence in plain `Float32` was 0.9 % low (`0.1` and `0.3` alternating) and 2.8 % low (half `0`, half `1`) on 2²⁴ values. Folds over a neighborhood. The sum is still one serial work item on a device.
+
+### D-430 `PersistentMotion` is a base model and `extend` checks vector-axis dimension (#216, #391; amends D-393)
+
+- **Freeze exception** (amends `D-393`): the new `PottsModels` export `PersistentMotion` enters v0.5 (maintainer-approved 2026-12-28).
+- `PottsModels.PersistentMotion(; lattice, persistence_strength, persistence_memory)`, used with `@extend`. No new vocabulary and no `CorePotts` code. State: `polarity`, `centroid_before`, `centroid_known`.
+- The parameter names are long because `@extend` merges the base into one namespace, and a redeclared name silently overrides the base's.
+- `centroid_known` replaces the test `mcs == 0`: `mcs` counts from MCS 0, so a `tspan` that starts later would otherwise read the difference to a centroid of zero.
+- A division rule adds `centroid_known => 0.0`; without it the split enters the polarity.
+- The base keeps a placeholder `@lattice` and `@sweep`, because a model needs both.
+- **`extend` refuses a base of another dimension.** A vector form (`centroid()`, `displacement(c)`, `separation(a, b)`, `DirectedMotion`, `ExternalPotential`) is written out over the axes of the base's own lattice, so a 2D base on a 3D lattice silently ignored the third axis. The constructor now records the number of axes in PottsDynamics' build record (not in code or fingerprints), and `extend` throws an `ArgumentError` when the final lattice has another number. Bases without a vector form extend across dimensions as before.
+- A change of a cell's sites by `@remove … sites => ref` or `@create` counts as motion and enters the polarity of the cell that gains or loses them.
+- Amends `AUTHORING.md` §12.2, which listed `PersistentMotion(; memory, strength)` as a library term.
+
+### D-431 Noise in cell and model ODEs with `@brownians`, and three component fixes (2026-12-28; maintainer approval of 2026-12-28; #392, refs #175; amends D-393)
+
+- **Scope (exception to `D-393`).** Maintainer-approved on 2026-12-28 as an exception to the v0.5.0 feature freeze (first part of #175; jumps/SSA and device Rosenbrock follow separately). No package gets a new dependency.
+- **Language.** A brownian is ModelingToolkit's own `@brownians` symbol, declared in a component's `System` or in the `@brownians` section of `@potts_model`. `D(x) ~ f + g * W` is `dx = f dt + g dW` in the Itô sense. A flat, continuous `SDESystem` is also accepted as a component. No opaque closures or noise callbacks.
+- **Where a brownian may stand.** Only in the rate of a cell or model variable, and only linearly. Reading one in an update, energy, algebraic equation or observed quantity is an error, and one brownian cannot be shared across cell and model equations.
+- **Compilation.** `g * W` stays in the right-hand side through every pass; codegen splits drift and one amplitude per brownian.
+- **Solver.** `EulerMaruyama(; substeps = 1)` steps `y + h f + √h Σ g ξ` with `f` and `g` evaluated at the start of each substep, and is the default `ode_solver` for cell/model equations that have noise (`ode_solver` defaults to `nothing` so `remake` preserves the choice). `ExplicitEuler`, `RK4` and `Adaptive` throw `ArgumentError` for noisy equations; equations sharing a brownian must use one solver.
+- **Draws.** One standard normal per brownian, cell and substep, addressed by `(seed, replica)`, MCS, cell + generation (`0` for model), stream `Potts.brownian.<name>`, and substep — independent of thread count and backend. Daughter cells get fresh noise; changing `substeps` changes the path.
+- **Kinds.** Under `@components cells(k)`, drift and amplitudes are `0` for other kinds (dormant state, `D-348`).
+- **Units.** With DynamicQuantities, drift and amplitudes are checked separately (`0` drift has every unit, including under kind conditions; amplitude has unit of `x / √t` or `x`).
+- **Shared brownians in MTKBase 1.84.0.** `mtkcompile` can collapse correlated noise into a vector form; PottsDynamics extracts amplitudes from the simplified equations directly and `ode_system` returns the matrix form.
+- **Fix: component parameters by symbol.** `setp(integ, h.ou.θ)`, `prob.ps[h.ou.θ]` and `remake(prob; p = [h.ou.θ => v])` now work.
+- **Fix: units of kind-scoped components.** `@components cells(k)` compiles with DynamicQuantities loaded (condition-parenthesizing pass preserves `Bool` condition type).
+- **Fix: `Float64` in normal draws on CUDA.** `CorePotts.gaussian` uses `cospi(2u)` instead of `cos(2πu)` (CUDA `Float32` `cos` promoted argument reduction to `Float64`). Models using `randn()` or bounded normal draws (`OpenVTReferenceMonolayer` in PottsModels) change in last digits; no benchmark case draws normals.
+- **CPU and GPU.** Draws match, while floating-point rounding can separate trajectories if an energy reads a noisy variable (most likely in `Float32`); compare runs statistically. A step can take `x` negative (`sqrt(max(x, 0))` advised).
+- **Not built.** `SDESystem` with subsystems, jumps/Poisson processes, noise in fields, and `@brownians` inside composed Potts components.
+- **Tested** on `rocm-pc` (`-t 4 --check-bounds=yes`): 5,868 checks across 19 root files (and 213 checks in `noise_tests.jl` + 24/282/307/45/112 across units/lifecycle/`@create`/components/compose + 10,175 CorePotts `ensemble_batched_tests.jl` checks after review), 67 OpenVT normal-draw checks, CorePotts QA 43/43, PottsDynamics QA 331/331, ROCm `gfx1151` noise + lifecycle solo & batch-of-4 21/21 checks with IR scan 91/91 (0 `double` across 42 kernels), host CUDA PTX 0 `.f64` across 8 kernels, plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA/Metal hardware, full suites, timings.
+
+### D-432 The lifecycle and `@convert_sites` keep the per-pair contact store by exact deltas in the site walk (2026-12-28; maintainer approval of Option A; #393, refs #215; amends D-383, D-393 and D-395)
+
+- **Status.** Active. A model with an `interfaces(…)` term, or a CorePotts problem with a `ContactPairs`, can have `@divide`, `@transition`, `@remove` (also `sites => ref`), `@create` and `@convert_sites`. Removes the refusal of a store with a `Lifecycle` or a `ConvertPass` (`D-383`, "Refusals"); other refusals stay.
+- **Ruling (Option A here, C2 deferred).** The maintainer approved the in-walk update ("Option A") for `ContactPairs`. Dirty-tile C2 (`#214`) remains deferred to 0.6 for trackers that do not split into links.
+- **Milestone and freeze.** `D-395` moved `#215` to 0.6. The maintainer approved it for v0.5.0 on 2026-12-28 as an exception to the `D-393` freeze. `#214` stays in 0.6.
+- **Update.** Pass 1 of the site walk updates links of each touched site (rows of old and new owner, and untouched neighbor's owner) via 32-bit atomic adds and CAS slot claims, with no rebuild from σ, no host read, and no `Float64` in kernels.
+- **Anchors & daughters.** Fold and join pass store columns to `_recenter!` so contact-point sums shift with moments. `:pair_cell`, `:pair_count` and `:pair_sum` join `_LIFECYCLE_OWNED` so the fold never overwrites a daughter's row with its parent's.
+- **Compaction.** One gated launch per event MCS (`_pair_compact!`) drops count-0 slots after the second `RemoveTo` round and after creations (and at the end of a `ConvertPass`), keeping saved states valid for `init` and `reinit!`.
+- **Margin.** In an event round a row holds partners from before and after events, so choose `max_neighbors` with extra margin; overflow is reported via `PAIR_STATUS` (`D-427`, `#389`).
+- **Half-axis limit.** Unchanged and documented in `lifecycle.md`: if a join moves a target past half a periodic axis from its anchor, moments and contact-point sums are wrong (even if the cell later divides or shrinks), while contact counts stay exact.
+- **Verification (`dfadabdef`, rebased/merged cleanly onto `origin/main`):** CPU (`-t 4 --check-bounds=yes`) 3,932/3,932 root + 3,298/3,298 CorePotts + 2,554/2,554 4-thread + CorePotts QA 42/42 + docs build pass + 27/27 GitHub CI checks; ROCm `gfx1151` `interfaces under the lifecycle on the device` 52/52 (10 solo + 42 batched with quiet replicas), `lifecycle oracle on the device` 1,035/1,035, CorePotts store items 58/58, device IR scan 361/361 (0 `double`, 0 runtime calls, `_pair_compact!` included); 5 negative controls all fail as expected; models without a store produce identical ROCm/PTX kernels. Not run: CUDA hardware (compile-only), Metal, event-MCS wall timing.
+
+
+### D-433 Two-sided face coefficients with a directional bias (`DivKGrad(:face)`), and per-cell conservation as a recipe (2026-12-28; maintainer approval of 2026-12-28; #394, refs #219 item 1, #177; amends D-388 and D-393)
+
+- **Scope (freeze exception, amends `D-393`).** Maintainer-approved on 2026-12-28 for `v0.5.0`. Covers `DivKGrad(:face)` with `across(u)`, its directional bias, and the documented per-cell conservation recipe.
+- **Form.** `DivKGrad(:face)(K, c)` and `DivKGrad(:face)(K, b, c)` in a `PDESystem`. `across(u)` reads `u` on the far side of the face. Everything stays statically symbolic in the IR (parameters, inputs, units visible; no Julia closures).
+- **Flux.** `F(j → i) = K_f (b(j, i) c_j - b(i, j) c_i) / h`, with `K_f = (K(i, j) + K(j, i)) / 2`. Antisymmetric, conserving the total for any `K` and `b`. `b` is evaluated on the side the flux leaves (matches CC3D's `permeableSurfaceFlux`; `K = h P` for permeability `P`).
+- **Edges.** At domain/box faces the far bias falls back to the near bias so zero-flux boundaries remain zero-flux. On periodic axes a coordinate read across the seam reads the neighbor's coordinate.
+- **Explicit bound.** `4 max(K_f b) Σ 1/h²` (columns are balanced). Negative `K` or `b` in table entries or `ifelse` branches is refused as negative diffusion.
+- **Implicit solvers.** Operator retains the symmetric part `K_f (b(i, j) + b(j, i)) / 2` so PCG and multigrid remain valid; skew part enters as a defect correction (`adv`) in `BackwardEuler`, `CrankNicolson`, and `BDF2`. In `QuasiSteady`, any biased row takes coupled GMRES (`RowOperator.skew` added in `LatticeFields`), even as a single row.
+- **Refused by name.** `across` outside `:face` or nested; bias with another face mean; `:face` on hexagonal or `Coarse` grids.
+- **Limits.**
+  - Implicit solvers close a membrane only to linear-solver tolerance; strong bias in `QuasiSteady` (e.g. `1e4`) may require raised `LatticeGMRES(; maxiters = 2000, reltol = 1e-8)`.
+  - Above 6 distinct comparisons in a coefficient, the bound evaluator enumerates only mutually feasible assignments up to 64 evaluations (covers all pairs of up to 3 cell kinds; 4+ kinds require explicit `substeps`).
+  - Declared bounds of a `Bool` input are lost through `any(...)` over neighbors (use `onrim > 0` or `count(...) > 0` to retain automatic substeps); `!rim` as an arithmetic factor has no static explicit bound.
+  - Units: `across(u)` has the unit of `u`, and `DivKGrad(mean)` has that of `K * laplacian(c)` (times bias).
+- **#177 (amends `D-388`).** U5 is no longer deferred as a whole: per-cell conservation ships as a documented DSL recipe (`@before_mcs`, `@on_copy`, `@after_mcs`, multiplicative `FluctuationCompensator` rule; incompatible with `@schedule repeat(...)`, `@schedule fields, sweep`, and `lifecycle` between `before_mcs` and `after_mcs`, all documented and tested), and intracellular/rim-restricted diffusion uses `DivKGrad(:face)` with owner/rim gating. Sugar and `#217` membrane polarity remain separate.
+- **Tested** on `rocm-pc` (`-t 4 --check-bounds=yes`): LatticePDE 626 + 162 + 48 + 373 checks, LatticePDE QA 22/22, LatticeFields 76 + QA 37/39 (2 known broken), Root conservation/fields/units 113 + QA 30/30, ROCm faces & batched replicas 33/33 + conservation recipe on device 3/3 + `EnsembleBatched` biased field 19/19 + IR scan (0 `double`), plus 28/28 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA, Metal, whole suites.
+
+
+### D-434 Fewer registers and faster shape math in the sweep, one CUDA code generator for all sweep kernels below `sm_86`, and inlined workgroup kernels (2026-12-28; maintainer approval of 2026-12-28 for device-only `Base.llvmcall` and last-ULP trajectory shift; #395; amends D-416 and D-424)
+
+- **Integer helpers (all backends, same results).** The resolved `ContactPairs` store keeps the minimum image of each link offset, and the kernels read the offset from it. `shift` computes in 32 bits; `_wrap` compares `2δ` with `±n`. Symmetry is checked modulo the lattice. `Lattice` refuses an axis of `2^30` sites or more because `shift` adds in 32 bits.
+- **Shape math (last-ULP trajectory shift, maintainer-approved 2026-12-28).** On all backends, `_major_axis` and `_point_offset` multiply by one shared reciprocal. Divisions and square roots of `_axis_radius`, `_stable_eccentricity`, `_major_axis` and `_point_offset` call `_fast_div` and `_fast_sqrt`. In device code on CUDA and ROCm (`CorePotts{CUDA,AMDGPU}Ext`), `Float32` overrides set LLVM `arcp`, `contract`, and `afn` via `Base.llvmcall` (maintainer-approved QA allowlist entry; no `nnan`/`ninf` so `isfinite(ΔH)` holds). CPU and Metal run ordinary arithmetic (so CPU/Metal shift only via the shared reciprocal in axis/contact-point models; device 2D eccentricity also shifts in the last bits).
+- **CUDA: `codegen = :nvvm` for every sweep kernel below `sm_86` (amends `D-424`).** With CUDA compiler ≥ 13.5 below `sm_86`, all sweep kernels (solo, batched, fused, serial) use `:nvvm` so a batch equals its solo runs bit for bit at `region = 3`; from `sm_86` upward all keep CUDA.jl's default; an explicit `"codegen"` preference always wins. All 160 host compiles (4 kernels × 8 models × `sm_75`–`sm_90`) pass with 0 `.f64`.
+- **CUDA: `always_inline` for `Schedule._workgroups!`** (closes the pending item of `D-424`).
+- **Rejected.** `maxthreads = 256` on phase kernels (Zajac batch 16 % slower on T4); `:nvptx` on batched kernels below `sm_86` (Zajac batch 1.54× slower on T4); commit-time cached geometry (lockless checkerboard race).
+- **Times on an NVIDIA T4** (ms per trajectory and MCS, `main` `2beb9096e` → HEAD):
+  - Zajac 384²: Batch `1.763 → 0.587` (**0.333**, 3.00× faster), Threads `1.214 → 0.727` (`0.599`), Solo `6.455 → 4.528` (`0.702`).
+  - Graner–Glazier 256²: Batch `0.0343 → 0.0318` (`0.927`), Solo `0.376 → 0.363` (`0.966`).
+  - Merks2006 256²: Batch `0.164 → 0.160` (`0.973`), Solo `0.902 → 0.894` (`0.991`).
+  - Merks 200² `BackwardEuler`: PCG Threads `0.998 → 0.734` (`0.736`), Solo `3.378 → 2.564` (`0.759`); Multigrid Threads `0.949 → 0.743` (`0.783`), Solo `3.281 → 2.578` (`0.786`).
+  - Default-batch check at `7b8667481`: Merks2008 202² `0.972`, OpenVT 100² `0.866` (noisy), OpenVT 256² `0.989` (non-default per-phase OpenVT 256² `1.041` from `:nvvm`).
+- **ROCm `ab.sh` (`gfx1151`, 8 paired rounds): PASS** (max control dev 1.3 %; all 5 cases faster): `zajac_150` `0.859`, `merks2008_202` `0.916`, `graner_glazier_72` `0.943`, `openvt_monolayer_100` `0.954`, `merks2006_100` `0.966`.
+- **T4 Verification (amends `D-424`).** All 53 previously un-rerun root GPU items and all 18 LatticeFields GPU items pass at `f42b08aa6`. At `7b8667481`, the full CorePotts GPU suite passes (`68/68` items, `7,599` checks, 0 `double`), and `interfaces on the device` passes (`64` pass, `1` expected broken on `gpu_interfaces_tests.jl:185` below `sm_86`).
+- **Pending.** L4 timing (HTTP 503 on 7 requests on 2026-12-28) and Metal hardware run.
+
+
+### D-435 Exact jumps in components (`PottsDynamics.SSA`), and an error-controlled stiff ODE solver in the kernel (`PottsDynamics.Rosenbrock23`) (2026-12-28; maintainer approval of 2026-12-28; #396, refs #175; amends D-393)
+
+- **Scope (freeze exception, amends `D-393`).** Second part of `#175`, maintainer-approved on 2026-12-28 for `v0.5.0`. No new dependency (`D-256`).
+- **Language of jumps.** A component can be a ModelingToolkit `JumpSystem` with `MassActionJump`, `ConstantRateJump` or `VariableRateJump`, or a system of `@poissonians`. Rates and affects are purely symbolic (Julia function rates/affects are refused by name so the model stays statically inspectable and backend-portable). Jumps stay in the `System` returned by `PottsDynamics.inner`.
+- **Refused by name.** ODEs or noise in the same component as jumps (couple two components), a jump rate reading `t` directly (couple a parameter to `time`), an affect reading a post-event value, duplicate reactants in a mass-action jump, and rate jumps inside a subsystem (MTKBase 1.84 does not namespace rate-jump affects).
+- **`PottsDynamics.SSA(; max_events = 1000)`** (public, not exported). Exact Gillespie direct method per cell and component over each MCS; default and only solver for jump components. External quantities are held over the MCS. Event `k` draws from `(seed, replica)`, MCS, cell + generation (`0` for model), stream `Potts.jumps.<component>`, and `k - 1`. Word 1 draws the waiting time via `CorePotts.exponential` (`-log1p(-u)` using all 32 bits in `Float32`, accurate down to ~`1e-9` per MCS; `Float16` widens via `Float64`); word 2 selects the channel (23 bits in `Float32`, resolving channels down to ~`1e-7` of total rate). Mass-action rates vanish below reactant count so counts stay non-negative; duplicate affected species are summed.
+- **`PottsDynamics.Rosenbrock23(; reltol = 1e-4, abstol = 1e-6, maxiters = 1000)`** (public, not exported, avoiding clash with `OrdinaryDiffEq.Rosenbrock23`). Shampine–Reichelt `ode23s` with per-cell error control compiled directly into the cell/model kernel (runs on CPU, GPU, and `EnsembleBatched`, which refuses `Adaptive`). Symbolic Jacobian + unpivoted scalar LU skipping structural zeros. Independent blocks are partitioned by syntactic rate occurrences (`_rate_reads`, preserving discontinuous couplings like `floor`, `sign`, `<`). Non-finite or `> eps(T)^-2` Jacobian/time-derivative entries are clamped to `0`, and overflowed pivots reject the step. `abstol` below `floatmin(T)` or non-finite in `T` is refused.
+- **Thresholds & failures.** At a discontinuous threshold, steps shrink to `8` ULPs of the MCS and accept when finite and slow; blow-ups fail. `maxiters`, `max_events`, and negative/non-finite jump rates raise `CorePotts.STATUS_ODE_STEPS` (`32`), `STATUS_JUMP_EVENTS` (`64`), and `STATUS_JUMP_RATE` (`128`) via `CorePotts.raise_status!`, ending the run with `ReturnCode.Failure` and a warning without throwing in kernels. `remake` adds/removes the status word with the solver.
+- **Not built.** Tau-leaping, binomial count splitting at division, mixed ODE+jump `System`s, and jumps directly in top-level `@equations`.
+- **Tested** on `rocm-pc` (`-t 4 --check-bounds=yes`): jumps 205, Rosenbrock23 305, noise 213, components/adaptive/solvers/names/random 5,500+, CorePotts 1,955 + QA 43/43, Root QA 470/470 + 3/3, ROCm `gfx1151` 66/66 + IR scan 229/229 (0 `double`, 0 spills/stack/traps up to dense 8 unknowns: 189 VGPR on ROCm, 216/236 regs on PTX `sm_75`/`sm_89`), plus 27/27 GitHub CI checks (including `Docs build and doctests`). Not run: CUDA/Metal hardware, timings.
+
+
+### D-436 Compiler parity: static reads in link/angle/site energies (#233), 3D shape lag caching, `@terminate` (#123), neighborhood/weighted/contact-point reads (#245/#247/#248), and exact `Int32`/`Float32` comparisons (2026-12-28; maintainer approval of 2026-12-28; #397; implements D-387; amends D-162, D-209, D-392, D-393, D-398 and D-399)
+
+- **Scope (freeze exception, amends `D-393`).** Maintainer-approved on 2026-12-28 for `v0.5.0`.
+- **Static reads in link, angle, `interfaces` and `sites` energies (#233; amends `D-209` and `D-398`).** Allows `kind[a]`, `kind[b]`, `kind[pivot]` in `links(rel)`, `angles(rel)` and `interfaces` terms, and folds over static site values in `sites` energies. Neighbor reads depending on ownership or copy-mutated values, and kinds of other cells, remain refused at build time.
+- **Cached lagged shape descriptors (amends `D-399`).** Lags of `eccentricity`, `major_length`, `minor_length`, `orientation` and `polar_moment` read per-descriptor boundary rings (`PottsDynamics._shape_lag`) computed once per MCS instead of re-decomposing the moment tensor per copy attempt. Same semantics and birth values; checkpoints of models with lagged shape names from earlier dev commits do not load. On 24³ 3D models (`SequentialCPM`), ΔH is `17.7–22.9×` faster (`13.7–17.8×` per step) and `20/20` trajectories (`Float64`/`Float32`, Sequential/Checkerboard) match base bit for bit.
+- **`@terminate` (#123; implements `D-387`, amends `D-162`).** `@terminate when = cond, check_every = k` (or `@terminate cond`; functional form `PottsDynamics.terminate`) compiles to a device-native `CorePotts.TerminatePhase` (experimental; no Julia closure; `inner` `discrete_events` stays empty). Ends runs with `ReturnCode.Terminated` (`PottsStats.terminated::Bool`), supports `EnsembleBatched` with per-trajectory termination (`polls = true` preserves `stop`-ended replicas) and runs `_check_status!` before setting `Terminated` (`D-427`). Refuses non-Boolean conditions, random draws, lags, `Pre(...)`, `neighbors` folds, and bare cell/site reads; units checked.
+- **Contact reads (#247, #248, #245; amends `D-392`, uses `D-386`).** Adds `relation = name` on `neighbors(c)`, `common_surface_area(a, b)` and `contact_point(a, b)` (one contact table per neighborhood read); `per_length = true` on `common_surface_area`; weighted `mean(x for n in neighbors(c); weights = w, default = d)` (safe `Σw == 0` fallback on device); integer-accumulated `contact_point(a, b)` (experimental) between sweeps; unit rules for contact reads and weighted means; and fixes a pre-existing `BoundsError` when combining `integral(x)` with `neighbors`/`common_surface_area`.
+- **Exact integer/float comparisons in `Float32`/`Float16` models.** `PottsDynamics._compare` widens `Int32` to `Int64` before comparing against `Float32`/`Float16`, eliminating `Float64` from device IR without `2^24` rounding loss (0 mismatches over 200,000 random `Float32` bit patterns and all `Float16`). `Float64` models, integer-literal comparisons, and integer-integer comparisons are unchanged; other integer-vs-float comparisons in `Float32`/`Float16` models change generated code and fingerprints.
+- **Verification.** `24/24` standard model fingerprints (`12` models × `Float32`/`Float64`) are identical to `main`. CPU (`-t 4 --check-bounds=yes`): CorePotts 3,334 + QA 43/43, Root 4,480 + QA 470/470 + 3/3, ROCm `gfx1151` CorePotts 62 + Root 284 + device IR scan 333/333 (0 `double`), plus `28/28` GitHub CI checks (including `Docs build and doctests`). Not run: CUDA/Metal hardware, paired `ab.sh`.
+
+
+### D-437 `CheckerboardCPM` covers a wide footprint with more `parts`, not a wider `region` (2026-12-28; maintainer approval A3 of 2026-12-28; #398; amends D-271, D-370)
+
+- **Problem.** The previous default covered `need > 7` (2D) or `need > 3` (3D) with `region >= 2`. Droplet relaxation half times were `19%` (2D, `need = 8`, ratio `1.195`) and `25%` (3D, `need = 4`, ratio `1.252`) slower than `SequentialCPM`.
+- **Rule.** With neither `region` nor `parts` given and `need > default_parts - 1`, `CheckerboardCPM()` now chooses `region = 1` and the smallest even `parts > need` for which the count of the `Repeat` enclosing the sweep divides the total phases `parts^d * switches * attempts` (matching `init`'s divisibility check, using 128-bit phase products to avoid overflow).
+- **Fallback.** When `parts^d * switches * attempts` would reach `2^16` (`need >= 254` in 2D or `>= 40` in 3D at `switches = attempts = 1`), the previous rule (`default_parts`, smallest `region`) stays, with slower kinetics documented.
+- **Kinetics claim and small-lattice limit.** The new default matched `SequentialCPM` within 2% SE at `384^2` (`need = 8`, `10` parts: `0.993 +/- 0.022`) and `128x128x64` (`need = 4`, `6` parts: `0.992 +/- 0.018`), i.e., on lattices much longer than `parts` on every axis. It is not claimed for small lattices: `BlockLayout` distributes the remainder of `L ÷ (parts * blocks)` across sub-regions, so when `L` is only ~2–3× `parts`, many sub-regions are 2 sites wide despite `region = 1`. `need` is not capped by lattice size; when `need >= max(L) / 2`, the lattice is one block with no parallelism and the manual recommends `SequentialCPM` on CPU.
+- **Unchanged & rejected.** Explicit `region`/`parts` and every default with `need <= 7` (2D) or `<= 3` (3D) are unchanged (including all 14 benchmark-gate models and Fortuna `R = 6`, so no `ab.sh` gate is needed). Rejected `switches = region^d` (slower than even `parts` in every case) and `need + 1` parts (odd phase counts break `repeat(4, ...)`).
+- **Verification.** CPU (`-t 4 --check-bounds=yes`): CorePotts 2,732+ checks + QA 43/43, PottsModels global connectivity (`VetoWBig`) 267, PottsDynamics neighbor writes/`@schedule repeat` 207; ROCm `gfx1151`: layout 64/64 covering both fused (`96^2`, `36^3`, batched `260^2`) and per-phase (`c.group == 0` solo `260^2`/`400^2`, `B.G == 0` batched `400^2`) with exact launch counts, `EnsembleBatched` 1,687/1,687, IR scan 137/137 + 21/21 (`0 double`), root `interfaces` 64/64 (1 known broken); plus `27/27` GitHub CI checks. Not run: CUDA/Metal hardware.
+
+
+### D-438 Per-cell `maximum`/`minimum`, custom `@sweep Acceptance`, and 2D `@membrane` ring PDEs (2026-12-28; maintainer approval of 2026-12-28; #399, refs #219, #217; amends D-393)
+
+- **Scope (freeze exception, amends `D-393`).** Maintainer-approved on 2026-12-28 for `v0.5.0`.
+- **Per-cell extrema (`#219.2`).** `maximum(x)` and `minimum(x)` over a cell's sites are stored cell columns with the timing and contexts of `integral(x)`, populated by `CellReduce` with `max`/`min` (empty cell gives `-Inf`/`Inf`). Drives, constraints and `@on_copy` updates cannot read them directly (snapshot into a cell variable). Types lacking such an atomic (`ForwardDiff.Dual`) are refused.
+- **Custom acceptance laws (`#219.3`).** `@sweep Acceptance(expr; temperature = T)` compiles an expression of `ΔH`, `temperature` and parameters to a generated function (`CorePotts.AcceptanceProbability`), included in the model fingerprint and inspectable. A copy accepts when its uniform draw is below the probability, so `+Inf` accepts (preserving `exp(-ΔH / temperature)` overflow in `Float32` for `-ΔH / T > 88.7` as in Metropolis) and `-Inf` rejects; only `NaN` sets `STATUS_NONFINITE` and ends `Unstable` (`!isnan(q)`). `MetropolisHastings` is refused with a custom acceptance law.
+- **2D membrane ring PDEs (`#217`, experimental, `D-397`).** `@membrane m[1:N] = pdesys (s => expr)` couples a 1D periodic `PDESystem` (`DivKGrad(:harmonic)` only; `:arithmetic` refused) to angular bins of each cell on a 2D square lattice (3D and hex refused by name; independent of `#214`). Stored as an `N × capacity` cell column of concentrations (daughters copy parent bins); `laplacian(m)` uses arc-length metric `1 / (R Δφ)²` with disc radius `R` updated once per MCS; rim-site bin means fill empty bins from nearest populated bin (tie: lower angle; 0 if no rim sites). Drives read `m[target]` (cell `new`) and `m[target, old]`; cell scope reads literal `m[k]`; energies/constraints and writes are refused (`D-243`). Solvers: `ExplicitEuler()` (one-site cell bound) and `BackwardEuler()`. Also fixes indexing a vector cell variable by a computed number (now refused).
+- **No A/B regression.** Adversarial reviewer verified identical generated sweep code (ROCm `gfx1151` LLVM/ISA, CPU PoCL LLVM, `SequentialCPM` LLVM/native) for `GranerGlazier`, `WortelAct`, and `MerksVasculogenesis` and identical published fingerprints (`10/10`) before the S1 `!isnan(q)` follow-up (which touches only custom acceptance probability branches, never built-in laws).
+- **Verification.** CPU (`-t 4 --check-bounds=yes`): PottsDynamics 2,493 + follow-up 194 + QA 68/68, CorePotts 14,502 + QA 43/43, PottsModels 306; ROCm `gfx1151`: PottsDynamics 45 + follow-up 9, CorePotts `MembraneFill` 8, device IR scan 0 `double` across 95+ kernels; Runic clean; plus `28/28` GitHub CI checks (including `Docs build and doctests`). Not run: CUDA/Metal hardware.
+
+
+### D-439 Catalyst and SBMLToolkit systems are supported components without a dependency (2026-12-28; #400, closes #178 / G12 / U6; annotates D-030; keeps D-256)
+
+- **Route & dependency hygiene (`D-256`).** `@components ... net = ode_model(complete(rn))`, `sde_model(complete(rn))`, `jump_model(complete(rn))`, and `readSBML(file, ODESystemImporter())` all work out of the box with zero packages added to any `Project.toml` (`D-256` preserved: license scan of 296 resolved packages found `Ghostscript_jll` AGPL-3.0 pulled in by `Latexify 0.16.18` under `Catalyst 17.2.1`, while `Latexify 0.17` breaks `SBMLToolkit` via `Unitful 1.24.0` parse error on Julia 1.13.4). Live Catalyst 17.2.1 and BioModels SBML (`BIOMD0000000005` Tyson `2.8e-9`, `BIOMD0000000010` Kholodenko `3.8e-12` + ROCm `Rosenbrock23` `3.5e-4`, `BIOMD0000000012` repressilator `7.6e-13`, SBML suite 00031/33/38/39/328) were verified outside the workspace; repository tests construct the converters' pure-MTK forms directly.
+- **Component normalization.** A `complete`d component follows its parent chain back to the written system and re-namespaces it while verifying no edits were made after `complete` (checking parameters, initials, equations, observed, ordered `noise_eqs`, `poissonians`, and jumps). `f ~ D(x)` normalizes to `D(x) ~ f`; linear assignment rules `0 ~ f - y` normalize to `y ~ f` when `y` is the unique free variable with a constant coefficient. Unwrapped `MassActionJump` species are wrapped in `Num` (recursively in subsystems) to work around ModelingToolkitBase's `namespace_jump` `TypeError`.
+- **Order & refusals by name.** `_reject_ignored_features` runs on the system as written before `_solved_equations` flattens it, so subsystem `noise_eqs` are never silently dropped. Refused by name: any post-`complete` edit, already-`mtkcompile`d components, nonzero `noise_eqs` on rewritten algebraic/rate rules, non-`System` components (`ReactionSystem`, `PDESystem`), `missing` parameter defaults (`remove_conserved = true`), and (as before) subsystem noise/rate jumps, events, implicit algebraic equations, and `t`-dependent jump rates.
+- **Not built.** MTK initialization of conserved constants, events in components, and direct `sol[:net₊y]` indexing of component algebraic variables (read via `@observed`).
+- **Verification.** Adversarially audited (`APPROVE WITH NITS` at `721f208f2`; M1 + S1–S4 resolved, 0/98 false refusals). CPU (`-t 4 --check-bounds=yes`): 1,030 + 21 component/converted/jump/noise/compose/extend + 537 + 3 QA; ROCm `gfx1151`: 55/55 converted/jump/noise + 0 `double` across 16 kernels + `EnsembleBatched` exact vs solo; Runic clean. Not run: CUDA/Metal hardware, Julia 1.12.
+
+
+### D-440 Site-scope ODEs execution substrate: per-cell site lists, fused `CellSitePhase`, and weighted host launch (2026-12-28; maintainer rulings A4–A6 of 2026-12-28; #401; amends D-393)
+
+- **Scope (freeze exception, amends `D-393`).** PR 1 of 4 for site-scope ODEs with substep-refreshed cell sums (`v0.5.0`, maintainer rulings `A4`–`A6` of 2026-12-28). Touches only `lib/CorePotts` and `lib/LatticeFields` (zero `src/` edits; `D-046` compliant).
+- **Phase (`CorePotts.CellSitePhase(name, f!; scratch)`).** Runs one compiled function per cell over all sites of that cell. On a device, each cell slot is one 256-lane workgroup (so cost grows with capacity, including empty slots); on the CPU, cells are distributed across threads by site count. Batched in `EnsembleBatched`.
+- **Exact order-independent sums.** `cell_sum` and `cell_max` share `CellReduce`'s Int64 fixed-point representation (`_cr_term`/`_cr_result`/`_nonfinite_flag`), bitwise equal to unfused `CellReduce` + site launches regardless of site-list order, solo vs. `EnsembleBatched`, and CPU vs. ROCm. There is no float-sum option; the unfused path lives in tests only as the oracle.
+- **Device CSR site lists.** Rebuilt from `owner` at the start of each phase in 6 device launches (tiled scan supporting `100,003+` cell slots) with **0 host syncs and 0 host transfers** per warm MCS, so lifecycle events never leave lists stale.
+- **Setup & safety checks.** `init` refuses two different `CellSitePhase`s sharing one name and checks `max(list_items, CELL_LANES * capacity)` against the backend launch limit. Failures raise `STATUS_ODE_STEPS` per replica without affecting healthy replicas; the substrate clips nothing.
+- **Weighted CPU launch (`Exec.host_launch_weighted!`).** Work-stealing host launcher weighted by per-cell site count, avoiding `HOST_GRAIN = 8192` serialization on heavy per-cell workloads (`4.4×` faster at 4 threads, `7.2×` at 8 threads on 36 cells).
+- **Verification.** Adversarially audited (`APPROVE WITH NITS` at `711a2bf67`, 0 Must-Fix; all Should-Fixes + ROCm lifecycle test landed in `dc161a469`). CPU (`-t 4 --check-bounds=yes`): CorePotts `cell sites` 279/279, QA 43/43, LatticeFields `exec` 152/152, QA 37/37 (2 pre-existing broken), Root 1,107/1,107; ROCm `gfx1151`: 2,007/2,007 (final 64/64 incl. lifecycle), 0 syncs/transfers over 20 warm MCS, 0 B warm `step!`, 16-replica batch bitwise equal to solo, 0 `double` across 163 kernels; CUDA PTX (`sm_75`/`sm_89`, 22 kernels): 0 `.f64`, 0 B stack, 0 spills, `≤ 72` regs; Runic clean. Not run: CUDA/Metal hardware.
+
+
+### D-441 `weight` in neighborhood folds and experimental 2D bending energy `Bending` / `BendingPair` (2026-12-28; maintainer rulings A1–A4 of 2026-12-28; #402; amends D-393)
+
+- **Scope (freeze exception, amends `D-393`).** Maintainer-approved on 2026-12-28 (`A1`–`A4`) for `v0.5.0`. `lib/CorePotts` is unchanged.
+- **Weights in neighborhood folds.** `weight` in the body or filter of a neighborhood fold reads the bond weight from the fold's site to `n` (`1` in an unweighted neighborhood; dimensionless in `PottsDynamicQuantitiesExt`). Inside a contact term, `weight` inside a fold is the fold's own bond weight, not the contact pair's.
+- **Refused at `mtkcompile` (`PottsCompileError`, naming the statement).** Every `count` over a `Weighted` neighborhood, and any `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean`, or `log1p_geomean` over a `Weighted` neighborhood that never reads `weight` (for the last four, the error suggests a weighted form written with sums). `any`, `all`, `argmax`, `only`, and `distinct` stay allowed; `shell(...)`, `distinct`, and `pieces` refuse `weight`. `mean(weight * x)` divides by site count, not weight sum.
+- **`PottsDynamics.Bending(kinds...; modulus, reach = 5)`** (public, experimental per `D-397`, not exported). Implements `B ∮ κ² ds` of each cell boundary via signed pair-sum weights: square reach 5 (80 offsets), square reach 6 (112 offsets), and hexagonal reach 5 (90 offsets), declaring reserved neighborhood `bending_pair_<reach>`. Flat-wall tension averages to zero over directions (`|Σ w|o|| < 1e-5`; directional range `-0.0095..+0.0160` square r5, `-0.0049..+0.0090` square r6, `-0.0105..+0.0132` hexagonal r5 times `B` per unit length).
+- **Per-cell counting & limits.** Counted per cell (wall between two listed cells feels `2B`; wall with medium or an unlisted cell feels `B`). Documented freezing limits (wall modulus / `T`): `7.5` (square r5, hex r5), `15` (square r6); halve for `B` in confluent tissue. On `Closed()` boundaries, dropped pairs add edge energy per wall end (`0.90 B` perpendicular, `1.39 B` at 45° to an edge, `2.16 B` diagonal into a corner for square r5).
+- **Refusals & `BendingPair`.** Refuses 3D lattices, unsupported reaches, and anisotropic `spacing` on every path reading the weights (contacts, `@lattice` neighborhood, named/inline folds, drives, `@on_copy` neighbor writes); refuses `modulus = weight`. `PottsDynamics.BendingPair(reach)` (public, experimental) exposes the same neighborhood for custom terms.
+- **No A/B regression.** Base vs. branch fingerprints (`36/36`) and generated code (`24/24` across 12 `PottsModels`, `Float64`/`Float32`) are identical, so no `ab.sh` run is required.
+- **Verification.** Adversarially audited (`APPROVE WITH NITS` at `64eb08c60`, 0 Must-Fix; all 4 Should-Fixes + nits landed in `e59272453`). CPU: 2,775 targeted + 771 follow-up + 550/3 full QA; ROCm `gfx1151`: bending 99/99 (solo & `EnsembleBatched`, 0 host bytes/warm step), IR scan 19/19 (`0 double`); full docs build with doctests exit 0; Runic clean. Not run: CUDA/Metal hardware.
+
+
+### D-442 Walks over all phases of an MCS order read one flat `Vector{Any}` (2026-12-28; #403)
+
+- **Problem.** On Julia 1.13.4, `init` of a mixed MCS order (e.g., `(Repeat(2, ((a,), SweepPhase())), (b,), LifecyclePhase())` with two `CellPhase`s) killed the process (`Unreachable reached`, `SIGILL`).
+- **Cause.** In nested loops over the order, inference merged heterogeneous entry tuple types `Tuple{A}` and `Tuple{B}` into non-concrete `Tuple{Union{A, B}}`, causing the compiled loop to hit an `unreachable` (reproduced in a 10-line standalone script with `-O0` and `--check-bounds=yes`).
+- **Rule.** `CorePotts._order_phases(order)` flattens the MCS order into a `Vector{Any}`, and `_all_phases(phases)` includes at-init phases. Every all-phase setup/report/parameter-write walk uses one of these helpers rather than nested loops over mixed tuples; `_run_mcs!` and warm `step!` do not call them.
+- **Scope & cost.** Five crashing walks fixed: `_field_phases`, `_bound_phases`, `phase_contexts`, `convert_contexts`, and `_check_site_launches`. Warm `init` of a 24² model allocates 2.2–2.6 kB more (warm `step!` stays `0 B`).
+- **Verification.** Adversarially audited (`APPROVE WITH NITS` by `ac907f19`, 0 Must-Fix; comment nit applied in `d5c8000ce`). CPU (`-t 4 --check-bounds=yes`): new regression item 61/61 (kills base with exit 132), 58 CorePotts items 63,692 pass (1 pre-existing intermittent Zarr alloc flake: 2/5 on base, 0/5 here), QA 43/43; 300 random orders per fixed walk: 0 crashes (base crashed 5× in first 10–15 orders); ROCm `gfx1151`: 4,867/4,867 across 4 items + IR scan 405/405 (199 kernels, `0 double`); Runic clean. Not run: Julia 1.12, CUDA, Metal.

@@ -15,10 +15,12 @@
 `@components cells(kinds…) name = system`: an MTK system instantiated per cell;
 `@components model name = system`: one instance for the whole model (model variables and
 parameters, couplings to model-scope expressions such as `sum(volume for c in cells)`).
-The system is continuous (`D(x) ~ f`, cell or model ODEs) or discrete-time (clocked,
+The system is continuous (`D(x) ~ f`, or `D(x) ~ f + g * W` with `@brownians W`: cell or
+model ODEs, with noise), a `JumpSystem` (symbolic rates and affects, simulated exactly by
+`SSA`; also a system of `@poissonians`) or discrete-time (clocked,
 `Shift`: Boolean and discrete networks, ticking after the ODEs of each period of its clock).
 Values are plain numbers: a system with `initialization_eqs`, `discrete_events`,
-`continuous_events`, `jumps`, `brownians`, `tstops` or `assertions` (also in a subsystem),
+`continuous_events`, `tstops` or `assertions` (also in a subsystem),
 or whose quantities PottsDynamics reads (unknowns, parameters, discrete nodes, names the
 model reads as `comp.x`) are bound to expressions (`y(t) = 2k`, `k2 = 2k`,
 `initial_conditions = [y => 2k]`, a discrete `X(t) = !Y`), is rejected by name. Bindings of
@@ -29,6 +31,203 @@ struct ComponentSpec
     name::Symbol
     system::Any
     domain::Union{CellDomain, Symbol}           # a cell domain, or `:model`
+    function ComponentSpec(name, system, domain)
+        # (here, as ModelingToolkitBase cannot walk a jump that holds a Julia function)
+        _check_jump_functions(name, system)
+        return new(name, system, domain)
+    end
+end
+
+"""
+The system of the component `name` of a model: `sys` under that name, with namespacing on,
+so that `name.x` is `name₊x`. A completed system (`complete(sys)`, as SBMLToolkit's
+`readSBML` returns by default) has it off.
+"""
+function _component_system(name::Symbol, sys)
+    if sys isa ModelingToolkitBase.PDESystem
+        throw(
+            PottsCompileError(
+                "component `$name` is a `PDESystem`; declare its fields with `@fields`"
+            )
+        )
+    elseif sys isa ModelingToolkitBase.AbstractSystem &&
+            !(sys isa Union{ModelingToolkitBase.System, PottsSystem})
+        throw(
+            PottsCompileError(
+                "component `$name` is a `$(nameof(typeof(sys)))`, not a ModelingToolkit \
+                    `System`; convert it first (a Catalyst reaction network `rn` with \
+                    `ode_model(complete(rn))`, `sde_model(complete(rn))` or \
+                    `jump_model(complete(rn))`)"
+            )
+        )
+    end
+    sys isa ModelingToolkitBase.System || return Symbolics.rename(sys, name)
+    sys = _written_system(name, sys)
+    nameof(sys) === name || (sys = Symbolics.rename(sys, name))
+    return ModelingToolkitBase.toggle_namespacing(sys, true)
+end
+
+"""
+The system of the component `name` as it was written, with `_wrapped_reactants`. A completed
+system reads `name.x` from its parent, the system before `complete`, which a `rename` leaves
+as it is. So the parent is the component, as in MTK's `compose`. An edit of the completed
+system is not in the parent, and is refused.
+"""
+function _written_system(name::Symbol, sys::ModelingToolkitBase.System)
+    M = ModelingToolkitBase
+    M.isscheduled(sys) && throw(
+        PottsCompileError(
+            "component `$name` is already simplified (`mtkcompile`); give the system as it \
+                was before"
+        )
+    )
+    parent = M.get_parent(sys)
+    parent === nothing && return _wrapped_reactants(sys)
+    edits = _edits(sys, M.complete(parent; allow_parameter_eqs = true))
+    isempty(edits) || throw(
+        PottsCompileError(
+            "component `$name` was changed after `complete`, and the change would be lost: \
+                $(join(edits, "; ")). Change the system before `complete`, or give the \
+                value in the operating point or with `remake`"
+        )
+    )
+    # (a system completed twice has a parent with a parent)
+    written = ConstructionBase.setproperties(parent, (; complete = false))
+    return _written_system(name, written)
+end
+
+# What differs between a completed system and its parent completed again. Events are
+# compared by number, as MTK completes them too; a component with events is refused anyway.
+# Noise is read from the systems themselves (`_hierarchy` is the parent of `sys`), each row
+# with its place and its equation, as the order of the rows matters.
+function _edits(sys, ref)
+    M = ModelingToolkitBase
+    function noise_rows(s)
+        noise = M.get_noise_eqs(s)
+        noise === nothing && return String[]
+        eqs = M.get_eqs(s)
+        return [
+            "row $i, `$(get(eqs, i, nothing))`: [$(join(noise[i, :], ", "))]"
+                for i in axes(noise, 1)
+        ]
+    end
+    pairs_of(f) = s -> (string(k) * " => " * string(v) for (k, v) in f(s))
+    checks = (
+        _system_contents()..., "guesses" => pairs_of(M.guesses),
+        "poissonians" => _all_poissonians, "noise equations" => noise_rows,
+        "continuous events" => s -> (length(M.continuous_events(s)),),
+        "discrete events" => s -> (length(M.discrete_events(s)),),
+    )
+    out = String[]
+    for (label, f) in checks
+        now, before = (Set{String}(string(x) for x in f(s)) for s in (sys, ref))
+        now == before && continue
+        change = [
+            ["+ " * x for x in sort!(collect(setdiff(now, before)))];
+            ["- " * x for x in sort!(collect(setdiff(before, now)))]
+        ]
+        push!(out, "$label ($(join(first(change, 4), ", ")))")
+    end
+    return out
+end
+
+# The mass-action jumps of `sys` with wrapped species (`Num`). ModelingToolkitBase (1.86)
+# cannot namespace a jump `X → …` of an unwrapped `X`, as Catalyst's `jump_model` writes it:
+# it asks JumpProcesses whether `X` is zero, and gets an expression, not a `Bool`. The
+# subsystems have the same need.
+function _wrapped_reactants(sys::ModelingToolkitBase.System)
+    systems = ModelingToolkitBase.get_systems(sys)
+    inner = map(_wrapped_reactants, systems)
+    all(splat(===), zip(inner, systems)) ||
+        (sys = ConstructionBase.setproperties(sys, (; systems = inner)))
+    jumps = ModelingToolkitBase.get_jumps(sys)
+    bare((x, _)) = x isa SymbolicUtils.BasicSymbolic
+    any(j -> j isa _MassAction && any(bare, j.reactant_stoch), jumps) || return sys
+    wrapped(stoich) = [Symbolics.wrap(x) => n for (x, n) in stoich]
+    new = map(jumps) do j
+        j isa _MassAction || return j
+        JumpProcesses.MassActionJump(
+            j.scaled_rates, wrapped(j.reactant_stoch), wrapped(j.net_stoch);
+            scale_rates = false
+        )
+    end
+    return ConstructionBase.setproperties(sys, (; jumps = convert(typeof(jumps), new)))
+end
+
+"""
+A continuous system with its equations solved for what they define, as `mtkcompile` of
+ModelingToolkitBase needs them (it does not rearrange an equation): `f ~ D(x)` is
+`D(x) ~ f`, and `0 ~ f - y` is `y ~ f` when `y` is the only variable without an equation of
+its own that has a constant coefficient there. SBMLToolkit writes each rate rule and each
+assignment rule of an SBML file in these forms. Any other implicit equation stays as it is
+(and is refused later). `noise_eqs` belong to the equations as written, so noise in an
+equation that changes here is refused.
+"""
+function _solved_equations(name::Symbol, sys)
+    sys isa ModelingToolkitBase.System || return sys
+    M = ModelingToolkitBase
+    is_rate(x) = _is_derivative(_unwrap(x))
+    unknowns = Set{Any}(_unwrap(u) for u in M.unknowns(sys))
+    solved(eq) = is_rate(eq.lhs) || _unwrap(eq.lhs) in unknowns
+    all(solved, M.equations(sys)) || _is_discrete(sys) || return _solve_equations(name, sys)
+    return sys
+end
+function _solve_equations(name::Symbol, sys)
+    M = ModelingToolkitBase
+    flat = M.flatten(sys)
+    eqs = copy(M.get_eqs(flat))
+    free = Set{Any}(_unwrap(u) for u in M.unknowns(flat))
+    noise = M.get_noise_eqs(flat)
+    function rewrite!(i, eq)
+        noise === nothing || all(g -> SymbolicUtils._iszero(_unwrap(g)), noise[i, :]) ||
+            throw(
+            PottsCompileError(
+                "component `$name`: `$(eqs[i])` has noise (a nonzero row of `noise_eqs`), \
+                    but it is not solved for a variable; write it as `$eq` with its noise, \
+                    or write the noise with `@brownians`"
+            )
+        )
+        return eqs[i] = eq
+    end
+    pending = Int[]                                     # the implicit algebraic equations
+    for (i, eq) in enumerate(eqs)
+        if _is_derivative(_unwrap(eq.rhs)) && !_has_operator(eq.lhs, Differential)
+            eq = rewrite!(i, eq.rhs ~ eq.lhs)
+        end
+        lhs = _unwrap(eq.lhs)
+        if _is_derivative(lhs)
+            delete!(free, _unwrap(arguments(lhs)[1]))
+        elseif lhs in free
+            delete!(free, lhs)
+        elseif !any(x -> _has_operator(x, Differential), (eq.lhs, eq.rhs)) &&
+                !SymbolicUtils.is_array_shape(SymbolicUtils.shape(_unwrap(eq.rhs)))
+            push!(pending, i)
+        end
+    end
+    # `y => f` for each free variable `y` that equation `i` gives as `y = f`
+    function solutions(i)
+        f = _unwrap(eqs[i].rhs - eqs[i].lhs)
+        out = Pair{Any, Any}[]
+        for v in Symbolics.get_variables(f)
+            y = _unwrap(v)
+            y in free || continue
+            a, b, linear = Symbolics.linear_expansion(f, y)
+            linear || continue
+            c = SymbolicUtils.unwrap_const(_unwrap(a))
+            c isa Number && !iszero(c) && push!(out, y => -b / c)
+        end
+        return out
+    end
+    # an equation with one such variable defines it; that can leave one in another equation
+    while true
+        k = findfirst(i -> length(solutions(i)) == 1, pending)
+        k === nothing && break
+        i = popat!(pending, k)
+        y, f = only(solutions(i))
+        delete!(free, y)
+        rewrite!(i, Symbolics.wrap(y) ~ Symbolics.wrap(f))
+    end
+    return ConstructionBase.setproperties(flat, (; eqs))
 end
 
 function _mtkname(x)
@@ -117,6 +316,7 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
             )
         )
     end
+    fend(r::TerminateRule) = keep(r, TerminateRule(f(r.when), r.check_every))
     fl(r::LinkRule) = keep(r, LinkRule(r.relationship, r.action, f(r.when), r.every))
     fo(o::Equation) = keep(o, Equation(o.lhs, _unwrap(f(o.rhs))))
     function fb(b::DiscreteBlock)
@@ -137,9 +337,22 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
             )
         )
     end
+    function fm(spec::MembraneSpec)
+        ins = Tuple{Symbol, Any, Type}[
+            (k, _unwrap(f(ex)), E) for (k, ex, E) in spec.inputs
+        ]
+        return keep(
+            spec,
+            MembraneSpec(
+                spec.names, spec.bins, spec.source, getfield(spec, :eqs), spec.dvs,
+                getfield(spec, :ps), ins
+            )
+        )
+    end
     fs = _p(sys, :sweep)
     sweep = SweepSpec(
-        fs.law, f(fs.temperature), fs.combine, fs.offset, fs.mcs_duration, fs.attempts
+        fs.law, f(fs.temperature), fs.combine, fs.offset, fs.mcs_duration, fs.attempts,
+        fx(fs.acceptance)
     )
     return (;
         energies = map(fe, _p(sys, :energies)), drives = map(fd, _p(sys, :drives)),
@@ -147,8 +360,10 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
         equations = map(fq, _p(sys, :equations)), divisions = map(fv, _p(sys, :divisions)),
         transitions = map(ft, _p(sys, :transitions)),
         removals = map(fr, _p(sys, :removals)), creates = map(fk, _p(sys, :creates)),
+        terminations = map(fend, _p(sys, :terminations)),
         link_rules = map(fl, _p(sys, :link_rules)), observed = map(fo, _p(sys, :observed)),
         discrete = map(fb, _p(sys, :discrete)), converts = map(fcv, _p(sys, :converts)),
+        membranes = map(fm, _p(sys, :membranes)),
         sweep, sources = src,
     )
 end
@@ -158,6 +373,7 @@ function _bind_components(sys::PottsSystem)
     isempty(_p(sys, :components)) && return sys
     params = copy(_p(sys, :parameters))
     vars = copy(_p(sys, :variables))
+    brownians = copy(_p(sys, :brownians))
     odes = Equation[]
     # namespaced name (`clock₊m`) → the Potts quantity or expression it stands for
     names = Dict{Symbol, Any}()
@@ -182,11 +398,20 @@ function _bind_components(sys::PottsSystem)
     slotnames_all = Set{Symbol}()
     # bound names no component equation reads → their error
     unread = Dict{Symbol, String}()
-    for comp in _p(sys, :components)
-        _reject_ignored_features(comp)
+    for written in _p(sys, :components)
+        # (first, as solving the equations flattens the system, which drops the noise
+        # equations of a subsystem)
+        _reject_ignored_features(written)
+        comp = ComponentSpec(
+            written.name, _solved_equations(written.name, written.system), written.domain
+        )
         discrete = _is_discrete(comp.system)
+        noise = Set{Symbol}()                       # the component's brownians
         cs = if discrete
             _compile_discrete(comp)
+        elseif _has_noise(comp.system)
+            compiled, noise = _compile_noisy(comp.system)
+            compiled
         else
             ModelingToolkitBase.mtkcompile(comp.system)
         end
@@ -228,6 +453,12 @@ function _bind_components(sys::PottsSystem)
         # unless coupled
         for p in ModelingToolkitBase.parameters(cs)
             nm = Symbol(comp.name, :₊, SymbolicIndexingInterface.getname(p))
+            if SymbolicIndexingInterface.getname(p) in noise
+                w = brownian(nm)
+                push!(brownians, w)
+                local_sub[_unwrap(p)] = _unwrap(w)
+                continue
+            end
             push!(coupleable, nm)
             if haskey(couplings, nm)
                 names[nm] = _unwrap(couplings[nm])
@@ -337,25 +568,64 @@ function _bind_components(sys::PottsSystem)
         for o in ModelingToolkitBase.observed(cs)          # `comp.y` for an observed y
             oname = Symbol(comp.name, :₊, SymbolicIndexingInterface.getname(o.lhs))
             _check_internal_suffix("component observed quantity", oname)    # D-130
-            names[oname] = _unwrap(
+            y = _unwrap(
                 Symbolics.substitute(expand(o.rhs), local_sub; fold = Val(false))
             )
+            if isempty(_brownians_in(y))
+                names[oname] = y
+            else
+                unread[oname] = "`$oname` is defined by `$o`, which reads a brownian \
+                    (white noise), so it has no value at a time; read an unknown of the \
+                    component `$(comp.name)` instead"
+            end
+        end
+        # the drift, each noise amplitude and each jump rate are 0 in a cell of another kind
+        # (a zero drift stays a literal 0, which has every unit)
+        gate = if comp.domain isa CellDomain && !isempty(comp.domain.kinds)
+            y -> if SymbolicUtils._iszero(y)
+                y
+            else
+                _unwrap(ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(y), 0.0))
+            end
+        else
+            identity
+        end
+        if _has_jumps(comp.system)
+            bind(x) = Symbolics.substitute(x, local_sub; fold = Val(false))
+            sides = Dict{Any, Any}()                 # unknown → the sum of its jump terms
+            for (k, (rate, affects)) in enumerate(_component_jumps(comp, cs, expand))
+                j = Symbolics.wrap(_jump_symbol(comp.name, k))
+                r = Symbolics.wrap(gate(_unwrap(bind(rate))))
+                for (u, new) in affects
+                    e = jump_event(j, r, Symbolics.wrap(_unwrap(bind(new))))
+                    sides[u] = haskey(sides, u) ? sides[u] + e : e
+                end
+            end
+            for u in map(_unwrap, ModelingToolkitBase.unknowns(cs))
+                haskey(sides, u) &&
+                    push!(odes, D(Symbolics.wrap(local_sub[u])) ~ sides[u])
+            end
+            continue
         end
         for eq in ModelingToolkitBase.equations(cs)
             lhs = _unwrap(eq.lhs)
             (iscall(lhs) && operation(lhs) isa Differential) ||
-                throw(PottsCompileError("component `$(comp.name)`: only explicit ODEs \
-                    `D(x) ~ f` are supported; got $eq"))
+                throw(
+                PottsCompileError(
+                    "component `$(comp.name)`: cannot solve `$eq`; each equation must give \
+                        a rate, `D(x) ~ f`, or a variable `y` that no other equation gives \
+                        and that has a constant factor, `y ~ f` or `0 ~ f - y`"
+                )
+            )
             x = local_sub[arguments(lhs)[1]]
             rhs = _unwrap(
                 Symbolics.substitute(expand(eq.rhs), local_sub; fold = Val(false))
             )
-            comp.domain isa CellDomain && !isempty(comp.domain.kinds) &&
-                (
-                rhs = _unwrap(
-                    ifelse(_kind_in(comp.domain.kinds), Symbolics.wrap(rhs), 0.0)
-                )
-            )
+            f, gs = _split_noise_checked(rhs, () -> "component `$(comp.name)`: `$eq`")
+            rhs = gate(f)
+            for (w, g) in gs
+                rhs = _unwrap(Symbolics.wrap(rhs) + Symbolics.wrap(gate(g)) * w)
+            end
             push!(odes, D(Symbolics.wrap(x)) ~ Symbolics.wrap(rhs))
         end
     end
@@ -392,7 +662,7 @@ function _bind_components(sys::PottsSystem)
         _replace(sys; parameters = params, variables = vars, equations = rest)
     )
     bound = _replace(
-        sys; parameters = params, variables = vars,
+        sys; parameters = params, variables = vars, brownians,
         energies = mapped.energies, drives = mapped.drives,
         constraints = mapped.constraints, updates = mapped.updates, equations = [
             mapped.equations;
@@ -400,7 +670,8 @@ function _bind_components(sys::PottsSystem)
         ],
         divisions = mapped.divisions, transitions = mapped.transitions,
         removals = mapped.removals, creates = mapped.creates,
-        converts = mapped.converts,
+        terminations = mapped.terminations, converts = mapped.converts,
+        membranes = mapped.membranes,
         link_rules = mapped.link_rules, observed = mapped.observed,
         discrete = blocks, sweep = mapped.sweep,
         sources = merge(_p(sys, :sources), mapped.sources), components = Any[]
@@ -433,6 +704,7 @@ end
 # ignored.
 function _reject_ignored_features(comp)
     sys = comp.system
+    discrete = _is_discrete(sys)
     what(x) = first(join(string.(x), ", "), 200)
     for (field, items, why) in (
             (
@@ -450,22 +722,32 @@ function _reject_ignored_features(comp)
                     as a Potts update (`@after_mcs`)",
             ),
             (
-                "jumps", ModelingToolkitBase.jumps(sys),
-                "write the jump as a Potts update with `rand()`",
+                # (a component without a clock simulates them, jumps.jl)
+                "jumps", discrete ? ModelingToolkitBase.jumps(sys) : (),
+                "a discrete (clocked, `Shift`) component has no jumps; put them in a \
+                    component of their own",
             ),
             (
-                "brownians", ModelingToolkitBase.brownians(sys),
-                "PottsDynamics integrates cell ODEs deterministically; write the noise as \
-                    a Potts update with `rand()`",
+                # (a continuous component's are its noise, noise.jl)
+                "brownians", discrete ? ModelingToolkitBase.brownians(sys) : (),
+                "a discrete (clocked, `Shift`) component has no noise term; couple a \
+                    parameter to a draw (`@equations comp.p ~ randn()`)",
             ),
             (
-                "poissonians", _all_poissonians(sys),
-                "write the event count as a Potts update with `rand()`",
+                "poissonians", discrete ? _all_poissonians(sys) : (),
+                "a discrete (clocked, `Shift`) component has no jumps; put them in a \
+                    component of their own",
             ),
             (
-                "noise equations", _all_noise_eqs(sys),
-                "PottsDynamics integrates cell ODEs deterministically; write the noise as \
-                    a Potts update with `rand()`",
+                # (those of one flat continuous system are its noise)
+                "noise equations",
+                if discrete || !isempty(ModelingToolkitBase.get_systems(sys))
+                    _all_noise_eqs(sys)
+                else
+                    ()
+                end,
+                "an `SDESystem` is supported when it is continuous and has no subsystems; \
+                    in a hierarchy write the noise with `@brownians`",
             ),
             (
                 "constraints", ModelingToolkitBase.constraints(sys),
@@ -606,6 +888,15 @@ function _reject_bindings(comp, cs, discrete::Bool, unread = Dict{Symbol, String
     reads(x) = (u = _unwrap(x); u in used && !(u in observed))
     for (x, v) in ModelingToolkitBase.bindings(cs)
         u = _unwrap(x)
+        if ismissing(SymbolicUtils.unwrap_const(_unwrap(v)))
+            msg = "component `$(comp.name)`: `$x` is bound to `missing`, so MTK's \
+                initialization would solve for its value, which PottsDynamics does not \
+                run; give `$x` a value (for a Catalyst reaction network, convert it \
+                without `remove_conserved = true`)"
+            reads(x) && throw(PottsCompileError(msg))
+            u in observed || (unread[Symbol(comp.name, :₊, _slot_name(u))] = msg)
+            continue
+        end
         # an expression of the component's parameters: a computed parameter (`k2 = 2k`) or
         # the initial value of a continuous unknown (`y(t) = 2k`), evaluated at build
         _reads_params_only(v) &&

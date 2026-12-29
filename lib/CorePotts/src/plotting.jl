@@ -294,7 +294,25 @@ function LatticeFields.field_frame(
         )
     )
     i = LatticeFields.frame_index(index, length(frames.t))
-    return _field_frame(prob, prob.p, field, frames.u[i], frames.t[i], 1:0)
+    u = frames.u[i]
+    _check_whole(prob, field, u)
+    return _field_frame(prob, prob.p, field, u, frames.t[i], 1:0)
+end
+# A site array cut by a `region` has another size than the problem's, and would be drawn as
+# a coarser grid over the whole lattice. (One on a coarser grid is written whole.)
+function _check_whole(prob, field, u)
+    S = SymbolicIndexingInterface
+    i = S.is_variable(prob, field) ? S.variable_index(prob, field) : nothing
+    i isa StateIndex && i.scope === :site && haskey(u.site, i.name) || return nothing
+    a, whole = size(u.site[i.name]), size(prob.u0.site[i.name])
+    a == whole || throw(
+        ArgumentError(
+            "`$field` has size $a in the frame and $whole in the problem: `fieldplot` " *
+                "does not draw frames of a `region`; plot the array itself, " *
+                "`frames[1].site[:$(i.name)]`"
+        )
+    )
+    return nothing
 end
 function LatticeFields.field_frame(
         integ::PottsIntegrator, field, index::Union{Nothing, Integer} = nothing

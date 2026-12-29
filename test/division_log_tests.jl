@@ -193,6 +193,43 @@ end
     end
 end
 
+# The logs of an ensemble written in parts (`table_reduction`), with a trajectory that ends
+# before its first division: it has no rows, and the others keep their numbers.
+@testitem "the division logs of an ensemble as tables on disk" setup = [
+    DivisionLogSetup,
+] tags = [:potts, :division_log] begin
+    @testset "the division logs of an ensemble as tables on disk" begin
+        # trajectories 2 and 5 run no MCS, so they divide no cell
+        short(p, ctx) = ctx.sim_id in (2, 5) ? remake(p; tspan = (0, 0)) : p
+        logs(sol, ctx) = ((; div = division_log(sol)), false)
+        kw = (; trajectories = 5, save_everystep = false)
+        ref = solve(
+            EnsembleProblem(dl_problem(); prob_func = short, output_func = logs),
+            SequentialCPM(); kw...
+        ).u
+        @test isempty(ref[2].div) && isempty(ref[5].div)
+        @test all(i -> length(ref[i].div) >= 5, (1, 3, 4))
+        tables = Any[]
+        mktempdir() do dir
+            red = table_reduction(dir; ext = "bin") do path, table
+                push!(tables, table)
+                write(path, "x")
+            end
+            e = EnsembleProblem(
+                dl_problem(); prob_func = short, output_func = logs, reduction = red
+            )
+            @test isempty(solve(e, SequentialCPM(); kw..., batch_size = 2).u)
+            @test readdir(joinpath(dir, "div")) == ["part-00000000$i.bin" for i in (1, 3, 5)]
+        end
+        for (t, I) in zip(tables, (1:2, 3:4, 5:5))
+            @test keys(t) == (:trajectory, :mcs, :parent, :daughter)
+            rows = [(i, r...) for i in I for r in ref[i].div]
+            @test collect(zip(t...)) == rows
+            @test all(c -> c isa Vector{Int64}, t)
+        end
+    end
+end
+
 @testitem "the division log on the device (PottsDevices)" setup = [
     DivisionLogSetup,
 ] tags = [:potts, :division_log, :device] begin

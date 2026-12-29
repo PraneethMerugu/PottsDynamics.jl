@@ -173,8 +173,8 @@ end
         # names that clash with a package loaded beside PottsDynamics are public, not
         # exported
         for n in (
-                :declared_parameters, :declared_variables, :RK4, :wrap_system, :anneal,
-                :Layouts,
+                :declared_parameters, :declared_variables, :RK4, :Rosenbrock23, :SSA,
+                :wrap_system, :anneal, :Layouts,
             )
             @test Base.ispublic(PottsDynamics, n) && !Base.isexported(PottsDynamics, n)
         end
@@ -263,7 +263,7 @@ end
             :AbstractLayout, :Tiling, :Scattered, :Border, :InsertUntil,
             :overlay, :layout, :HyperSphere, :Circle,
             :Sphere, :Point, :Center, :RandomPoints, :Voronoi, :Eden,
-            :Splits, :Interior, :Fill, :Objects, :Group,
+            :Splits, :Interior, :Fill, :Objects, :Group, :FromImage, :FromMask, :FromTable,
         )
         for n in words
             @test Base.isexported(PottsDynamics.Layouts, n) &&

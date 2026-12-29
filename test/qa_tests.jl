@@ -165,10 +165,17 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # and gives PottsDynamics's own symbolic operators their unit rules, so it reads
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
-    :random_uniform, :gather, :population,   # operators whose `get_unit` rules it defines
+    :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
+    :bond_weight, :neighbor_weighted,   # operators whose `get_unit` rules it defines
+    :cell_maximum, :cell_minimum,
+    :ACCEPT_DH, :ACCEPT_TEMPERATURE,  # the two quantities of an `Acceptance` law
+    :membrane_read, :membrane_at, :ref_centroid, :ref_separation, :axis_minimum_image,
+    :_membrane_label, :_membrane_input_unit,  # the inputs of a `@membrane`
     :_check_units,        # the unit-check hook `mtkcompile` calls, defined by the extension
     :_describe,           # statement labels for unit error messages
     :_p,                  # reads a PottsSystem's payload field (its `part`)
+    :_split_noise_checked,  # a rate's drift and noise amplitudes, each with its own unit
+    :_jump_terms,           # the rate and the new value of each jump, for their units
     # --- PottsDynamicQuantitiesExt -> MTK
     :get_unit,            # MTK's unit-inference function the extension extends; not public
     # --- PottsDynamics -> CorePotts: the relation a proposal law draws from, which the
@@ -180,7 +187,13 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     :_names_hint,
     # --- PottsDynamics -> CorePotts: how a PottsDynamics phase runs in a batched ensemble
     # (`EnsembleBatched`): an adaptive ODE refuses a batch, a gated phase runs per replica
-    :_batch_phase_kind,
+    :_batch_trait, :_BatchTrait,
+    # --- PottsDynamics -> CorePotts: the work items of a gated phase's launch over sites,
+    # which `init` checks against the backend's limit
+    :_site_items,
+    # --- PottsDynamics -> CorePotts: a table as columns, the form that `table_reduction`
+    # and the layer `FromTable` both take
+    :_columns,
     # --- PottsDynamics -> MTKBase: discrete components. The clock of a compiled discrete
     # system is only available as this variable metadata; no public accessor exists.
     :VariableTimeDomain,  # metadata key holding a discrete variable's clock

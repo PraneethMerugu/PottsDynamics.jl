@@ -26,8 +26,11 @@ variable keeps its relationship too: a link variable of `sys` that re-declares o
 and one scoped to another relationship is an `ArgumentError` naming the variable and both
 relationships. Components (`@components`, and the components of a `compose` result) are
 merged by name: a component of `sys` replaces the base's component of the same name as a
-whole. MTK's other `extend` keywords (`description`, `gui_metadata`) are an `ArgumentError`
-that names them.
+whole. A base that writes out a vector over the lattice axes (`centroid()`,
+`displacement(c)`, `separation(a, b)`, `DirectedMotion`, `ExternalPotential`) has one
+component per axis of its own lattice, so a lattice of `sys` with another number of axes is
+an `ArgumentError`. MTK's other `extend` keywords (`description`, `gui_metadata`) are an
+`ArgumentError` that names them.
 """
 function ModelingToolkitBase.extend(
         sys::PottsSystem, base::PottsSystem;
@@ -47,6 +50,7 @@ function ModelingToolkitBase.extend(
         _p(sys, :kinds)[1:length(_p(base, :kinds))] == _p(base, :kinds) ||
         throw(ArgumentError("extend: the kinds of $(nameof(base)) $(_p(base, :kinds)) \
             must come first in $(nameof(sys)) $(_p(sys, :kinds))"))
+    _check_vector_axes(sys, base)
     sys = _renumber_draws(sys, base)
     for u in _p(sys, :updates), b in _p(base, :updates)
         _target_key(u) == _target_key(b) && u.every != b.every &&
@@ -113,6 +117,7 @@ function ModelingToolkitBase.extend(
         lattice = _p(sys, :lattice),
         parameters = byname(_p(base, :parameters), _p(sys, :parameters)),
         variables = map(_settle_link_scope, byname(_p(base, :variables), svars)),
+        brownians = byname(_p(base, :brownians), _p(sys, :brownians)),
         relations = merge(
             _p(base, :relations), _p(sys, :relations)
         ),
@@ -134,7 +139,14 @@ function ModelingToolkitBase.extend(
         transitions = [_p(base, :transitions); _p(sys, :transitions)],
         removals = [_p(base, :removals); _p(sys, :removals)],
         creates = [_p(base, :creates); _p(sys, :creates)],
+        terminations = [_p(base, :terminations); _p(sys, :terminations)],
         converts = _merged_converts(_p(base, :converts), _p(sys, :converts)),
+        membranes = [
+            filter(
+                m -> isdisjoint(m.names, _membrane_names(sys)), _p(base, :membranes)
+            );
+            _p(sys, :membranes)
+        ],
         relationships = unique(
             r -> r.name, [
                 _p(sys, :relationships);
@@ -157,6 +169,24 @@ function ModelingToolkitBase.extend(
             _p(sys, :bindings)
         ],
         metadata = _merged_metadata(base, sys)
+    )
+end
+
+# The vectors that the base wrote out (`_VectorAxes`) have one component per axis of its
+# lattice: on a lattice with more axes, the terms would silently ignore the others
+function _check_vector_axes(sys, base)
+    n = get(_p(base, :metadata), _VectorAxes, nothing)
+    m = length(_p(sys, :lattice).dims)
+    (n === nothing || n == m) && return nothing
+    which = nameof(base) === :__base ? "the base" : "the base `$(nameof(base))`"
+    throw(
+        ArgumentError(
+            "extend: $(nameof(sys)) has a $(m)D lattice, but $which writes out vectors \
+                with $n components, one per axis of its own lattice (`centroid()`, \
+                `displacement(c)`, `separation(a, b)`, `DirectedMotion` or \
+                `ExternalPotential`). Build the base on a $(m)D lattice, e.g. \
+                `Base(; lattice = $(ntuple(_ -> 8, m)))` if it has that keyword"
+        )
     )
 end
 
@@ -364,6 +394,7 @@ function _name_categories(sys::PottsSystem)
         o -> (i = info(o.lhs); i === nothing || claim(i.name, "observed quantity")),
         _p(sys, :observed)
     )
+    foreach(w -> claim(info(w).name, "brownian"), _p(sys, :brownians))
     foreach(k -> k === :contact || claim(k, "neighborhood"), keys(_p(sys, :relations)))
     foreach(r -> claim(r.name, "relationship"), _p(sys, :relationships))
     for c in _p(sys, :components)
@@ -495,14 +526,16 @@ end
 """
     lookup(sys::PottsSystem, name::Symbol)
 
-The quantity called `name` in a model: a parameter, variable, observed quantity, kind
-(its number), neighborhood or relationship; `x′` for a site or field variable `x` is its
-value at the other site of a contact pair. `@extend` binds names with it.
+The quantity called `name` in a model: a parameter, variable, brownian, observed quantity,
+kind (its number), neighborhood or relationship; `x′` for a site or field variable `x` is
+its value at the other site of a contact pair. `@extend` binds names with it.
 """
 function lookup(sys::PottsSystem, name::Symbol)
     x = _lookup_primed(sys, name)
     x === nothing || return x
-    for x in Iterators.flatten((_p(sys, :parameters), _p(sys, :variables)))
+    for x in Iterators.flatten(
+            (_p(sys, :parameters), _p(sys, :variables), _p(sys, :brownians))
+        )
         info(x).name === name && return x
     end
     for o in _p(sys, :observed)

@@ -51,7 +51,7 @@ function _add_initial_chain_link!(store, r, x, y, ncell, defaults)
 end
 
 """
-    generated_code(sys; T = Float64, field_solver = nothing, ode_solver = ExplicitEuler(),
+    generated_code(sys; T = Float64, field_solver = nothing, ode_solver = nothing,
         solvers = (), discretization = nothing)
 
 Return the code that PottsDynamics generates for model `sys`, as expressions.
@@ -64,7 +64,7 @@ function (for example for JET).
 
 # Keywords
 - `T::Type = Float64`: the scalar type of the generated code.
-- `field_solver = nothing`, `ode_solver = ExplicitEuler()`, `solvers = ()`,
+- `field_solver = nothing`, `ode_solver = nothing`, `solvers = ()`,
   `discretization = nothing`: the solver keywords of `PottsProblem`.
 
 # Returns
@@ -93,7 +93,7 @@ See also [`CompiledPottsSystem`](@ref).
 """
 function generated_code(
         sys; T::Type = Float64, field_solver = nothing,
-        ode_solver = ExplicitEuler(), solvers = (),
+        ode_solver = nothing, solvers = (),
         discretization = nothing
     )
     c = sys isa CompiledPottsSystem ? sys : ModelingToolkitBase.mtkcompile(sys)
@@ -133,7 +133,7 @@ function _generated_code(c, T, field_solver, ode_solver, solvers, discretization
 end
 """
     PottsProblem(sys, op, tspan; capacity, seed = 0, replica = 0, repeat = 0,
-                 field_solver = ExplicitEuler(), ode_solver = ExplicitEuler(),
+                 field_solver = ExplicitEuler(), ode_solver = nothing,
                  solvers = [], discretization = nothing, backend = nothing, T,
                  track = (), initializealg = nothing, expression = Val(false))
 
@@ -185,7 +185,11 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   table entry, is an `ArgumentError`;
 - `ode_solver` integrates the cell and model ODEs (`D(x) ~ …`, components): `ExplicitEuler(;
   substeps)` (the default, one step per MCS), `PottsDynamics.RK4(;
-  substeps)` or `Adaptive(alg; reltol, …)`;
+  substeps)` or `Adaptive(alg; reltol, …)`. Equations with noise (`@brownians`) take
+  [`EulerMaruyama`](@ref)`(; substeps)` only, which is the default when the scope (cell or
+  model) has one. [`PottsDynamics.Rosenbrock23`](@ref)`(; reltol, abstol)` is for stiff ODEs
+  on a GPU and in a batch. The jumps of a component take [`PottsDynamics.SSA`](@ref)
+  whatever the `ode_solver` is;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
   `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
@@ -236,7 +240,7 @@ function CorePotts.PottsProblem(
         T::Type = backend === nothing ? Float64 : LatticeFields.Exec.default_float(backend),
         capacity = nothing,
         seed = 0, replica = 0, repeat = 0, expression = Val(false), field_solver = nothing,
-        ode_solver = ExplicitEuler(), solvers = (), discretization = nothing,
+        ode_solver = nothing, solvers = (), discretization = nothing,
         track = (), initializealg = nothing, kwargs...
     )
     sys = getfield(c, :sys)
@@ -300,8 +304,12 @@ function CorePotts.PottsProblem(
         lattice = lat, contact = CorePotts.relation(getfield(c, :contact_spec), lat),
         map(r -> CorePotts.relation(r, lat), relations)...,
         (spacing === nothing ? (;) : (; spacing))...,
+        CorePotts.site_width_ctx(CorePotts.nsites(lat))...,
     )
-    f = _problem_function(c, T, spec, values, hctx, Dict{Any, Any}(); track)
+    f = _problem_function(
+        c, T, spec, values, hctx, Dict{Any, Any}(); track,
+        capacity = length(st.cell.kind)
+    )
     _check_field_substeps(f, p; tspan)
     _check_discretized(f, st)
     frozen = _frozen_mask(sys, st)
@@ -405,6 +413,13 @@ function _tangent(
     sys = getfield(c, :sys)
     ps = _p(sys, :parameters)
     first_seed = isempty(seeds) ? first(u0) : first(seeds)
+    isempty(_membranes(sys)) || throw(
+        ArgumentError(
+            "`$(first_seed.first)` holds derivative parts (ForwardDiff): model \
+                `$(nameof(c))` has a `@membrane`, which does not carry them. Take finite \
+                differences of the run"
+        )
+    )
     _has_fields(c) || throw(
         ArgumentError(
             string(
@@ -606,7 +621,8 @@ end
 # scalar type `T` and solvers `spec`, as a `CPMFunction` (construction, and `remake` with
 # solvers).
 function _problem_function(
-        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache; track::Tuple = ()
+        c::CompiledPottsSystem, T, spec::SolverSpec, values, hctx, cache;
+        track::Tuple = (), capacity::Int = _MEMBRANE_NOMINAL
     )
     sys = getfield(c, :sys)
     # `track = (:references,)` (E4/E5): the dereference counters are compiled in; else
@@ -635,7 +651,7 @@ function _problem_function(
                     )
                 end
                 i1 = length(glog)
-                phases = _phases_parts(c, T, values, spec)
+                phases = _phases_parts(c, T, values, spec; capacity)
                 lifecycle = _with_ref_term(
                     () -> _lifecycle(c, T), _lifecycle_label(getfield(c, :sys))
                 )
@@ -648,10 +664,13 @@ function _problem_function(
                 )
                 i2 = length(glog)
                 connectivity = _connectivity_hooks(c, T)
+                # compiled last, and only for a symbolic law, so every other model compiles
+                # as before
+                acceptance = _acceptance(_p(sys, :sweep), T)
                 copy_step = [glog[(i0 + 1):i1]; glog[(i2 + 1):end]]
                 (;
                     delta_H, commit!, constraint, temperature, phases,
-                    lifecycle, total, delta_E, connectivity, copy_step,
+                    lifecycle, total, delta_E, connectivity, acceptance, copy_step,
                 )
             end
         end
@@ -765,7 +784,7 @@ function _problem_function(
     )
     return CorePotts.CPMFunction(
         fns.delta_H; fns.commit!, fns.constraint, fns.temperature,
-        phases, lifecycle, acceptance = _acceptance(_p(sys, :sweep), T),
+        phases, lifecycle, fns.acceptance,
         attempts = _p(sys, :sweep).attempts,
         footprint = getfield(c, :footprint),
         fingerprint = _code_hash(generated, h),
@@ -854,7 +873,10 @@ function CorePotts.remake_function(
     )
     values = _parameter_dict(c, prob.p)
     track = _track(track)
-    f = _problem_function(c, mi.T, spec, values, mi.ctx, mi.cache; track)
+    f = _problem_function(
+        c, mi.T, spec, values, mi.ctx, mi.cache; track,
+        capacity = length(prob.u0.cell.kind)
+    )
     # the policy's refusals at `remake`, as at the build
     _check_field_substeps(f, prob.p; prob.tspan)
     _check_discretized(f, prob.u0)
@@ -937,7 +959,8 @@ end
 
 # The ODE scratch slots `x__ode` a state needs for solvers `spec` (several solver groups in
 # a scope, or cell ODEs reading other cells' unknowns: `_ode_scratch`), each starting as a
-# copy of its variable; any others removed. The same state if its layout already fits.
+# copy of its variable; any others removed. The same for the status word, which a model or
+# one of its solvers may need. The same state if its layout already fits.
 function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec)
     slots = Set(
         _ode_scratch_name(info(x).name)
@@ -945,6 +968,9 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
                 (getfield(c, :cell_odes), getfield(c, :model_odes))
             )
     )
+    # the model's own status word is part of its initial state
+    own = _has_status_word(getfield(c, :sys))
+    own || push!(slots, CorePotts.MODEL_STATUS)
     scratchless(nt) = NamedTuple(k => v for (k, v) in pairs(nt) if !(k in slots))
     function add(nt, scope, odes)
         _ode_scratch(c, spec, scope) || return nt
@@ -958,6 +984,10 @@ function _ode_layout(@nospecialize(st), c::CompiledPottsSystem, spec::SolverSpec
     end
     cell = add(scratchless(st.cell), :cell, getfield(c, :cell_odes))
     model = add(scratchless(st.model), :model, getfield(c, :model_odes))
+    if !own && _has_status_word(spec)
+        word = fill!(similar(st.cell.kind, UInt32, 1), 0)
+        model = merge(model, NamedTuple{(CorePotts.MODEL_STATUS,)}((word,)))
+    end
     keys(cell) == keys(st.cell) && keys(model) == keys(st.model) && return st
     return CorePotts.CPMState(st.ownership, cell, st.site, model, st.history)
 end
@@ -976,6 +1006,9 @@ function _check_kind_tables(sys::PottsSystem, p)
 end
 
 function _acceptance(s::SweepSpec, T)
+    s.law === :acceptance && return CorePotts.AcceptanceProbability(
+        _rgf(:((p, dH, temperature) -> $T($(lower(s.acceptance, _acceptance_env(T))))))
+    )
     if s.law === :barker
         return s.offset == 0 ? CorePotts.Barker() : CorePotts.Barker(T(s.offset))
     end
@@ -1708,6 +1741,9 @@ function _initial_state(
             else
                 push!(cell, i.name => (v isa AbstractArray ? T.(v) : fill(T(v), ncell)))
             end
+        elseif i.role === :membrane
+            s = given ? nothing : _membrane_starts(i)
+            push!(cell, i.name => _membrane_column(i, something(s, v), ncell, T))
         elseif i.role === :link
             continue                                   # link payloads, below
         elseif i.role === :model
@@ -1734,8 +1770,8 @@ function _initial_state(
     # operating-point values of algebraic variables (D-170), solved for unless `NoInit()`
     init.mode === :none || _check_drawn_conditions(c, opd)
     _initialize!(c, opd, σ, kinds, ncell, cell, model, pvals, init)
-    for x in _integrals(sys)
-        push!(cell, _integral_name(x) => zeros(T, ncell))
+    for y in _integrals(sys)
+        push!(cell, _reduction_column(y) => zeros(T, ncell))
     end
     if getfield(c, :uses_surface)
         push!(
@@ -1764,8 +1800,9 @@ function _initial_state(
     # contact folds (D-150)
     append!(cell, _contact_count_columns(c, σ, kinds, lat, ncell))
     # the contact table of `neighbors` and `contact` (#172), filled at init
-    append!(cell, _neighbor_columns(sys, T, getfield(c, :contact_spec), lat, ncell))
+    append!(cell, _neighbor_columns(sys, T, _contact_relations(c, lat), lat, ncell))
     _has_status_word(sys) && push!(model, CorePotts.MODEL_STATUS => zeros(UInt32, 1))
+    isempty(_p(sys, :terminations)) || push!(model, CorePotts.TERMINATE => zeros(Int32, 1))
     if getfield(c, :needs_moments)
         moments = CorePotts.init_moments(σ, lat, ncell)
         append!(cell, pairs(moments))
@@ -1856,7 +1893,7 @@ function _initial_state(
                 getfield(c, :cell_ode_pops), getfield(c, :discrete_pops),
             )
         )
-        push!(model, n => zeros(_slot_type(T, x), 1))
+        push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))
     end
     # cell serials (R6, D-066 item 3): a model that divides numbers its cells 1, 2, … and
     # its daughters from the counter on; without divisions a cell's serial is its slot. A
@@ -1885,9 +1922,11 @@ function _initial_state(
     else
         capacity
     end
+    # (the grid of a membrane has at least one cell slot)
+    isempty(_membranes(sys)) || (cap = max(cap, 1))
     st = cap > ncell ? CorePotts.with_capacity(st, cap) : st
-    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)])
-    return _reduce_layout(_convert_layout(st, c), c)
+    st = _cell_history(st, [(n, d) for (n, d) in depths if oncell(n)], T, lat)
+    return _membrane_layout(_reduce_layout(_convert_layout(st, c), c), c, T)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -2066,19 +2105,25 @@ end
 
 # The rings of lagged cell quantities, built at full capacity (free slots hold zeros), with
 # one birth stamp and one fill stamp each: every slot's generation now
-# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`)
-function _cell_history(st::CorePotts.CPMState, depths)
+# (`CorePotts.HistoryPush`, `CorePotts.HistoryFill`). The ring of a moment descriptor also
+# has its source here, the descriptor of every slot (`_shape_ring`).
+function _cell_history(st::CorePotts.CPMState, depths, ::Type{T}, lat) where {T}
     isempty(depths) && return st
-    rings = (;
-        (
-            p for (n, d) in depths
-                for p in (
-                    n => CorePotts.history_buffer(getfield(st.cell, _history_source(n)), d),
-                    _history_births(n) => copy(st.cell.generation),
-                    _history_filled(n) => copy(st.cell.generation),
-                )
-        )...,
-    )
+    function arrays(n, d)
+        x = if _shape_ring(n)
+            f = getproperty(CorePotts, _history_source(n))
+            T[f(T, st.cell, lat, c) for c in eachindex(st.cell.volume)]
+        else
+            getfield(st.cell, _history_source(n))
+        end
+        return (
+            n => CorePotts.history_buffer(x, d),
+            _history_births(n) => copy(st.cell.generation),
+            _history_filled(n) => copy(st.cell.generation),
+            (_shape_ring(n) ? (_history_now(n) => x,) : ())...,
+        )
+    end
+    rings = (; (p for (n, d) in depths for p in arrays(n, d))...)
     return CorePotts.CPMState(
         st.ownership, st.cell, st.site, st.model, merge(st.history, rings)
     )
@@ -2143,10 +2188,10 @@ end
 
 # The scratch of the cell sums of stored integrals (`CorePotts.reduce_scratch`: exact
 # Int64 fixed-point sums), made where the state lives; a state that has it, or a model
-# without a stored integral, is returned as is
+# without a stored integral (`maximum` and `minimum` need none), is returned as is
 function _reduce_layout(st::CorePotts.CPMState, c::CompiledPottsSystem)
-    (isempty(_integrals(getfield(c, :sys))) || haskey(st.model, CorePotts.REDUCE_STATUS)) &&
-        return st
+    sums = any(y -> operation(y) === cell_integral, _integrals(getfield(c, :sys)))
+    (!sums || haskey(st.model, CorePotts.REDUCE_STATUS)) && return st
     sc = CorePotts.reduce_scratch(length(st.cell.kind))
     # zeros, where the state lives
     dev(a) = fill!(similar(st.ownership, eltype(a), size(a)), zero(eltype(a)))
@@ -2278,6 +2323,7 @@ function _host_ctx(prob)
     return (;
         lattice = prob.lattice, contact = prob.contact, prob.relations...,
         (prob.spacing === nothing ? (;) : (; spacing = prob.spacing))...,
+        CorePotts.site_width_ctx(CorePotts.nsites(prob.lattice))...,
         CorePotts.connectivity_ctx(
             CorePotts.CPU(), prob.f, prob.lattice,
             CorePotts.GlobalExact()
@@ -2334,7 +2380,9 @@ credit: the killing copy's ΔH removes `o`'s links at their energy before the co
 - `u = prob.u0`: a host state.
 
 # Returns
-- The energy, in the problem's scalar type.
+- The energy, in the problem's scalar type. The terms are summed in `Float64`, so a
+  `Float32` problem loses no terms on a large lattice. The returned `Float32` value is still
+  rounded to `Float32` precision (about `eps(H)`).
 
 # Examples
 ```julia
@@ -2774,6 +2822,7 @@ Base.@nospecializeinfer function _remake_state_map(
         ),
         info.csys, info.solvers
     )
+    _check_membrane_capacity(info.csys, old, length(st.cell.kind))
     drawn = if keep
         _drawn_pre(info.csys, opd, st)
     else

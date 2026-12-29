@@ -15,7 +15,6 @@ changes a cell's kind, and `@create` makes a cell from the sites of a ball (see
 # NOT YET AVAILABLE
 @remove cells(tumor) when = volume < 2, sites => neighbors   # sites to the neighbors
 @transition cells(follower) => leader when = rand(Bernoulli(p))  # a Bernoulli draw
-@terminate when = count(true for c in cells(tumor)) == 0
 ```
 
 ## Energies and acceptance
@@ -25,9 +24,9 @@ changes a cell's kind, and `@create` makes a cell from the sites of a ball (see
 
 ## Motility
 
-The copy-scope names `normal` and `velocity[c]`, and the library term `PersistentMotion`.
-Today persistent motion is written with `displacement(c)`, `centroid(k)` and
-`DirectedMotion` (see [Drives](@ref manual-drive)).
+The copy-scope names `normal` and `velocity[c]`. Today a velocity is written with
+`centroid(k)` in an `@after_mcs` update, as `PottsModels.PersistentMotion` does (see
+[Drives](@ref manual-drive)).
 
 ## Fields
 
@@ -35,7 +34,7 @@ Secretion and uptake helpers (`secrete`, `uptake`, at rims, contacts or centroid
 
 ## Intracellular models
 
-Stochastic per-cell components: noise (`@brownians`) and jumps (`JumpSystem`).
+Stochastic per-cell components: tau-leaping for high counts, and a binomial split of counts at a division.
 
 ## Initial states and I/O
 

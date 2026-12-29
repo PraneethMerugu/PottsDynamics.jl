@@ -212,6 +212,49 @@ See also [`draw`](@ref), [`gaussian`](@ref).
 @inline uniform(::Type{Float64}, x::UInt32) = (Float64(x) + 0.5) * 0x1p-32
 @inline uniform(::Type{T}, x::UInt32) where {T <: AbstractFloat} = T(uniform(Float64, x))
 
+"""
+    exponential(T, x::UInt32) -> T
+
+Map a random word `x` to an exponential value with mean 1, `-log1p(-u)`.
+
+`u = (x + 0.5) * 2⁻³²` uses all 32 bits of `x` in `Float32` too. A value near 0 keeps its
+relative precision there, so an event with a small probability per step has the right
+frequency down to about `1e-8`. (`-log(uniform(Float32, x))` is never below `6e-8`.) The
+largest value is about 16.6 in `Float32` and 22.9 in `Float64`.
+
+# Arguments
+- `T::Type{<:AbstractFloat}`: the result type.
+- `x::UInt32`: one word of a [`draw`](@ref).
+
+# Returns
+- `T`: a positive, finite value.
+
+# Examples
+```jldoctest
+julia> using CorePotts
+
+julia> CorePotts.exponential(Float32, 0x00000000)
+1.1641532f-10
+
+julia> CorePotts.exponential(Float32, 0xffffffff)
+16.635532f0
+```
+
+See also [`uniform`](@ref), [`gaussian`](@ref).
+"""
+@inline function exponential(::Type{Float32}, x::UInt32)
+    u = (Float32(x) + 0.5f0) * Float32(0x1p-32)
+    # (`Float32` rounds the largest words to `u = 1`)
+    return -log1p(-min(u, prevfloat(1.0f0)))
+end
+@inline function exponential(::Type{Float64}, x::UInt32)
+    u = (Float64(x) + 0.5) * 0x1p-32
+    return -log1p(-min(u, prevfloat(1.0)))
+end
+@inline function exponential(::Type{T}, x::UInt32) where {T <: AbstractFloat}
+    return T(exponential(Float64, x))
+end
+
 """Lemire multiply-shift draw on `0:n-1` (bias ≤ n / 2³²), `1 ≤ n ≤ 2³²`. Unchecked (no
 throw in device code): `n` is a count of choices, and `x < 2³²` with `n ≤ 2³²` keeps
 `x * n` below 2⁶⁴."""
@@ -324,7 +367,8 @@ See also [`uniform`](@ref), [`bounded_gaussian`](@ref).
 @inline function gaussian(::Type{T}, a::UInt32, b::UInt32) where {T <: AbstractFloat}
     u1 = uniform(T, a)
     u2 = uniform(T, b)
-    return sqrt(-2 * log(u1)) * cos(T(6.283185307179586) * u2)
+    # `cospi`, not `cos(2π u)`: the Float32 `cos` of CUDA reduces its argument in Float64
+    return sqrt(-2 * log(u1)) * cospi(2 * u2)
 end
 
 """Most attempts of a bounded normal draw (`bounded_gaussian`)."""
@@ -346,11 +390,26 @@ Status bit: a cell touched more cells than its row of the contact table holds
 """
 const STATUS_CONTACT_OVERFLOW = UInt32(16)
 """
+Status bit: an error-controlled ODE step of a phase did not reach the end of the MCS within
+its number of attempts, or its step size became too small to advance the time (a rate that
+is not finite does this).
+"""
+const STATUS_ODE_STEPS = UInt32(32)
+"""
+Status bit: a stochastic simulation reached its largest number of events in one MCS.
+"""
+const STATUS_JUMP_EVENTS = UInt32(64)
+"""
+Status bit: the rate of a jump was negative or not finite.
+"""
+const STATUS_JUMP_RATE = UInt32(128)
+"""
 Name of a model's optional status word in `st.model`, the `Symbol` `Symbol("#status")`.
 
 The status word is a 1-element `UInt32` array. A model's generated code sets bits in it,
 for example when a [`bounded_gaussian`](@ref) draw finds no value. The integrator reads it
-at each host read point, and a nonzero word ends the run with `ReturnCode.Failure`.
+after each MCS on the CPU and at each host read point on a device
+([`PottsIntegrator`](@ref)). A nonzero word ends the run with `ReturnCode.Failure`.
 """
 const MODEL_STATUS = Symbol("#status")
 
@@ -411,8 +470,8 @@ See also [`gaussian`](@ref), [`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS).
     return T(NaN)
 end
 @inline _set_status!(::Nothing, bit) = nothing
-# status has 1 entry
-@inline _set_status!(status, bit) = (Atomix.@atomic status[1] |= bit; nothing)
+# bounds: a status word has 1 entry (`@inbounds`: no throw in a kernel)
+@inline _set_status!(status, bit) = (@inbounds Atomix.@atomic status[1] |= bit; nothing)
 """
     fold_failed!(status) -> nothing
 
@@ -428,6 +487,27 @@ several, or an `argmax` fold finds none.
 - `nothing`.
 """
 @inline fold_failed!(status) = _set_status!(status, STATUS_FOLD_SIZE)
+"""
+    raise_status!(status, bit::UInt32) -> nothing
+
+Set the bits `bit` in the model status word `status` (a 1-element `UInt32` array,
+[`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS)), atomically, on the host or a device.
+
+Generated solver code calls it instead of throwing. The run then ends with
+`ReturnCode.Failure` at the next host read point, and a warning names the reason.
+
+# Arguments
+- `status`: the status word.
+- `bit::UInt32`: [`STATUS_ODE_STEPS`](@ref CorePotts.STATUS_ODE_STEPS),
+  [`STATUS_JUMP_EVENTS`](@ref CorePotts.STATUS_JUMP_EVENTS) or
+  [`STATUS_JUMP_RATE`](@ref CorePotts.STATUS_JUMP_RATE).
+
+# Returns
+- `nothing`.
+
+See also [`fold_failed!`](@ref).
+"""
+@inline raise_status!(status, bit::UInt32) = _set_status!(status, bit)
 """
     bump!(cnt, j) -> nothing
 
@@ -482,7 +562,7 @@ See also [`bump!`](@ref).
     ((0 < j) & (j <= length(a))) && (@inbounds Atomix.@atomic a[j] += convert(eltype(a), v))
     return nothing
 end
-# the model's status word at a host read point (`_check_status!`); 0 without one
+# the model's status word (`_check_failures!`); 0 without one
 function _model_status(stats, model::NamedTuple)
     return if haskey(model, MODEL_STATUS)
         _readback(stats, getfield(model, MODEL_STATUS))

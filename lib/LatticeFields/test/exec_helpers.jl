@@ -18,6 +18,12 @@ batched_add!(i, r, a) = (@inbounds a[i, r] += 1; nothing)
 # a mock device: not the host executor; `synchronize` is a no-op
 struct MockDevice <: KA.Backend end
 KA.synchronize(::MockDevice) = nothing
+# two mock devices, the chosen one kept per task as the GPU packages keep it
+struct MockDevices <: KA.Backend end
+KA.synchronize(::MockDevices) = nothing
+KA.ndevices(::MockDevices) = 2
+KA.device(::MockDevices) = get(task_local_storage(), :mock_devices, 1)
+KA.device!(::MockDevices, id::Int) = (task_local_storage(:mock_devices, id); nothing)
 
 # Negative control for the plan walk: the recursive walk Exec does not use (pass 3: it
 # allocates per launch beyond 32 launches)

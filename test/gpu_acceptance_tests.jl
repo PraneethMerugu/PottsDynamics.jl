@@ -354,7 +354,7 @@ end
 ] tags = [
     :potts, :gpu, :device, :gpu_only, :device_scan,
 ] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         isdefined(Main, :DeviceIRScan) ||
             Base.include(Main, joinpath(@__DIR__, "shared", "device_ir_scan.jl"))
         Base.invokelatest(Main.DeviceIRScan.check, "PottsDynamics")

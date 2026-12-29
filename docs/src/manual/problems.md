@@ -90,6 +90,18 @@ sol2.t
 `derivative_discontinuity!(integ, true)`. On a GPU backend it holds device arrays.
 `current_state(integ)` is a host copy of the current state.
 
+A run can fail at an MCS: a cell touches more than `max_neighbors` cells, an energy change is not
+finite, or a draw or a fold has no value. `solve` returns the failure as `sol.retcode`. When you call
+`step!` yourself, test the integrator:
+
+- **On the CPU**, the `step!` that fails warns and sets `integ.retcode`. The next `step!` throws an
+  error.
+- **On a GPU**, `step!` does not wait for the device, so it cannot report a failure. The run continues
+  from a wrong state until the host reads the device: a save, `current_state(integ)`, `integ[:name]`,
+  `checkpoint(integ)`, `integ.stats`, `integ.sol` or the end of `solve!`. Frames written by
+  `FrameWritingCallback` do not check the run. In a long loop, read `integ.stats` every few hundred
+  MCS and stop when `integ.retcode` is no longer `Default`.
+
 !!! details "Type inference of `init`"
     The setup in `init` and `solve` is not type-inferable, by design. It runs on the host behind a
     function barrier, so it compiles once per session, not once per model. The inferred return type of
@@ -122,7 +134,7 @@ julia> volumes(u)
 
 ## Checkpoints
 
-A checkpoint saves an integrator, so a long run can be stopped and resumed exactly:
+A checkpoint saves an integrator, so a long run can be stopped and resumed:
 
 ```@example problems
 integ = init(prob, SequentialCPM(); save_everystep = false)
@@ -137,6 +149,11 @@ resumed.t
 The resumed run uses the same random stream, so it equals the uninterrupted run (with
 `skip_interior = true`, it is equal in distribution).
 
+!!! note "Fields with `CrankNicolson` or `BDF2` do not resume exactly"
+    Both take a special first step after a restart: `CrankNicolson` a damped one, `BDF2` a Backward
+    Euler one, because the previous field that it needs is not in the checkpoint. The resumed field
+    then differs slightly from the uninterrupted one, and so can the cells that read it.
+
 Resume with the same model, solvers, schedule and neighborhoods. The checkpoint stores what it was
 made with, and refuses a problem that differs:
 
@@ -149,6 +166,55 @@ made with, and refuses a problem that differs:
 
 Two things are not checked: a neighborhood that nothing reads or that only `@observed` reads, and the
 `proposal` keyword of the algorithm.
+
+### [Continue an ensemble](@id manual-ensemble-checkpoints)
+
+`checkpoint(sol)` makes a checkpoint from a solution, at its last saved state. So
+`checkpoint.(ens_sol.u)` gives one per trajectory, and `prob_func` hands each trajectory its own:
+
+```@example problems
+short = remake(prob; tspan = (0, 40))
+first_part = solve(EnsembleProblem(short), SequentialCPM(); trajectories = 3,
+    save_everystep = false)
+cks = checkpoint.(first_part.u)
+
+ens = EnsembleProblem(prob;
+    prob_func = (p, ctx) -> remake(p; checkpoint = cks[ctx.sim_id]))
+rest = solve(ens, SequentialCPM(); trajectories = 3, save_everystep = false)
+[sol.t for sol in rest.u]
+```
+
+- **Give each trajectory its own checkpoint.** A checkpoint holds the random stream of its run, so
+  several trajectories from one checkpoint would be copies, not replicates.
+  `solve(ens, alg; checkpoint = ck)` with more than one trajectory is therefore an error. So is a
+  checkpoint in the ensemble's own problem without a `prob_func`, and a `prob_func` that gives a
+  checkpoint together with another `seed` or `replica`.
+- **Save the end of the run.** `checkpoint(sol)` needs the whole final state, so it refuses a solution
+  made with `save_end = false` or `save_idxs`, and a run that failed.
+- **On a GPU**, `EnsembleBatched()` continues trajectories from checkpoints at the same MCS. For
+  different MCS, use `EnsembleThreads()`.
+
+To scan a parameter from one checkpoint, give the checkpoint to the problem and change the parameter
+in `prob_func`. All runs then continue with the same random stream:
+
+```@example problems
+Ts = [4.0, 8.0, 16.0]
+scan = EnsembleProblem(remake(prob; checkpoint = ck);
+    prob_func = (p, ctx) -> remake(p; p = [:T => Ts[ctx.sim_id]]))
+branches = solve(scan, SequentialCPM(); trajectories = 3, save_everystep = false)
+[sol.t for sol in branches.u]
+```
+
+For independent replicates from one state, such as the end of a burn-in, start new runs from it:
+
+```@example problems
+from_state = EnsembleProblem(remake(prob; u0 = ck.state, tspan = (ck.t, 100)))
+replicates = solve(from_state, SequentialCPM(); trajectories = 3, save_everystep = false)
+[sol.t for sol in replicates.u]
+```
+
+This is a fresh start: field clamps and steady starts run again, and the statistics and the division
+log start again.
 
 !!! note "A solver with an anonymous function"
     A closure such as `Adaptive(Rodas5P(); isoutofdomain = (u, p, t) -> any(<(0), u))` has no name

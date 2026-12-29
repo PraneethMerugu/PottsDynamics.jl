@@ -8,6 +8,7 @@
 #   CopyPhase(dst => src)                           publish a double-buffered result
 #   HistoryPush(:name => source)                    ring-buffer snapshot
 #   HistoryFill(:name => source; filled)            a new cell's value into its ring
+#   TerminatePhase(f; every)                        ends the run when f is true
 #
 # Bulk-synchronous semantics: a phase that reads neighbours of a quantity it also updates
 # writes to a scratch array and is followed by a `CopyPhase`; this is what generated code
@@ -116,6 +117,11 @@ end
     return nothing
 end         # c ≤ ncells < 2^31
 
+# The launch of phase code that a batch of runs shares (`_brun_phase!`, ensembles.jl): `b`
+# is a backend, or the batch, which launches the body for every replica
+_launcher_backend(b) = b
+_run_launch!(b, body::F, n, args) where {F} = Exec.launch!(b, body, n, args)
+
 function (ph::SitePhase{F})(st, p, ctx, key, mcs, backend) where {F}
     Exec.launch!(
         backend, _site_phase_body!, nsites(ctx.lattice), (
@@ -164,6 +170,64 @@ function (ph::ModelPhase{F})(st, p, ctx, key, mcs, backend) where {F}
     Exec.launch!(backend, _model_phase_body!, 1, (ph.f!, st, p, ctx, key, mcs))
     return 1
 end
+
+"""
+    TERMINATE
+
+The `st.model` key of the result of a [`TerminatePhase`](@ref).
+
+The value is a one-element `Int32` vector: 1 when the condition was true at the last check,
+else 0. A state that a `TerminatePhase` runs on must have it.
+"""
+const TERMINATE = Symbol("#terminate")
+
+"""
+    TerminatePhase(f; every = 1)
+
+A phase that ends the run when `f(st, p, ctx, key, mcs)` is true.
+
+It runs at the MCS boundary, as the last entry of `end_mcs`, and evaluates `f` in one work
+item into the one-element `Int32` array `st.model.var"#terminate"`
+(`CorePotts.TERMINATE`), which the host then reads. When it is true, the run ends with that
+MCS: after the callbacks and the save of the MCS, the return code is
+`ReturnCode.Terminated`.
+
+On a device this is one host read, and one synchronization, at each check. A batch
+([`EnsembleBatched`](@ref)) reads the results of its trajectories together, and each
+trajectory ends on its own.
+
+# Arguments
+- `f`: the condition. `mcs` is the number of MCS completed before this one.
+
+# Keywords
+- `every = 1`: check only when the number of completed MCS, this one included, is a
+  multiple of `every`.
+
+See also [`ModelPhase`](@ref), [`Phases`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+struct TerminatePhase{F}
+    f::F
+    every::Int
+    function TerminatePhase(f::F; every::Integer = 1) where {F}
+        every >= 1 || throw(ArgumentError("TerminatePhase: `every` must be at least 1"))
+        return new{F}(f, every)
+    end
+end
+_checks(ph::TerminatePhase, mcs) = (mcs + 1) % ph.every == 0
+
+# bounds: the column has one entry
+@inline function _terminate_body!(_, f::F, st, p, ctx, key, mcs) where {F}
+    v = f(st, p, ctx, key, mcs) ? Int32(1) : Int32(0)
+    @inbounds getfield(st.model, TERMINATE)[1] = v
+    return nothing
+end
+(ph::TerminatePhase)(st, p, ctx, key, mcs, backend) =
+    run_phase(ph, st, p, ctx, key, mcs, backend, nothing)
 
 """
     Part((A, B))
@@ -392,9 +456,9 @@ function HistoryFill(pair::Pair; filled::Symbol)
 end
 
 # bounds: i ≤ n = m * length(gen), so c ≤ length(gen) = length(stamp) (checked on the
-# host); every slot ≤ depth, so each index ≤ length(ring)
+# host); every slot ≤ depth, so each index ≤ length(ring). m ≥ 1, as for the push
 @inline function _history_fill_body!(i, ring, src, stamp, gen, depth, n, m)
-    c = (i - 1) ÷ m + 1
+    c = Int(_udiv((i - 1) % UInt, m % UInt)) + 1
     if @inbounds(stamp[c] != gen[c])
         @inbounds v = src[i]
         for s in 1:depth
@@ -405,6 +469,10 @@ end
 end
 
 function (ph::HistoryFill)(st, p, ctx, key, mcs, backend)
+    return _history_fill!(ph, st, backend)
+end
+# the launches of the fill on `launcher`: a backend, or a batch (`_run_launch!`)
+function _history_fill!(ph::HistoryFill, st, launcher)
     ring, s, stamp = ph.ring(st), ph.src(st), ph.filled(st)
     gen = st.cell.generation
     size(ring)[1:(end - 1)] == size(s) || throw(
@@ -422,10 +490,10 @@ function (ph::HistoryFill)(st, p, ctx, key, mcs, backend)
     n = length(s)
     n == 0 && return 0
     depth = size(ring, ndims(ring))
-    Exec.launch!(
-        backend, _history_fill_body!, n, (ring, s, stamp, gen, depth, n, n ÷ length(gen))
+    _run_launch!(
+        launcher, _history_fill_body!, n, (ring, s, stamp, gen, depth, n, n ÷ length(gen))
     )
-    _device_copy!(backend, stamp, gen)
+    _device_copy!(launcher, stamp, gen)
     return 1
 end
 
@@ -695,6 +763,24 @@ function _check_order(mcs)
 end
 const NO_PHASES = Phases((), (), (), ())
 
+# The phases of the entries of an MCS order in run order, with those of each `Repeat` once:
+# host setup, parameter writes, and reports. Every CorePotts walk over all phases uses it.
+# Do not write that walk as nested loops over the tuples: for a mixed order, Julia 1.13.4
+# infers the entries of the inner loop as `Union{…, Tuple{Union{A, B}}}` and compiles a
+# reachable `unreachable`, which kills the process (SIGILL). In a `Vector{Any}` each entry
+# has its own run-time type.
+function _order_phases(@nospecialize(order::Tuple))
+    out = Any[]
+    for e in Any[order...]
+        for t in (e isa Repeat ? Any[e.entries...] : Any[e])
+            t isa Tuple && append!(out, Any[t...])
+        end
+    end
+    return out
+end
+# the phases of the MCS order, then the at-init phases
+_all_phases(phases::Phases) = _order_phases((phases.mcs..., phases.at_init))
+
 """
     run_phases(phases, st, p, ctx, key, mcs, backend, stats = nothing, part = (1, 1)) -> Int
 
@@ -763,6 +849,15 @@ See also [`run_phases`](@ref).
 """
 function run_phase(ph::P, st, p, ctx, key, mcs, backend, stats) where {P}
     return ph(st, p, ctx, key, mcs, backend)
+end
+# the condition's result goes to `stats.terminated`, which `_after_mcs!` takes
+function run_phase(ph::TerminatePhase, st, p, ctx, key, mcs, backend, stats)
+    _checks(ph, mcs) || return 0
+    Exec.launch!(backend, _terminate_body!, 1, (ph.f, st, p, ctx, key, mcs))
+    # `|=`: a model may have several, with their own cadences
+    stats === nothing ||
+        (stats.terminated |= _readback(stats, getfield(st.model, TERMINATE)) != 0)
+    return 1
 end
 # with the pass `part = (j, n)` of a sub-MCS `Repeat` (only a field phase reads it,
 # fields.jl)

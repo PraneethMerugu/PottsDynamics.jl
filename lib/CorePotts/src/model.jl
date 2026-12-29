@@ -124,6 +124,42 @@ See also [`ownership`](@ref), [`cell_kinds`](@ref).
 """
 volumes(st::CPMState) = st.cell.volume
 
+# The sites of each cell or cluster, by the counting loop `f(V, σ, n)`. The volume columns
+# are `Int32`: from 2³¹ − 1 lattice sites a cell can have more sites than they hold, so the
+# count is made in `Int64` there and refused when it does not fit. Growth past the limit
+# during a run is not checked: the commit is the hot path.
+function _volumes(f::F, σ, n) where {F}
+    site_index_type(length(σ)) <: Int64 && return _volumes32(f(Int64, σ, n))
+    return f(Int32, σ, n)
+end
+function _site_counts(::Type{V}, σ, n) where {V}
+    volume = zeros(V, n)
+    for s in σ
+        s > 0 && (volume[s] += V(1))
+    end
+    return volume
+end
+function _checked_site_counts(::Type{V}, σ, n) where {V}
+    volume = zeros(V, n)
+    for s in σ
+        0 <= s <= n || throw(ArgumentError("site label $s outside 0:$n"))
+        s > 0 && (volume[s] += V(1))
+    end
+    return volume
+end
+_volumes32(counts::Vector{Int32}) = counts
+function _volumes32(counts::Vector{Int64})
+    c = findfirst(>(typemax(Int32)), counts)
+    c === nothing || throw(
+        ArgumentError(
+            "cell (or cluster) $c has $(counts[c]) sites: volumes are Int32, so it has " *
+                "at most 2^31 - 1 = $(typemax(Int32)); split it, or make a region that " *
+                "large the medium"
+        )
+    )
+    return Vector{Int32}(counts)
+end
+
 """
     initial_state(σ, kinds; cell = (;), site = (;), model = (;), history = (;),
                   shapes = (;))
@@ -176,11 +212,7 @@ function initial_state(
         cell = (;), site = (;), model = (;), history = (;), shapes = (;)
     )
     n = length(kinds)
-    volume = zeros(Int32, n)
-    for s in σ
-        0 <= s <= n || throw(ArgumentError("site label $s outside 0:$n"))
-        s > 0 && (volume[s] += Int32(1))
-    end
+    volume = _volumes(_checked_site_counts, σ, n)
     all(>=(1), kinds) || throw(ArgumentError("cell kinds must be ≥ 1 (0 is the medium)"))
     base = (; kind = Vector{Int32}(kinds), volume, generation = ones(Int32, n))
     for (name, a) in pairs(site)
@@ -607,7 +639,7 @@ copy's own change. The generated commit calls it for these writes only
     T = eltype(a)
     if _lockless(ctx) && T <: Union{Integer, AbstractFloat} && !(T <: Bool)
         # a cell id is in 1:capacity
-        Atomix.@atomic a[j] += convert(T, v) - convert(T, pre)
+        Atomix.@atomic :monotonic a[j] += convert(T, v) - convert(T, pre)
     else
         # bounds: j is a cell id in 1:capacity = length(a)
         @inbounds a[j] = convert(T, v)
@@ -638,11 +670,15 @@ at a time, and they are plain loads and stores.
 See also [`volume_delta`](@ref).
 """
 @inline function commit_volume!(st, p, prop, ctx)
+    # `:monotonic`: the adds only need to be atomic. The barrier or launch boundary that
+    # ends a phase orders them before the next phase, and inside a phase no copy relies on
+    # another one's writes. The default order would also empty the caches of the compute
+    # unit at every accepted copy (ROCm). The same holds for the other commits.
     v = st.cell.volume
     # bounds: nonzero owners are cell ids ≤ capacity = length(volume)
     if _lockless(ctx)
-        prop.old != 0 && @inbounds(Atomix.@atomic v[prop.old] -= Int32(1))
-        prop.new != 0 && @inbounds(Atomix.@atomic v[prop.new] += Int32(1))
+        prop.old != 0 && @inbounds(Atomix.@atomic :monotonic v[prop.old] -= Int32(1))
+        prop.new != 0 && @inbounds(Atomix.@atomic :monotonic v[prop.new] += Int32(1))
     else
         prop.old != 0 && @inbounds(v[prop.old] -= Int32(1))
         prop.new != 0 && @inbounds(v[prop.new] += Int32(1))
@@ -810,8 +846,8 @@ See also [`surface_change`](@ref), [`recompute_surface`](@ref).
 """
 @inline function commit_surface!(surface, prop, δ)
     # atomic: as `commit_volume!`
-    prop.old != 0 && @inbounds(Atomix.@atomic surface[prop.old] += δ[1])
-    prop.new != 0 && @inbounds(Atomix.@atomic surface[prop.new] += δ[2])
+    prop.old != 0 && @inbounds(Atomix.@atomic :monotonic surface[prop.old] += δ[1])
+    prop.new != 0 && @inbounds(Atomix.@atomic :monotonic surface[prop.new] += δ[2])
     return nothing
 end
 

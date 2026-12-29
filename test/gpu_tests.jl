@@ -1,6 +1,6 @@
-# Symbolic models on the device (POTTS_GPU = metal | rocm; test/shared/devices.jl, D-157):
-# generated code with T = Float32 runs on the device with exact trackers and CPU-equivalent
-# statistics (D-029).
+# Symbolic models on the device (POTTS_GPU = metal | rocm | cuda; test/shared/devices.jl,
+# D-157): generated code with T = Float32 runs on the device with exact trackers and
+# CPU-equivalent statistics (D-029).
 
 @testitem "symbolic models on the device" setup = [
     GpuSetup, PortsSetup, SymbolicSetup, AdaptiveSetup,
@@ -264,7 +264,7 @@
                 observed = true
             )
         )
-        @test !hasproperty(uf.cell, PottsDynamics._integral_name(xo))
+        @test !hasproperty(uf.cell, PottsDynamics._reduction_column(xo))
         # at the MCS boundary
         @test Array(solf[:o][end]) ≈ perf(i -> wf[i] * mvf)
         # model-scope ODEs and a model component (single-item kernel)
@@ -351,6 +351,20 @@
         end
         foreach(_ -> step!(i2), 1:10)
         foreach(_ -> step!(i1), 1:10)
+        for i in (i1, i2)
+            @test Array(current_state(i).ownership) == Array(ud.ownership) &&
+                Array(current_state(i).site.c) == Array(ud.site.c)
+        end
+        # a copy taken after 4 steps, when the field launches are bound: its steps leave the
+        # original's field alone, and both end as the plain run
+        i1 = init(pd, CheckerboardCPM(; proposal = Moore(1)); backend)
+        foreach(_ -> step!(i1), 1:4)
+        i2 = deepcopy(i1)
+        c4 = Array(current_state(i1).site.c)
+        @test Array(current_state(i2).site.c) == c4 != Array(ud.site.c)
+        foreach(_ -> step!(i2), 1:6)
+        @test Array(current_state(i1).site.c) == c4
+        foreach(_ -> step!(i1), 1:6)
         for i in (i1, i2)
             @test Array(current_state(i).ownership) == Array(ud.ownership) &&
                 Array(current_state(i).site.c) == Array(ud.site.c)

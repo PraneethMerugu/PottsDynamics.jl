@@ -46,6 +46,7 @@ ModelingToolkit's `@mtkmodel` does for a system.
 | `@fields` | the fields: a ModelingToolkit `PDESystem`, its inputs bound to site expressions | [Equations and solvers](@ref manual-equations) |
 | `@equations` | ODEs for cells and the model, algebraic equations, component couplings | [Equations and solvers](@ref manual-equations) |
 | `@components` | ModelingToolkit systems in every cell or once in the model | [Equations and solvers](@ref manual-equations) |
+| `@brownians` | the brownians of noise in cell and model equations | [Equations and solvers](@ref manual-equations) |
 | `@divide` | cell and cluster division | [Lifecycle](@ref manual-lifecycle) |
 | `@relationship`, `@link`, `@unlink` | links between cells | [Relationships](@ref manual-relationships) |
 | `@observed` | derived quantities | [Observables](@ref manual-observables) |
@@ -122,6 +123,10 @@ end
 - Redeclaring a base name overrides it: `@parameters λ = 3.0` gives the base's `λ` a new default, and
   `@variables x(cell) = 1.0` replaces the base's variable `x`. Every expression that reads the name uses
   the new value. A parameter stays a parameter, and a variable a variable (see [Names](#Names)).
+
+- A base that writes out a vector over the lattice axes, such as `centroid()`, `displacement(c)` or
+  `DirectedMotion`, needs a lattice with the same number of axes as the extension's. Another number is
+  an error.
 
 `extend(sys, base)` is the functional form.
 

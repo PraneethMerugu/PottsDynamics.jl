@@ -925,13 +925,14 @@ end
             end
         end
 
-        @testset "a warm fused step allocates nothing" begin
+        @testset "a warm step allocates nothing, fused and per phase" begin
             wprob = PottsProblem(gg, initial_state(σ, kinds), lat, (0, 100), pf(1.0f0))
-            integ = dinit(wprob)
-            @test integ.cache.group > 0
             stepped(integ) = @allocated step!(integ)
-            foreach(_ -> stepped(integ), 1:3)
-            @test stepped(integ) == 0
+            for (integ, fused) in ((dinit(wprob), true), (unfused(wprob), false))
+                @test (integ.cache.group > 0) == fused
+                foreach(_ -> stepped(integ), 1:3)
+                @test stepped(integ) == 0
+            end
         end
     end
 end
@@ -1050,25 +1051,26 @@ end
 @testitem "device IR: no double in any kernel this suite compiled" setup = [CP_gpu] tags = [
     :corepotts, :gpu, :device, :gpu_only, :device_scan,
 ] begin
-    if PottsDevices.device_name() == "rocm"
+    if PottsDevices.device_name() in ("rocm", "cuda")
         isdefined(Main, :DeviceIRScan) || Base.include(Main, DEVICE_IR_SCAN)
         Base.invokelatest(Main.DeviceIRScan.check, "CorePotts")
     end
 end
 
-@testitem "device IR: the minimum image divides by no lattice length" setup = [
+@testitem "device IR: the minimum image and the shape's divisions" setup = [
     CP_gpu,
 ] tags = [
     :corepotts, :gpu, :device, :gpu_only,
 ] begin
     # The device LLVM of `min_image` holds no 64-bit division or remainder by a runtime
     # value (a division by the constant 2 is a shift). Negative control: the floor-division
-    # wrap it replaced is flagged. ROCm only: the module comes from GPUCompiler's job.
-    if PottsDevices.device_name() == "rocm"
-        AMDGPU = PottsDevices.device_package()
-        GPUCompiler = AMDGPU.GPUCompiler
+    # wrap it replaced is flagged. ROCm and CUDA: the module comes from GPUCompiler's job.
+    if PottsDevices.device_name() in ("rocm", "cuda")
+        pkg = PottsDevices.device_package()
+        C = PottsDevices.device_name() == "cuda" ? pkg.CUDACore : pkg.Compiler
+        GPUCompiler = C.GPUCompiler
         function device_ir(f, TT)
-            config = AMDGPU.Compiler.compiler_config(AMDGPU.device(); kernel = false)
+            config = C.compiler_config(pkg.device(); kernel = false)
             mi = GPUCompiler.methodinstance(typeof(f), Base.to_tuple_type(TT))
             job = GPUCompiler.CompilerJob(mi, config)
             return sprint(io -> GPUCompiler.code_llvm(io, job; dump_module = true))
@@ -1085,7 +1087,23 @@ end
             @test ndiv(device_ir(min_image, TT)) == 0
             @test ndiv(device_ir(floor_wrap, TT)) >= N
         end
+        # the shape's division and square root: approximate in device code (the override of
+        # the extension), and no flag assumes a finite value. Control: `/`.
+        # (Each in a caller: the job's own function is not looked up in the overrides.)
+        F = Float32
+        quotient(a, b) = CorePotts._fast_div(a, b)
+        inverse(x) = CorePotts._fast_inv(x)
+        root(x) = CorePotts._fast_sqrt(x)
+        for (f, TT, op) in (
+                (quotient, (F, F), r"fdiv [a-z ]*\bafn\b"),
+                (inverse, (F,), r"fdiv [a-z ]*\bafn\b"),
+                (root, (F,), r"call [a-z ]*\bafn\b[^\n]*@llvm\.sqrt"),
+            )
+            ir = device_ir(f, TT)
+            @test occursin(op, ir) && !occursin(r"\b(nnan|ninf|fast)\b", ir)
+        end
+        @test !occursin(r"fdiv [a-z ]*\bafn\b", device_ir(/, (F, F)))
     else
-        @test_skip "the device LLVM scan runs on ROCm"
+        @test_skip "the device LLVM scan runs on ROCm and CUDA"
     end
 end

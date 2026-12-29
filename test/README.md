@@ -53,7 +53,8 @@ The environment variables choose what runs. Every package reads the same names.
 | `POTTS_TEST_QA` | `false` (or `0`) skips the `:qa` items and drops the qa groups from `All`; a qa group named in `GROUP` still runs | `true` |
 | `POTTS_TEST_WORKERS` | the number of worker processes; `0` runs the items in the calling process | the package's `workers` |
 | `POTTS_TEST_SHARD` | `k/n` with 1 ≤ k ≤ n: only the k-th of n shards of the test files | `1/1` |
-| `POTTS_GPU` | the device backend: `rocm`, `metal`, or empty for no device | empty |
+| `POTTS_GPU` | the device backend: `rocm`, `metal`, `cuda`, or empty for no device. No test environment lists CUDA.jl: add it to the ones that you run (`Pkg.add("CUDA")`), and do not commit that change | empty |
+| `POTTS_CUDA_FMA` | `1` keeps CUDA.jl's contraction of `a * b + c`. Without it, the tests on CUDA turn the contraction off, because they compare device and host results bit for bit (`shared/cuda_no_fma.jl`) | empty |
 
 These variables are for tools and logs:
 

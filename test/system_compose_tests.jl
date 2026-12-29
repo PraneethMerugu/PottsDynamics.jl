@@ -481,8 +481,25 @@ end
             "costs",
             msg(() -> mtkcompile(with(; costs = [2.0])), PottsDynamics.PottsCompileError)
         )
+        # noise in the hand-built System itself is not in the payload; a component with
+        # `noise_eqs` runs, with one instance for the model (#175)
+        @test occursin(
+            "noise equations", msg(
+                () -> mtkcompile(
+                    PottsDynamics.wrap_system(
+                        :h, ComposeNeg.noisy(:h; systems = [ComposeSys.decay()]), nothing,
+                        part()
+                    )
+                ), PottsDynamics.PottsCompileError
+            )
+        )
+        nc = mtkcompile(
+            compose(
+                g, PottsDynamics.wrap_system(:hz, ComposeNeg.noisy(:hz), nothing, part())
+            )
+        )
+        @test only(PottsDynamics._p(getfield(nc, :sys), :brownians)) isa PottsDynamics.Num
         for (f, what) in (
-                (ComposeNeg.noisy, "noise equations"),
                 (ComposeNeg.constrained, "constraints"),
                 (ComposeNeg.costly, "costs"), (ComposeNeg.poisson, "poissonians"),
             )

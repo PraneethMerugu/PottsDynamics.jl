@@ -273,7 +273,9 @@ function boundary_site_mcs!(
         T = typeof(temperature)
         dH = _effective_dH(f, dH0, temperature, st, p, prop, ctx)
         isfinite(dH) || return accepted, STATUS_NONFINITE, tracked
-        if _accept(law, σ, ctx, prop, T(dH), temperature, uniform(T, ra))
+        q = _probability(law, p, T(dH), temperature)
+        _valid_probability(q) || return accepted, STATUS_NONFINITE, tracked
+        if _accept(law, q, σ, ctx, prop, T(dH), temperature, uniform(T, ra))
             # the whole-cell veto (`Global`) after the draw: the same trajectory as
             # before ΔH, at a fraction of the cost (no code without it)
             has_post(f) && _post(f)(st, p, prop, ctx, GlobalSearch()) != GLOBAL_PASS &&

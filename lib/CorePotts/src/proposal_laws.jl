@@ -151,12 +151,48 @@ end
     return na == 0 ? zero(T) : T(na * (m - na)) / T(nb * (m - nb))
 end
 
-# The acceptance of a copy `prop` with energy change `dH` and uniform `u`. Only
-# `MetropolisHastings` reads the proposal ratio; the other laws compile to `accept`.
-_accept(law, σ, ctx, prop, dH::T, temperature::T, u::T) where {T} =
+"""
+    AcceptanceProbability(f)
+
+The law of a model that gives its own acceptance probability: a copy is accepted when its
+uniform draw is below `f(p, ΔH, temperature)`, with `p` the parameters. A probability of 1 or
+more accepts every copy, one of 0 or less none. This includes `Inf`, to which
+`exp(-ΔH / temperature)` overflows at a large negative `ΔH`, and `-Inf`. A NaN stops the run
+with `STATUS_NONFINITE`: it compares false with every draw, so it would refuse copies
+without a word. PottsDynamics makes `f` from `@sweep Acceptance(expr; temperature)`.
+"""
+struct AcceptanceProbability{F} <: AbstractAcceptanceLaw
+    f::F
+end
+function accept(::AcceptanceProbability, dH, temperature, u)
+    throw(
+        ArgumentError(
+            "an `AcceptanceProbability` reads the parameters: the sweep evaluates it \
+                (`_probability`)"
+        )
+    )
+end
+
+# The acceptance probability of the copy, or `nothing` for a law with its own `accept` (a
+# choice by type: no code for these laws). The sweep checks that a probability is not NaN;
+# ±Inf compares with a draw as any number above 1 or below 0 does.
+@inline _probability(law, p, dH, temperature) = nothing
+@inline function _probability(
+        law::AcceptanceProbability, p, dH::T, temperature::T
+    ) where {T}
+    return T(law.f(p, dH, temperature))
+end
+@inline _valid_probability(::Nothing) = true
+@inline _valid_probability(q) = !isnan(q)
+
+# The acceptance of a copy `prop` with energy change `dH`, uniform `u` and probability `q`
+# (`_probability`). Only `MetropolisHastings` reads the proposal ratio; the other laws
+# compile to `accept`.
+@inline _accept(law, q::T, σ, ctx, prop, dH::T, temperature::T, u::T) where {T} = u < q
+_accept(law, ::Nothing, σ, ctx, prop, dH::T, temperature::T, u::T) where {T} =
     accept(law, dH, temperature, u)
 function _accept(
-        law::MetropolisHastings, σ, ctx, prop, dH::T, temperature::T, u::T
+        law::MetropolisHastings, ::Nothing, σ, ctx, prop, dH::T, temperature::T, u::T
     ) where {T}
     own = _proposal_owners(
         σ, ctx.mobility, ctx.lattice, ctx.proposal.offsets, prop.target, prop.x

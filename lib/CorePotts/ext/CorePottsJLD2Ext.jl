@@ -16,53 +16,20 @@ using JLD2: JLD2
 const FORMAT = "Potts.jl frames 1"
 
 segment_name(n::Integer) = string("frames-", lpad(n, 6, '0'), ".jld2")
-function segment_number(name::AbstractString)
-    m = match(r"^frames-(\d{6,})\.jld2$", name)
-    return m === nothing ? nothing : parse(Int, m.captures[1])
-end
-
-# the paths that a FrameFile of this process writes, so that a second FrameFile at the same
-# path is refused (other processes are not checked)
-const OPEN_PATHS = Set{String}()
-const OPEN_PATHS_LOCK = ReentrantLock()
-path_key(w::FrameFile) = normpath(abspath(w.path))
+const segment_number = CorePotts._segment_number
 
 function CorePotts.open_frames!(w::FrameFile, u)
-    ispath(w.path) && !isdir(w.path) && throw(
-        ArgumentError(
-            "FrameFile writes a directory of segments, and $(repr(w.path)) is a file"
-        )
-    )
-    (@atomicreplace w.state 0 => 1).success || throw(
-        ArgumentError(
-            "$w holds a run already (or is writing one); give each run (each `solve`, \
-                `reinit!` or trajectory) its own FrameFile"
-        )
-    )
-    key = path_key(w)
-    claimed = @lock OPEN_PATHS_LOCK begin
-        key in OPEN_PATHS ? false : (push!(OPEN_PATHS, key); true)
-    end
-    if !claimed
-        @atomic w.state = 0
-        throw(
-            ArgumentError(
-                "another FrameFile writes $(repr(w.path)); give each run its own path"
-            )
-        )
-    end
+    CorePotts._claim_frames!(w)
     try
         close_reader!(w)
-        mkpath(w.path)
         # a new run replaces the segments of an earlier one, the highest-numbered first, so
         # that a kill during the cleanup leaves a prefix of the old run
         old = filter(n -> segment_number(n) !== nothing, readdir(w.path))
         for name in sort!(old; by = segment_number, rev = true)
             rm(joinpath(w.path, name))
         end
-    catch err
-        @lock OPEN_PATHS_LOCK delete!(OPEN_PATHS, key)
-        @atomic w.state = 0
+    catch
+        CorePotts._release_frames!(w, 0)
         rethrow()
     end
     w.segment = 0
@@ -111,8 +78,7 @@ function Base.close(w::FrameFile)
         try
             close_segment!(w)
         finally
-            @atomic w.state = 2
-            @lock OPEN_PATHS_LOCK delete!(OPEN_PATHS, path_key(w))
+            CorePotts._release_frames!(w, 2)
         end
     end
     close_reader!(w)

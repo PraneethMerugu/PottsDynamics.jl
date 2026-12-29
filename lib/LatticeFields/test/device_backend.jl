@@ -6,6 +6,14 @@ if gpu == "metal"
     const DEV = Metal.MetalBackend()
     const GPUPKG = Metal
     devarray(x) = Metal.MtlArray(x)
+elseif gpu == "cuda"
+    using CUDA: CUDA
+    isdefined(Main, :CUDANoFMA) || Base.include(
+        Main, joinpath(@__DIR__, "..", "..", "..", "test", "shared", "cuda_no_fma.jl")
+    )
+    const DEV = CUDA.CUDABackend()
+    const GPUPKG = CUDA
+    devarray(x) = CUDA.CuArray(x)
 else
     using AMDGPU: AMDGPU
     const DEV = AMDGPU.ROCBackend()

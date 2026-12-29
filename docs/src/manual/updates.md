@@ -53,6 +53,74 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
 )
 ```
 
+## [Keep each cell's total while it moves](@id manual-conservation)
+
+A copy changes the owner of a site, so the total of a site variable or a field over a cell
+changes when the cell moves. This recipe keeps each total. It stores the total before the
+sweep, copies the value of the source site to the target, and rescales each cell after the
+sweep:
+
+```@example conservation
+using PottsDynamics
+using PottsDynamics.Layouts
+
+@potts_model Conserved begin
+    @kinds medium cell
+    @variables begin
+        c(site) = 1.0
+        ref(cell) = 0.0
+        cur(cell) = 0.0
+    end
+    @lattice Lattice((40, 40); neighborhood = Moore(1))
+    @energy begin
+        cells(cell) => (volume - 64.0)^2
+        contacts => 4.0 * (kind != neighbor_kind)
+    end
+    @before_mcs ref ~ integral(c)
+    @on_copy c[target] ~ ifelse(new != 0, c[source], 0.0)
+    @after_mcs begin
+        cur ~ integral(Pre(c))
+        c ~ ifelse((owner != 0) & (cur[owner] > 0), Pre(c) * ref[owner] / cur[owner], Pre(c))
+    end
+    @sweep Metropolis(; temperature = 10.0)
+end
+
+@named conserved = Conserved()
+op = layout(Tiling((8, 8); region = (9:32, 9:32), spacing = 0, kinds = [:cell]), conserved)
+sol = solve(PottsProblem(conserved, op, (0, 100); seed = 3), SequentialCPM(); saveat = 100)
+total(k) = [sum(sol[:c][k][sol.u[k].ownership .== a]) for a in 1:9]
+maximum(abs, total(2) ./ total(1) .- 1)
+```
+
+In this example the totals change by about `1e-15` of their value in 100 MCS (`Float64`), or about
+`1e-6` in `Float32`. Without the rescale, one cell's total changes by 9 %. The recipe is the
+same for a field of `@fields`: leave out the declaration of `c`. To stop the field from
+diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref fields-membranes)).
+
+!!! warning "Keep fields and the lifecycle out of the span from `before_mcs` to `after_mcs`"
+    Do not combine this recipe with `@schedule repeat(…)`, with `@schedule fields, sweep`, or
+    with a `@schedule` that runs `lifecycle` before `after_mcs`.
+
+    `ref` is taken once per MCS, in `before_mcs`. The rescale returns each total to `ref`, so
+    it also cancels every change made between the two: sources, decay and exchange. With
+    `@schedule fields, sweep` it cancels the whole field step. With
+    `@schedule repeat(n, sweep(…), fields)` it cancels the field steps of every pass but the
+    last.
+
+    A `@divide` rule copies `ref` to both daughters. With `@schedule sweep, lifecycle,
+    after_mcs` the rescale then gives each daughter the whole total of the parent, so a
+    division doubles the amount.
+
+    In the default order the fields and the lifecycle run after the rescale: nothing is
+    cancelled, and a division shares the total between the daughters by their sites.
+
+- The values must not be negative. A cell whose total `cur` is 0 after the sweep is not
+  rescaled: its amount is lost.
+- The recipe does not conserve the amount in the medium. A site that a cell loses to the medium
+  is set to 0.
+- The rescale is uniform over the cell. It changes concentrations by the ratio of the totals,
+  not only at the sites that moved. CompuCell3D's fluctuation compensator uses the same rule.
+
 ## Rules
 
 - **Compound assignments.** `x += e` means `x ~ Pre(x) + e`; also `-=`, `*=`, `/=`.
@@ -128,6 +196,26 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
   `sum(volume for c in cells)`, `mean`, `var`, `minimum`, `maximum`, `argmax`, `only`,
   `any`, `all`), over the sites (`sum(x[s] for s in sites)`) and over a neighborhood around a
   site (`sum(c[n] for n in Moore(1)(site))`).
+- **Folds over a weighted neighborhood.** In a fold over a neighborhood, `weight` is the weight of
+  the offset from the site to `n`: the value that [`Weighted`](@ref) (experimental) gives it, or 1 in an
+  unweighted neighborhood. Write it into the fold where it applies:
+
+  | Fold over `@neighborhoods wd = Weighted(Moore(1), o -> 1 / sqrt(sum(abs2, o)))` | Result |
+  |:---|:---|
+  | `sum(weight * c[n] for n in wd(site))` | the weighted sum ``\sum w c`` |
+  | `sum(weight for n in wd(site) if owner[n] != owner)` | the weight of the bonds to other owners |
+  | `sum(weight * c[n] for n in wd(site)) / sum(weight for n in wd(site))` | the weighted mean ``\sum w c / \sum w`` |
+  | `mean(weight * c[n] for n in wd(site))` | the mean of the products, ``\sum w c`` over the number of sites |
+  | `any(…)`, `all(…)` | the test alone: no weight is needed |
+
+  A fold that would ignore the weights is an error at `mtkcompile`: every `count` over a weighted
+  neighborhood, and a `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean` or `log1p_geomean`
+  that does not read `weight`. `argmax`, `only` and `distinct` pick elements and stay allowed, as `any` and
+  `all` do. A factor `weight` in the body does not weight a geometric mean; write
+  `exp(sum(weight * log(c[n]) for n in wd(site)) / sum(weight for n in wd(site)))`. For a number of
+  sites, declare an unweighted neighborhood with the same offsets. Inside a contact term, the
+  `weight` in a fold is the fold's own, not the weight of the contact pair. `shell(…)` and `distinct`
+  have no weights and refuse `weight`.
 - **Picking folds.** `argmax` and `only` can give an element, not a value:
   - `argmax(cx for c in cells(k))`, or Julia's form `argmax(c -> cx[c], cells(k))`, is the
     cell with the largest `cx`. Over a neighborhood or `sites` it is a site.
@@ -253,6 +341,26 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
   refuse them as well: a cell that takes the sites and divides or changes kind in the same
   MCS does so in a second round, when its row still lists the removed cell.
 
+  **Another neighborhood.** `neighbors(r; relation = far)` and
+  `common_surface_area(a, b; relation = far)` read the neighborhood `far` of `@neighborhoods`
+  instead of the contact neighborhood. In the body of a fold over
+  `neighbors(id; relation = far)`, `common_surface_area(id, n)` reads `far` without the
+  keyword. `common_surface_area(a, b; per_length = true)` is a length (an area in 3D) in
+  lattice units, with the same constant as `surface(; per_length = true)`.
+
+  **Weighted mean.** `mean(x[n] for n in neighbors(id); weights = w, default = d)` is
+  `Σ w x / Σ w`. The weight `w` is an expression of the neighbor `n`. When the total weight is
+  0, for example without neighbors, the value is `d` (0 if `default` is absent), read in the
+  scope around the fold. `default` also applies to a `mean` without `weights`.
+
+  **Contact point.** `contact_point(a, b)` is the mean midpoint of the contact links of two
+  cells, as a vector, and `contact_point(a, b, k)` is its component `k`, in the coordinates
+  of `centroid(c, k)`. Each link counts once, also on a weighted neighborhood. On periodic
+  axes the mean is taken around cell `a` and wrapped into the lattice. `contact_point(a, 0)`
+  is the point of the interface with the medium. Cells that do not touch give 0 in every
+  component, so test `common_surface_area(a, b) > 0` first when a pair may be apart. A reference
+  of 0 is the medium: `contact_point(id, best)` with `best = 0` is the medium's point.
+
   ```@example updates
   @potts_model LateralSignal begin
       @kinds medium A
@@ -310,6 +418,35 @@ sol = solve(PottsProblem(clocks, op, (0, 20); seed = 1), SequentialCPM(); saveat
   still add the weights themselves, so a weighted `surface` tracker matches a recount from
   the sites only to within that bound per division; compare them with a tolerance, not for
   equality.
+- **`maximum(x)` and `minimum(x)`** give the largest and the smallest value of a site
+  expression over the cell's sites. They are stored and refreshed as `integral(x)` is, so the
+  same places accept them (updates, `@observed`, cell and model equations, a copy-scope
+  temperature) and the same places refuse them (drives, energies, constraints and `@on_copy`).
+  A cell with no sites has no value to compare: `maximum(x)` is then `-Inf` and `minimum(x)`
+  is `Inf`. Guard a rule that can meet a dead cell with `volume > 0`. A NaN in `x` makes the
+  cell's value NaN. With several arguments, or on numbers, both names keep their Julia
+  meaning. They are not differentiated: a run with `ForwardDiff.Dual` numbers is refused.
+- **A bounding box on a periodic axis** needs distances from a point of the cell, because
+  positions jump at the edge of the lattice. Measure each site from the centroid with
+  `minimum_image`. The width counts sites, so add 1. It is correct while the cell spans less
+  than half the axis:
+
+  ```@example updates
+  @potts_model BoundingBox begin
+      @kinds medium cell
+      @lattice Lattice((20, 20); boundary = Periodic(), neighborhood = Moore(1))
+      @energy Volume(cell; target = 12.0, strength = 1.0)
+      @observed width(cell) ~ maximum(minimum_image(position[1] - centroid(owner, 1), 1)) -
+          minimum(minimum_image(position[1] - centroid(owner, 1), 1)) + 1
+      @sweep Metropolis(; temperature = 1.0)
+  end
+
+  @named box = BoundingBox()
+  σ = zeros(Int32, 20, 20)
+  σ[[19, 20, 1, 2], 8:10] .= 1                     # 4 sites wide, across the edge
+  prob = PottsProblem(box, [ownership => σ, kind => [:cell]], (0, 1); seed = 1)
+  PottsDynamics.observe(prob, :width)
+  ```
 - **`@convert_sites` compound writes** (`x[to] += e`, `m += e`) add `e` once per converted
   site, as an exact sum per target. Every `e` reads the state from before the pass's writes:
   an `e` may not read a variable that the pass writes (refused when the model is built). The

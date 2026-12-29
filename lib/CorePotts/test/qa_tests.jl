@@ -10,6 +10,11 @@ using CorePotts: Proposal
 include("shared/gg_model.jl")
 include("shared/phases.jl")
 using JET, AllocCheck, Aqua
+# load the extensions of the frame writers, for the checks of the loaded extensions
+using TiffImages: TiffImages
+using WriteVTK: WriteVTK
+using ZarrCore: ZarrCore
+using ZarrZstd: ZarrZstd
 
 # ExplicitImports guardrails (CLAUDE.md code rules). Every name CorePotts uses is
 # imported explicitly and by its owner. The allowlist names each non-public access the
@@ -32,6 +37,10 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     :Intrinsics, :udiv_int, :urem_int,
     # and the signed ones (`_fld`, `_mod1`: the moments' re-centering, by a divisor ≥ 1)
     :sdiv_int, :srem_int,
+    # Base.llvmcall (documented, not declared public): the division and the square root of
+    # the shape math in device code, with LLVM's `arcp` and `afn` flags (`_approx_div`).
+    # `Base.FastMath` also assumes no NaN, which the test of a finite ΔH must not
+    :llvmcall,
     # Base.structdiff: a `NamedTuple` without some keys, inferred from the types (the
     # sweep's context without `contact_counts`, and the walk hooks' arguments without the
     # walk's own, `_walk_unshared`), so a launch builds it with no allocation
@@ -39,6 +48,9 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # Base.aligned_sizeof: an array element's stride, the size of an arena array of a
     # batched ensemble (`_esize`)
     :aligned_sizeof,
+    # Base.donotdelete: keeps the capture of a finalizer, which roots the host buffer of a
+    # batch's frames while a slice of it lives (`_SlabFrame`)
+    :donotdelete,
     # Adapt's documented struct-adaptor macro; Adapt declares no public API
     Symbol("@adapt_structure"),
     # Atomix's documented atomics (GPU-portable); not declared public
@@ -72,6 +84,16 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # CorePotts' own float-parts interface of the exact sums (spatial.jl), which
     # `CorePottsForwardDiffExt` extends for a Dual of a float; internal, not modeling API
     :_PartFloat, :_nparts, :_part_type, :_get_part, :_set_part,
+    # CorePotts' own claim of a frame writer's directory (frames.jl), shared by the
+    # extensions of the writers; internal, not part of the writer interface
+    :_claim_frames!, :_release_frames!, :_refuse_files, :_segment_number,
+    # and what the VTK and TIFF extensions share (frames_images.jl): the images of a frame,
+    # and the writer's index of committed frames
+    :_image_grid, :_image_sites, :_image_plan, :_site_image, :_image_folder,
+    :_image_file, :_image_index, :_open_frames!, :_open_images!, :_commit_images!,
+    :_write_renamed,
+    # TiffImages' documented functions; it exports neither and declares no public API
+    :load, :save,
     # `?PottsProblem` lists a symbolic layer's method first (#265 F20): the docsystem's
     # dynamic docstring hook and the binding it reads (in the manual, not declared public)
     :getdoc, :Binding,
@@ -79,9 +101,15 @@ const COREPOTTS_NONPUBLIC_QUALIFIED = (
     # trajectories (`EnsembleBatched`, ensembles.jl), as SciMLBase's own algorithms do;
     # SciMLBase does not declare it public
     :solve_batch,
+    # KernelAbstractions' documented macro that starts a task on the caller's device; KA
+    # declares no `public`
+    Symbol("@spawn"),
     # Base's documented hint for a `MethodError`, and the function a call with keywords
     # fails in: a plot function without a Makie backend says what to load (`_makie_hint`)
     :Experimental, :register_error_hint, :kwcall,
+    # LatticeFields.Exec's refusal of a launch above `launch_limit`, for the launches over
+    # sites that `init` checks (`_check_site_launches`); internal, not a public API
+    :_check_launch,
 )
 include(joinpath(@__DIR__, "..", "..", "..", "test", "shared", "qa_common.jl"))
 include("shared/export_all.jl")
@@ -240,6 +268,8 @@ end
         for (ext_sym, trigger) in (
                 (:CorePottsAMDGPUExt, "AMDGPU"), (:CorePottsCUDAExt, "CUDA"),
                 (:CorePottsMetalExt, "Metal"), (:CorePottsForwardDiffExt, "ForwardDiff"),
+                (:CorePottsZarrExt, "ZarrZstd"), (:CorePottsVTKExt, "WriteVTK"),
+                (:CorePottsTiffExt, "TiffImages"),
             )
             if any(k -> k.name == trigger, keys(Base.loaded_modules))
                 @test Base.get_extension(CorePotts, ext_sym) !== nothing

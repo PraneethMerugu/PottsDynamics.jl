@@ -37,12 +37,12 @@ using BenchmarkTools, PottsDynamics, PottsModels, TOML, Printf
 import KernelAbstractions
 isdefined(@__MODULE__, :BenchMachine) || include(joinpath(@__DIR__, "machine.jl"))
 
-# The device backend named in ARGS ("" | "metal" | "rocm"), loaded through the test suites'
-# shared helper (test/shared/devices.jl, D-157); including this file with no device in ARGS
-# loads no GPU package.
+# The device backend named in ARGS ("" | "metal" | "rocm" | "cuda"), loaded through the test
+# suites' shared helper (test/shared/devices.jl, D-157); including this file with no device
+# in ARGS loads no GPU package.
 function requested_device(args)
     toks = [t for a in args for t in split(a, r"[,=]")]
-    d = unique(filter(in(("metal", "rocm")), toks))
+    d = unique(filter(in(("metal", "rocm", "cuda")), toks))
     length(d) <= 1 || error("one device backend per process; got $(join(d, ", "))")
     return isempty(d) ? "" : String(only(d))
 end
@@ -55,7 +55,7 @@ function load_device!(dev = DEVICE)
     # The device packages are dependencies of the test projects, not of the
     # benchmark project, so that every A/B side has the same environment (`ab.jl` stacks the
     # side's test project on JULIA_LOAD_PATH). Run directly, stack this checkout's.
-    let pkg = dev == "metal" ? "Metal" : "AMDGPU"
+    let pkg = Dict("metal" => "Metal", "rocm" => "AMDGPU", "cuda" => "CUDA")[dev]
         Base.find_package(pkg) === nothing &&
             push!(LOAD_PATH, joinpath(@__DIR__, "..", "test"))
     end

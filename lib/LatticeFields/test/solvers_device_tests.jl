@@ -15,7 +15,11 @@ include("solvers_cases.jl")
 include("device_backend.jl")
 const KAd = LatticeFields.Schedule.KernelAbstractions
 # `DEV` and the GPU package come from device_backend.jl
-devconvert(x) = gpu == "metal" ? Metal.mtlconvert(x) : AMDGPU.rocconvert(x)
+function devconvert(x)
+    gpu == "metal" && return Metal.mtlconvert(x)
+    gpu == "cuda" && return CUDA.cudaconvert(x)
+    return AMDGPU.rocconvert(x)
+end
 
 """
 The test executor on `DEV`: site launches through one KernelAbstractions kernel, workgroup

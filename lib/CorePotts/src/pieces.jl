@@ -191,6 +191,57 @@ function FloodScratch(backend, lat::Lattice, after_slots::Integer)
     )
 end
 
+# The flood scratch of replica `r` of a batch (`_rs`, ensembles.jl): its four arrays moved
+# to the replica's record, and the context with it
+@inline function _slice_device_array(fl::FloodScratch, off)
+    return FloodScratch(
+        _slice_device_array(fl.mark, off), _slice_device_array(fl.stack, off),
+        _slice_device_array(fl.stamp, off), _slice_device_array(fl.after, off)
+    )
+end
+function _in_record(al, backend, fl::FloodScratch)
+    x = _in_record(al, backend, (fl.mark, fl.stack, fl.stamp, fl.after))
+    return FloodScratch(x...)
+end
+@inline _rs_flood(ctx, r, m) = ctx
+@inline function _rs_flood(ctx::NamedTuple, r, m)
+    return haskey(ctx, :flood) ? merge(ctx, (; flood = _rs(ctx.flood, r, m))) : ctx
+end
+
+"""
+The serial pass (`serial_pass!`) of phase number `q` of a batch: work item `g` walks the
+deferred copies of replica `slots[g]` (0: none, its trajectory ended) with that replica's
+flood scratch, serial list, key, parameters and phase offset. `a`: the launch arguments of
+the phase (`batched_phase_kernel!`).
+"""
+@kernel function batched_serial_kernel!(a)
+    # bounds: a work item per launch position, the entries of slots
+    r = Int(@inbounds a.slots[@index(Global, Linear)])
+    if r != 0
+        m = a.m
+        ctx = _rs_ctx(a.ctx, r, m)
+        key = _rk(a.keys, r)
+        off = _drawn_offset(a.layout, key, a.mcs, a.q, a.kN)
+        serial_pass!(
+            _rs(a.st, r, m), a.f, _rp(a.ps, a.p, r), sweep_ctx(ctx, a.mcs), a.law, key,
+            a.mcs, a.layout, off, _rs(a.tk, r, m), _rs(a.cnt, r, m), _rs(a.status, r, m),
+            _rs(a.sl, r, m)
+        )
+    end
+end
+
+"""
+    _batch_serial!(B, a)
+
+The serial pass of the phase that the batch `B` just launched with the arguments `a`, for
+its `_nrunning(B)` launch positions.
+"""
+_batch_serial!(B, a) = _batch_serial!(first(B.integs).backend, a, _nrunning(B))
+function _batch_serial!(backend, a, n::Int)
+    batched_serial_kernel!(backend)(a; ndrange = n, workgroupsize = 1)
+    return nothing
+end
+
 """
     connectivity_ctx(backend, f, lattice, mode) -> NamedTuple
 
@@ -211,7 +262,8 @@ function connectivity_ctx(backend, f, lat, mode)
 end
 _connectivity_ctx(backend, ::Nothing, lat, mode) = (;)
 function _connectivity_ctx(backend, h::ConnectivityHooks, lat, mode)
-    return (; flood = FloodScratch(backend, lat, h.after_slots), global_mode = mode)
+    flood = _run_record(backend, FloodScratch(backend, lat, h.after_slots))
+    return (; flood, global_mode = mode)
 end
 
 # `k` fresh stamps; the marks are cleared when the counter would wrap (serial callers only)
@@ -775,12 +827,12 @@ Otherwise the stored values are written.
     if _lockless(ctx)
         if prop.old != 0                       # a nonzero owner is a cell id in 1:capacity
             # bounds: rows r + 1, r + 2 ≤ size(a, 1); t ≤ nsites = size(a, 2)
-            Atomix.@atomic P[prop.old] += @inbounds(a[r + 1, t])
-            Atomix.@atomic L[prop.old] += @inbounds(a[r + 2, t])
+            Atomix.@atomic :monotonic P[prop.old] += @inbounds(a[r + 1, t])
+            Atomix.@atomic :monotonic L[prop.old] += @inbounds(a[r + 2, t])
         end
         if prop.new != 0
-            Atomix.@atomic P[prop.new] += @inbounds(a[r + 3, t])
-            Atomix.@atomic L[prop.new] += @inbounds(a[r + 4, t])
+            Atomix.@atomic :monotonic P[prop.new] += @inbounds(a[r + 3, t])
+            Atomix.@atomic :monotonic L[prop.new] += @inbounds(a[r + 4, t])
         end
         return nothing
     end
@@ -829,13 +881,16 @@ See also [`pieces_after!`](@ref).
 """
 function recompute_pieces(σ, lat::Lattice, adj::Val, ncell::Integer)
     P = zeros(Int32, ncell)
-    L = zeros(Int32, ncell)
     # a function barrier: the scratch's stack type is chosen from the site count at run time
     # (`site_index_type`, D-253), so the floods run in a method specialized on it
-    _recompute_pieces!(P, L, σ, lat, adj, FloodScratch(CPU(), lat, 0))
-    return P, L
+    L = _recompute_pieces!(P, σ, lat, adj, FloodScratch(CPU(), lat, 0))
+    return P, _volumes32(L)
 end
-function _recompute_pieces!(P, L, σ, lat::Lattice, adj::Val, fl::FloodScratch)
+# The piece counts into `P`; returns the sites of each cell's largest piece, in the type of
+# the flood's sites. A cell has no more pieces than sites, which `_volumes` checks.
+function _recompute_pieces!(P, σ, lat::Lattice, adj::Val, fl::FloodScratch)
+    I = eltype(fl.stack)
+    L = zeros(I, length(P))
     S = _stamps!(fl, UInt32(2))
     for i in 1:nsites(lat)
         c = σ[i]
@@ -843,9 +898,9 @@ function _recompute_pieces!(P, L, σ, lat::Lattice, adj::Val, fl::FloodScratch)
         fl.mark[i] = S
         sz, _ = _flood!(σ, lat, fl, i, c, 0, S, adj, 0, 0)
         P[c] += Int32(1)
-        L[c] = max(L[c], Int32(sz))
+        L[c] = max(L[c], I(sz))
     end
-    return P, L
+    return L
 end
 
 # host rebuild of the pieces columns (`_rebuild_trackers!`); `haskey` on the cell NamedTuple

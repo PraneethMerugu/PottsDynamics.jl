@@ -139,6 +139,13 @@ end
             e
         end
         @test err isa ArgumentError && err.msg == "compile failed"
+        # the jobs run on the caller's device, which a new task does not inherit
+        two = MockDevices()
+        KA.device!(two, 2)
+        @test fetch(Threads.@spawn KA.device(two)) == 1
+        ids = zeros(Int, 4)
+        Exec.compile_all!(two, [() -> (ids[k] = KA.device(two)) for k in 1:4])
+        @test ids == fill(2, 4) && KA.device(two) == 2
     end
 end
 
@@ -211,4 +218,98 @@ end
         @test (@allocated Exec.launch_batched!(KA.CPU(), batched_add!, 100, (b,), 3)) == 0
         @test b == fill(2.0f0, 100, 3)
     end
+end
+
+# Few heavy items (`host_launch_weighted!`): each runs once whatever the weights, and the
+# items spread over the threads by their weights and by the time they take
+@testitem "Exec: host_launch_weighted!" setup = [LF_exec] tags = [
+    :latticefields, :exec,
+] begin
+    @testset "Exec: host_launch_weighted!" begin
+        offsets(w) = cumsum([1; w])
+        hits(n, w, grain...) = (
+            c = zeros(Int, n);
+            Exec.host_launch_weighted!(visit!, n, (c,), offsets(w), grain...); c
+        )
+        for w in (
+                    [1000], fill(1257, 36), zeros(Int, 50),
+                    [zeros(Int, 30); 5000; zeros(Int, 9)],
+                    [5000; zeros(Int, 40)], [i % 7 == 0 ? 3000 : i % 5 for i in 1:500],
+                    ones(Int, 3000),
+                ), g in ((), (1,), (10^6,))
+            @test all(==(1), hits(length(w), w, g...))
+            @test all(==(1), hits(length(w), Int32.(w), g...))
+        end
+        c = zeros(Int, 3)
+        # fewer items than offsets; no item
+        Exec.host_launch_weighted!(visit!, 2, (c,), [1, 9000, 18000, 27000])
+        Exec.host_launch_weighted!(visit!, 0, (c,), Int[])
+        @test c == [1, 1, 0]
+        o = [1, 2, 3]
+        @test_throws DimensionMismatch Exec.host_launch_weighted!(visit!, 3, (c,), o)
+        @test_throws ArgumentError Exec.host_launch_weighted!(visit!, 2, (c,), o, 0)
+
+        # the live items at the front of many empty ones, and one slow item among them
+        n = 4000
+        w = [i <= 40 ? 1000 : 0 for i in 1:n]
+        function busy!(i, on, w)
+            w[i] == 0 && return nothing
+            t = time_ns()
+            while time_ns() - t < (i == 1 ? 10_000_000 : 500_000)
+            end
+            on[i] = Threads.threadid()
+            return nothing
+        end
+        on = zeros(Int, n)
+        o = offsets(w)
+        Exec.host_launch_weighted!(busy!, n, (on, w), o)
+        nt = Threads.nthreads()
+        @test all(>(0), on[1:40]) && (nt == 1 || length(unique(on[1:40])) > 1)
+        # an unweighted launch keeps them on one thread
+        Exec.host_launch!(busy!, n, (on, w))
+        @test length(unique(on[1:40])) == 1
+
+        run(c, o) = @allocated Exec.host_launch_weighted!(visit!, n, (c,), o)
+        c = zeros(Int, n)
+        run(c, o)
+        @test run(c, o) == 0
+    end
+end
+
+# a backend that counts work items in 32 bits, as ROCm
+@testitem "Exec: launches and solvers past their site limits are refused" setup = [
+    LF_exec,
+] tags = [:latticefields, :exec] begin
+    struct Mock32 <: KA.Backend end
+    Exec.launch_limit(::Mock32) = Int(typemax(UInt32)) - 1023
+    n = 1626^3
+    @test n > typemax(UInt32) > 1625^3
+    noop(i) = nothing
+    refused = "Mock32 counts them in 32 bits"
+    @test_throws refused Exec.launch!(Mock32(), noop, n, ())
+    @test_throws ArgumentError Exec.launch!(Mock32(), noop, n, ())
+    @test_throws refused Exec.launch_batched!(Mock32(), noop, n, (), 2)
+    @test_throws refused Exec.Launch(Mock32(), noop, (), n; static = false)
+    @test Exec._check_launch(Mock32(), 1625^3) === nothing
+    # 2³² − 1 items: they fit 32 bits, but not with the last workgroup's padding
+    @test_throws refused Exec.launch!(Mock32(), noop, 65535 * 65537, ())
+    @test Exec._check_launch(Mock32(), 2^32 - 1024) === nothing
+    @test_throws refused Exec._check_launch(Mock32(), 2^32 - 1023)
+    # no limit on the host and on other devices
+    @test Exec._check_launch(KA.CPU(), n) === nothing
+    @test Exec._check_launch(MockDevice(), n) === nothing
+
+    using LatticeFields.Solvers: CellOperator, FieldSolver, BoundOperator
+    big = CellOperator((1291, 1291, 1291); shift = 0.1)
+    for f in (FieldSolver, BoundOperator)
+        @test_throws ArgumentError f(KA.CPU(), big)
+        @test_throws "2^31 - 2" f(KA.CPU(), big)
+    end
+    @test Exec._check_sites32(1290^3, "a lattice") === nothing
+    @test Exec._check_sites32(2^31 - 2, "a lattice") === nothing
+    @test_throws ArgumentError Exec._check_sites32(2^31 - 1, "a lattice")
+
+    using LatticeFields.Problems: Problems, BackwardEuler
+    @test Problems._check_newton_sites(2^31, 1, BackwardEuler()) === nothing
+    @test_throws "Newton" Problems._check_newton_sites(2^31, 2, BackwardEuler())
 end

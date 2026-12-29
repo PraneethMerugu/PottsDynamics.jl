@@ -450,6 +450,12 @@ function device_lifecycle_published(T)
                 sheared_foam_state(; lattice = (32, 32)); :ytop => 32.0; :ymid => 16.5;
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
+        ),
+        # a base model without a cell kind (#216): no cells
+        :PersistentMotion =>
+            () -> PottsProblem(
+            PersistentMotion(; name = :p, lattice = (32, 32)),
+            [ownership => zeros(Int32, 32, 32), kind => Symbol[]], (0, 8); T
         )
     )
 end

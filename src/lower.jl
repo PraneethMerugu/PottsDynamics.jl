@@ -30,7 +30,8 @@ const _MODE_NAMES = Dict(
     :angle => "an angle term (`angles(rel) => …`)",
     :interface => "an interfaces term (`interfaces(k1, k2) => …`)",
     :edge_update => "a link update (`@before_mcs`/`@after_mcs` writing a link variable)",
-    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)"
+    :proposal => "a copy-scoped expression (drive, constraint, on-copy update, temperature)",
+    :acceptance => "the acceptance probability (`@sweep Acceptance(…)`)"
 )
 
 _unwrap(x) = Symbolics.unwrap(x)
@@ -147,10 +148,12 @@ function lower(x, env::LowerEnv)
         _ismember_or(Symbolics.wrap(args[1]), SymbolicUtils.unwrap_const(args[2])), env
     )
     op === gather && return _lower_gather(args, env)
+    op === bond_weight && return _lower_bond_weight(args[1], env)
     op === _connected && return _lower_connected(args, env)
     op === population && return _lower_population(args, env)
     op === neighbor_fold && return _lower_neighbor_fold(args, env)
     op === cell_contact && return _lower_cell_contact(args, env)
+    op isa ContactRead && return _lower_contact_read(op, args, env)
     op === laplacian && throw(
         PottsCompileError(
             "`laplacian` is a field operator: the field compiler lowers it in a field's " *
@@ -220,11 +223,12 @@ function lower(x, env::LowerEnv)
             )
         )
     end
-    if op === cell_integral
+    (op === membrane_read || op === membrane_at) && return _lower_membrane(op, args, env)
+    if _is_cell_reduction(op)
         haskey(env.bind, :__cell) ||
-            throw(PottsCompileError("`integral(x)` is per cell: use it in cell updates, \
-                division conditions or observed quantities"))
-        col = _integral_name(args[1])
+            throw(PottsCompileError("`$(_reduction_name(op))(x)` is per cell: use it in \
+                cell updates, division conditions or observed quantities"))
+        col = _reduction_column(op, args[1])
         return :($(_cellread(env))(st.cell.$col, $(env.bind[:__cell])))
     end
     # the E7 geometry helpers (D-243)
@@ -368,7 +372,60 @@ function lower(x, env::LowerEnv)
     if (op === (+) || op === (*)) && length(args) > 2
         return foldl((a, b) -> Expr(:call, op, a, b), map(a -> lower(a, env), args))
     end
+    if any(f -> op === f, _COMPARISONS) && _compares_in_float64(args, env.T)
+        return :(
+            PottsDynamics._compare($op, $(lower(args[1], env)), $(lower(args[2], env)))
+        )
+    end
     return Expr(:call, op, map(a -> lower(a, env), args)...)
+end
+const _COMPARISONS = (==, !=, <, <=, >, >=)
+# Whether Base would compare `args` in Float64 in a model in Float32 or Float16: an `Int32`
+# (a cell number, a kind, a count, …) beside a float. Beside another integer it does not.
+function _compares_in_float64(args, T)
+    T <: Union{Float32, Float16} || return false
+    any(_is_integer_literal, args) && return false
+    return _int_valued(args[1]) != _int_valued(args[2])
+end
+function _is_integer_literal(x)
+    y = _unwrap(x)
+    y isa SymbolicUtils.BasicSymbolic && SymbolicUtils.isconst(y) &&
+        (y = SymbolicUtils.unwrap_const(y))
+    return y isa Integer
+end
+# the built-ins whose lowered value is an `Int32` (`surface` in an unweighted model)
+const _INT_BUILTINS = (
+    :id, :owner, :neighbor_owner, :old, :new, :a, :b, :pivot, :kind, :neighbor_kind,
+    :cluster, :generation, :surface, :cluster_surface,
+)
+# whether the lowered value of `x` is an integer, as far as its form tells
+function _int_valued(x)
+    _is_integer_literal(x) && return true
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return false
+    _is_ref(x) && return true
+    i = info(x)
+    i === nothing || return i.role in (:bound, :bound_cell, :bound_site) ||
+        (i.role === :builtin && i.name in _INT_BUILTINS)
+    iscall(x) || return false
+    op, args = operation(x), arguments(x)
+    op in (gather, population, neighbor_fold) &&
+        return get(info(args[1]).options, :op, nothing) in (:count, :argmax, :only)
+    (op isa ModelingToolkitBase.Pre || op === value_at) && return _int_valued(args[1])
+    op === ifelse && return _int_valued(args[2]) && _int_valued(args[3])
+    any(f -> op === f, (+, -, *, abs, min, max)) && return all(_int_valued, args)
+    return op === as_ref || op === cluster_sibling
+end
+"""
+`op(a, b)` of a comparison. Base compares an `Int32` with a `Float32` in Float64, which a
+device may not have; as an `Int64` it is compared exactly without Float64.
+"""
+@inline _compare(op::F, a, b) where {F} = op(a, b)
+@inline function _compare(op::F, a::Int32, b::Union{Float16, Float32}) where {F}
+    return op(Int64(a), Float32(b))
+end
+@inline function _compare(op::F, a::Union{Float16, Float32}, b::Int32) where {F}
+    return op(Float32(a), Int64(b))
 end
 
 function _literal(v, env)
@@ -415,6 +472,8 @@ end
 function _lower_named(x, i::Entity, env::LowerEnv)
     r = i.role
     r === :param && return :(p.$(i.name))
+    # `ΔH` and `temperature` of `@sweep Acceptance(…)`, bound in its environment only
+    r === :acceptance && return env.bind[i.name]
     r === :kindtable &&
         throw(PottsCompileError("kind table `$(i.name)` must be indexed by kinds, e.g. \
             `$(i.name)[kind, neighbor_kind]`"))
@@ -460,6 +519,12 @@ function _lower_named(x, i::Entity, env::LowerEnv)
                 cell updates, division conditions or observed quantities"))
         return :($(env.T)($(_cellread(env))(st.cell.$(i.name), $(env.bind[:__cell]))))
     end
+    r === :membrane && throw(
+        PottsCompileError(
+            "`$(i.name)` is a membrane quantity with $(i.options.bins) bins: write a bin \
+                `$(i.name)[k]`, or `$(i.name)[target]` in a drive"
+        )
+    )
     throw(PottsCompileError("cannot lower `$x` (role $r)"))
 end
 
@@ -517,7 +582,7 @@ end
 The reads in `ex` of the quantities `names` (their ring names, `_history_ring`) → reads of
 their history ring `k` MCS back (`k` a literal or the name of a loop variable). A cell
 quantity's read also carries its fill stamp and the generations (`_CellLagView`); a moment
-descriptor reads the lagged `volume`, `m1` and `m2`.
+descriptor reads the ring of its values (`_shape_lag`).
 """
 function _retarget_history(ex, mcs, k, names)
     ex isa Expr || return ex
@@ -534,19 +599,15 @@ function _retarget_history(ex, mcs, k, names)
             )
         end
     end
-    # a moment descriptor `CorePotts.n(T, st.cell, lattice, c)`: of the lagged moments
+    # a moment descriptor `CorePotts.n(T, st.cell, lattice, c)`: its stored value
     if ex.head === :call && length(ex.args) == 5 && ex.args[3] == :(st.cell) &&
-            _is_shape_callee(ex.args[1]) && _history_ring(:m1, true) in names
-        cell = :(
-            (;
-                volume = $(_cell_lag_view(_history_ring(:volume, true), :volume, mcs, k)),
-                m1 = $(_cell_lag_view(_history_ring(:m1, true), :m1, mcs, k)),
-                m2 = $(_cell_lag_view(_history_ring(:m2, true), :m2, mcs, k)),
-            )
-        )
-        return Expr(
-            :call, ex.args[1], ex.args[2], cell, ex.args[4],
-            _retarget_history(ex.args[5], mcs, k, names)
+            _is_shape_callee(ex.args[1])
+        ring = _history_ring(ex.args[1].args[2].value, true)
+        h(n) = Expr(:., :(st.history), QuoteNode(n))
+        ring in names && return Expr(
+            :call, :(PottsDynamics._shape_lag), ex.args[1:4]...,
+            _retarget_history(ex.args[5], mcs, k, names), h(ring),
+            h(_history_filled(ring)), mcs, k
         )
     end
     return Expr(ex.head, (_retarget_history(a, mcs, k, names) for a in ex.args)...)
@@ -572,9 +633,9 @@ _is_shape_callee(f) = f isa Expr && f.head === :. && f.args[1] === :CorePotts &&
 
 # A lag keeps the history of variables and of the cell quantities a copy changes (D-399).
 # Its operand may read site, field, cell and model variables, `volume`, `surface` and the
-# moment descriptors (each gets a ring; a descriptor reads the rings of `volume`, `m1` and
-# `m2`), parameters, constants and the index of an enclosing fold, through arithmetic and
-# Base functions. A read `x[i]` may index by the term's cells and sites (`owner`, `a`,
+# moment descriptors (each gets a ring, a descriptor's of its values), parameters,
+# constants and the index of an enclosing fold, through arithmetic and Base functions. A
+# read `x[i]` may index by the term's cells and sites (`owner`, `a`,
 # `pivot`, `neighbor_site`, …). Any other read has no ring and is refused: other built-ins
 # (`kind`, `mcs`, `euler`, `centroid(…)`, …), link variables, contact counts, references,
 # `integral(…)`, folds over cells and random draws. Returns the ring names.
@@ -607,6 +668,15 @@ end
 _history_ring(n::Symbol, builtin::Bool = false) = builtin ? Symbol("#", n) : n
 # the state column a ring keeps
 _history_source(r::Symbol) = (s = string(r); startswith(s, "#") ? Symbol(s[2:end]) : r)
+# whether ring `r` keeps a moment descriptor. A descriptor has no state column: its values
+# are computed once per cell where the ring takes them (the MCS boundary, and the fill of
+# new cells) into `st.history.#now_<r>`, the source of the ring, so a lag loads one number
+# and does not run the eigendecomposition of a 3D cell at every copy.
+_shape_ring(r::Symbol) = startswith(string(r), "#") && _history_source(r) in _SHAPE_NAMES
+_history_now(r::Symbol) = Symbol("#now_", r)
+# the state part and array that the ring `r` of a cell quantity takes its values from
+_cell_ring_source(r::Symbol) =
+    _shape_ring(r) ? (:history, _history_now(r)) : (:cell, _history_source(r))
 function _history_operand(x)
     names = Set{Symbol}()
     _history_walk!(names, _unwrap(x))
@@ -641,10 +711,9 @@ function _history_walk!(names, y)
             throw(_history_refusal("the reference `$(i.name)`"))
         elseif i.role in _HISTORY_ROLES
             push!(names, i.name)
-        elseif i.role === :builtin && i.name in _HISTORY_BUILTINS
+        elseif i.role === :builtin &&
+                (i.name in _HISTORY_BUILTINS || i.name in _SHAPE_NAMES)
             push!(names, _history_ring(i.name, true))
-        elseif i.role === :builtin && i.name in _SHAPE_NAMES
-            foreach(n -> push!(names, _history_ring(n, true)), (:volume, :m1, :m2))
         elseif !(i.role in _CONSTANT_ROLES)
             throw(_history_refusal("`$(i.name)`"))
         end
@@ -653,8 +722,8 @@ function _history_walk!(names, y)
     if iscall(y)
         op = operation(y)
         args = arguments(y)
-        if op === cell_integral || op === cluster_integral_sum
-            throw(_history_refusal("`integral(…)`"))
+        if _is_cell_reduction(op) || op === cluster_integral_sum
+            throw(_history_refusal("`$(_reduction_name(op))(…)`"))
         elseif op === value_at && length(args) == 2 && _is_history_index(args[2])
             # `x[owner]`, `volume[a]`: the index is the term's own cell or site
             return _history_walk!(names, _unwrap(args[1]))
@@ -728,17 +797,37 @@ Base.@propagate_inbounds function Base.getindex(v::_CellLagView, d::Integer, c::
 end
 Base.eltype(::Type{<:_CellLagView{R}}) where {R} = eltype(R)
 
+"""
+The lag of the moment descriptor `f` (`CorePotts.eccentricity`, …) of cell `c`: the value
+that the MCS boundary stored in the ring, except for a cell made since its ring was last
+filled, as for `_CellLagView`: its current value.
+"""
+@inline function _shape_lag(
+        f::F, ::Type{T}, cell, lattice, c, ring, stamp, mcs, k
+    ) where {F, T}
+    # bounds: c is a cell id ≤ capacity = length(stamp) = size(ring, 1); the slot ≤ depth
+    @inbounds stamp[c] == cell.generation[c] || return f(T, cell, lattice, c)
+    return @inbounds _LagView(ring, mcs, k)[c]
+end
+
 # the first lag of a window sum, promoted as the sum's `+` promotes it
 @inline _window_start(x) = x + zero(x)
 
-"""Distinct site expressions `x` of `integral(x)` in the model's statements, as stored
-(`_integral_operand`): those read by a statement other than `@observed`, and with
-`observed = true` also those read only by `@observed`, after them."""
+"""Distinct cell reductions (`integral(x)`, `maximum(x)`, `minimum(x)`) in the model's
+statements, as calls `op(x)` with `x` the site expression as stored (`_integral_operand`):
+those read by a statement other than `@observed`, and with `observed = true` also those read
+only by `@observed`, after them."""
 # Observed-only integrals have no cell column (D-120). The stored ones keep the order of the
 # full gather, so models without observed-only integrals keep their layout and fingerprint.
 _integrals(sys::PottsSystem; observed = false) = first(_integrals_folds(sys; observed))
 
-# The stored operands and, per operand, the slots of its hoisted folds (`_integral_hoist`).
+# a cell reduction with its operand as stored, and its column
+function _stored_reduction(y)
+    return _unwrap(operation(y)(Symbolics.wrap(_integral_operand(arguments(y)[1]))))
+end
+_reduction_column(y) = _reduction_column(operation(y), arguments(y)[1])
+
+# The stored reductions and, for each, the slots of its hoisted folds (`_integral_hoist`).
 function _integrals_folds(sys::PottsSystem; observed = false)
     out = Any[]
     folds = Vector{Pair{Symbol, Any}}[]
@@ -761,8 +850,8 @@ function _integrals_folds(sys::PottsSystem; observed = false)
     stored = Any[]
     for x in Any[head..., tail...]
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a = first(_integral_hoist(arguments(y)[1]))
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            a = _stored_reduction(y)
             any(z -> isequal(z, a), stored) || push!(stored, a)
         end
     end
@@ -770,13 +859,16 @@ function _integrals_folds(sys::PottsSystem; observed = false)
         new = Any[]
         newfolds = Vector{Pair{Symbol, Any}}[]
         _walk(x) do y
-            iscall(y) && operation(y) === cell_integral || return
-            a, fs = _integral_hoist(arguments(y)[1])
+            iscall(y) && _is_cell_reduction(operation(y)) || return
+            fs = last(_integral_hoist(arguments(y)[1]))
+            a = _stored_reduction(y)
             any(z -> isequal(z, a), out) || any(z -> isequal(z, a), new) ||
                 (push!(new, a); push!(newfolds, fs))
         end
-        # canonical within a statement (D-107)
-        perm = sortperm(map(_symkey, new))
+        # canonical within a statement (D-107): by operand, then by operation
+        perm = sortperm(
+            map(y -> (_symkey(arguments(y)[1]), _reduction_name(operation(y))), new)
+        )
         append!(out, new[perm])
         append!(folds, newfolds[perm])
     end
@@ -840,10 +932,9 @@ function _history_depths(xs::Vector{Any})
                 i === nothing && return
                 if i.role in (:site, :field, :model, :cell)
                     deeper(i.name)
-                elseif i.role === :builtin && i.name in _HISTORY_BUILTINS
+                elseif i.role === :builtin &&
+                        (i.name in _HISTORY_BUILTINS || i.name in _SHAPE_NAMES)
                     deeper(_history_ring(i.name, true))
-                elseif i.role === :builtin && i.name in _SHAPE_NAMES
-                    foreach(n -> deeper(_history_ring(n, true)), (:volume, :m1, :m2))
                 end
             end
         end
@@ -1645,6 +1736,10 @@ function _element_kind(ni, n, body)
     return nothing
 end
 
+# The type that holds a site index or a count of sites in generated code: `Int32`, or
+# `Int64` on a lattice of 2³¹ − 1 sites or more. It is read from the context's type.
+_site_int() = :(CorePotts.site_int(ctx))
+
 # The loop of the folds `argmax`, `only` and `var` (`init`, `step`, `fin` and the extra
 # `let` bindings), or `nothing`s for the other folds. `site0`: the gather's anchor site,
 # `nothing` over a population.
@@ -1653,9 +1748,11 @@ end
 #  - `only`: the value of the one element. No element or several set the status bit
 #    `STATUS_FOLD_SIZE` and read 0; so does an `argmax` over nothing. A site fold then reads
 #    the gather's anchor (site 1 over `sites`), an index that stays in bounds.
+#    A site index is held in the lattice's site index type (`_site_int`).
 #  - `var`: Welford's update of the mean (`acc`) and the sum of squared deviations (`m2`);
 #    `NaN` for fewer than two values, or none with `corrected = false`, as `Statistics.var`.
 function _fold_steps(ni, n, body, T, nsym, acc, cnt, v, site0)
+    I = _site_int()
     op = ni.options.op
     none = (nothing, nothing, nothing, ())
     op in (:argmax, :only, :var) || return none
@@ -1672,11 +1769,11 @@ function _fold_steps(ni, n, body, T, nsym, acc, cnt, v, site0)
     end
     elem = _element_kind(ni, n, body)
     # bounds: a site fold's failure value is a site in range (the anchor, or 1)
-    failed = elem === :site ? (site0 === nothing ? :(Int32(1)) : :($site0 % Int32)) :
+    failed = elem === :site ? (site0 === nothing ? :(one($I)) : :($site0 % $I)) :
         elem === :cell ? :(Int32(0)) : :(zero($T))
     raise = :(CorePotts.fold_failed!(st.model.$(CorePotts.MODEL_STATUS)))
-    # site and cell indices fit in `Int32` (the lattice and cell-capacity limits)
-    value = elem === nothing ? :($T($v)) : elem === :site ? :($nsym % Int32) :
+    # a cell index fits in `Int32` (the cell-capacity limit)
+    value = elem === nothing ? :($T($v)) : elem === :site ? :($nsym % $I) :
         _is_cell_index(body) && op === :only ? :($v % Int32) : :($nsym % Int32)
     if op === :argmax
         # branch-free: on ROCm (LLVM AMDGPU) the form `if cnt == 0 || isless(…)` inside the
@@ -1693,6 +1790,31 @@ function _fold_steps(ni, n, body, T, nsym, acc, cnt, v, site0)
     # `only`
     return failed, :($acc = $value), :($cnt == 1 ? $acc : ($raise; $failed)), ()
 end
+
+# The accumulator type of a population `sum` or `mean` in `T`, or `nothing` for a plain sum.
+# A Float32 sum over the sites of a 3D lattice grows until each addend is a few ulps of it,
+# and equal addends then round the same way every time: the mean of a constant 0.1 was
+# 15 % high at 256³. Float32 and Float16 sums are therefore double-single (`_ds_add`), in
+# Float32: Metal has no Float64. Float64 and Dual sums stay plain.
+_ds_type(T) = T === Float32 || T === Float16 ? Float32 : nothing
+
+# Add `v` to the double-single number `hi + lo`: Knuth's TwoSum of `hi` and `v`, then a
+# renormalization, so `hi` stays the sum rounded to nearest.
+@inline function _ds_add(hi::T, lo::T, v::T) where {T <: AbstractFloat}
+    s = hi + v
+    b = s - hi
+    e = ((hi - (s - b)) + (v - b)) + lo
+    h = s + e
+    return h, e - (h - s)
+end
+@inline _ds_add(hi::T, lo::T, v::Union{Integer, AbstractFloat}) where {T <: AbstractFloat} =
+    _ds_add(hi, lo, T(v))
+# a value of another number type (a Dual parameter in a Float32 problem): the plain sum
+@inline _ds_add(hi, lo, v) = (hi + v, lo)
+
+# The sum of a double-single fold. An infinite value has no finite error term and makes `hi`
+# NaN: the plain sum of the same values, taken beside it, is then the result (±Inf or NaN).
+@inline _ds_sum(hi, plain) = ifelse(isfinite(hi), hi, plain)
 
 # Fold over live cells (optionally of some kinds) or over all sites; the body sees the bound
 # cell/site as the implicit index (`volume`, `x`, `kind` refer to it).
@@ -1764,8 +1886,22 @@ function _lower_population(args, env)
     inner = LowerEnv(T, env.mode, bind, env.relname, env.keys)
     op = ni.options.op
     init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, nothing)
+    # a count of sites can exceed `Int32`, a count of cells cannot
+    C = ni.role === :bound_cell ? :Int32 : _site_int()
     init === nothing && (
-        (init, step, fin) = if op === :sum
+        (init, step, fin) = if op in (:sum, :mean) && _ds_type(T) !== nothing
+            A = _ds_type(T)
+            lo, plain = Symbol(:lo_, nsym), Symbol(:plain_, nsym)
+            extra = (:($lo = zero($A)), :($plain = zero($A)))
+            add = quote
+                ($acc, $lo) = PottsDynamics._ds_add($acc, $lo, $v)
+                $plain += $v
+            end
+            total = :(PottsDynamics._ds_sum($acc, $plain))
+            op === :mean && (total = :($cnt == 0 ? zero($A) : $total / $A($cnt)))
+            # a Float32 fold is in `T` already
+            :(zero($A)), add, A === T ? total : :($T($total))
+        elseif op === :sum
             :(zero($T)), :($acc += $v), acc
         elseif op === :mean
             :(zero($T)), :($acc += $v), :($cnt == 0 ? zero($T) : $acc / $T($cnt))
@@ -1774,7 +1910,7 @@ function _lower_population(args, env)
         elseif op === :maximum
             :(typemin($T)), :($acc = max($acc, $T($v))), acc
         elseif op === :count
-            :(Int32(0)), :($acc += Int32($v)), acc
+            :($C(0)), :($acc += $C($v)), acc
         elseif op === :any
             false, :($acc |= $v), acc
         elseif op === :all
@@ -1800,8 +1936,19 @@ end
 function _gather_offsets(spec, env)
     spec isa ShellRelation && return :(length(CorePotts.shell_offsets(ctx.lattice))),
         :(CorePotts.shell_offsets(ctx.lattice))
-    rel = spec isa RelationRef ? spec.name : env.relname[spec]
+    rel = _gather_relation(spec, env)
     return :(length(ctx.$rel)), :(ctx.$rel.offsets)
+end
+# the context name of the relation of a gather, named or inline
+_gather_relation(spec, env) = spec isa RelationRef ? spec.name : env.relname[spec]
+# the loop variable of a gather over `nsym`, the number of its offset
+_gather_slot(nsym) = Symbol(:k_, nsym)
+
+# `weight` of a fold over `n` (`bond_weight`): the weight of the offset that gives `n`
+function _lower_bond_weight(n, env)
+    rel = _gather_relation(info(n).options.relation, env)
+    k = _gather_slot(nameof(_unwrap(n)))
+    return :($(env.T)(CorePotts.weight(ctx.$rel, $k)))
 end
 
 function _lower_gather(args, env)
@@ -1816,11 +1963,12 @@ function _lower_gather(args, env)
     nsym = Symbol(nameof(_unwrap(n)))
     # names derived from the (unique) bound variable: deterministic, so rebuilding a problem
     # yields the same generated function and never recompiles
-    acc, cnt, flag, x0, y, k, v, ins, anchor_site = map(
+    acc, cnt, flag, x0, y, v, ins, anchor_site = map(
         p -> Symbol(p, :_, nsym), (
-            :acc, :cnt, :zero, :x0, :y, :k, :v, :in, :anchor,
+            :acc, :cnt, :zero, :x0, :y, :v, :in, :anchor,
         )
     )
+    k = _gather_slot(nsym)
     op = ni.options.op
     init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, anchor_site)
     # the anchor is bound by name only for the folds that read it on failure

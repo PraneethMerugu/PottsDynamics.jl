@@ -66,10 +66,12 @@ classifies them), the `@schedule`, the sweep and the field bindings
 - `lattice::LatticeSpec`: the lattice.
 - `sweep`: the sweep protocol (acceptance law, temperature, MCS duration).
 - The other fields are optional and default to empty: `frozen_kinds`, `kind_classes`,
-  `parameters`, `variables`, `relations`, `energies`, `drives`, `constraints`, `updates`,
-  `equations`, `initialization_eqs`, `divisions`, `transitions`, `removals`,
-  `creates`, `converts`, `relationships`, `link_rules`, `observed`, `components`,
-  `discrete`, `bcs`, `schedule`, `structural`, `sources`, `metadata` and `bindings`.
+  `parameters`, `variables`, `brownians`, `relations`, `energies`, `drives`,
+  `constraints`, `updates`, `equations`, `initialization_eqs`, `divisions`,
+  `transitions`, `removals`, `creates`, `terminations`, `converts`, `membranes`,
+  `relationships`,
+  `link_rules`, `observed`, `components`, `discrete`, `bcs`, `schedule`, `structural`,
+  `sources`, `metadata` and `bindings`.
 
 See also [`PottsSystem`](@ref), [`PottsDynamics.part`](@ref).
 """
@@ -82,6 +84,8 @@ Base.@kwdef struct PottsPart
     lattice::LatticeSpec
     parameters::Vector{Any} = Any[]
     variables::Vector{Any} = Any[]
+    # the brownians of the cell and model equations (noise.jl)
+    brownians::Vector{Any} = Any[]
     relations::Dict{Symbol, Any} = Dict{Symbol, Any}()
     energies::Vector{EnergyTerm} = EnergyTerm[]
     drives::Vector{Drive} = Drive[]
@@ -97,8 +101,12 @@ Base.@kwdef struct PottsPart
     removals::Vector{RemoveRule} = RemoveRule[]
     # `@create` rules (D-345), in declaration order
     creates::Vector{CreateRule} = CreateRule[]
+    # `@terminate` rules, in declaration order: the run ends when one of them holds
+    terminations::Vector{TerminateRule} = TerminateRule[]
     # `@convert_sites` passes (R8, D-233), in declaration order
     converts::Vector{ConvertSpec} = ConvertSpec[]
+    # `@membrane` lines, in declaration order
+    membranes::Vector{MembraneSpec} = MembraneSpec[]
     relationships::Vector{RelationshipSpec} = RelationshipSpec[]
     link_rules::Vector{LinkRule} = LinkRule[]
     # `@observed name ~ expr`: the inner System's observed equations
@@ -221,13 +229,15 @@ _p(sys::PottsSystem, f::Symbol) = getfield(getfield(sys, :part), f)
 
 # The expressions of the `@transition`, `@remove` and `@create` rules: their conditions,
 # the values of their state rules, and a creation's ball (read wherever the division
-# expressions are read)
-function _event_rule_exprs(sys)
+# expressions are read); and the conditions of `@terminate`, which are no lifecycle rules
+function _event_rule_exprs(sys; terminations::Bool = true)
+    ends = terminations ? _p(sys, :terminations) : TerminateRule[]
     return Any[
         (r.when for r in _p(sys, :transitions))...,
         (v for r in _p(sys, :transitions) for (_, v) in r.rules)...,
         (x for r in _p(sys, :removals) for x in _retire_exprs(r))...,
         (x for r in _p(sys, :creates) for x in _create_exprs(r))...,
+        (r.when for r in ends)...,
     ]
 end
 # whether the model has a lifecycle rule (`@divide`, `@transition`, `@remove`, `@create`)
@@ -311,7 +321,7 @@ sys = compose(model, [PottsDynamics.component(:decay, decay, model)])
 See also [`PottsDynamics.couple`](@ref), [`PottsDynamics.wrap_system`](@ref).
 """
 function component(name::Symbol, sys::ModelingToolkitBase.System, model::PottsSystem)
-    return wrap_system(name, sys, nothing, _component_part(model))
+    return wrap_system(name, _written_system(name, sys), nothing, _component_part(model))
 end
 
 """
@@ -792,7 +802,7 @@ The inner System is built from the declared parameters, variables, `@equations`,
 See also [`@potts_model`](@ref), [`PottsDynamics.PottsPart`](@ref).
 """
 function PottsSystem(; name::Symbol, checks::Bool = true, kw...)
-    part = _robin_slots(_check_field_lines(PottsPart(; kw...)))
+    part = _bending_part(_robin_slots(_check_field_lines(PottsPart(; kw...))))
     checks && _check_part_kind_tables(part)
     pre = _staged(name, part)
     checks && _check_primed_names(_check_name_categories(_check_reserved_names(pre)))
@@ -1058,7 +1068,8 @@ function _inner_system(sys::PottsSystem)
             (values[_unwrap(p)] = i.default)
     end
     return ModelingToolkitBase.System(
-        eqs, _unwrap(t), vars, _p(sys, :parameters);
+        eqs, _unwrap(t), vars, _p(sys, :parameters),
+        [_unwrap(w) for w in _p(sys, :brownians)];
         name = nameof(sys), observed = _p(sys, :observed),
         initialization_eqs = _p(sys, :initialization_eqs),
         initial_conditions = values, systems = _component_systems(_p(sys, :components)),
@@ -1125,27 +1136,35 @@ end
 # e.g. noise equations, into the flattened system)
 _hierarchy(s) = something(ModelingToolkitBase.get_parent(s), s)
 
-# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
-function _inner_diff(I, ref)
+# What an MTK System holds, by name, without its events, guesses, poissonians and noise
+# equations: `label => accessor`. MTK's accessors are recursive, so a subsystem's content is
+# included.
+function _system_contents()
     M = ModelingToolkitBase
-    names(xs) = Set(string.(collect(xs)))
-    # MTK's accessors are recursive: a subsystem's content is in both; a top-level extra
-    # differs
-    checks = (
+    return (
         "unknowns" => M.unknowns, "equations" => M.equations, "parameters" => M.parameters,
         "observed equations" => M.observed, "initialization equations" =>
             M.initialization_equations,
         "initial conditions" =>
             s -> (string(k) * " => " * string(v) for (k, v) in M.initial_conditions(s)),
         "bindings" => s -> (string(k) * " = " * string(v) for (k, v) in M.bindings(s)),
-        "continuous events" => M.continuous_events, "discrete events" => M.discrete_events,
         "jumps" =>
             M.jumps,
-        "brownians" => M.brownians, "tstops" => _all_tstops, "poissonians" =>
-            s -> _all_poissonians(_hierarchy(s)),
-        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)), "constraints" =>
-            M.constraints, "costs" => _nonzero_costs,
+        "brownians" => M.brownians, "tstops" => _all_tstops,
+        "constraints" => M.constraints, "costs" => _nonzero_costs,
         "assertions" => s -> (string(k) * " => " * string(v) for (k, v) in M.assertions(s)),
+    )
+end
+# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
+function _inner_diff(I, ref)
+    M = ModelingToolkitBase
+    names(xs) = Set(string.(collect(xs)))
+    # a subsystem's content is in both; a top-level extra differs
+    checks = (
+        _system_contents()..., "continuous events" => M.continuous_events,
+        "discrete events" => M.discrete_events,
+        "poissonians" => s -> _all_poissonians(_hierarchy(s)),
+        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)),
     )
     diff = String[]
     for (label, f) in checks
@@ -1531,7 +1550,7 @@ end
 
 const _STATEMENT_FIELDS = (
     :energies, :drives, :constraints, :updates, :divisions, :transitions, :removals,
-    :creates, :converts, :relationships, :link_rules, :discrete,
+    :creates, :terminations, :converts, :membranes, :relationships, :link_rules, :discrete,
 )
 
 # What a composed component (a `compose` component, or a subsystem built from a Potts
@@ -1558,7 +1577,7 @@ function _check_component_part(
             ),
             (:schedule, "a @schedule"), (:bcs, "field conditions"), (
                 :components, "@components",
-            ),
+            ), (:brownians, "@brownians"),
         )
         isempty(getfield(part, f)) && continue
         note = if f === :components
@@ -1624,13 +1643,7 @@ function _component_systems(components)
     out = ModelingToolkitBase.AbstractSystem[]
     for c in components
         c isa ComponentSpec && c.system isa ModelingToolkitBase.AbstractSystem || continue
-        push!(
-            out, if nameof(c.system) === c.name
-                c.system
-            else
-                Symbolics.rename(c.system, c.name)
-            end
-        )
+        push!(out, _component_system(c.name, c.system))
     end
     return out
 end
@@ -2226,6 +2239,8 @@ function _localize(sys::PottsSystem, k; strict::Bool = false)
         declared = _declared_quantities(sys)
         m = _own_name(sys, n, declared)
         m === nothing || return declared[m]
+        # a component's own symbol, `model.ou.θ`: the quantity `ou₊θ` that stands for it
+        haskey(declared, n) && info(u) === nothing && return declared[n]
         strict && _foreign_key(sys, n, declared)
         return k
     end
@@ -2243,6 +2258,8 @@ function _localize(sys::PottsSystem, k; strict::Bool = false)
         m = _own_name(sys, n, declared)
         if m !== nothing
             subs[y] = declared[m]
+        elseif haskey(declared, n) && info(y) === nothing
+            subs[y] = declared[n]
         elseif strict
             _foreign_key(sys, n, declared)
         end
@@ -2273,6 +2290,8 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             ", "
         )
     )
+    isempty(_p(sys, :brownians)) ||
+        println(io, "  brownians: ", join(_p(sys, :brownians), ", "))
     for e in _p(sys, :energies)
         println(io, "  energy  ", _domain_string(e.domain), " => ", e.expr)
     end
@@ -2329,11 +2348,24 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
             join(", $x => $v" for (x, v) in r.rules)
         )
     end
+    for r in _p(sys, :terminations)
+        println(io, "  terminate", _cadence_string(r.check_every), " when ", r.when)
+    end
     for v in _p(sys, :converts)
         println(
             io, "  convert ", v.name, " ", _domain_string(v.domain), ": ", v.from, " → ",
             v.to,
             v.fresh == 0 ? "" : " (fresh kind $(v.fresh))", ", at ", v.at, ", p = ", v.p
+        )
+    end
+    for m in _membranes(sys)
+        println(
+            io, "  membrane ", join(("$n[1:$(m.bins)]" for n in m.names), ", "), " = ",
+            nameof(m.source), isempty(m.inputs) ? "" :
+                " ($(join(("$k => $ex" for (k, ex, _) in m.inputs), ", ")))"
+        )
+        foreach(
+            e -> println(io, "    equation ", e), ModelingToolkitBase.get_eqs(m.source)
         )
     end
     for b in _p(sys, :bcs)
@@ -2346,7 +2378,9 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
         println(io, "  schedule ", join(_p(sys, :schedule), ", "))
     println(
         io, "  sweep: ", _p(sys, :sweep).law,
-        "(temperature = ", _p(sys, :sweep).temperature, ")"
+        "(", _p(sys, :sweep).acceptance === nothing ? "" :
+            "$(_p(sys, :sweep).acceptance); ",
+        "temperature = ", _p(sys, :sweep).temperature, ")"
     )
     s = inner(sys)
     print(

@@ -193,9 +193,12 @@ Compute the volume of every cluster from scratch, indexed by cluster id.
 See also [`commit_cluster_volume!`](@ref), [`init_clusters`](@ref).
 """
 function recompute_cluster_volume(σ, cluster)
-    v = zeros(Int32, length(cluster))
+    return _volumes(_cluster_site_counts, σ, cluster)
+end
+function _cluster_site_counts(::Type{V}, σ, cluster) where {V}
+    v = zeros(V, length(cluster))
     for s in σ
-        s > 0 && (v[cluster[s]] += Int32(1))
+        s > 0 && (v[cluster[s]] += V(1))
     end
     return v
 end
@@ -258,8 +261,8 @@ See also [`cluster_volume_delta`](@ref).
     a == b && return nothing
     # bounds: a and b are cluster labels, cell numbers ≤ capacity, the length of the column
     T = eltype(cell.cluster_volume)
-    a != 0 && (@inbounds Atomix.@atomic cell.cluster_volume[a] -= one(T))
-    b != 0 && (@inbounds Atomix.@atomic cell.cluster_volume[b] += one(T))
+    a != 0 && (@inbounds Atomix.@atomic :monotonic cell.cluster_volume[a] -= one(T))
+    b != 0 && (@inbounds Atomix.@atomic :monotonic cell.cluster_volume[b] += one(T))
     return nothing
 end
 
@@ -412,8 +415,8 @@ See also [`recompute_cluster_surface`](@ref).
     a, b = cluster_of(cell, prop.old), cluster_of(cell, prop.new)
     a == b && return nothing
     # bounds: a and b are cluster labels, cell numbers ≤ capacity, the length of the column
-    a != 0 && (@inbounds Atomix.@atomic cell.cluster_surface[a] += δ[1])
-    b != 0 && (@inbounds Atomix.@atomic cell.cluster_surface[b] += δ[2])
+    a != 0 && (@inbounds Atomix.@atomic :monotonic cell.cluster_surface[a] += δ[1])
+    b != 0 && (@inbounds Atomix.@atomic :monotonic cell.cluster_surface[b] += δ[2])
     return nothing
 end
 

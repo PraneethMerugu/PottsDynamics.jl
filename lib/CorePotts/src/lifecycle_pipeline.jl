@@ -34,6 +34,10 @@
 #             trackers), the statistics; one lane advances the serial counter and the
 #             log counter and folds the round's counts
 #
+# A model with a per-pair contact store takes one more launch over the slots at the end of
+# an MCS with events, after the creations: it drops the empty slots that the walk left in
+# the store's rows (`_pair_compact!`).
+#
 # The regions cannot fold into the scan (count, compact): a region is the exact box
 # of a cell whose event proceeds, so its size is known only after compaction has set the
 # proceed bits and every workgroup of the box pass has added to the box, and the end of a
@@ -173,6 +177,7 @@ const _LIFECYCLE_OWNED = (
     :volume, :surface, :anchor, :m1, :m2, :generation, :birth, :cluster,
     :cluster_volume, :cluster_surface, :euler, :euler_full, :pieces,
     :largest_piece, :pieces_full, :largest_piece_full,
+    :pair_cell, :pair_count, :pair_sum,
 )
 
 # `before` (`Lifecycle.before`, or `nothing`) runs for cell `c` first, in the same work
@@ -532,9 +537,19 @@ function _lc_trackers(st, ctx, lc = nothing)
         contacts = _lc_contacts(st, ctx), sums = _lc_sums(lc, st),
         mins = _lc_mins(lc, st), pieces = _lc_pieces(st.cell), _lc_euler(st.cell)...,
     )
+    t = merge(t, _lc_pairs(st, _contact_pairs(ctx)))
     _has_clusters(st) || return t
     clusters = merge((; label = st.cell.cluster), _lc_cluster_columns(st, ctx))
     return merge(t, (; clusters))
+end
+
+# the per-pair contact store, when the context has one
+_lc_pairs(st, ::Nothing) = (;)
+function _lc_pairs(st, cp::ContactPairs)
+    c = st.cell
+    cols = (; c.pair_cell, c.pair_count)
+    _has_pair_sums(c) && (cols = merge(cols, (; c.pair_sum)))
+    return (; pairs = (; cols, cp.relation, status = getfield(st.model, PAIR_STATUS)))
 end
 
 _lc_sums(::Nothing, st) = ()
@@ -664,6 +679,11 @@ With a `RemoveTo`, an event round is followed by a second round of the same MCS 
 a removed cell and transition or divide (D-332 P1, D-344), and reads no trigger. It runs
 `release` again: the first round's removals free slots that its daughters can take. Its
 probe is one more read on an event round; a quiet MCS reads one count, as before.
+
+A model with a per-pair contact store takes one more launch at the end
+(`_pair_compact_launch!`), after an event round or a creation. A device does not know
+whether a creation rule fired, so a model with `CreateCells` takes it on every checked MCS
+there.
 """
 function _run_pipeline!(
         D::LifecyclePipeline, lc::Lifecycle, st, p, ctx, key, mcs, backend, stats
@@ -675,22 +695,40 @@ function _run_pipeline!(
     end
     # the creations (`CreateCells`), their own round after the events (D-332 P1, D-345)
     a = _with_round(D.args, _lc_round(D.rec.rt, p, mcs, 1))
-    return n + _lcc_apply!(D.create!, D, a, backend)
+    nc = _lcc_quiet(backend, D.rec.cr) ? 0 : _lcc_apply!(D.create!, a, nothing)
+    n += nc
+    # the empty slots of the contact pair store, after an MCS that may have moved sites
+    (ev || nc > 0) || return n
+    return n + _pair_compact_launch!(st, a, D.scan.capacity, backend, _all_rows, nothing)
 end
 
 """Enqueue round `phase` of MCS `mcs` (`_run_pipeline!`). Returns the number of launches
 and whether the round had an event."""
 function _lc_run_round!(D::LifecyclePipeline, p, mcs, phase, backend, stats)
     a = _with_round(D.args, _lc_round(D.rec.rt, p, mcs, phase))
-    n = _lc_prepare!(D, a, a.cl)
-    allocation_count!(D.scan, _lc_count, a)
-    n += 1
-    # the creation triggers read the state before the round, after `before`
-    phase == 1 && (n += _lcc_trigger!(D.create!, a))
+    n = _lc_count_stage!(D, a, phase, nothing)
     _events_on(stats, backend, D) ||
         return (n + _lc_quiet_reroot!(D, a, a.cl, stats), false)
     _lc_log_bound!(D.log, D, stats)
-    _alloc_compact_launch!(D.scan, _lc_listed, a)
+    return (n + _lc_event_stage!(D, a, nothing), true)
+end
+
+"""The launches of a round before its probe: with clusters the stages over the slots, then
+the count, and in round 1 the creation triggers. `reps`: the replicas of a batch
+(`_Replicas`), or `nothing`. Returns the number of launches."""
+function _lc_count_stage!(D::LifecyclePipeline, a, phase, reps)
+    n = _lc_prepare!(D, a, a.cl, reps)
+    _alloc_count_launch!(D.scan, _lc_count, a, reps)
+    n += 1
+    # the creation triggers read the state before the round, after `before`
+    phase == 1 && (n += _lcc_trigger!(D.create!, a, reps))
+    return n
+end
+
+"""The launches of a round with events, after its probe (`reps` as in
+`_lc_count_stage!`). Returns the number of launches."""
+function _lc_event_stage!(D::LifecyclePipeline, a, reps)
+    _alloc_compact_launch!(D.scan, _lc_listed, a, reps)
     # the walk's launches as `site_walk!` makes them, with the rules between pass 2 and
     # the labeling; its check that the hooks' targets match the walk's holds by
     # construction (the constructor builds `walk` with `hooks`). The rules run before
@@ -699,42 +737,54 @@ function _lc_run_round!(D::LifecyclePipeline, p, mcs, phase, backend, stats)
     # before the round.
     # The labeling reads only the ownership pass 2 wrote, which no rule writes.
     w, h = D.walk, D.hooks
-    _walk_regions_launch!(w, h, a)
-    _walk_pass1_launch!(w, _lc_record, _lc_owner, a)
-    _walk_pass2_launch!(w, _lc_record, _lc_owner, a, h)
-    n += _lc_rules_launch!(D.rules!, a, D.items)
-    _walk_label_launch!(w, h, a)
-    _walk_fold_launch!(w, h, a)
-    _walk_join_launch!(w, h, a)
-    D.cells!(a, D.items; ndrange = D.items)
+    _walk_regions_launch!(w, h, a, reps)
+    _walk_pass1_launch!(w, _lc_record, _lc_owner, a, reps)
+    _walk_pass2_launch!(w, _lc_record, _lc_owner, a, h, reps)
+    n = _lc_rules_launch!(D.rules!, a, D.items, reps)
+    _walk_label_launch!(w, h, a, reps)
+    _walk_fold_launch!(w, h, a, reps)
+    _walk_join_launch!(w, h, a, reps)
+    _items_launch!(D.cells!, a, D.items, reps)
     n += 7 + _walk_targets(h) + _walk_label_launches(w)
-    return (n + _lc_reroot!(D, a, a.cl), true)
+    return n + _lc_reroot!(D, a, a.cl, reps)
+end
+
+"""One launch of `k!(a, n, reps)` over `n` work items (per replica of a batch)."""
+function _items_launch!(k!::K, a, n, reps) where {K}
+    k!(a, n, _per_replica(reps, n); ndrange = _launch_size(reps, n))
+    return nothing
 end
 
 # The rules launch (`_lc_rules!`): only for a lifecycle with a transition rule, chosen by
 # the rule's type
 _lc_rules_kernel(backend, lanes, ::typeof(no_transition_rule)) = nothing
 _lc_rules_kernel(backend, lanes, f) = _lc_rules!(backend, lanes)
-_lc_rules_launch!(::Nothing, a, items) = 0
-function _lc_rules_launch!(k, a, items)
-    k(a, items; ndrange = items)
+_lc_rules_launch!(::Nothing, a, items, reps) = 0
+function _lc_rules_launch!(k, a, items, reps)
+    _items_launch!(k, a, items, reps)
     return 1
 end
 
 # The cluster launches before the count (`trigger`, `prepare`) and after the cells (`mark`,
 # `rewrite`: their work items return at once when no root died)
-_lc_prepare!(D, a, ::Nothing) = 0
-function _lc_prepare!(D, a, cl)
-    D.slots!(a, _LcTrigger(), D.items; ndrange = D.items)
-    D.slots!(a, _LcPrepare(), D.items; ndrange = D.items)
-    D.slots!(a, _LcPlane(), D.items; ndrange = D.items)
+_lc_prepare!(D, a, ::Nothing, reps) = 0
+function _lc_prepare!(D, a, cl, reps)
+    _lc_slots_launch!(D, a, _LcTrigger(), reps)
+    _lc_slots_launch!(D, a, _LcPrepare(), reps)
+    _lc_slots_launch!(D, a, _LcPlane(), reps)
     return 3
 end
-_lc_reroot!(D, a, ::Nothing) = 0
-function _lc_reroot!(D, a, cl)
-    D.slots!(a, _LcMark(), D.items; ndrange = D.items)
-    D.slots!(a, _LcRewrite(), D.items; ndrange = D.items)
+_lc_reroot!(D, a, ::Nothing, reps) = 0
+function _lc_reroot!(D, a, cl, reps)
+    _lc_slots_launch!(D, a, _LcMark(), reps)
+    _lc_slots_launch!(D, a, _LcRewrite(), reps)
     return 2
+end
+# a launch over the slots: `chunks` workgroups (per replica)
+function _lc_slots_launch!(D, a, op::O, reps) where {O}
+    b = _per_replica(reps, D.walk.chunks)
+    D.slots!(a, op, D.items, b; ndrange = _launch_size(reps, D.items))
+    return nothing
 end
 # a round without events: the probe has waited for the prepare stage, the only writer of
 # the re-root flag in such a round, so a read of 4 bytes tells whether a root died
@@ -743,7 +793,7 @@ function _lc_quiet_reroot!(D, a, cl, stats)
     # the flag as allocated (`D.rec.cl`); `cl.b` is its form converted for the kernels
     counted_copy!(stats, D.flagh, 1, D.rec.cl.flag, 1, 1)
     # bounds: the host flag has 1 entry
-    return @inbounds(D.flagh[1]) == 0 ? 0 : _lc_reroot!(D, a, cl)
+    return @inbounds(D.flagh[1]) == 0 ? 0 : _lc_reroot!(D, a, cl, nothing)
 end
 
 """
@@ -1914,8 +1964,10 @@ end
     return r > Int32(0) ? @inbounds(a.free[r]) : Int32(0)
 end
 
-@kernel function _lc_cells!(a, n)
-    j = @index(Global, Linear)
+# `reps`: the replicas of a batched launch, or `nothing` (`_replica_at`), as in every kernel
+# of the pipelines
+@kernel function _lc_cells!(a0, n, reps)
+    a, j = _replica_at(reps, a0, @index(Global, Linear))
     _lc_cells_item!(a, j, n)
 end
 
@@ -1945,8 +1997,8 @@ column, so every rule reads the state before the round's writes."""
     return nothing
 end
 
-@kernel function _lc_rules!(a, n)
-    j = @index(Global, Linear)
+@kernel function _lc_rules!(a0, n, reps)
+    a, j = _replica_at(reps, a0, @index(Global, Linear))
     _lc_rules_item!(a, j, n)
 end
 
@@ -1962,8 +2014,8 @@ struct _LcPlane end
 struct _LcMark end
 struct _LcRewrite end
 
-@kernel function _lc_slots!(a, op, n)
-    g = @index(Group, Linear)
+@kernel function _lc_slots!(a0, op, n, reps)
+    a, g = _replica_at(reps, a0, @index(Group, Linear))
     l = @index(Local, Linear)
     _lc_slots_item!(op, a, g, l, prod(@groupsize()), n)
 end
@@ -2116,4 +2168,338 @@ end
     @inbounds col[c] = col[r]
     @inbounds col[r] = zero(eltype(col))
     return nothing
+end
+
+# ---------------------------------------------------------------------------------------
+# Batches: the lifecycle and the conversion passes of the replicas of one arena
+#
+# `EnsembleBatched` steps R replicas whose states lie in one arena (ensembles.jl). Their
+# pipelines' buffers lie in the same records (`_run_record`), so replica r's stage
+# arguments are replica 1's moved by (r - 1)·S bytes, and each launch of a round runs once
+# for all the listed replicas (`_Replicas`, allocation_scan.jl), from replica 1's
+# pipeline. A round makes the launches of a solo round:
+#
+#   count     every active replica (its own tiles, free slots and spine)
+#   probe     one launch gathers each replica's event count and re-root flag, and lists the
+#             replicas with an event; one wait and one read of 8·R bytes for the batch
+#   events    the compaction, the walk, the fold and the cells of the listed replicas only,
+#             so a quiet replica costs its count, as in a solo run
+#
+# What belongs to one trajectory stays in its own pipeline object on the host: the event
+# log and its bound, the statistics and their folds, the warnings. A replica whose scan or
+# walk status is set fails alone, at its own read point.
+
+"""
+    _run_record(backend, x, args...)
+
+`x` (the flood scratch or a pipeline that `init` just built) with its buffers in the
+record of the trajectory that a batch initializes (`_RUN_ARENA`, ensembles.jl); `x` itself
+in a solo run.
+"""
+function _run_record(backend, x::X, args...) where {X}
+    al = _RUN_ARENA[]
+    return al === nothing ? x : _in_record(al, backend, x, args...)
+end
+
+# The workgroups per replica of a site walk that has `G` in a solo run: `G`, or at most
+# `_BATCH_CHUNKS` (tests and measurements)
+const _BATCH_CHUNKS = Base.ScopedValues.ScopedValue(typemax(Int))
+_batch_chunks(G) = min(G, _BATCH_CHUNKS[])
+
+# the integrator's objects that the lifecycle's stages convert (`sync_launch!`)
+function _lc_objects(integ)
+    refresh = _warm_refresh(integ.ctx.mobility, integ.mscratch)
+    return (; st = integ.state, integ.ctx, integ.key, lc = integ.f.lifecycle, refresh)
+end
+
+function _in_record(al, backend, D::LifecyclePipeline, o)
+    st = o.st
+    scan = _in_record(al, backend, D.scan)
+    walk = _in_record(
+        al, backend, D.walk, _batch_chunks(D.walk.chunks), scan, o.ctx.lattice,
+        st.ownership, st.cell.kind, _lc_trackers(st, o.ctx, o.lc)
+    )
+    dv, events, rec, log = _in_record(al, backend, (D.dv, D.events, D.rec, D.log))
+    # its arguments are converted at its first `sync_launch!` (`_never_current`)
+    return LifecyclePipeline(
+        scan, walk, D.hooks, D.args, D.cells!, D.rules!, D.slots!, D.create!,
+        walk.chunks * walk.lanes, dv, events, rec, log, D.logbound, D.logh, D.records,
+        merge(o, (; dv)), _never_current(), D.acc, D.acc_seen, D.mask, D.mask_seen,
+        D.flagh, D.capacity_warned
+    )
+end
+
+"""
+    _PipelineBatch
+
+The batched rounds of the lifecycle and conversion pipelines of the replicas `ros`
+(`_pipeline_batch`, `_Roster`: the active replicas are its `running` list), and the probes
+of round 1 and 2 of an MCS (`_replica_probe!`): on the device `out` (rows: the events, the
+re-root flag; by replica), the counters `cnt`, and the lists `ids` (replicas with an event)
+and `quiet` (without one, but with a dead cluster root), in kernel form in `dev`; on the
+host the copy `outh` and `event`, the list of the replicas with an event.
+"""
+struct _PipelineBatch{R, Q, C, K1}
+    ros::R                      # a `_Roster` (ensembles.jl, loaded after this file)
+    probes::Q
+    dev::C
+    outh::Matrix{Int32}
+    event::NTuple{2, Vector{Int}}
+    probe!::K1
+end
+
+"""
+    _pipeline_batch(pipe, ros) -> Union{_PipelineBatch, Nothing}
+
+The batched pipelines `pipe(integ)` of the replicas `ros`, whose states and pipeline buffers
+lie in one arena and whose stage arguments are converted (`sync_launch!`). `nothing` when a
+replica's arguments are not replica 1's moved to its record, or when a launch for all the
+replicas would not count its work items in 32 bits: the pipelines then run one after
+another.
+"""
+function _pipeline_batch(pipe::F, ros) where {F}
+    integs, b = ros.integs, ros.backend
+    R = length(integs)
+    D1 = pipe(first(integs))
+    _batch_items(D1) * R <= typemax(Int32) || return nothing
+    all(r -> _pipeline_sliced(D1, pipe(integs[r]), r, ros.m), 2:R) || return nothing
+    z(dims...) = KernelAbstractions.zeros(b, Int32, dims...)
+    probes = ntuple(_ -> (; out = z(2, R), cnt = z(3), ids = z(R), quiet = z(R)), Val(2))
+    k! = _replica_probe!(b)
+    return _PipelineBatch(
+        ros, probes, _argconvert(k!, probes), zeros(Int32, 2, R),
+        (zeros(Int, R), zeros(Int, R)), k!
+    )
+end
+# the most work items per replica in one launch of the pipeline `D`: the events or the
+# slots, and the tiles of the scan's count and of its compaction
+function _batch_items(D)
+    lanes = max(D.scan.count_lanes, D.scan.lanes)
+    return max(D.items, D.scan.capacity, _alloc_tiles(D.scan) * lanes)
+end
+
+# whether the converted arguments of pipeline `D` are those of `D1` moved to record r
+function _pipeline_sliced(D1, D, r, m)
+    return _args_sliced(D1.args, D.args, r, m) &&
+        _args_sliced(D1.scan.params, D.scan.params, r, m) &&
+        _args_sliced(D1.walk.params, D.walk.params, r, m) &&
+        (D.items, D.scan.lanes, D.scan.count_lanes) ==
+        (D1.items, D1.scan.lanes, D1.scan.count_lanes)
+end
+function _args_sliced(a1::_LaunchArgs, a::_LaunchArgs, r, m)
+    x, y = _replica_slice(getfield(a1, :once), r, m), getfield(a, :once)
+    haskey(x, :key) && (x = merge(x, (; y.key)))    # the keys differ (`_Replicas`)
+    return x === y
+end
+
+function _replicas(B::_PipelineBatch, ids, n)
+    ros = B.ros
+    return _Replicas(ros.m, ids, ros.dev.keys, ros.dev.ps, Int(n), 1)
+end
+_active_replicas(B::_PipelineBatch) =
+    _replicas(B, B.ros.dev.slots, length(B.ros.running))
+
+# `n` launches counted for the first `R` replicas of `listed`, as a solo run counts them
+function _add_launches!(B::_PipelineBatch, listed, R, n)
+    for k in 1:R
+        # bounds: R ≤ length(listed), a list of replicas
+        _stats(B.ros.integs[@inbounds listed[k]]).launches += n
+    end
+    return nothing
+end
+
+# the re-root flag of a round (0 without clusters); bounds: it has 1 entry
+@inline _lc_flag(::Nothing) = Int32(0)
+@inline _lc_flag(cl) = @inbounds cl.b.flag[1]
+
+"""
+The probe of a batched round, one work item per listed replica: its event count and
+re-root flag into `q.out`, and its number into the list of the replicas with an event
+(`q.ids`) or of the quiet ones whose cluster root died (`q.quiet`). The order of a list
+does not matter: each replica's launches touch its own record. The last item clears the
+counters for the next round.
+"""
+@kernel function _replica_probe!(a0, q, reps)
+    j = @index(Global, Linear)
+    a, _ = _replica_at(reps, a0, j)
+    _, r = _replica_of(reps, j)
+    # bounds: the scan's totals have 7 entries; r ≤ R, the columns of out; cnt has 3
+    # entries; each replica enters one list once, so the places are ≤ R
+    E, f = @inbounds(a.stotals[_ALLOC_EVENTS]), _lc_flag(a.cl)
+    @inbounds q.out[1, r] = E
+    @inbounds q.out[2, r] = f
+    if E != Int32(0)
+        k = @inbounds Atomix.@atomic q.cnt[1] += Int32(1)
+        @inbounds q.ids[k] = r % Int32
+    elseif f != Int32(0)
+        k = @inbounds Atomix.@atomic q.cnt[2] += Int32(1)
+        @inbounds q.quiet[k] = r % Int32
+    end
+    done = @inbounds Atomix.@atomic :acquire_release q.cnt[3] += Int32(1)
+    if done == reps.R
+        @inbounds q.cnt[1] = Int32(0)
+        @inbounds q.cnt[2] = Int32(0)
+        @inbounds q.cnt[3] = Int32(0)
+    end
+end
+
+"""The lifecycle in the MCS order of a batch (`_batch_lifecycle`)."""
+struct BatchedLifecycle{B <: _PipelineBatch}
+    pipes::B
+end
+_batch_trait(x::Union{Lifecycle, BatchedLifecycle}) = _BatchTrait(x, :batched; polls = true)
+function _batch_lifecycle(::Lifecycle, ros)
+    foreach(ig -> sync_launch!(ig.lcache.device, _lc_objects(ig)), ros.integs)
+    P = _pipeline_batch(ig -> ig.lcache.device, ros)
+    return P === nothing ? LifecyclePhase() : BatchedLifecycle(P)
+end
+function _brun_entry!(B, e::BatchedLifecycle, part::NTuple{2, Int})
+    _brun_lifecycle!(e.pipes)
+    return nothing
+end
+
+"""
+    _brun_lifecycle!(B::_PipelineBatch)
+
+The lifecycle of the active replicas' current MCS, as `_step_lifecycle!` runs it for one:
+the same launches, each for all of them, and one probe (a wait and a read of `8·R` bytes,
+counted in the first active replica's statistics).
+"""
+function _brun_lifecycle!(B::_PipelineBatch)
+    integs, on = B.ros.integs, B.ros.running
+    ig = first(integs)
+    lc = ig.f.lifecycle
+    (lc === nothing || isempty(on)) && return nothing
+    D = ig.lcache.device
+    mcs = integs[first(on)].t
+    sync_launch!(D, _lc_objects(ig))
+    p, rt = ig.p, D.rec.rt
+    reps = _active_replicas(B)
+    a = _with_round(D.args, _lc_round(rt, p, mcs, 1))
+    if mcs % lc.every != 0
+        k! = _lc_before!(B.ros.backend)
+        n = _lc_before_launch!(lc.before, k!, a, D.scan.capacity, reps)
+        _add_launches!(B, on, reps.R, n)
+        return nothing
+    end
+    n = _blc_round!(B, D, a, 1, reps, on)
+    if n > 0 && rt !== nothing
+        a2 = _with_round(D.args, _lc_round(rt, p, mcs, 2))
+        _blc_round!(B, D, a2, 2, _replicas(B, B.dev[1].ids, n), B.event[1])
+    end
+    _blc_create!(B, D.create!, a, reps)
+    _blc_compact!(B, D, ig.state, a, n, reps)
+    for r in on
+        x = integs[r]
+        _host_stage!(x, x.lcache.device, x.backend)
+    end
+    return nothing
+end
+
+# `before` alone, on an MCS that the lifecycle does not check (`_run_before`)
+_lc_before_launch!(::Nothing, k!, a, cap, reps) = 0
+function _lc_before_launch!(before, k!, a, cap, reps)
+    _items_launch!(k!, a, cap, reps)
+    return 1
+end
+@kernel function _lc_before!(a0, n, reps)
+    a, c = _replica_at(reps, a0, @index(Global, Linear))
+    _before!(a.before, c % Int32, a.st, a.p, a.ctx, a.key, a.mcs)
+end
+
+"""Round `phase` of a batched lifecycle for the replicas `reps`, the first `reps.R` of the
+list `listed`. Returns the number of replicas with an event (listed in `B.event[phase]`)."""
+function _blc_round!(B, D, a, phase, reps, listed)
+    _add_launches!(B, listed, reps.R, _lc_count_stage!(D, a, phase, reps))
+    n, quiet = _blc_probe!(B, a, phase, reps, listed)
+    q = B.dev[phase]
+    if quiet > 0
+        k = _lc_reroot!(D, a, a.cl, _replicas(B, q.quiet, quiet))
+        for j in 1:reps.R
+            # bounds: reps.R ≤ length(listed); r ≤ R, the columns of outh
+            r = @inbounds listed[j]
+            dead = @inbounds(B.outh[1, r]) == 0 && @inbounds(B.outh[2, r]) != 0
+            dead && (_stats(B.ros.integs[r]).launches += k)
+        end
+    end
+    n > 0 &&
+        _add_launches!(B, B.event[phase], n, _lc_event_stage!(D, a, _replicas(B, q.ids, n)))
+    return n
+end
+
+"""The probe of round `phase` (`_replica_probe!`): each listed replica's event count
+reaches its pipeline's host flag and bounds its event log (`_lc_log_bound!`). Returns the
+number of replicas with an event and of the quiet ones with a dead cluster root."""
+function _blc_probe!(B, a, phase, reps, listed)
+    integs, backend = B.ros.integs, B.ros.backend
+    stats = _stats(integs[first(B.ros.running)])
+    B.probe!(a, B.dev[phase], reps; ndrange = reps.R)
+    sync!(stats, backend)
+    counted_copy!(stats, B.outh, B.probes[phase].out)
+    event = B.event[phase]
+    n = quiet = 0
+    for j in 1:reps.R
+        # bounds: reps.R ≤ length(listed); r ≤ R, the columns of outh and the length of
+        # event
+        r = @inbounds listed[j]
+        E = @inbounds B.outh[1, r]
+        Dr = integs[r].lcache.device
+        @inbounds Dr.flagh[1] = E               # bounds: 1 entry
+        if E != 0
+            n += 1
+            @inbounds event[n] = r
+            _lc_log_bound!(Dr.log, Dr, _stats(integs[r]))
+        elseif @inbounds(B.outh[2, r]) != 0     # bounds: as above
+            quiet += 1
+        end
+    end
+    return n, quiet
+end
+
+# the creations of the active replicas (`_lcc_apply!`; the CPU counts and runs them only
+# where a rule fires, as `_run_pipeline!`)
+_blc_create!(B, ::Nothing, a, reps) = nothing
+function _blc_create!(B, k!, a, reps)
+    integs, on = B.ros.integs, B.ros.running
+    fires(r) = !_lcc_quiet(B.ros.backend, integs[r].lcache.device.rec.cr)
+    any(fires, on) || return nothing
+    _lcc_apply!(k!, a, reps)
+    for r in on
+        fires(r) && (_stats(integs[r]).launches += 1)
+    end
+    return nothing
+end
+
+# The empty slots of the contact pair store (`_pair_compact_launch!`), for the replicas
+# that a solo run compacts: those with an event in round 1 (`n`, listed in
+# `B.event[1]`) or a creation
+function _blc_compact!(B, D, st, a, n, reps)
+    _has_pairs(st.cell) || return nothing
+    listed, go = _blc_moved!(B, D, n, reps)
+    go.R == 0 && return nothing
+    k = _pair_compact_launch!(st, a, D.scan.capacity, B.ros.backend, _all_rows, go)
+    _add_launches!(B, listed, go.R, k)
+    return nothing
+end
+# the replicas of an MCS that may have moved sites, as a host list and as the launch's: on
+# a device with creations every active one (`fire` is device memory)
+function _blc_moved!(B, D, n, reps)
+    if D.create! !== nothing
+        B.ros.backend isa CPU || return B.ros.running, reps
+        n = _blc_add_created!(B, n)
+    end
+    return B.event[1], _replicas(B, B.dev[1].ids, n)
+end
+# On the CPU, where the lists are host memory: the active replicas without an event whose
+# creation rule fired, added after the `n` of round 1's list. Returns the new length.
+function _blc_add_created!(B, n)
+    event, ids = B.event[1], B.probes[1].ids
+    for r in B.ros.running
+        D = B.ros.integs[r].lcache.device
+        (_lcc_fired(D.rec.cr) && !(r in view(event, 1:n))) || continue
+        n += 1
+        event[n] = r
+        ids[n] = r % Int32
+    end
+    return n
 end

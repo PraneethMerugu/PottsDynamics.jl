@@ -293,6 +293,123 @@ end
     end
 end
 
+# On Julia 1.13.4, a walk over the phases of a mixed order written as nested loops over the
+# tuples reached an `unreachable` (SIGILL). A regression kills the worker of this item.
+@testitem "mixed Repeat orders: setup, solve and a warm step" setup = [CP_phases] tags = [
+    :corepotts,
+    :phases,
+] begin
+    include(joinpath(@__DIR__, "shared", "ensemble_fields.jl"))
+    include(joinpath(@__DIR__, "..", "..", "..", "test", "shared", "call_allocs.jl"))
+    using AllocCheck: check_allocs
+    CP, KA = CorePotts, CorePotts.KernelAbstractions
+    S, L = SweepPhase(), LifecyclePhase()
+    # a stand-in for a device that takes at most `n` work items per launch
+    struct LimitedBackend <: KA.GPU
+        n::Int
+    end
+    CP.Exec.launch_limit(b::LimitedBackend) = b.n
+    CP.Exec.backend_name(::LimitedBackend) = "limited"
+    grow!(st, p, ctx, key, mcs, c) = (@inbounds st.cell.g[c] += 1; nothing)
+    # bounds: a cell phase runs over 1:ncells
+    mix!(st, p, ctx, key, mcs, c) =
+        (@inbounds st.cell.h[c] = 2 * st.cell.h[c] + st.cell.g[c]; nothing)
+    grow, mix = (CellPhase(grow!),), (CellPhase(mix!),)
+    model, field = chemo_problem((30, 30), 1; passes = 2)
+    # `(fill, field)`: a site phase and a field phase of two passes per MCS
+    fields = model.f.phases.mcs[1].entries[2]
+    ncell = length(model.u0.cell.volume)
+    function problem(mcs, at_init = ())
+        f = CPMFunction(
+            chemo_delta_H; temperature = gg_temperature, phases = Phases(; mcs, at_init)
+        )
+        st = initial_state(
+            copy(model.u0.ownership), copy(model.u0.cell.kind);
+            site = map(copy, model.u0.site),
+            cell = (; g = zeros(Float32, ncell), h = zeros(Float32, ncell))
+        )
+        return PottsProblem(f, st, model.lattice, (0, 6), model.p; seed = 11)
+    end
+    # the values of `g` and `h` after `n` MCS: the order replayed for one cell
+    function replay(mcs, at_init, n)
+        g, h = 0.0f0, 0.0f0
+        run(e) = nothing
+        function run(e::Tuple)
+            for ph in Any[e...]
+                ph === grow[1] && (g += 1)
+                ph === mix[1] && (h = 2h + g)
+            end
+            return nothing
+        end
+        run(r::CP.Repeat) = foreach(_ -> foreach(run, Any[r.entries...]), 1:r.n)
+        run(at_init)
+        foreach(_ -> foreach(run, Any[mcs...]), 1:n)
+        return g, h
+    end
+    R(entries...) = CP.Repeat(2, entries)
+    orders = (
+        # the reported order, then the ones that crashed the other walks
+        ((R(grow, S), mix, L), ()), ((R((fields[1], mix[1]), S), L), ()),
+        ((R(grow, S, fields), mix, L), ()), ((R(grow, S, fields), mix, L), grow),
+        ((grow, R(mix, S, fields), L), ()), ((R(S, fields, mix), L, grow), mix),
+    )
+    # the same sweeps and field steps without the cell phases, which no copy reads
+    plain = solve(problem((R(S), L)), SequentialCPM()).u[end]
+    stepped = solve(problem((R(S, fields), L)), SequentialCPM()).u[end]
+    @test stepped.ownership != model.u0.ownership && any(!iszero, stepped.site.c)
+    @testset "order $i" for (i, (mcs, at_init)) in enumerate(orders)
+        prob = problem(mcs, at_init)
+        phases = prob.f.phases
+        has_field = any(e -> e isa CP.Repeat && fields in e.entries, mcs)
+        @test CP._field_phases(phases) == (has_field ? [field] : [])
+        @test CP._bound_phases(phases) == CP._field_phases(phases)
+        sol = solve(prob, SequentialCPM())
+        @test SciMLBase.successful_retcode(sol)
+        u, ref = sol.u[end], has_field ? stepped : plain
+        @test u.ownership == ref.ownership && bits(u.site.c) == bits(ref.site.c)
+        g, h = replay(mcs, at_init, 6)
+        live = u.cell.volume .> 0
+        @test any(live) && all(u.cell.g[live] .== g) && all(u.cell.h[live] .== h)
+        # the walk runs at `init` only: a warm step allocates nothing
+        for alg in (SequentialCPM(), CheckerboardCPM())
+            integ = init(prob, alg; save_start = false, save_everystep = false)
+            step!(integ)
+            @test minimum(_ -> (step!(integ); call_allocated(step!, integ)), 1:3) == 0
+        end
+    end
+    @testset "the walk" begin
+        order = (R(grow, S, fields), mix, L)
+        @test CP._order_phases(order) == Any[grow..., fields..., mix...]
+        @test CP._all_phases(Phases(; mcs = order, at_init = grow)) ==
+            Any[grow..., fields..., mix..., grow...]
+        @test isempty(CP._all_phases(CP.NO_PHASES))
+        # a `Repeat` holds no `Repeat`
+        @test_throws ArgumentError R(R(S), grow)
+    end
+    @testset "a backend with a launch limit" begin
+        for (mcs, at_init) in orders
+            f = problem(mcs, at_init).f
+            sites = any(ph -> ph isa SitePhase, CP._all_phases(f.phases))
+            check(b) = CP._check_site_launches(b, f, model.u0, nothing)
+            @test check(LimitedBackend(900)) === nothing
+            sites ? (@test_throws ArgumentError check(LimitedBackend(899))) :
+                (@test check(LimitedBackend(899)) === nothing)
+        end
+    end
+    @testset "no allocation of ours in the MCS loop" begin
+        # (without the field phase: it has cold branches, for new parameters or arrays, that
+        # the static check counts; the steps above measure its warm path)
+        src = joinpath("CorePotts", "src")
+        ours(a) = any(sf -> occursin(src, string(sf.file)), first(a.backtrace, 1))
+        integ = init(problem(orders[1]...), SequentialCPM(); save_everystep = false)
+        types = (typeof(integ), typeof(integ.f.phases.mcs))
+        @test isempty(filter(ours, check_allocs(CP._run_mcs!, types)))
+        # negative control: the walk of `init` allocates its vector
+        control = check_allocs(CP._all_phases, (typeof(integ.f.phases),))
+        @test !isempty(filter(ours, control))
+    end
+end
+
 # D-085: the counted transfer helpers. On host arrays they copy as before and count
 # nothing; the counters add under `merge` and survive `_restore_stats!` (checkpoints).
 @testitem "transfer counters: host arrays count nothing; merge and restore" setup = [

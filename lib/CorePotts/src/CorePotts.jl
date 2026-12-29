@@ -52,10 +52,14 @@ export EnsembleProblem, EnsembleSerial, EnsembleThreads, DiscreteCallback, Callb
     terminate!, derivative_discontinuity!
 # batched device ensembles (ensembles.jl)
 export EnsembleBatched
+# an observable of a batch (`EnsembleBatched(; observe)`)
+public BatchObservable
 export PottsCheckpoint, checkpoint, save_checkpoint, load_checkpoint, reinit!
 export read_piff, write_piff
-export FrameWritingCallback, FrameFile, PottsFrames, AbstractFrameWriter, FrameWriteError,
-    open_frames!, write_frame!, frame_times, read_frame
+export FrameWritingCallback, FrameFile, ZarrFrames, VTKFrames, TiffFrames, PottsFrames,
+    AbstractFrameWriter, FrameWriteError, open_frames!, write_frame!, frame_times,
+    read_frame
+export table_reduction
 # the plots: their methods are in the Makie extension (plotting.jl)
 export pottsplot, pottsplot!, pottsboundaries, pottsboundaries!, contactmap, contactmap!
 # Public but not exported (D-397, audit row N28): the tracker commit, recompute and delta
@@ -83,8 +87,8 @@ public embed_covariance, centroid_position, AllMobile, MaskMobility, is_mobile, 
 # and generated code, and the frozen-kinds hook a model system extends (ExplicitImports
 # checks qualified accesses against this list).
 public Part, BindingScratch, coordinates, shift, interior, neighbor_index, fold_neighbors,
-    linear_index, draw, cell_entity, uniform, gaussian, bounded_gaussian, radius, weight,
-    RNGKey,
+    linear_index, draw, cell_entity, uniform, exponential, gaussian, bounded_gaussian,
+    radius, weight, RNGKey,
     frozen_kinds, DivisionNormalError, isfatal,
     TrackEnergyChange, track_eltype, phase_contexts, field_clamp, shell_offsets,
     shell_pieces, local_rule, arc_or_pair, simple_point, read_shell, check_shell_lattice,
@@ -114,6 +118,7 @@ const MODEL_COMPILER_INTERFACE = (
     :derived, :snapshot, :run_phase, :sync!, :counted_copy!, :adapt_host, :host_leaves,
     :host_buffer, :adjacency_name, :always, :is_symmetric, :has_origin,
     :MODEL_STATUS, :STATUS_FOLD_SIZE, :STATUS_CONTACT_OVERFLOW, :contact_scratch,
+    :STATUS_ODE_STEPS, :STATUS_JUMP_EVENTS, :STATUS_JUMP_RATE, :raise_status!,
     :fold_failed!, :bump!,
     :atomic_add!, :cv_write!, :convert_slots_needed, :capacity_advice,
     :to_host, :report_run, :no_bias, :no_divide_rule, :no_transition_rule, :keep_kind,
@@ -123,7 +128,13 @@ const MODEL_COMPILER_INTERFACE = (
     :check_initializealg, :remake_tangent, :ParameterTangent, :tangent_parameters,
     :copy_step_relations, :set_parameter, :set_parameters, :readonly_message,
     :parameter_setter, :name_setter, :symbol_setter, :stream_id, :praw, :table_values,
-    :proposal_relation, :per_length_scale, :HistoryFill, :_kind_names,
+    :proposal_relation, :per_length_scale, :HistoryFill, :TerminatePhase, :TERMINATE,
+    :contact_columns, :contact_position,
+    :_kind_names,
+    :site_index_type, :site_width_ctx, :site_int, :AcceptanceProbability,
+    :MembraneFill, :membrane_scratch, :membrane_value,
+    :CellSitePhase, :CellWork, :cell_positions, :cell_site, :cell_sum, :cell_max,
+    :lead_lane, :AtSite, :AtPosition,
 )
 eval(Expr(:public, MODEL_COMPILER_INTERFACE...))
 
@@ -145,6 +156,8 @@ include("shell.jl")
 include("euler.jl")
 include("pieces.jl")
 include("spatial.jl")
+include("cell_sites.jl")
+include("membrane.jl")
 include("relationships.jl")
 include("chains.jl")
 include("compartments.jl")
@@ -163,8 +176,12 @@ include("boundary_site.jl")
 include("checkerboard.jl")
 include("problem.jl")
 include("ensembles.jl")
+include("ensemble_fields.jl")
 include("checkpoint.jl")
 include("frames.jl")
+include("frames_batch.jl")
+include("frames_images.jl")
+include("tables.jl")
 include("plotting.jl")
 include("precompile.jl")
 

@@ -359,6 +359,7 @@ function _statement_exprs(sys::PottsSystem; observed::Bool = true)
         _p(sys, :sweep).temperature,
         (x for b in _p(sys, :discrete) for x in b.next)...,
         (x for v in _p(sys, :converts) for x in _convert_exprs(v))..., _bcs_exprs(sys)...,
+        _membrane_exprs(sys)...,
     ]
 end
 
@@ -367,7 +368,8 @@ Whether the model's state carries a status word: it has a bounded draw or a fold
 fail (`argmax` over nothing, `only` over no element or several).
 """
 function _has_status_word(sys::PottsSystem)
-    return _has_bounded_draw(sys) || _has_checked_fold(sys) || _neighbor_capacity(sys) > 0
+    return _has_bounded_draw(sys) || _has_checked_fold(sys) ||
+        !isempty(_contact_tables(sys))
 end
 
 function _has_checked_fold(sys::PottsSystem)

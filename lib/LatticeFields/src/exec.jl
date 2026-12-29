@@ -28,11 +28,13 @@ using ThreadTeams: ThreadTeams
 
 RuntimeGeneratedFunctions.init(@__MODULE__)
 
-public HOST_GRAIN, COMPILE_ONLY, VERBOSE, compiling, ishost, backend_name, supports,
-    default_float, kernel_argument_bytes, launch_argument_bytes,
+public HOST_GRAIN, WEIGHT_GRAIN, host_launch_weighted!, COMPILE_ONLY, VERBOSE, compiling,
+    ishost, backend_name, supports,
+    default_float, kernel_argument_bytes, launch_argument_bytes, launch_limit,
     register_float64!, float64_registered, FLOAT64_KERNELS, FLOAT64_ARRAY, host_launch!,
     launch!, compile!, compile_all!, Launch, Plan, walker, launch_batched!,
-    compile_batched!
+    compile_batched!, supports_replicas, replica_array, host_replicas!,
+    batched_argument_bytes
 
 # ---------------------------------------------------------------------------------------
 # Capabilities
@@ -253,6 +255,67 @@ function _holds(sig, q)
 end
 
 # ---------------------------------------------------------------------------------------
+# Limits on the number of sites
+
+# The implicit solvers keep site indices in `Int32`: `n` sites and one past the last must
+# fit. Checked where a solver is built, before it allocates.
+function _check_sites32(n::Integer, what)
+    n < typemax(Int32) || throw(
+        ArgumentError(
+            "$what has $n sites: its kernels index sites in Int32, so it takes at most " *
+                "2^31 - 2 = $(typemax(Int32) - 1); use a smaller lattice, or step the " *
+                "field with an explicit algorithm (`ExplicitEuler`)"
+        )
+    )
+    return nothing
+end
+
+"""
+    launch_limit(backend) -> Union{Int, Nothing}
+
+The most work items that a kernel launch on `backend` can have along one axis, or `nothing`
+when no lattice that fits in memory reaches a limit. ROCm counts them in 32 bits, with the
+padding of the last workgroup (at most 1023 items), so its limit is 2^32 - 1024; the method
+is in the package extension.
+
+# Arguments
+- `backend`: a KernelAbstractions backend.
+
+# Returns
+- The limit, or `nothing`.
+
+# Examples
+```jldoctest
+julia> using LatticeFields; using LatticeFields.Exec.KernelAbstractions: CPU
+
+julia> LatticeFields.Exec.launch_limit(CPU()) === nothing
+true
+```
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+launch_limit(backend) = nothing
+
+# Throw when `n` work items along one axis exceed `launch_limit(backend)`; `what` names the
+# launch in the message. CorePotts checks a run's launches with it at `init`.
+function _check_launch(backend, n::Integer, what = "a kernel launch")
+    limit = launch_limit(backend)
+    (limit === nothing || n <= limit) || _launch_too_large(backend, n, limit, what)
+    return nothing
+end
+@noinline function _launch_too_large(backend, n, limit, what)
+    throw(
+        ArgumentError(
+            "$what has $n work items on one axis: $(backend_name(backend)) counts them " *
+                "in 32 bits and takes at most $limit; use a smaller lattice"
+        )
+    )
+end
+
+# ---------------------------------------------------------------------------------------
 # Host executor
 
 """
@@ -338,6 +401,102 @@ function _host_chunk!(body::B, n::Integer, chunk::Integer, c::Integer, args::A) 
     return nothing
 end
 
+"""
+    WEIGHT_GRAIN::Int
+
+The least weight that a thread takes at once in [`host_launch_weighted!`](@ref). A launch of
+at most this weight is a plain loop.
+"""
+const WEIGHT_GRAIN = 256
+
+"""
+    host_launch_weighted!(body, n, args, offsets, grain = WEIGHT_GRAIN)
+
+Run `body(i, args...)` for `i in 1:n` on the host, for few items of uneven and heavy work:
+[`host_launch!`](@ref) runs up to [`HOST_GRAIN`](@ref) items on one thread, whatever each
+costs.
+
+Item `i` has the weight `offsets[i + 1] - offsets[i]`, for example the sites of a cell. The
+items are split into shares of about equal weight, at least `grain`, and an idle thread
+takes the shares of a busy one, so items of equal weight may also differ in cost. An item is
+never split. A launch of at most `grain` in total, or with one thread, is a plain loop. A
+warm launch allocates nothing. In another team or `Threads.@threads` loop, the launch runs
+on the caller.
+
+# Arguments
+- `body`: a callable `body(i, args...)`.
+- `n`: the number of items.
+- `args`: the tuple of extra arguments passed to every call.
+- `offsets`: a vector of at least `n + 1` integers that does not decrease.
+- `grain`: the least weight of a share, at least 1.
+
+# Returns
+- `nothing`.
+
+# Examples
+```jldoctest
+julia> using LatticeFields
+
+julia> v = zeros(Int, 3);
+
+julia> LatticeFields.Exec.host_launch_weighted!((i, v) -> (v[i] = i; nothing), 3, (v,),
+                                                [1, 5001, 5001, 9001])
+
+julia> v
+3-element Vector{Int64}:
+ 1
+ 2
+ 3
+```
+"""
+function host_launch_weighted!(
+        body::B, n::Integer, args::A, offsets::AbstractVector{<:Integer},
+        grain::Integer = WEIGHT_GRAIN
+    ) where {B, A}
+    n > 0 || return nothing
+    length(offsets) > n || throw(
+        DimensionMismatch("$n items need $(n + 1) offsets, got $(length(offsets))")
+    )
+    grain >= 1 || throw(ArgumentError("the grain must be at least 1, got $grain"))
+    nt = Threads.nthreads()
+    weight = Int(offsets[n + 1]) - Int(offsets[1])
+    if nt == 1 || n == 1 || weight <= grain
+        _host_loop!(body, n, args)
+    else
+        # at most 16 shares per thread: enough to even out the cost
+        _host_weighted!(body, Int(n), args, offsets, max(Int(grain), cld(weight, 16nt)))
+    end
+    return nothing
+end
+@noinline function _host_weighted!(
+        body::B, n::Int, args::A, offsets::O, share::Int
+    ) where {B, A, O}
+    ns = cld(Int(offsets[n + 1]) - Int(offsets[1]), share)
+    ThreadTeams.foreach_range(ns; schedule = :steal, grain = 1) do lo, hi
+        for s in lo:hi
+            first = _share_start(offsets, n, (s - 1) * share)
+            last = s == ns ? n : _share_start(offsets, n, s * share) - 1
+            for i in first:last
+                body(i, args...)
+            end
+        end
+    end
+    return nothing
+end
+# the first item with a weight of at least `x` before it, or `n + 1` (a bisection)
+function _share_start(offsets, n::Int, x::Int)
+    lo, hi = 1, n + 1
+    while lo < hi
+        mid = (lo + hi) >>> 1
+        if Int(offsets[mid]) - Int(offsets[1]) < x
+            lo = mid + 1
+        else
+            hi = mid
+        end
+    end
+    return lo
+end
+
 # ---------------------------------------------------------------------------------------
 # Device wrapper
 
@@ -378,6 +537,7 @@ function launch!(backend, body::B, n::Integer, args::A) where {B, A}
     elseif compiling()
         compile!(backend, body, args)
     elseif n > 0
+        _check_launch(backend, n)
         _kernel!(backend)(body, args, Int(n); ndrange = Int(n))
     end
     return nothing
@@ -507,6 +667,7 @@ function launch_batched!(backend, body::B, n::Integer, args::A, R::Integer) wher
     elseif compiling()
         compile_batched!(backend, body, args)
     elseif n > 0 && R > 0
+        _check_launch(backend, n)
         _batched_kernel!(backend)(
             body, args, Int(n); ndrange = (Int(n), Int(R)),
             workgroupsize = (min(Int(n), BATCH_GROUP), 1)
@@ -535,6 +696,83 @@ function compile_batched!(backend, body::B, args::A) where {B, A}
     _batched_kernel!(backend)(body, args, 0; ndrange = (1, 1), workgroupsize = (1, 1))
     return nothing
 end
+
+"""
+    supports_replicas(backend) -> Bool
+
+Whether a kernel on `backend` can move a device array to another replica's memory
+([`replica_array`](@ref)): the package extensions say so (ROCm, CUDA; Metal,
+untested).
+
+# Arguments
+- `backend`: a KernelAbstractions backend.
+
+# Returns
+- `false` unless an extension adds a method.
+"""
+supports_replicas(backend) = false
+
+"""
+    replica_array(a, off) -> typeof(a)
+
+The device array `a` moved by `off` bytes, with the type and the size of `a`: replica `r`'s
+array of a batch, from replica 1's. The package extensions add a method for their device
+arrays. Any other value is returned unchanged. It is called in kernels.
+
+The moved array has the size limit `maxsize - off`: that of a view at this offset of the
+same buffer. It therefore equals replica `r`'s own converted array bit for bit.
+
+# Arguments
+- `a`: an array in device form (`KernelAbstractions.argconvert`), or any other value.
+- `off::Int`: the distance in bytes, a multiple of the element size.
+
+# Returns
+- The moved array, or `a`.
+"""
+replica_array(a, off) = a
+
+"""
+    host_replicas!(f, R, n, args)
+
+Run `f(q, args...)` for `q in 1:R` on the host, where each call launches over `n` sites:
+the replicas spread over the thread team, or one after another when there are fewer
+replicas than threads and each has more than [`HOST_GRAIN`](@ref) sites (each launch then
+takes the team). A launch inside a team loop runs on its caller.
+
+# Arguments
+- `f`: a callable `f(q, args...)`.
+- `R`: the number of replicas.
+- `n`: the sites of one replica.
+- `args`: the tuple of extra arguments passed to every call.
+
+# Returns
+- `nothing`.
+"""
+function host_replicas!(f::F, R::Integer, n::Integer, args::A) where {F, A}
+    nt = Threads.nthreads()
+    if nt == 1 || R == 1 || (R < nt && n > HOST_GRAIN)
+        _host_loop!(f, R, args)
+    else
+        _host_threaded!(f, R, 1, args)
+    end
+    return nothing
+end
+
+"""
+    batched_argument_bytes(k, n, R, args) -> Int
+
+The bytes of the kernel arguments that a batched launch of `args` over `(n, R)` passes, as
+[`launch_argument_bytes`](@ref) counts those of a prebuilt launch.
+
+# Arguments
+- `k`: the batched kernel on a device backend.
+- `n`, `R`: the ndrange.
+- `args`: the kernel's arguments.
+
+# Returns
+- The size in bytes.
+"""
+batched_argument_bytes(k, n, R, args) = _argument_bytes(k, (Int(n), Int(R)), args)
 
 # ---------------------------------------------------------------------------------------
 # Prebuilt launches
@@ -620,6 +858,7 @@ function Launch(
     wg = Int(workgroupsize)
     wg >= 1 || throw(ArgumentError("Launch: workgroupsize = $wg < 1"))
     nd = max(cld(Int(n), wg), 1) * wg
+    _check_launch(backend, nd)
     k = static ? _kernel!(backend, wg, nd) : _kernel!(backend, wg)
     return Launch{typeof(k), wg, typeof(params)}(k, params, static ? 0 : nd)
 end
@@ -823,11 +1062,11 @@ end
 """
     compile_all!(backend, jobs)
 
-Compile a kernel set in parallel on the host: one task per job (`Threads.@spawn`), each a
-[`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
+Compile a kernel set in parallel on the host: one task per job, on the caller's device, each
+a [`Launch`](@ref) or a zero-argument function that compiles (e.g. `() -> compile!(backend,
 body, args)`), and each task synchronizes `backend` before it ends (device streams are
-task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so
-a set compiles faster than in series. Nothing on the host executor.
+task-local). Waits for every task; rethrows the first failure. Compilation is the cost, so a
+set compiles faster than in series. Nothing on the host executor.
 
 # Arguments
 - `backend`: a KernelAbstractions backend.
@@ -840,7 +1079,8 @@ See also [`compile!`](@ref).
 """
 function compile_all!(backend, jobs)
     ishost(backend) && return nothing
-    tasks = [Threads.@spawn _compile_job!(backend, j) for j in jobs]
+    # on the caller's device, whose queue the task synchronizes before it ends
+    tasks = [KernelAbstractions.@spawn backend _compile_job!(j) for j in jobs]
     err = nothing
     for t in tasks
         try
@@ -854,12 +1094,8 @@ function compile_all!(backend, jobs)
     return nothing
 end
 
-function _compile_job!(backend, l::Launch)
-    (compile!(l); KernelAbstractions.synchronize(backend); nothing)
-end
-function _compile_job!(backend, f::F) where {F}
-    (f(); KernelAbstractions.synchronize(backend); nothing)
-end
+_compile_job!(l::Launch) = (compile!(l); nothing)
+_compile_job!(f::F) where {F} = (f(); nothing)
 
 # ---------------------------------------------------------------------------------------
 # Plans

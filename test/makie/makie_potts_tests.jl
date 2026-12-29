@@ -865,3 +865,40 @@ end
     @test redraw_bytes(; color = :cell, boundaries = false) <= 20 * 2^20
     @test redraw_bytes(; color = :kind, boundaries = true) <= (8 + 4) * 2^20
 end
+
+@testitem "plots of frames of a region: refused with the problem, drawn without" setup = [
+    MakieSetup,
+] tags = [:makie] begin
+    using .MakieSetup
+    sol = sheet()
+    prob = sol.prob
+    # frames of the sites `region`, shaped as `FrameWritingCallback(...; region)` writes them
+    # (the field `c` is on a coarser grid, which a region does not cut)
+    function excerpt(u, c = u.site.c)
+        site = merge(u.site, (; c))
+        return CorePotts.CPMState(
+            u.ownership[3:10, 1:2:12], u.cell; site, model = u.model, history = u.history
+        )
+    end
+    excerpts = KeptFrames(sol.t, map(excerpt, sol.u))
+    @test size(excerpts.u[1].ownership) == (8, 6)
+    whole = PottsFrames(KeptFrames(sol); prob)
+    @testset "$draw" for draw in (pottsplot, pottsboundaries, contactmap)
+        @test_throws ArgumentError draw(PottsFrames(excerpts; prob))
+        @test_throws "`region`" draw(PottsFrames(excerpts; prob))
+        # control: whole frames are drawn with the problem
+        @test draw(whole) isa Makie.FigureAxisPlot
+    end
+    # a cut field is refused (the shape of a cut field on the lattice's own grid), and the
+    # coarse one, which is whole, is drawn at its place
+    cut = KeptFrames(sol.t, map(u -> excerpt(u, u.site.c[1:2, 1:2]), sol.u))
+    @test_throws ArgumentError fieldplot(PottsFrames(cut; prob), :c)
+    @test_throws "`region`" fieldplot(PottsFrames(cut; prob), :c)
+    @test fieldplot(PottsFrames(excerpts; prob), :c) isa Makie.FigureAxisPlot
+    # without the problem the excerpt is a lattice of its own
+    fig, _, _ = site_figure(
+        PottsFrames(excerpts); dims = (8, 6), index = 1, colormap = [DARK, LIGHT],
+        medium_color = MEDIUM
+    )
+    @test same_colors(site_colors(fig, (8, 6)), kind_oracle(excerpts.u[1]))
+end

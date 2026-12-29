@@ -143,9 +143,41 @@ on_substrate(u) = count(fn[ownership(u) .== 1] .> 0) / count(==(1), ownership(u)
 [(mean_x(u), on_substrate(u)) for u in sol.u]    # center x, share of sites on the substrate
 ```
 
-Persistent motion needs a memory of each cell's past displacement. Keep a polarity `p(cell)[1:2]` as a
-running mean of the centroid's change in an `@after_mcs` update, and bias with
-`DirectedMotion(p; strength = μ)`.
+### Persistent motion
+
+Persistent motion needs a memory of each cell's past displacement. `PersistentMotion` of `PottsModels`
+is a base model with that memory. [Extend](@ref manual-models) it:
+
+```@example drive
+using PottsModels: PersistentMotion
+
+@potts_model Walker begin
+    @kinds medium cell
+    @extend persistence_strength, polarity = persistence = PersistentMotion()
+    @lattice Lattice((60, 60); boundary = Periodic(), neighborhood = Moore(1))
+    @energy cells(cell) => (volume - 40.0)^2 + (surface - 40.0)^2    # one piece per cell
+    @observed speed(cell) ~ norm(polarity)
+    @sweep Metropolis(; temperature = 10.0)
+end
+
+@named walker = Walker()
+op = layout(Tiling((6, 6); region = (28:33, 28:33), kinds = [:cell]), walker)
+prob = PottsProblem(walker, op, (0, 200); seed = 1)
+sol = solve(prob, SequentialCPM(); saveat = 50)
+[s[1] for s in sol[:speed]]    # the length of the polarity, in sites per MCS
+```
+
+- After each MCS, `polarity` becomes `m * polarity + (1 - m) * Δx`: `Δx` is the change of the centroid
+  in this MCS, and `m` is `persistence_memory`. The drive is
+  `DirectedMotion(polarity; strength = persistence_strength)`.
+- `remake(prob; p = [:persistence_strength => 0.0])` switches the drive off.
+- The drive acts on every cell. In 3D, write `PersistentMotion(; lattice = (8, 8, 8))`: the length of
+  this placeholder sets the number of components. A base of another dimension than the model is
+  refused, and so are hexagonal lattices.
+- A division moves the centroids of both daughters at once. Write
+  `@divide cells(cell) when = …, centroid_known => 0.0`, and this jump does not enter the polarity.
+- `@remove … sites => ref` and `@create` can move the centroid of a neighbor when they change its
+  sites. That jump does enter its polarity.
 
 ## Folds over neighborhoods
 
@@ -189,7 +221,7 @@ and the empty case.
 | Not allowed | Why | Do this |
 |:---|:---|:---|
 | `rand()` in a drive, energy or constraint | a random ``\Delta H`` breaks detailed balance | draw the number in an update, and read the stored value |
-| `integral(x)` in a drive, constraint or on-copy update | an integral is refreshed only between sweeps, and the cells change at every copy | store it in a cell variable, as below |
+| `integral(x)`, `maximum(x)` or `minimum(x)` in a drive, constraint or on-copy update | these values are refreshed only between sweeps, and the cells change at every copy | store it in a cell variable, as below |
 | `direction` in an energy | the offset belongs to the copy, not to the state | write the term as a drive |
 
 This drive and this constraint read an integral through a cell variable. It holds the value at the
