@@ -84,11 +84,13 @@ fig #hide
 # take about 10 s after compilation.
 
 using PottsDynamics, PottsModels, CairoMakie
+using PottsDynamics.LatticePDE: LatticePCG
 
 @named sprout = Bauer2007()
 start = bauer2007_state()
 prob = PottsProblem(
-    sprout, start, (0, 120); seed = 1, capacity = 64, field_solver = BackwardEuler()
+    sprout, start, (0, 120); seed = 1, capacity = 64,
+    field_solver = BackwardEuler(; linsolve = LatticePCG(; maxiters = 200))
 )
 with_vegf = solve(prob, SequentialCPM(); save_everystep = false)
 no_vegf = solve(
@@ -397,12 +399,25 @@ end #hide
 # up, and other fiber patterns do not change the mean speed. One of 12 sprouts branches with
 # tissue cells, and none in plain fluid.
 #
+# **How strong this evidence is.** Two of these passes are weak. We set the branch detector
+# up on the paper's Figure 6, and it also finds a branch in 5 of 12 runs without chemotaxis
+# and in 6 of 12 with other fiber patterns. One branch in 12 runs can therefore be a bump of
+# a broad front. The two places of division also hardly differ here. Our sprouts are so
+# short that both rules often name the same cell: in 35 of 63 choices with division at the
+# base, and in 47 of 63 with division 27 μm behind the tip (3 runs each).
+#
 # **What does not.**
 #
 # - All four speeds are 28 to 47 % of the paper's, and all four sprouts are 2.1 to 2.8 times
 #   too wide.
 # - Two effects have the wrong sign. Division at the tip makes our sprout faster, not
-#   slower, and dissolving fibers makes it slower, not faster.
+#   slower, and dissolving fibers makes it slower, not faster. The first arm also has almost
+#   no degradation. With `d_p = 0` the leading cell is the dividing cell, and only a cell of
+#   kind `tip` dissolves fibers. A `tip` exists in 1.4 % of the hours, when another cell
+#   overtakes the dividing one. With `k_deg = 0` the final state is the same in 7 of 12
+#   runs, and the mean speed is 3.73 in place of 3.76 μm/day. This does not explain the
+#   wrong sign: an independent simulator, written to review this page, finds it with
+#   degradation on too.
 # - With VEGF-driven division the first cell never divides. It sits where VEGF is below the
 #   division threshold, and it does not move up to where there is more. With VEGF bound to
 #   the matrix it uses up what it covers and turns inactive in 11 of 12 runs. The paper's
@@ -415,6 +430,12 @@ end #hide
 # the paper's 14 μm and 6.8, but in 2 of 6 runs it leaves the vessel. This suggests that the
 # scale of the drive, or of the contact energy, differs from what the paper prints. It does
 # not prove it, and we did not tune.
+#
+# The paper's own text points the same way. It says that ``\mu`` was chosen so that
+# chemotaxis adds, on average, as much energy as cell growth (p. 3112). With the printed
+# values the two differ tenfold. A cell that grows from 256 to 512 sites releases about 180
+# units per site on average (0.7 × 256), and Eq. (3) gives 17.5. Ten times the printed
+# ``\mu`` would make them equal.
 #
 # The no-chemotaxis control misses the paper's speed, as it must. The full model misses it
 # too, so this control does not show that chemotaxis is right in our model.
@@ -499,12 +520,13 @@ end #hide
 # | Matrix and fluid elasticity | 0.4 and 0.1, no targets given | 0 and 0 | with the starting volumes as targets, growth stops at about 4 cells (arm `collective`) |
 # | Fluid | only endothelial cells invade | fluid fills sites that a cell gives up | otherwise no cell can retract; the arm `strict_copies` gives the same speed within 12 % |
 # | Chemotaxis | Eq. (3), copies not specified | copies that the tip wins | the screens found no better reading |
-# | Contact neighbors | not stated | 8, each pair once | the screens found no better reading |
+# | Contact neighbors | order not stated | 8 | the screens of orders 1 and 3 did no better |
+# | Contact pairs | not stated | each pair counts once | the usual form of Eq. (2); not screened |
 # | Division | "doubled in size" | 90 % of doubled | contact energy keeps a cell below its target |
 # | Proliferating cell | one, behind the tip | the cell nearest to 16 sites (8.9 μm) behind it | Fig. 5 and p. 3119 |
 # | Degradation | rate not given | 1 site per tip and hour | the smallest whole number |
 # | VEGF uptake | 0.06 per cell and hour | divided over 256 sites | Eq. (1) is per site |
-# | VEGF at the start | not stated | steady profile without uptake | the field settles in minutes |
+# | VEGF at the start | two statements: `V(x, y, 0) = 0` (p. 3110), and the steady profile as the initial condition (p. 3110, p. 3112) | the steady profile, without uptake | the second statement; the field settles in minutes |
 # | Tissue and first cells | Fig. 2 | read off the figure, 27 tissue cells | no table |
 #
 # Exploratory runs with two seeds came before the protocol and showed the same broad fronts.
@@ -526,7 +548,10 @@ end #hide
 # run=lib/PottsModels/reproductions/data/07/scripts
 # julia -t 8 --project=lib/PottsModels/test $run/run.jl --stage screens --out <dir>
 # julia --project=lib/PottsModels/test $run/analyze.jl <dir> --screens
-# julia -t 8 --project=lib/PottsModels/test $run/run.jl --stage sweep --out <dir>
+# for k in 1 2 3 4 5; do
+#   julia -t 4 --project=lib/PottsModels/test $run/run.jl --stage sweep --out <dir> \
+#       --part $k/5 &
+# done; wait
 # julia --project=lib/PottsModels/test $run/analyze.jl <dir>
 # ```
 #
@@ -545,7 +570,13 @@ let p = TOML.parsefile(joinpath(RECORD, "provenance.toml")) #hide
             (p["dirty"] ? "tree with changes" : "clean tree") * "), " * #hide
             "Julia $(p["julia"]), " * #hide
             "$(p["cpu"]), CPU, $(p["runs"]) runs. $(p["algorithm"]). Field solver: " * #hide
-            "$(p["field_solver"]). Seeds: $(esc(seeds))." #hide
+            "$(p["field_solver"]). Screens: " * #hide
+            "$(p["execution"]["screens"]["processes"]) " * #hide
+            "process with $(p["execution"]["screens"]["threads"]) threads. Sweep: " * #hide
+            "$(p["execution"]["sweep"]["processes"]) processes with " * #hide
+            "$(p["execution"]["sweep"]["threads"]) threads each, " * #hide
+            "$(p["execution"]["sweep"]["wall_time"]) of wall time on a machine in " * #hide
+            "shared use. Seeds: $(esc(seeds))." #hide
     ) #hide
 end #hide
 

@@ -20,6 +20,10 @@ end
 ] begin
     prov = TOML.parsefile(joinpath(RECORD, "provenance.toml"))
     @test !prov["dirty"]
+    for stage in ("screens", "sweep")                           # how it ran (D-146)
+        @test keys(prov["execution"][stage]) ⊇
+            ("command", "processes", "threads", "start", "finish", "wall_time")
+    end
     files = filter(!=("provenance.toml"), readdir(RECORD))
     @test all(f -> prov["sha256"][f] == sha(joinpath(RECORD, f)), files)
     protocol = joinpath(DATA, "scripts", "protocol.jl")

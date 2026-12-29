@@ -15,12 +15,14 @@
 # Five days of one sprout, with the paper's stroma and in plain fluid:
 
 using PottsDynamics, PottsModels, CairoMakie
+using PottsDynamics.LatticePDE: LatticePCG
 
 @named sprout = Bauer2007()
 function five_days(; stroma...)
     start = bauer2007_state(; stroma...)
     prob = PottsProblem(
-        sprout, start, (0, 120); seed = 1, capacity = 64, field_solver = BackwardEuler()
+        sprout, start, (0, 120); seed = 1, capacity = 64,
+        field_solver = BackwardEuler(; linsolve = LatticePCG(; maxiters = 200))
     )
     return solve(prob, SequentialCPM(); save_everystep = false)
 end

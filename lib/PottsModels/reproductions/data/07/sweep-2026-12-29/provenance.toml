@@ -55,3 +55,21 @@ tissue = [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312]
 "steep_s1101.cells" = "ec02443bfbfb462e0a1bffa7a3fa3c8e3bfcab864577cd15a1af92c9ca2565c1"
 "tissue_s301.cells" = "6b9c3c9359ffc02e9272094104d973d6bb1d1da0a0a61c94839d31a919ab8f8b"
 "verdicts.tsv" = "0aec61742fa8d333c93c34ef212bb5b11df8e798af65068591826d9468ab815f"
+
+# Added by hand after the runs, from their logs (D-146): `analyze.jl` does not record it.
+# Times are local. Independent jobs ran side by side, one per thread, on a machine in shared use.
+[execution.screens]
+command = "julia -t 8 run.jl --stage screens"
+processes = 1
+threads = 8
+start = 2026-12-29T15:09:15
+finish = 2026-12-29T15:15:12
+wall_time = "5 min 58 s, with precompilation"
+
+[execution.sweep]
+command = "julia -t 4 run.jl --stage sweep --part k/5, for k = 1 to 5 at the same time"
+processes = 5
+threads = 4
+start = 2026-12-29T15:15:24
+finish = 2026-12-29T15:32:03
+wall_time = "16 min 39 s"

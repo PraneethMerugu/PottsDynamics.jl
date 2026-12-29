@@ -78,7 +78,9 @@ neighbor in another cell (`UnlikeNeighbor(Moore(1))`).
 - `v_a = 1.0e-4`, `v_p = 5.0e-3`: the activation and proliferation thresholds.
 - `cycle = 18.0`, `doubled = 0.9`: the cell cycle, and the share of the doubled area that a
   division needs.
-- `d_p = 16.0`: the distance of the proliferating cell behind the tip, in sites.
+- `d_p = 16.0`: the distance of the proliferating cell behind the tip, in sites. With
+  `0` the leading cell itself proliferates. There is then almost never a `tip`, and so
+  almost no degradation.
 - `both = 0.0`: `1.0` lets a proliferating cell migrate too.
 - `k_deg = 1.0`: the matrix sites that a tip degrades per MCS.
 - `refill = 1.0`: `0.0` forbids fluid to fill vacated sites.
@@ -92,9 +94,10 @@ neighbor in another cell (`UnlikeNeighbor(Moore(1))`).
 # Examples
 ```julia
 using PottsModels, PottsDynamics
+using PottsDynamics.LatticePDE: LatticePCG
 @named sprout = Bauer2007()
 prob = PottsProblem(sprout, bauer2007_state(), (0, 398); seed = 1, capacity = 64,
-    field_solver = BackwardEuler())
+    field_solver = BackwardEuler(; linsolve = LatticePCG(; maxiters = 200)))
 sol = solve(prob, SequentialCPM(); save_everystep = false)
 bauer2007_observables(sol.u[end]; mcs = 398)
 ```
@@ -463,9 +466,11 @@ Return the sprout measures of one state of [`Bauer2007`](@ref) at time `mcs`.
 - `length` (μm): from the center of the first cell at the start to the center of the leading
   cell, the paper's sprout length. With several buds it is their mean.
 - `speed` (μm/day): `length` over the time.
-- `diameter` (μm): the mean width of the sprout across `x`, with holes smaller than one cell
-  filled. On the four sprouts of the paper's Fig. 6 this gives 14.4, 15.2, 18.0 and 19.5 μm;
-  the means of its Table 2 are 14.2, 14.4, 19.1 and 19.3 μm.
+- `diameter` (μm): the mean width of a strand across `x`, with holes smaller than one cell
+  filled. Where a line across `x` crosses two strands, it counts the mean of their widths,
+  not the sum (`PottsModels.Analysis.sprout_thickness`). On the four sprouts of the paper's
+  Fig. 6 this gives 14.4, 15.2, 18.0 and 19.5 μm; the means of its Table 2 are 14.2, 14.4,
+  19.1 and 19.3 μm.
 - `reach` (μm): the largest `x` of an endothelial site.
 - `branches`: the side branches of one bud, at least 26 sites long. A branch is an extra
   maximum of the distance from the vessel, measured inside the sprout. This gives 1, 1, 1

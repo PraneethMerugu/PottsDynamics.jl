@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Eight models from the literature, ready to run. Each page shows what the model is about, runs
+Ten models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
