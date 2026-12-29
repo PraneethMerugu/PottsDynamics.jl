@@ -1909,8 +1909,7 @@ function _phases_parts(
     reads[:fields] = rd(
         Any[(eq.rhs for eq in _p(s, :equations) if pde(eq))...; _membrane_exprs(s)]
     )
-    # the sums that the fields take again before each substep (field_sums.jl), and the other
-    # reductions of the fields of such a model, which are stale after the field step
+    # the sums that the fields take again before each substep (field_sums.jl)
     stepped = _stepped_names(s)
     of_fields(j) = ints[j] !== nothing && any(r -> r[1] in stepped, _reads(ints[j]))
     owned = Any[
@@ -1918,7 +1917,14 @@ function _phases_parts(
     ]
     live = filter(of_fields, rd(owned))
     setdiff!(reads[:fields], live)
-    after_fields = isempty(live) ? Int[] : setdiff(filter(of_fields, eachindex(ints)), live)
+    # the other reductions of what a field step writes, stale after it: of a stepped field
+    # or an aux field (`K ~ rhs`), read in the operand or in its hoisted folds
+    fieldnames = union(stepped, Symbol[info(x).name for (x, _) in _field_aux(s)])
+    reads_fields(j) = ints[j] !== nothing && (
+        _reads_any(ints[j], fieldnames) ||
+            any(f -> _reads_any(last(f), fieldnames), folds[j])
+    )
+    after_fields = setdiff(filter(reads_fields, eachindex(ints)), live)
     reads[:components] = rd(
         Any[
             (eq.rhs for eq in _p(s, :equations) if !pde(eq))...,
@@ -2072,27 +2078,47 @@ function _phases_parts(
     post = Dict{Symbol, Vector{Int}}()
     binit = Dict{Symbol, Set{Int}}()
     blater = Dict{Symbol, Set{Int}}()
-    stale = Set{Int}()                                 # the boundary refresh is fresh
-    for (k, n) in enumerate(order)
-        if n in blocks
-            binit[n] = copy(stale)
-            blater[n] = Set{Int}(j for m in ahead(k) if !(m in blocks) for j in reads[m])
-            stale = run_block!(n, stale, blater[n], false)
-            continue
+    rsched = _schedule_repeat(_p(s, :schedule))
+    # one walk over the MCS. A pass of a `repeat` starts with the integrals `carried` that
+    # the pass before leaves stale; returns those that this pass leaves stale.
+    function plan!(carried)
+        left = Set{Int}()
+        stale = Set{Int}()                             # the boundary refresh is fresh
+        for (k, n) in enumerate(order)
+            rsched !== nothing && n === first(rsched.names) && union!(stale, carried)
+            if n in blocks
+                binit[n] = copy(stale)
+                blater[n] = Set{Int}(
+                    j for m in ahead(k) if !(m in blocks) for j in reads[m]
+                )
+                stale = run_block!(n, stale, blater[n], false)
+            else
+                pre[n] = sort!([j for j in stale if j in reads[n]])
+                setdiff!(stale, pre[n])
+                n === :components && union!(stale, setdiff(solved, resummed))
+                n === :fields && (setdiff!(stale, live); union!(stale, after_fields))
+                if moves(n)
+                    stale = copy(all_ints)
+                    seg = ahead(k)
+                    R = Set{Int}(
+                        j for m in seg for j in (m in blocks ? block_reads(m) : reads[m])
+                    )
+                    D = Set{Int}(j for m in seg if m in blocks for j in dirtied(m))
+                    post[n] = sort!([j for j in R if j in stale && !(j in D)])
+                    setdiff!(stale, post[n])
+                end
+                n === :end_mcs && (stale = Set{Int}())
+            end
+            rsched !== nothing && n === last(rsched.names) && (left = copy(stale))
         end
-        pre[n] = sort!([j for j in stale if j in reads[n]])
-        setdiff!(stale, pre[n])
-        n === :components && union!(stale, setdiff(solved, resummed))
-        n === :fields && (setdiff!(stale, live); union!(stale, after_fields))
-        if moves(n)
-            stale = copy(all_ints)
-            seg = ahead(k)
-            R = Set{Int}(j for m in seg for j in (m in blocks ? block_reads(m) : reads[m]))
-            D = Set{Int}(j for m in seg if m in blocks for j in dirtied(m))
-            post[n] = sort!([j for j in R if j in stale && !(j in D)])
-            setdiff!(stale, post[n])
-        end
-        n === :end_mcs && (stale = Set{Int}())
+        return left
+    end
+    # until the start of a pass holds what a pass leaves (the set only grows)
+    carried = Set{Int}()
+    while true
+        left = plan!(carried)
+        issubset(left, carried) && break
+        union!(carried, left)
     end
     # build, in the compile order of the default layout (the fingerprint hashes the
     # generated code in compile order): the post-sweep refresh, the blocks, the energy
@@ -2216,7 +2242,6 @@ function _phases_parts(
     # `CorePotts.derived`)
     # the MCS order: entries of adjacent groups merged into one tuple
     entries = Any[]
-    rsched = _schedule_repeat(_p(s, :schedule))
     rspan = 0:-1
     for n in order
         rsched !== nothing && n === first(rsched.names) && (rspan = (length(entries) + 1):0)

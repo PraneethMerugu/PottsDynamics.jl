@@ -83,8 +83,9 @@ the cells move (`@schedule fields, sweep`):
 - `end_mcs` is always last; `before_mcs` must precede `sweep` and `after_mcs` must follow
   it. An unknown name, a name listed twice or a broken rule is an error naming the phase.
 - Every phase reads current values in any order: integrals (`integral(x)`) are refreshed
-  after each phase that moves cells (the sweep, a lifecycle that divides) and after each
-  update that writes their operand, before the next phase that reads them. A sum that the
+  after each phase that moves cells (the sweep, a lifecycle that divides), after the field
+  step if they read a field, and after each update that writes their operand, before the
+  next phase that reads them, also from one pass of a `repeat` to the next. A sum that the
   fields follow ([live cell sums](@ref manual-live-sums)) is refreshed before every substep and
   after the last one.
 - The order is part of the model (its fingerprint): a checkpoint does not cross orders.
