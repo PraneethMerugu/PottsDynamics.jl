@@ -437,6 +437,12 @@ function device_lifecycle_published(T)
                 sys, [fortuna_state(10, sys); :R => 10.0; :φ_l => 0.05], (0, 8); T
             )
         end,
+        :StarrussMyxobacteria =>
+            function ()
+            sys = StarrussMyxobacteria(; name = :st, lattice = (48, 48))
+            op = starruss_state(sys; rods = 5, segments = 5, seed = 1)
+            return PottsProblem(sys, op, (0, 8); T)
+        end,
         :ShearedFoam =>
             () -> PottsProblem(
             ShearedFoam(; name = :f, lattice = (32, 32)),                 # D-238 amendment
@@ -450,6 +456,12 @@ function device_lifecycle_published(T)
             Bauer2007(; name = :b, lattice = (60, 48)),
             bauer2007_state(; lattice = (60, 48)), (0, 8); T, capacity = 32,
             field_solver = BackwardEuler()
+        ),
+        :JafariTumorAngiogenesis =>
+            () -> PottsProblem(
+            JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0),
+            jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
+            capacity = 256, field_solver = ExplicitEuler()
         ),
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>

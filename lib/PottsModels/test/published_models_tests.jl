@@ -119,6 +119,12 @@ end
                 bauer2007_state(; lattice = (60, 48)),
                 (; capacity = 32, field_solver = BackwardEuler()),
             ),
+            (
+                "Jafari tumor angiogenesis",
+                JafariTumorAngiogenesis(; name = :jafari, lattice = (80, 80), D_n = 25.0),
+                jafari_state(; lattice = (80, 80), center = (51, 40)),
+                (; capacity = 256, field_solver = ExplicitEuler()),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)
