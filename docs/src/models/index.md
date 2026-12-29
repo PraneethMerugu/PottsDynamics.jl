@@ -145,6 +145,23 @@ Checked against the paper: provisional, most checks fail. [Script](scripts/starr
 ```
 
 ```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Paper-size video after the full run</div>
+```
+**[Tumor growth and angiogenesis](@ref model-jafari)** (Jafari Nivlouei et al. 2021)
+
+A tumor outgrows its blood supply, and its starved core calls new vessels to it.
+
+```julia
+@named m = JafariTumorAngiogenesis()
+```
+
+Checked against the paper: provisional, short pilot runs only.
+```@raw html
+</div>
+```
+
+```@raw html
 </div>
 ```
 

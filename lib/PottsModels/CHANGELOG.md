@@ -45,6 +45,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   `aligned_clusters`, `largest_cluster_fraction`, `cluster_size_distribution`,
   `orientational_order`, `rod_motion`, `track_speed`, `motion_efficiency`, `relaxation_fit`,
   `split_segments`, `steepest_rise` (#113).
+- `JafariTumorAngiogenesis`, the 2D model of tumor growth and angiogenesis of Jafari Nivlouei
+  et al. (2021), with `jafari_dims`, `jafari_state`, and the experimental `jafari_phenotype`.
+  Provisional: short pilot runs only, and half of the checks fail.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0
