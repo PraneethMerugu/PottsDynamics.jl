@@ -114,6 +114,11 @@ end
                     :β => 0.5; :bulk => 1.0; :periodic => 1.0; :T => 1.0
                 ],
             ),
+            (
+                "Bauer 2007", Bauer2007(; name = :bauer, lattice = (60, 48)),
+                bauer2007_state(; lattice = (60, 48)),
+                (; capacity = 32, field_solver = BackwardEuler()),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

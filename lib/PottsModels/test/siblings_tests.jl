@@ -296,7 +296,8 @@ end
 # published model => the file that holds its sibling item, for siblings with their own file
 const SIBLING_FILES = Dict(
     :FortunaMigration => "fortuna_sibling_tests.jl",
-    :PersistentMotion => "persistent_motion_tests.jl"
+    :PersistentMotion => "persistent_motion_tests.jl",
+    :Bauer2007 => "bauer2007_sibling_tests.jl"
 )
 # published model => (sibling label, check); every check builds, self-checks and runs
 const SIBLINGS = Dict(
