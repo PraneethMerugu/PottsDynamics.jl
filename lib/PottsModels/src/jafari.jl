@@ -313,9 +313,9 @@ the vessels of the paper's Fig 6A.
 
 - **Tumor.** The four quadrants of a disc of 132 sites (the paper's data start at 131), at
   `(156, 126)` on the paper's lattice.
-- **Vessels.** Three vertical and two horizontal lines, 8 sites wide, of cells of about
-  8 × 8 sites. Their positions are read by eye from Fig 6A; the paper gives no numbers. Six cells
-  are `neovascular`, at the places of the orange cells of the figure.
+- **Vessels.** Three vertical and two horizontal lines, 8 sites wide, of cells of about 8 ×
+  8 sites. Their positions are read by eye from Fig 6A; the paper gives no numbers. Six
+  cells are `neovascular`, at the places of the orange cells of the figure.
 
 On another lattice the positions scale with it, and the sizes of the cells do not.
 
@@ -401,9 +401,8 @@ Return the phenotype of a cell of [`JafariTumorAngiogenesis`](@ref) from its fou
 receptor inputs: the table of Fig 3 of Jafari Nivlouei et al. (2021), as printed.
 
 The 16 printed cells are `growth = proliferation = integrin & rtk`, `apoptosis = !growth`
-and `migration = integrin & (wnt | !cadherin)`. The network of the paper's Table 1 gives
-15 of
-them. It has no migration at `(true, false, false, false)`, where the figure prints it.
+and `migration = integrin & (wnt | !cadherin)`. The network of the paper's Table 1 gives 15
+of them. It has no migration at `(true, false, false, false)`, where the figure prints it.
 
 # Examples
 ```jldoctest
