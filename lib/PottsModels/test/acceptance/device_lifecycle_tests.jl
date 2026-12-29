@@ -716,10 +716,12 @@ end
                 @test l0 == l1
                 # control: the counters are live here
                 @test ckd[2] >= 1 && ckd[3] >= 4
-                # D-365: the probe's wait and its 4-byte read (no published model has
-                # clusters)
-                @test all(==(PROBE), deltas)
-                all(==(PROBE), deltas) ||
+                # D-365: the probe's wait and its 4-byte read. No published model has
+                # compartments, but `@convert_sites` in Bauer2007 finds its `from` cell with
+                # `sibling`, which keeps their columns: the 4-byte re-root flag is read too
+                quiet = n === :Bauer2007 ? PROBE .* (1, 2, 2) : PROBE
+                @test all(==(quiet), deltas)
+                all(==(quiet), deltas) ||
                     @info "device lifecycle quiet lifecycle MCS" n deltas
             end
             # the division fixture: the MCS before and after its event MCS are quiet too
