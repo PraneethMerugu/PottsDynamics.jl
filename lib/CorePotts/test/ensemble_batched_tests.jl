@@ -325,6 +325,7 @@ end
             ]
             solos = map(probs) do q
                 s = init(q, alg; save_start = false, save_everystep = false)
+                CP._linear_walk!(s.cache)       # the block order of a batch's launches
                 foreach(_ -> step!(s), 1:N)
                 s
             end

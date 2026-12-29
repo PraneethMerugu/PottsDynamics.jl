@@ -140,6 +140,9 @@ these, compare the two algorithms on your own measurement.
 
 - **Fewer `parts` are faster and less close.** They put more copies in flight at once. Copies of the
   same cell then more often read its totals from before each other's commit.
+- **No side is favored.** On the CPU, the blocks of a phase run one after another on each thread,
+  and the first ones act on a cell's totals before the others. PottsDynamics draws the direction of
+  this order along each axis for each phase, so a growing or crawling cell does not drift to one side.
 - **One thread repeats a run.** On one Julia thread, the same seed gives the same run on the same
   machine. With more threads, or on a GPU, the outcome depends on the timing of the work items.
 - **The energy account can be slightly off.** `stats.accepted_energy_change` is exact on the CPU with
