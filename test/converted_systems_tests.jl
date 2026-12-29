@@ -243,12 +243,31 @@ end
             sys = S.System([D(X) ~ -A, eq], t, [X, A], [k]; name = :net, noise_eqs = noise)
             @test S.says(() -> S.run(S.InCells, sys), "net", "noise_eqs", "@brownians")
         end
+        # noise that is changed, removed or added after `complete`
+        set(sys, noise) = PottsDynamics.ConstructionBase.setproperties(
+            sys, (; noise_eqs = noise)
+        )
+        noisy, quiet = S.langevin(), set(S.langevin(), nothing)
+        rows = S.MTK.get_noise_eqs(noisy)
+        done = S.complete(noisy)
+        for sys in (
+                set(done, 2 .* rows), set(done, rows[[2, 1], :]), set(done, nothing),
+                set(S.complete(quiet), rows),
+                # and between two `complete`s
+                S.complete(set(done, nothing)),
+            )
+            words = ("net", "changed after `complete`", "noise equations")
+            @test S.says(() -> S.InCells(; name = :h, sys), words...)
+        end
+        # unchanged, it keeps its noise
+        a, b = (S.series(S.run(S.InCells, sys), :X) for sys in (done, noisy))
+        @test a == b && a[end][1] != S.series(S.run(S.InCells, quiet), :X)[end][1]
         # a zero row is no noise
-        rows(eq, a) = S.System(
+        zero_row(eq, a) = S.System(
             [D(X) ~ -a, eq], t, [X, A], [k]; name = :net, noise_eqs = [0.1 0.2; 0 0]
         )
         a, b = (
-            S.series(S.run(S.InCells, rows(eq, A)), :X)
+            S.series(S.run(S.InCells, zero_row(eq, A)), :X)
                 for eq in (0 ~ 2k * X - 2A, A ~ k * X)
         )
         @test a ≈ b rtol = 1.0e-13
@@ -272,6 +291,10 @@ end
         with = compose(S.Bare(; name = :h), [done])
         again = PottsProblem(with, S.two(), (0, 8); seed = 3)
         @test solve(again, SequentialCPM())[:rn₊X] == solve(prob, SequentialCPM())[:rn₊X]
+        # completed twice
+        twice = S.complete(S.complete(converted))
+        a, b = (S.run(S.InCells, s) for s in (twice, plain))
+        @test S.series(a, :X) == S.series(b, :X)
         # in a subsystem (ModelingToolkitBase itself cannot build a system that has
         # unwrapped species two levels down)
         nest(sys) = S.System(S.Equation[], S.t; name = :net, systems = [sys])

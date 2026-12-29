@@ -91,16 +91,30 @@ function _written_system(name::Symbol, sys::ModelingToolkitBase.System)
                 value in the operating point or with `remake`"
         )
     )
-    return _wrapped_reactants(ConstructionBase.setproperties(parent, (; complete = false)))
+    # (a system completed twice has a parent with a parent)
+    written = ConstructionBase.setproperties(parent, (; complete = false))
+    return _written_system(name, written)
 end
 
 # What differs between a completed system and its parent completed again. Events are
 # compared by number, as MTK completes them too; a component with events is refused anyway.
+# Noise is read from the systems themselves (`_hierarchy` is the parent of `sys`), each row
+# with its place and its equation, as the order of the rows matters.
 function _edits(sys, ref)
     M = ModelingToolkitBase
+    function noise_rows(s)
+        noise = M.get_noise_eqs(s)
+        noise === nothing && return String[]
+        eqs = M.get_eqs(s)
+        return [
+            "row $i, `$(get(eqs, i, nothing))`: [$(join(noise[i, :], ", "))]"
+                for i in axes(noise, 1)
+        ]
+    end
     pairs_of(f) = s -> (string(k) * " => " * string(v) for (k, v) in f(s))
     checks = (
         _system_contents()..., "guesses" => pairs_of(M.guesses),
+        "poissonians" => _all_poissonians, "noise equations" => noise_rows,
         "continuous events" => s -> (length(M.continuous_events(s)),),
         "discrete events" => s -> (length(M.discrete_events(s)),),
     )

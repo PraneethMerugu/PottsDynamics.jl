@@ -1129,9 +1129,9 @@ end
 # e.g. noise equations, into the flattened system)
 _hierarchy(s) = something(ModelingToolkitBase.get_parent(s), s)
 
-# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
-# what an MTK System holds, by name, without its events and guesses: `label => accessor`.
-# MTK's accessors are recursive, so a subsystem's content is included
+# What an MTK System holds, by name, without its events, guesses, poissonians and noise
+# equations: `label => accessor`. MTK's accessors are recursive, so a subsystem's content is
+# included.
 function _system_contents()
     M = ModelingToolkitBase
     return (
@@ -1143,13 +1143,12 @@ function _system_contents()
         "bindings" => s -> (string(k) * " = " * string(v) for (k, v) in M.bindings(s)),
         "jumps" =>
             M.jumps,
-        "brownians" => M.brownians, "tstops" => _all_tstops, "poissonians" =>
-            s -> _all_poissonians(_hierarchy(s)),
-        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)), "constraints" =>
-            M.constraints, "costs" => _nonzero_costs,
+        "brownians" => M.brownians, "tstops" => _all_tstops,
+        "constraints" => M.constraints, "costs" => _nonzero_costs,
         "assertions" => s -> (string(k) * " => " * string(v) for (k, v) in M.assertions(s)),
     )
 end
+# The names by which the inner Systems `I` and `ref` differ (empty: the same content).
 function _inner_diff(I, ref)
     M = ModelingToolkitBase
     names(xs) = Set(string.(collect(xs)))
@@ -1157,6 +1156,8 @@ function _inner_diff(I, ref)
     checks = (
         _system_contents()..., "continuous events" => M.continuous_events,
         "discrete events" => M.discrete_events,
+        "poissonians" => s -> _all_poissonians(_hierarchy(s)),
+        "noise equations" => s -> _all_noise_eqs(_hierarchy(s)),
     )
     diff = String[]
     for (label, f) in checks
