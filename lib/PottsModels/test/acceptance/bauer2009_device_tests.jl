@@ -40,7 +40,7 @@ end
         lattice = SMALL, fibers = bauer2009_fibers(0.4; lattice = SMALL)
     )
     prob = PottsProblem(
-        Bauer2009(; name = :b, lattice = SMALL, detached = :center), start, (0, 200);
+        Bauer2009(; name = :b, lattice = SMALL), start, (0, 200);
         T = Float32, capacity = 64, field_solver = BackwardEuler(), seed = 4
     )
     sol = solve(prob, alg; backend, saveat = [200], save_start = false)

@@ -26,9 +26,9 @@ module Bauer2009Fields
 end
 
 """
-    Bauer2009(; name, lattice = (300, 192), adhesion = NeighborOrder(2),
+    Bauer2009(; name, lattice = (300, 192), adhesion = NeighborOrder(3),
         chemotaxis = :gain_or_loss, continuity = :face, fluid_matrix = false,
-        detached = :contact, …)
+        detached = :center, …)
 
 Build the model of sprouting angiogenesis on a fibrous matrix of Bauer, Jackson and Jiang
 (2009): one capillary sprout leaves its parent vessel, climbs a VEGF gradient over a layer
@@ -69,7 +69,9 @@ other values.
 # Keywords
 - `name::Symbol`: the system name (`@named` passes it).
 - `lattice = (300, 192)`: the lattice size (structural), see [`bauer2009_dims`](@ref).
-- `adhesion = NeighborOrder(2)`: the neighborhood of the contact energy (structural).
+- `adhesion = NeighborOrder(3)`: the neighborhood of the contact energy (structural). The
+  paper states neither this rule nor `chemotaxis` and `detached`. A screen of 12
+  combinations chose them.
 - `chemotaxis = :gain_or_loss`: which copies feel the gradient (structural). `:gain` leaves
   out the copies that a cell loses to the stroma. Throws an `ArgumentError` for any other
   value.
@@ -77,7 +79,7 @@ other values.
   (structural).
 - `fluid_matrix = false`: `true` adds the energy `J_fm` of the uncovered contacts of matrix
   and fluid (structural). A cell then gains energy when it covers a fiber edge.
-- `detached = :contact`: when the base has left the wall (structural). `:contact`: no
+- `detached = :center`: when the base has left the wall (structural). `:contact`: no
   endothelial cell touches the wall. `:center`: the center nearest to the wall is more than
   the radius of a resting cell away from it. Throws an `ArgumentError` for any other value.
 - `T = 2.5`, `J_ee = 30.0`, `J_em = 66.0`, `J_ef = 76.0`, `J_fm = 85.0`, `γ_e = 0.8`,
@@ -115,11 +117,11 @@ See also [`bauer2009_state`](@ref), [`bauer2009_fibers`](@ref), [`bauer2009_cord
 @potts_model Bauer2009 begin
     @structural_parameters begin
         lattice = (300, 192)
-        adhesion = NeighborOrder(2)
+        adhesion = NeighborOrder(3)
         chemotaxis = :gain_or_loss
         continuity = :face
         fluid_matrix = false
-        detached = :contact
+        detached = :center
     end
     @kinds begin
         stroma

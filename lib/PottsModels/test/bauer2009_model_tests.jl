@@ -77,7 +77,7 @@ end
     cases = (
         ((;), (;)),
         ((; adhesion = NeighborOrder(1)), (; steps = FACES)),
-        ((; adhesion = NeighborOrder(3)), (; steps = SHELL3)),
+        ((; adhesion = NeighborOrder(2)), (; steps = MOORE)),
         ((; continuity = :full), (; pieces = MOORE)),
         ((; fluid_matrix = true), (; J_fm = 85.0)),
     )
@@ -221,7 +221,7 @@ end
     # the center of the base cell is 9.0 sites from the wall, or 9.5
     Y = SMALL[2]
     @potts_model BlockedCenter begin
-        @extend base = PottsModels.Bauer2009(; lattice = SMALL, detached = :center)
+        @extend base = PottsModels.Bauer2009(; lattice = SMALL)
         @parameters mobile = 0.0
         @constraint mobile > 0.5
     end
