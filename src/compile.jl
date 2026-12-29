@@ -1110,8 +1110,10 @@ function _compile_bound(
             elseif i.role === :field
                 # `time` reads the field's own time `t` (the window's start plus `j h` per
                 # substep)
+                _check_field_reductions(eq.rhs)
+                own = _blank(eq.rhs, _calls(==(at_owner), eq.rhs))
                 _check_names(
-                    eq.rhs, (_SITE_BUILTINS..., :time), "a field equation";
+                    own, (_SITE_BUILTINS..., :time), "a field equation";
                     between_copies = true
                 )
                 push!(fields, (x, eq.rhs))
@@ -3162,7 +3164,7 @@ function _located(f, sys::PottsSystem, x; compile::Bool = true)
                     else
                         string("the PDESystem `", o, "`")
                     end, ": `",
-                    _nopkg(_builtin_text(_field_eq_text(x, sys))), "`", loc
+                    _live_text(_nopkg(_builtin_text(_field_eq_text(x, sys)))), "`", loc
                 )
             )
         end
@@ -3173,7 +3175,11 @@ end
 # a field equation as the user wrote it in its PDESystem: each field or site variable read
 # at its site, `c(t)`, as `c(t, x, y)`, and `Differential(t, 1)` as `Differential(t)`
 function _field_eq_text(eq::Equation, sys::PottsSystem)
-    s = replace(_eq_text(eq, _p(sys, :kinds)), "Differential(t, 1)(" => "Differential(t)(")
+    eq = eq.lhs ~ _name_populations(eq.rhs)
+    s = replace(
+        _plain_names(_eq_text(eq, _p(sys, :kinds))),
+        "Differential(t, 1)(" => "Differential(t)("
+    )
     names = Set{String}(
         string(info(x).name)
             for x in _p(sys, :variables)

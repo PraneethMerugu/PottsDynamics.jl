@@ -33,10 +33,12 @@ _live_reduction(op) = op === cell_maximum ? live_maximum :
     op === cell_minimum ? live_minimum : live_integral
 _is_live(op) = op === live_integral || op === live_maximum || op === live_minimum
 
-# an expression in a message: a live definition in parentheses, with the user's names
+# an expression in a message: a live definition in parentheses, and the cell sums with the
+# user's names (every refusal and warning of the site ODEs and of the live field sums)
 _live_text(s) = replace(
-    s, "PottsDynamics.at_owner" => "", "PottsDynamics.live_" => "", "at_owner(" => "(",
-    r"\blive_(integral|maximum|minimum)\b" => s"\1"
+    s, "PottsDynamics.at_owner" => "", "at_owner(" => "(",
+    # (a number may stand before it: `0.1PottsDynamics.cell_integral(N)`)
+    r"(?:PottsDynamics\.)?(?<![\p{L}_])(?:live|cell)_(integral|maximum|minimum)\b" => s"\1"
 )
 
 # ---------------------------------------------------------------------------------------
@@ -126,13 +128,14 @@ function _check_site_ode(eq, names, eqs)
 end
 
 # `sys` with the reads `y[owner]` of the algebraic cell variables `alg` left out of the site
-# equations (`_check_algebraic` refuses every other indexed read)
+# and field equations (`_check_algebraic` refuses every other indexed read)
 function _blank_live_reads(sys::PottsSystem, alg)
-    any(eq -> _site_ode_name(eq) !== nothing, _p(sys, :equations)) || return sys
+    takes(eq) = _site_ode_name(eq) !== nothing || _is_field_equation(eq)
+    any(takes, _p(sys, :equations)) || return sys
     sources = copy(_p(sys, :sources))
     live(y) = (v = _owner_read(y); v !== nothing && haskey(alg, v))
     equations = map(_p(sys, :equations)) do eq
-        _site_ode_name(eq) === nothing && return eq
+        takes(eq) || return eq
         reads = Any[]
         _walk_all(y -> (live(y) && push!(reads, y); nothing), eq.rhs)
         isempty(reads) && return eq

@@ -32,6 +32,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Added
 
+- `FieldPhase(…; live)` and the experimental `CorePotts.LiveInputs`: inputs of a field group
+  that follow cell reductions of its own fields from substep to substep (#407).
 - `CorePotts.boundary_normal(T, σ, ctx, relation, i)`: the unit outward normal of a cell at a
   site, from an integer sum of the offsets to the unlike sites (experimental) (#406).
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and

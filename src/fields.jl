@@ -338,9 +338,12 @@ function _check_axis(u, f, cv)
     )
 end
 
-# whether `u` reads a field or site variable
+# `u` without the definitions of algebraic cell variables that it reads (`_blank`)
+_outside_at_owner(u) = _blank(_unwrap(u), _calls(==(at_owner), _unwrap(u)))
+# whether `u` reads a field or site variable (not in a cell sum of an algebraic variable)
 function _reads_fieldvar(u)
     found = Ref(false)
+    u = _outside_at_owner(u)
     _walk(u) do y
         j = info(y)
         j !== nothing && j.role in (:field, :site) && (found[] = true)
@@ -379,7 +382,7 @@ function _filled_or_refuse(cv, u)
                     the input to that variable"
         )
     )
-    _reads_site_vars(u) && throw(
+    _reads_site_vars(_outside_at_owner(u)) && throw(
         PottsCompileError(
             "the term `$(_builtin_text(string(u)))` of a field equation reads a field or " *
                 "site variable inside a CPM read (a gather, a cell read, …); the field " *
@@ -528,6 +531,8 @@ function _steady_reads(eq)
     function walk(u, under)
         u = _unwrap(u)
         i = u isa SymbolicUtils.BasicSymbolic ? info(u) : nothing
+        # (a sum over the cell is a value of the cell, not of the field at the site)
+        iscall(u) && operation(u) === at_owner && return nothing
         if i !== nothing && i.role === :field
             any(y -> isequal(y, u), all) || push!(all, u)
             under && !any(y -> isequal(y, u), ops) && push!(ops, u)
@@ -827,7 +832,7 @@ inputs and parameters).
 function _field_system(
         sys::PottsSystem, names = Symbol[info(x).name for (x, _) in _field_equations(sys)];
         T::Type = Float64,
-        known = nothing
+        known = nothing, skip = Symbol[]
     )
     # the model-wide filled inputs in their canonical order: lowering finds each CPM read in
     # `known` by its expression, so the names and the order (the dvs, the fill phase) do not
@@ -847,7 +852,7 @@ function _field_system(
     tt = _unwrap(t)
     xs = collect(_FIELD_X[1:N])
     ivs = Any[tt; xs]
-    aux = _field_aux(sys)
+    aux = filter(f -> !(info(f[1]).name in skip), _field_aux(sys))
     auxnames = Symbol[info(x).name for (x, _) in aux]
     states = Dict{Symbol, Any}(
         n => _field_var(
@@ -876,7 +881,7 @@ function _field_system(
         end
         push!(eqs, lhs ~ r)
     end
-    # every group computes the aux fields from the values it reads
+    # every group computes the aux fields from the values it reads (but `skip`)
     for (x, rhs) in aux
         push!(
             eqs, Symbolics.wrap(states[info(x).name]) ~
@@ -1089,9 +1094,10 @@ inputs (`filled`, to print a term in the model's words). The fields of other gro
 inputs of the group, read from their arrays (`_field_system`).
 """
 function _lower_field_group(
-        sys::PottsSystem, names::Vector{Symbol}, T::Type; known, bound::Bool = true
+        sys::PottsSystem, names::Vector{Symbol}, T::Type; known, bound::Bool = true,
+        skip = Symbol[]
     )
-    pdesys, cv = _field_system(sys, names; T, known)
+    pdesys, cv = _field_system(sys, names; T, known, skip)
     # rates and maps in one model are refused everywhere
     LatticePDE.check_one_kind(
         pdesys; route = "write each map as a site update that runs once per MCS (a site " *
@@ -1132,18 +1138,20 @@ end
 # cached on compiled model `c` by partition and state type; `mtkcompile`'s entry has its
 # stability bound deferred (`LatticePDE.resolve_bound`), built here once, at the first
 # problem
-function _field_group_spec(c::CompiledPottsSystem, names::Vector{Symbol}, T::Type)
+function _field_group_spec(
+        c::CompiledPottsSystem, names::Vector{Symbol}, T::Type, skip = Symbol[]
+    )
+    key = isempty(skip) ? (names, T) : (names, T, skip)
     return lock(_FIELD_SPEC_LOCK) do
         g = get!(
             () -> _lower_field_group(
                 getfield(c, :sys), names, T;
-                known = _field_inputs(c, T)
+                known = _field_inputs(c, T), skip
             ),
-            getfield(c, :field_specs),
-            (names, T)
+            getfield(c, :field_specs), key
         )
         g.spec.stability isa LatticePDE.DeferredBound || return g
-        getfield(c, :field_specs)[(names, T)] = (;
+        getfield(c, :field_specs)[key] = (;
             g..., spec = LatticePDE.resolve_bound(g.spec),
         )
     end
@@ -1490,7 +1498,7 @@ function _user_text(term::AbstractString, cv)
     out = replace(out, r"value_at\((\w+), (?:1 \+ kind|kind \+ 1)\)" => s"\1[kind]")
     # a CPM read `volume[owner]`
     out = replace(out, r"value_at\((\w+), (\w+)\)" => s"\1[\2]")
-    return replace(out, r"\bt\b" => "time")
+    return replace(_live_text(out), r"\bt\b" => "time")
 end
 
 # The model time of one field phase: the MCS, or `1/n` of it inside a sub-MCS `repeat(n, …)`
@@ -1550,7 +1558,7 @@ function _field_groups(c::CompiledPottsSystem, T::Type, spec::SolverSpec)
     # Cartesian indexing: the host loop hands each site its coordinates (a linear launch
     # decodes them with an integer division per site, about 3x slower on the CPU)
     for (gi, (_, solver, names)) in enumerate(order)
-        lg = _field_group_spec(c, names, T)
+        lg = _field_group_spec(c, names, T, _skipped_aux(sys, names, order))
         opts = _field_options(c, T, solver, lg.spec.rate; spec.fuse)
         gspec = lg.spec
         fused = LatticeFields.Compile.fuse_update(
@@ -1757,12 +1765,9 @@ function (w::_WholeParams)(praw)
     return LatticeFields.Problems.with_tables(wp, tabs)
 end
 
-# The site phase writing every filled input of the fields (one launch per MCS)
-function _field_fill_phase(c::CompiledPottsSystem, T)
-    filled = _field_inputs(c, T)
-    isempty(filled) && return nothing
-    env = _site_env(T, :i, getfield(c, :gather_names); mcs = :mcs, key = :key)
-    body = map(filled) do (name, ex, E)
+# the stores of the filled inputs `filled` at site `i`
+function _fill_stores(filled, env)
+    return map(filled) do (name, ex, E)
         v = _fill_value(ex, env)
         # bounds: the site phase runs over i ∈ 1:nsites, every site column's length
         if E <: Bool
@@ -1771,6 +1776,15 @@ function _field_fill_phase(c::CompiledPottsSystem, T)
             :(@inbounds st.site.$name[i] = $E($v))
         end
     end
+end
+# The site phase writing the filled inputs of the fields (one launch per MCS), but those
+# named in `live`, which their group writes before each substep (field_sums.jl)
+function _field_fill_phase(c::CompiledPottsSystem, T, live = Symbol[])
+    filled = _field_inputs(c, T)
+    isempty(live) || (filled = [e for e in filled if !(e[1] in live)])
+    isempty(filled) && return nothing
+    env = _site_env(T, :i, getfield(c, :gather_names); mcs = :mcs, key = :key)
+    body = _fill_stores(filled, env)
     return CorePotts.SitePhase(
         _rgf(
             :(
@@ -1783,14 +1797,19 @@ function _field_fill_phase(c::CompiledPottsSystem, T)
     )
 end
 
-# the field phases of a problem (in group order) and their at-init clamps
-function _field_phases(c::CompiledPottsSystem, T, spec::SolverSpec)
+# the field phases of a problem (in group order) and their at-init clamps. `sums(exs)` gives
+# the reductions that the fills `exs` read of the stepped fields.
+function _field_phases(c::CompiledPottsSystem, T, spec::SolverSpec, sums::S) where {S}
     _has_fields(c) || return Any[], Any[]
     spec.discretization === nothing || return _discretized_phases(c, T, spec)
     groups = _field_groups(c, T, spec)
     dt = _field_dt(getfield(c, :sys))
     steps, clamps = Any[], Any[]
-    fill = _field_fill_phase(c, T)
+    lives = map(groups) do g
+        keys = Set{String}(f.key for f in g.program.fields)
+        return _live_inputs(c, T, g.names, keys, g.alg)
+    end
+    fill = _field_fill_phase(c, T, Symbol[e[1] for l in lives for e in l])
     fill === nothing || push!(steps, fill)
     log = _GENERATED[]
     for (j, g) in enumerate(groups)
@@ -1804,11 +1823,16 @@ function _field_phases(c::CompiledPottsSystem, T, spec::SolverSpec)
                 string(_bounded(g.substeps))
             )
         )
+        live = if isempty(lives[j])
+            nothing
+        else
+            _live_phase(c, T, g.names, lives[j], sums(Any[e[2] for e in lives[j]]))
+        end
         ph = CorePotts.FieldPhase{Symbol(:__fields, j)}(
             g.group, g.alg, g.arrays; g.tables, g.params,
             substeps = g.substeps, dt,
             period = Float64(_p(getfield(c, :sys), :sweep).mcs_duration),
-            g.options, T, g.rule_tables
+            g.options, T, g.rule_tables, live
         )
         push!(steps, ph)
         # the at-init phase: the masked-condition clamp (one substep of length zero; it also
@@ -1846,7 +1870,7 @@ function _field_phases(c::CompiledPottsSystem, T, spec::SolverSpec)
                 clamps, CorePotts.FieldPhase{Symbol(:__fields, j, :_aux)}(
                     g.group, ExplicitEuler(), g.arrays; g.tables,
                     g.params, substeps = _AuxSteps(), dt, period = mcs,
-                    g.options, T, aux_only = true
+                    g.options, T, aux_only = true, live
                 )
             )
         end
@@ -1867,6 +1891,16 @@ function _discretized_phases(c::CompiledPottsSystem, T, spec::SolverSpec)
                 repr(spec.discretization), "`: the fields of model `", nameof(sys),
                 "` step in a sub-MCS `repeat`, which the ",
                 "fused lattice fields run; leave `discretization` out"
+            )
+        )
+    )
+    _has_live_fields(c, T) && throw(
+        ArgumentError(
+            string(
+                "`discretization = ", repr(spec.discretization), "`: the fields of model \
+                    `", nameof(sys), "` read an algebraic cell variable that changes \
+                    during the field step, which only the fused lattice fields follow; \
+                    leave `discretization` out"
             )
         )
     )
