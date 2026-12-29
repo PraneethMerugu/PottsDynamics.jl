@@ -332,10 +332,17 @@ function run_job(j, alg = SequentialCPM(); T = Float64, mcs = j.mcs, kw...)
 end
 
 # Run the jobs `js` of one setting (they differ in the seed only) as one `EnsembleBatched`
-# on a device, in Float32. The wall time of a run is its share of the batch.
-function run_batch(js, backend; mcs = first(js).mcs)
+# on a device, in Float32. The wall time of a run is its share of the batch. The seed of the
+# ensemble's own problem is 0, which no job has: CorePotts gives a trajectory with that seed
+# another random stream, and its run would not be the run of `run_job`. `backend = nothing`
+# and another `alg` and `ensemblealg` run the batch on the CPU.
+function run_batch(
+        js, backend; mcs = first(js).mcs, alg = CheckerboardCPM(),
+        ensemblealg = EnsembleBatched()
+    )
     allequal(setting(j) for j in js) ||
         throw(ArgumentError("run_batch: the jobs differ in more than their seed"))
+    all(j -> j.seed > 0, js) || throw(ArgumentError("run_batch: a seed must be positive"))
     starts = [problem(j; T = Float32, mcs) for j in js]
     function measure(sol, ctx)
         Symbol(sol.retcode) === :Success ||
@@ -346,11 +353,13 @@ function run_batch(js, backend; mcs = first(js).mcs)
         return finish(NaN), false
     end
     ens = EnsembleProblem(
-        starts[1][1]; prob_func = (_, ctx) -> starts[ctx.sim_id][1], output_func = measure
+        remake(starts[1][1]; seed = 0);
+        prob_func = (_, ctx) -> starts[ctx.sim_id][1], output_func = measure
     )
+    kw = backend === nothing ? (;) : (; backend)
     wall = @elapsed sol = solve(
-        ens, CheckerboardCPM(), EnsembleBatched(); backend, trajectories = length(js),
-        saveat = 0:every(first(js)):mcs
+        ens, alg, ensemblealg; trajectories = length(js), saveat = 0:every(first(js)):mcs,
+        kw...
     )
     return [merge(r, Dict("wall" => wall / length(js))) for r in sol.u]
 end
@@ -382,11 +391,14 @@ function theta_table(js, res)
     end
 end
 
+# The distance of x from the range (lo, hi). Without data (NaN) it is Inf, so a path length
+# that no run of some rod length reaches cannot be the best fit
+band(x, (lo, hi)) = isnan(x) ? Inf : x < lo ? lo - x : x > hi ? x - hi : 0.0
+
 # S-S2 with S-S4: per neighborhood, the mean of the normalized squared errors on Fig 2,
 # Fig 5a and Fig 5b at its best Δt and path length. Lowest score wins if it beats the
 # runner-up by 20 %
 function shell_table(js, res)
-    band(x, (lo, hi)) = x < lo ? lo - x : x > hi ? x - hi : 0.0
     rows = map(("n12", "n6", "n18")) do shell
         relax = select(js, res; shell, kind = :relax)
         energy_at(r, t) = r["E"][findfirst(==(t), r["t"])]

@@ -10,7 +10,11 @@
 # population.tsv. They get verdicts only at the registered length and number; from a shorter
 # run the rows carry `info: pilot` and do not count. `--raw` adds the shell stage run with
 # `--chord raw`, and `--long` population runs of the registered length, any part of them.
+#
+# pieces.tsv (pieces.jl) and kinetics_cpu.tsv (benchmark/kinetics/rods.jl) are made by their
+# own scripts and must be in the record directory; SEPARATE describes their runs.
 using Serialization, TOML, Printf
+using SHA: sha256
 using Statistics: mean, std
 include(joinpath(@__DIR__, "protocol.jl"))
 const P = Protocol13
@@ -21,6 +25,32 @@ function option(name, default)
     return i === nothing ? default : ARGS[i + 1]
 end
 const COMMITS = Dict{String, Any}()
+const SEEDS = Dict(
+    "theta" => "1 to 15", "shell" => "1 to 15 (tracks), 1 to 10 (relaxation)",
+    "shell_raw" => "1 to 15 (tracks), 1 to 10 (relaxation)", "pin" => "1 to 5",
+    "control" => "1 to 15 (tracks), 1 to 10 (relaxation)", "still" => "1 to 3",
+    "population" => "1 to 3", "population_long" => "1 to 3",
+)
+const SEPARATE = Dict(
+    "pieces" => Dict(
+        "file" => "pieces.tsv", "script" => "scripts/pieces.jl", "runs" => 12,
+        "alg" => "seq", "seeds" => "1 to 6 for each chord", "segments" => 8,
+        "mcs" => 20_000, "frame_every_mcs" => 100, "julia" => "1.13.4", "threads" => 6,
+        "commit" => "3166c98380fbbbb7890ffa1ab0357aae64bf1d50",
+        "note" => "The script was not committed yet at this commit. It is in \
+            d65a0248622ee5e38c6b37e07f4c32a8d2289074.",
+    ),
+    "kinetics_cpu" => Dict(
+        "file" => "kinetics_cpu.tsv", "script" => "benchmark/kinetics/rods.jl",
+        "arguments" => "24 <out> seq,seq2,w0,w80,cb_cpu", "runs_per_arm" => 24,
+        "mcs" => 5000, "rods" => 100, "segments" => 8, "density" => 0.3,
+        "julia" => "1.13.4", "threads" => 12,
+        "seeds" => "run i of arm a: 313 000 000 + 1 000 000 a + i; start i: \
+            113 000 000 + i, and 50 000 more for seq2",
+        "commit" => "ac11e991b7275f0212fcf2707445c92c774b06ab",
+        "note" => "The tree also had an uncommitted change of a test file.",
+    ),
+)
 function read_stage(js, alg = "seq"; out = OUT, stage = String(first(js).stage))
     rs = Dict(j.key => deserialize(joinpath(out, "jobs", alg, j.key * ".jls")) for j in js)
     all(j -> rs[j.key].job == j, js) || error("a run file holds another job")
@@ -29,6 +59,7 @@ function read_stage(js, alg = "seq"; out = OUT, stage = String(first(js).stage))
         "alg" => alg, "julia" => string(first(values(rs)).julia),
         "wall_summed_h" =>
             round(sum(r.result["wall"] for r in values(rs)) / 3600; digits = 3),
+        "seeds" => SEEDS[stage],
     )
     return Dict(k => r.result for (k, r) in rs)
 end
@@ -259,8 +290,19 @@ open(joinpath(REC, "provenance.toml"), "w") do io
             "commit" => COMMITS["shell"]["commit"], "commits" => commits,
             "cpu" => Sys.cpu_info()[1].model, "threads" => 1,
             "runs" => sum(c["runs"] for c in values(COMMITS)),
-            "replicate_wall_summed_h" => sum(c["wall_summed_h"] for c in values(COMMITS)),
+            "replicate_wall_summed_h" =>
+                round(sum(c["wall_summed_h"] for c in values(COMMITS)); digits = 3),
             "speed_interval_mcs" => n12.Δt, "path_length" => n12.Lp, "stage" => COMMITS,
+            "separate" => SEPARATE,
+            "seeds" => "The random seed of a run is the seed column of its table. Rod \
+                starts of the clusters: 13 000 000 + 1000 seed + try, with try = 0, 1, ... \
+                until the rods fit.",
+            "note" => "The commits are those of the feature branch. A squash merge leaves \
+                them out of the main branch; the scripts of the record are in the merge.",
+            "sha256" => Dict(
+                f => bytes2hex(open(sha256, joinpath(REC, f)))
+                    for f in readdir(REC) if endswith(f, ".tsv")
+            ),
         ); sorted = true
     )
 end

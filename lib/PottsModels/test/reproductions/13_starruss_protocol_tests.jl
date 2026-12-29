@@ -140,10 +140,44 @@ end
     @test !all(q -> q.pass, rows) && summary[1].rms > 0.2
 end
 
+@testitem "Starruß protocol: a batch is the runs of its jobs" setup = [
+    StarrussProtocolSetup,
+] tags = [:pottsmodels, :reproductions] begin
+    # seed 1 too: the ensemble's own problem must not have the seed of a job. The device
+    # batch has its item in starruss_tests.jl
+    js = [j for j in P.jobs("theta") if j.chord == "unit" && j.seed <= 3]
+    alg = SequentialCPM()
+    batch = P.run_batch(js, nothing; mcs = 200, alg, ensemblealg = EnsembleSerial())
+    solo = [P.run_job(j, alg; T = Float32, mcs = 200) for j in js]
+    same(a, b) = all(k -> a[k] == b[k], ("t", "com", "head", "E", "split"))
+    @test [same(b, s) for b in batch, s in solo] == [i == k for i in 1:3, k in 1:3]
+    @test_throws ArgumentError P.run_batch([(; js[1]..., seed = 0)], nothing; mcs = 1)
+end
+
+@testitem "Starruß protocol: missing data are no fit" setup = [
+    StarrussProtocolSetup,
+] tags = [:pottsmodels, :reproductions] begin
+    @test P.band.((0.5, 0.65, 0.9), Ref((0.6, 0.7))) == (0.6 - 0.5, 0.0, 0.9 - 0.7)
+    @test P.band(NaN, (0.6, 0.7)) == Inf
+    # rods of 5 segments that never glide 360 sites: the path length is one that all reach
+    t = collect(0:10:20_000)
+    track(v) = Dict{String, Any}(
+        "com" => [(v * k / 100, 0.0) for k in t], "split" => zeros(Int, 201), "t" => t
+    )
+    relax = Dict{String, Any}("t" => 0:10:6000, "E" => fill(10.0, 601))
+    js = P.jobs("shell")
+    res = Dict(
+        j.key => j.kind === :relax ? relax : track(j.segments == 5 ? 1.2 : 1.9) for j in js
+    )
+    rows = P.shell_table(js, res)
+    @test all(r -> r.Lp < 360 && isfinite(r.score), rows)
+end
+
 @testitem "Starruß record: the verdicts follow from its tables" setup = [
     StarrussProtocolSetup,
 ] tags = [:pottsmodels, :reproductions] begin
     using TOML
+    using SHA: sha256
     dir = joinpath(pkgdir(PottsModels), "reproductions", "data", "13", "record-2026-12-29")
     function rows(file)
         l = split.(readlines(joinpath(dir, file)), '\t'; keepempty = true)
@@ -181,6 +215,12 @@ end
     pilot = rows("population.tsv")
     @test all(r -> num(r, "warmup") < P.WARMUP, pilot)
     @test all(startswith(verdict[k], "info: pilot") for k in ("V8", "V9", "V10", "V11", "V13"))
+    # the provenance has the hash of every table, and the seeds
+    tables = filter(endswith(".tsv"), readdir(dir))
+    @test Set(keys(prov["sha256"])) == Set(tables)
+    @test all(f -> prov["sha256"][f] == bytes2hex(open(sha256, joinpath(dir, f))), tables)
+    @test all(s -> haskey(s, "seeds"), values(prov["stage"]))
+    @test all(s -> haskey(s, "seeds"), values(prov["separate"]))
     # what a public page must not name
     page = joinpath(dirname(dirname(dir)), "..", "13_starruss.jl")
     for f in [page; readdir(dir; join = true)]

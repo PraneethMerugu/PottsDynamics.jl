@@ -435,3 +435,20 @@ end
         @test_skip "device (POTTS_GPU=metal|rocm)"
     end
 end
+
+@testitem "Starruß protocol: a device batch is the runs of its jobs" setup = [
+    StarrussProtocolSetup,
+] tags = [:pottsmodels, :gpu, :device] begin
+    # a run too short for the unordered reads of a device to change a copy
+    if PottsDevices.on_device()
+        js = [j for j in P.jobs("theta") if j.chord == "unit" && j.seed <= 3]
+        backend = PottsDevices.device_backend()
+        batch = P.run_batch(js, backend; mcs = 200)
+        alg = CheckerboardCPM()
+        solo = [P.run_job(j, alg; T = Float32, mcs = 200, backend) for j in js]
+        same(a, b) = all(k -> a[k] == b[k], ("t", "com", "head", "E", "split"))
+        @test [same(b, s) for b in batch, s in solo] == [i == k for i in 1:3, k in 1:3]
+    else
+        @test_skip "device (POTTS_GPU=metal|rocm)"
+    end
+end

@@ -146,8 +146,11 @@ nothing #hide
 # In the paper a rod advances about 1.8 sites in 100 steps, a long one a little less, and its
 # path wanders. Ours advances about 3.2 sites, whatever its length, on an almost straight
 # path. The equation of the propulsion does not say whether the direction ``\theta`` has
-# length 1. We use length 1. With the full chord (gray) the mean speed and the straightness of
-# rods 7 to 14 times longer than wide agree with the paper. But such rods break apart, their
+# length 1. We use length 1. With the full chord (gray) the mean speed of rods 7 to 14 times
+# longer than wide agrees with the paper. Their straightness is near it too, but the figure
+# shows it only for the runs that glide 360 sites: 10, 11 and 8 of 15 runs at 8, 12 and 16
+# segments, without the slower ones. Over 180 sites, which all 15 runs reach, it is 0.75,
+# 0.80 and 0.79, a little above the paper's 0.68 to 0.73. Such rods also break apart, their
 # runs differ widely, and a bent one does not straighten. So neither reading is the paper's
 # model as we understand it, and the question is open.
 
@@ -280,7 +283,7 @@ end #hide
 #   place. A rod whose head is held folds like a snake, as in the paper's Fig. 3.
 # - **The single rod is not the paper's.** It is about 1.5 to 1.9 times too fast, it does not
 #   slow down with length, and it straightens several times too soon. One factor on the clock
-#   does not repair all three: the bent rod is about 5 to 10 times too soon.
+#   does not repair all three: the bent rod is about 5 to 12.5 times too soon.
 # - **Segments shed single sites.** Our rule asks that every segment is in one piece in 99 %
 #   of the frames, and this fails. The rods themselves never broke in the 1200 frames that we
 #   checked, which may be all that the paper's "always remain connected" means.
@@ -384,7 +387,7 @@ function checker(metric) #hide
 end #hide
 NA(q) = "not asked (on our open question list: spec 13 §8b.3 $q; README §5)" #hide
 let causes = Dict( #hide
-        "S-S1" => ("the rule counts a segment that sheds one site as split. Tested: with length 1 the rod was never in pieces, and 0.2 % of its sites were loose; with the full chord it was in pieces in 94 % of the frames, although its mean speed and efficiency agree with the paper at 8 to 16 segments", NA("Q-S8")), #hide
+        "S-S1" => ("the rule counts a segment that sheds one site as split. Tested: with length 1 the rod was never in pieces, and 0.2 % of its sites were loose; with the full chord it was in pieces in 94 % of the frames, although its mean speed agrees with the paper at 8 to 16 segments. Its efficiency over 360 sites is 0.69, 0.68 and 0.68 there, but only 10, 11 and 8 of 15 runs glide that far, and the slower runs are left out; over 180 sites all 15 runs count, and it is 0.75, 0.80 and 0.79 (paper: 0.68 to 0.73)", NA("Q-S8")), #hide
         "S-S2" => ("as S-S1. The second shell alone splits segments in 97 % of the frames; shells 1 to 3 do no better on the speed than shells 1 and 2", NA("Q-S2")), #hide
         "V1" => ("two time scales: the corners open within some hundred MCS and the rest is slow, so one exponential does not fit. The rest at 6000 MCS is small, as required", "not asked (the start is not described; spec 13 §7 item 8)"), #hide
         "V2" => ("the paper gives no temperature; 0.2 is ours. Our cold rod does relax more slowly ($(round(num(relaxation[201], "n12"); digits = 1)) at 0.8 against $(round(num(relaxation[201], "cold"); digits = 1)) at 0.2, after 2000 MCS), but it is straight before the end, and then it fluctuates less", "not asked (spec 13 §7 item 8)"), #hide
@@ -414,7 +417,7 @@ let causes = Dict( #hide
                 "| Time | 1 MCS is one attempt per lattice site | not stated | the usual definition | not an author question |", #hide
                 "| Losing a segment | forbidden (`no_extinction`) | the number of segments is fixed (p.272) | a segment without sites would shorten the rod | not an author question |", #hide
                 "| Random start | rods that would overlap are drawn again | \"chosen at random\" (p.276) | overlap is not described | not asked (spec 13 §7 item 8) |", #hide
-                "| Solver | `SequentialCPM` in the record | random single copies (p.274) | none. `CheckerboardCPM` on the CPU moves the rods at $(checker("speed")) of the speed of `SequentialCPM` (24 runs each, 100 rods); the cluster share is undecided, $(checker("psi")). Not compared on a GPU | not an author question |", #hide
+                "| Solver | `SequentialCPM` in the record | random single copies (p.274) | none. `CheckerboardCPM` on the CPU moves the rods at $(checker("speed")) of the speed of `SequentialCPM` (24 runs each, 100 rods); the cluster share is undecided, $(checker("psi")). On an AMD GPU the speed is 0.99 and the cluster share is undecided too (see the protocol below) | not an author question |", #hide
             ], "\n" #hide
         ) #hide
     ) #hide
@@ -546,7 +549,14 @@ end #hide
 #
 # Before a GPU sweep, `benchmark/kinetics/rods.jl` must show that `CheckerboardCPM` moves the
 # rods there as `SequentialCPM` does. On the CPU the speed passes its rule (within 5 %), and a
-# control with 20 % less propulsion fails it (`kinetics_cpu.tsv`). The GPU run is open.
+# control with 20 % less propulsion fails it (`kinetics_cpu.tsv`).
+#
+# The review of this record made the ROCm run, 24 runs for each solver. `CheckerboardCPM`
+# against `SequentialCPM`: speed 0.986, alignment 1.001, rod length 1.000, split segments
+# 1.006. The share in the largest cluster is 0.990, but its 95 % interval, 0.859 to 1.141,
+# is too wide to decide. More runs are needed before a GPU sweep can replace the CPU runs.
+# The device tests passed (8 of 8), the device code has no Float64 and no runtime calls, and
+# a warm `step!` allocates 0 bytes. The tables of that run are not in this record.
 #
 # ### Open questions for the authors
 #
@@ -572,6 +582,7 @@ end #hide
 # | Date | Change | Reason |
 # |---|---|---|
 # | 2026-12-29 | first record and page | – |
+# | 2026-12-29 | efficiency: number of runs; ROCm; hashes and seeds | review |
 #
 # ```@raw html
 # </details>

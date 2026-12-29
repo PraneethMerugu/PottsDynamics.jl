@@ -1,17 +1,63 @@
 commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
 commits = ["17a8e0797c36854a8013f1f2df3e930dff674a8f", "3166c98380fbbbb7890ffa1ab0357aae64bf1d50", "d65a0248622ee5e38c6b37e07f4c32a8d2289074", "44475d8d4b2ec85d2ef81440ac4abf3a3aa14cb8", "50c261c5a10729cd432de5ad498d760e3b841eea"]
 cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+note = "The commits are those of the feature branch. A squash merge leaves them out of the main branch; the scripts of the record are in the merge."
 path_length = 360
-replicate_wall_summed_h = 4.558000000000001
+replicate_wall_summed_h = 4.558
 runs = 949
+seeds = "The random seed of a run is the seed column of its table. Rod starts of the clusters: 13 000 000 + 1000 seed + try, with try = 0, 1, ... until the rods fit."
 speed_interval_mcs = 1000
 threads = 1
+
+[separate.kinetics_cpu]
+arguments = "24 <out> seq,seq2,w0,w80,cb_cpu"
+commit = "ac11e991b7275f0212fcf2707445c92c774b06ab"
+density = 0.3
+file = "kinetics_cpu.tsv"
+julia = "1.13.4"
+mcs = 5000
+note = "The tree also had an uncommitted change of a test file."
+rods = 100
+runs_per_arm = 24
+script = "benchmark/kinetics/rods.jl"
+seeds = "run i of arm a: 313 000 000 + 1 000 000 a + i; start i: 113 000 000 + i, and 50 000 more for seq2"
+segments = 8
+threads = 12
+
+[separate.pieces]
+alg = "seq"
+commit = "3166c98380fbbbb7890ffa1ab0357aae64bf1d50"
+file = "pieces.tsv"
+frame_every_mcs = 100
+julia = "1.13.4"
+mcs = 20000
+note = "The script was not committed yet at this commit. It is in d65a0248622ee5e38c6b37e07f4c32a8d2289074."
+runs = 12
+script = "scripts/pieces.jl"
+seeds = "1 to 6 for each chord"
+segments = 8
+threads = 6
+
+[sha256]
+"control.tsv" = "d357f4e5d343b7c772fed2121ec0c144ecce5409cdd52d6c67bdc0f46cb2f698"
+"kinetics_cpu.tsv" = "840adcf370fae13639dffe24335082b6473a439f38f4e0407285fc83e2933009"
+"paths.tsv" = "a368de34df678afde97694ee817805a12b1bee8abfdf737747602e270a8eb825"
+"pieces.tsv" = "bb3272c547b243bf2ad3284e0f7496d585c9f307ebeadee4eddb629a22cd3f09"
+"pinned.tsv" = "b9b8d018114684341c958dbcfcd5b923e0def7cbd4ddc119780883e3f176c47a"
+"population.tsv" = "9cc8ff5e4b79b91992944f2b19c388daea1ab392bbf7ee080ebb335fc4475a1c"
+"population_long.tsv" = "084c121d853a4f53eb141ff10709c0a57f3f5a0cee420bbf140af834f64dfaba"
+"population_long_series.tsv" = "7c77299d443da9d41315976c9e4c84b37ce1bd1f3c9e1b99076d54d5af955410"
+"relaxation.tsv" = "1268ebbad4db48e776e5f6e7171cf14d50d2b56a5a70363b59ce9a0cfa731c3a"
+"shells.tsv" = "a2f5e1591ac16b8abe8b61bc16ba7b17331d79e03aa7fffc292a680892beff99"
+"tracks.tsv" = "4a5ae3c9d813c3db48c7c758cd47ec4b7e066dbc6a961f6f5206c02cd1aaaff3"
+"verdicts.tsv" = "a5c7c0ccbf7a81986f825f56ecdfade32c123ce32a9ef1658c28f67bfa78303c"
 
 [stage.control]
 alg = "seq"
 commit = "50c261c5a10729cd432de5ad498d760e3b841eea"
 julia = "1.13.4"
 runs = 25
+seeds = "1 to 15 (tracks), 1 to 10 (relaxation)"
 wall_summed_h = 0.027
 
 [stage.pin]
@@ -19,6 +65,7 @@ alg = "seq"
 commit = "44475d8d4b2ec85d2ef81440ac4abf3a3aa14cb8"
 julia = "1.13.4"
 runs = 30
+seeds = "1 to 5"
 wall_summed_h = 0.026
 
 [stage.population]
@@ -26,6 +73,7 @@ alg = "seq"
 commit = "3166c98380fbbbb7890ffa1ab0357aae64bf1d50"
 julia = "1.13.4"
 runs = 72
+seeds = "1 to 3"
 wall_summed_h = 2.123
 
     [stage.population.lengths]
@@ -38,6 +86,7 @@ alg = "seq"
 commit = "3166c98380fbbbb7890ffa1ab0357aae64bf1d50"
 julia = "1.13.4"
 runs = 9
+seeds = "1 to 3"
 wall_summed_h = 0.936
 
 [stage.shell]
@@ -45,6 +94,7 @@ alg = "seq"
 commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
 julia = "1.13.4"
 runs = 390
+seeds = "1 to 15 (tracks), 1 to 10 (relaxation)"
 wall_summed_h = 0.8
 
 [stage.shell_raw]
@@ -52,6 +102,7 @@ alg = "seq"
 commit = "50c261c5a10729cd432de5ad498d760e3b841eea"
 julia = "1.13.4"
 runs = 390
+seeds = "1 to 15 (tracks), 1 to 10 (relaxation)"
 wall_summed_h = 0.534
 
 [stage.still]
@@ -59,6 +110,7 @@ alg = "seq"
 commit = "d65a0248622ee5e38c6b37e07f4c32a8d2289074"
 julia = "1.13.4"
 runs = 3
+seeds = "1 to 3"
 wall_summed_h = 0.056
 
 [stage.theta]
@@ -66,4 +118,5 @@ alg = "seq"
 commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
 julia = "1.13.4"
 runs = 30
+seeds = "1 to 15"
 wall_summed_h = 0.056
