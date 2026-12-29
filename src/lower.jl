@@ -279,6 +279,13 @@ function lower(x, env::LowerEnv)
     if op === axis_minimum_image
         k = _literal_axis("minimum_image", args[2])
         _PIECES_HEX[] && throw(PottsCompileError(_HEX_MINIMUM_IMAGE))
+        # the period is in the unit of `d`: a physical length when `d` reads `position`
+        # or `direction`, which carry the spacing, else sites, as `centroid` is
+        _LATTICE_SCALED[] && _reads_physical_length(args[1]) && return :(
+            PottsDynamics._minimum_image_physical(
+                $(env.T), ctx, $(lower(args[1], env)), $k
+            )
+        )
         return :(
             PottsDynamics._minimum_image_axis(
                 $(env.T), ctx.lattice, $(lower(args[1], env)), $k
@@ -976,13 +983,38 @@ referents are alive."""
     return CorePotts.centroid_separation(T, cell, ctx.lattice, Int(a), Int(b))[k]
 end
 
-"""`d` on axis `k`: on a periodic axis of length L, `d − L round(d / L)` (the image nearest
-0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
+"""`d` on axis `k`, in sites: on a periodic axis of L sites, `d − L round(d / L)` (the image
+nearest 0; a tie |d| = L/2 keeps `d`), on a closed axis `d`."""
 @inline function _minimum_image_axis(::Type{T}, lat, d, k) where {T}
     x = _tofloat(T, d)
     lat.periodic[k] || return x
     L = T(lat.dims[k])
     return x - L * round(x / L)
+end
+
+"""`_minimum_image_axis` of a difference of positions, whose period is the physical length
+`spacing[k] * dims[k]` of the axis."""
+@inline function _minimum_image_physical(::Type{T}, ctx, d, k) where {T}
+    x = _tofloat(T, d)
+    ctx.lattice.periodic[k] || return x
+    L = T(ctx.lattice.dims[k])
+    haskey(ctx, :spacing) && (L *= T(ctx.spacing[k]))
+    return x - L * round(x / L)
+end
+
+# Whether the value of `x` is built from `position` or `direction`, the two built-ins that
+# carry the lattice spacing. A comparison and an index choose a value; they are not part of
+# it.
+function _reads_physical_length(x)
+    x = _unwrap(x)
+    x isa SymbolicUtils.BasicSymbolic || return false
+    i = info(x)
+    _is_quantity_call(i) && return i.role === :builtin && i.name in (:position, :direction)
+    iscall(x) || return false
+    op, args = operation(x), arguments(x)
+    any(f -> op === f, _COMPARISONS) && return false
+    op === value_at && return _reads_physical_length(args[1])
+    return any(_reads_physical_length, args)
 end
 
 """Column `col` (an integral) summed over the alive members of cell `c`'s compartment

@@ -102,9 +102,9 @@ stays (see [Updates](@ref manual-updates)).
 
 ## Geometry helpers
 
-The helpers below work in lattice units. They use the same centroid convention as
-`centroid(k)`: on a periodic axis the centroid is the circular mean, wrapped into
-[1, L + 1), and on a hexagonal lattice it is embedded.
+The centroid helpers below count sites: `@lattice spacing` does not scale them. They use the
+same centroid convention as `centroid(k)`: on a periodic axis the centroid is the circular
+mean, wrapped into [1, L + 1), and on a hexagonal lattice it is embedded.
 
 | Form | Meaning | Where |
 |---|---|---|
@@ -143,6 +143,14 @@ end
     distance to the medium, so guard such a read with `alive(ref)`.
 - **`minimum_image(d, k)`** wraps a coordinate difference on a periodic axis: it returns the
   representative of `d` modulo L that is nearest 0.
+  - L is in the unit of `d`. With `@lattice spacing`, `position` and `direction` are physical
+    lengths, so when `d` reads one of them L is `spacing[k] * dims[k]`. Any other `d` is taken
+    to be in sites, as `centroid` is, and L is `dims[k]`. With spacing 1 the two agree.
+  - Give both terms of a difference the same unit. With spacing `h` on axis 1, write
+    `minimum_image(position[1] - h * centroid(owner, 1), 1)`.
+  - The rule sees what `d` is written with, also through `@observed` names, but not what a
+    variable stores. For a position that a variable holds, write the read of `position` inside
+    `minimum_image`, as in `minimum_image(position[1] - x[owner], 1)`.
   - At exactly ±L/2 the sign is unspecified, but the magnitude is L/2.
   - `d` is assumed to be within one period, as any difference of two coordinates is.
   - It is a pure function, so drives and energies can use it, for example

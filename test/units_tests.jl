@@ -88,6 +88,14 @@ end
         @after_mcs m ~ sum(μ * common_surface_area(id, n) for n in neighbors(id))
     elseif kind_case === :contact_bad_default
         @after_mcs m ~ mean(m[n] for n in neighbors(id); weights = 1.0, default = μ)
+    elseif kind_case === :image_good
+        @drive copy =>
+            λ * minimum_image(position[target][1] - position[source][1], 1)
+        @after_mcs m ~ integral(c) * minimum_image(centroid(1) - centroid(3 - id, 1), 1)
+    elseif kind_case === :image_bad_quantity
+        @after_mcs r ~ sum(m * minimum_image(μ, 1) for n in cells)
+    elseif kind_case === :image_bad_difference
+        @after_mcs m ~ Pre(m) * minimum_image(centroid(1) - μ, 1)
     end
     @sweep Metropolis(; temperature = T)
 end
@@ -261,6 +269,10 @@ end
         @test unit_compile(:contact_good_unit) isa CompiledPottsSystem
         @test unit_refuses(:contact_bad_unit)            # m ≠ mol
         @test unit_refuses(:contact_bad_default)         # the mean in mol, its default in m
+        # `minimum_image` wraps plain numbers: a length in m has no period on the lattice
+        @test unit_compile(:image_good) isa CompiledPottsSystem
+        @test unit_refuses(:image_bad_quantity)
+        @test unit_refuses(:image_bad_difference)
         # `m - Pre(m)` in mol
         @test mtkcompile(UnitPreDiff(; name = :pd)) isa CompiledPottsSystem
     end

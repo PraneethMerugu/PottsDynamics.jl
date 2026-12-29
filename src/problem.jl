@@ -2011,12 +2011,15 @@ function _position_column(c::CompiledPottsSystem, i, lat, pvals)
             Dict{Symbol, Any}(:position => :(PottsDynamics._position(Float64, ctx, s))),
             getfield(c, :gather_names)
         )
+        # built outside `_with_model_scope` and cached by variable: `minimum_image` takes
+        # the spacing, if any, from `ctx`
+        code = Base.ScopedValues.with(() -> lower(i.default, env), _LATTICE_SCALED => true)
         _host_rgf(
             :(
                 (p, ctx, n) -> begin
                     out = Vector{Float64}(undef, n)
                     for s in 1:n
-                        out[s] = Float64($(lower(i.default, env)))
+                        out[s] = Float64($code)
                     end
                     return out
                 end
