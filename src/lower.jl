@@ -148,6 +148,7 @@ function lower(x, env::LowerEnv)
         _ismember_or(Symbolics.wrap(args[1]), SymbolicUtils.unwrap_const(args[2])), env
     )
     op === gather && return _lower_gather(args, env)
+    op === bond_weight && return _lower_bond_weight(args[1], env)
     op === _connected && return _lower_connected(args, env)
     op === population && return _lower_population(args, env)
     op === neighbor_fold && return _lower_neighbor_fold(args, env)
@@ -1935,8 +1936,19 @@ end
 function _gather_offsets(spec, env)
     spec isa ShellRelation && return :(length(CorePotts.shell_offsets(ctx.lattice))),
         :(CorePotts.shell_offsets(ctx.lattice))
-    rel = spec isa RelationRef ? spec.name : env.relname[spec]
+    rel = _gather_relation(spec, env)
     return :(length(ctx.$rel)), :(ctx.$rel.offsets)
+end
+# the context name of the relation of a gather, named or inline
+_gather_relation(spec, env) = spec isa RelationRef ? spec.name : env.relname[spec]
+# the loop variable of a gather over `nsym`, the number of its offset
+_gather_slot(nsym) = Symbol(:k_, nsym)
+
+# `weight` of a fold over `n` (`bond_weight`): the weight of the offset that gives `n`
+function _lower_bond_weight(n, env)
+    rel = _gather_relation(info(n).options.relation, env)
+    k = _gather_slot(nameof(_unwrap(n)))
+    return :($(env.T)(CorePotts.weight(ctx.$rel, $k)))
 end
 
 function _lower_gather(args, env)
@@ -1951,11 +1963,12 @@ function _lower_gather(args, env)
     nsym = Symbol(nameof(_unwrap(n)))
     # names derived from the (unique) bound variable: deterministic, so rebuilding a problem
     # yields the same generated function and never recompiles
-    acc, cnt, flag, x0, y, k, v, ins, anchor_site = map(
+    acc, cnt, flag, x0, y, v, ins, anchor_site = map(
         p -> Symbol(p, :_, nsym), (
-            :acc, :cnt, :zero, :x0, :y, :k, :v, :in, :anchor,
+            :acc, :cnt, :zero, :x0, :y, :v, :in, :anchor,
         )
     )
+    k = _gather_slot(nsym)
     op = ni.options.op
     init, step, fin, extra = _fold_steps(ni, n, body, T, nsym, acc, cnt, v, anchor_site)
     # the anchor is bound by name only for the folds that read it on failure
