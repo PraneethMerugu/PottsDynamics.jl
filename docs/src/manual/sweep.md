@@ -68,7 +68,7 @@ One MCS runs its phases in this order:
 | `sweep` | the copy attempts |
 | `after_mcs` | `@after_mcs` updates |
 | `fields` | the fields of `@fields` (their `PDESystem` equations) |
-| `components` | cell and model ODEs, discrete components, `@link`/`@unlink` |
+| `components` | [site ODEs](@ref manual-site-odes), then cell and model ODEs, discrete components, `@link`/`@unlink` |
 | `operators` | (none yet) |
 | `lifecycle` | `@divide` rules |
 | `end_mcs` | history (`lag(x, k)`), derived quantities, then callbacks and saving |

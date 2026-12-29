@@ -192,8 +192,11 @@ How fields and ODEs are integrated is part of the problem, compiled into its cod
   whatever the `ode_solver` is;
 - `solvers = [x => solver, …]`, keyed by integrated variables (or a component: all its
   unknowns), overrides them for those variables only (a stiff ODE under
-  `Adaptive(Rodas5P())` beside explicit ones). Every ODE step reads the state at the start
-  of the step (Jacobi), across solvers too;
+  `Adaptive(Rodas5P())` beside explicit ones). A site ODE (`D(N) ~ …`, `N(site)`) has no
+  default and must be named here, with `PottsDynamics.Rosenbrock23`, `PottsDynamics.RK4`
+  or `ExplicitEuler`. Every step of the cell and model ODEs reads the state at the start
+  of the step (Jacobi), across solvers too. The site ODEs run before them, so a cell or
+  model ODE that reads `integral(N)` gets the solved `N` of the same MCS;
 - `discretization` (any `SciMLBase.AbstractDiscretization`) discretizes the fields. Left
   out, or a `LatticeDiscretization(Grid(dims))` of the model's lattice, the fields are the
   fused lattice fields described above (`LatticeDiscretization(Grid(dims); fuse = false)`
@@ -1890,7 +1893,8 @@ function _initial_state(
     for (n, x) in Iterators.flatten(
             (
                 getfield(c, :update_pops), getfield(c, :energy_snapshots),
-                getfield(c, :cell_ode_pops), getfield(c, :discrete_pops),
+                getfield(c, :site_ode_pops), getfield(c, :cell_ode_pops),
+                getfield(c, :discrete_pops),
             )
         )
         push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))

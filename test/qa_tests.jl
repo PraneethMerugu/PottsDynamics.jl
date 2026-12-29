@@ -168,6 +168,8 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
     :bond_weight, :neighbor_weighted,   # operators whose `get_unit` rules it defines
     :cell_maximum, :cell_minimum,
+    :at_owner, :live_integral, :live_maximum, :live_minimum,
+    :_live_text,         # the text of an error without the names of these operators
     :ACCEPT_DH, :ACCEPT_TEMPERATURE,  # the two quantities of an `Acceptance` law
     :membrane_read, :membrane_at, :ref_centroid, :ref_separation, :axis_minimum_image,
     :_membrane_label, :_membrane_input_unit,  # the inputs of a `@membrane`
@@ -723,5 +725,45 @@ end
         )
         @test isempty(Base.invokelatest(qa_export_clashes, ours, upstream))
         qa_export_clash_control()
+    end
+end
+
+# The fused phase of the site ODEs: the generated code runs inside the host body of
+# `CellSitePhase`, which is also the body of the device kernel with one lane
+@testitem "QA: generated site ODEs are type stable and allocation free" setup =
+    [QaSetup] tags = [:potts, :qa] begin
+    include(joinpath(@__DIR__, "shared", "site_ode_models.jl"))
+    solvers = (
+        PottsDynamics.ExplicitEuler(; substeps = 5), PottsDynamics.RK4(; substeps = 5),
+        PottsDynamics.Rosenbrock23(),
+    )
+    @testset "$T, $(nameof(typeof(s))), $make" for T in (Float64, Float32), s in solvers,
+            make in (site_pair_problem, site_life_problem)
+
+        prob = make(s; T)
+        st, p, cpu = prob.u0, prob.p, CorePotts.KernelAbstractions.CPU()
+        phases = [ph for e in prob.f.phases.mcs if e isa Tuple for ph in e]
+        ph = only(filter(ph -> ph isa CorePotts.CellSitePhase, phases))
+        ctx = CorePotts.phase_context(ph, st, p, cpu)
+        cache = only(values(ctx))
+        name = make === site_pair_problem ? SitePair : SiteLife
+        unknowns = make === site_pair_problem ? (:A, :C) : (:N,)
+        code = generated_code(name(; name = :qa); T, solvers = [u => s for u in unknowns])
+        ex = only(e for e in code.phases if first(e.args[1].args) === :w)
+        @test _qa_closure_heads(ex) == 0
+        T === Float32 && @test _qa_float64_literals(ex) == 0
+        fn = Core.eval(_QA_MOD, ex)
+        args = (
+            1, fn, cache.lists.offsets, cache.lists.sites, cache.scratch,
+            CorePotts._reduce_bits(length(st.ownership)), st, p, ctx,
+            CorePotts.RNGKey(0), 0,
+        )
+        body, types = CorePotts._cell_host_body!, Tuple{typeof.(args)...}
+        reports = Base.invokelatest(
+            JET.report_opt, body, types;
+            target_modules = (CorePotts, PottsDynamics, _QA_MOD)
+        )
+        @test isempty(JET.get_reports(reports))
+        @test isempty(Base.invokelatest(check_allocs, body, types))
     end
 end

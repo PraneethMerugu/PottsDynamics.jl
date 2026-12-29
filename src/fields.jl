@@ -491,9 +491,10 @@ function _field_conv(ivs, states, T, known, kinds = nothing)
 end           # each translated condition => the condition as written
 
 # The field equations of a model: `(x, kind, op)` for a rate `D(c) ~ rhs`
-# (`:rate`) or a map `Shift(t, 1)(m) ~ rhs` (`:map`, one application per MCS) of a field or
-# site variable, an aux definition `K ~ rhs` of a field variable (`:aux`, its value at every
-# substep from the others), or a steady row `0 ~ rhs` (`:rate` with `op = :steady`, solved
+# (`:rate`) or a map `Shift(t, 1)(m) ~ rhs` (`:map`, one application per MCS) of a field (a
+# rate of a site variable is a site ODE, site_odes.jl), an aux definition `K ~ rhs` of a
+# field variable (`:aux`, its value at every substep from the others), or a steady row
+# `0 ~ rhs` (`:rate` with `op = :steady`, solved
 # by `QuasiSteady` for the field its operator acts on); `op` is the left side's operator
 # (`nothing` for aux); else `nothing`
 function _field_lhs(eq, sys = nothing)
@@ -512,6 +513,7 @@ function _field_lhs(eq, sys = nothing)
         x = arguments(l)[1]
         i = info(x)
         (i !== nothing && i.role in (:field, :site)) || return nothing
+        i.role === :site && operation(l) isa Differential && return nothing
         return (x, operation(l) isa Differential ? :rate : :map, operation(l))
     end
     l isa SymbolicUtils.BasicSymbolic || return nothing
