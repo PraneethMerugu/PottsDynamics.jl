@@ -437,6 +437,12 @@ function device_lifecycle_published(T)
                 sys, [fortuna_state(10, sys); :R => 10.0; :φ_l => 0.05], (0, 8); T
             )
         end,
+        :StarrussMyxobacteria =>
+            function ()
+            sys = StarrussMyxobacteria(; name = :st, lattice = (48, 48))
+            op = starruss_state(sys; rods = 5, segments = 5, seed = 1)
+            return PottsProblem(sys, op, (0, 8); T)
+        end,
         :ShearedFoam =>
             () -> PottsProblem(
             ShearedFoam(; name = :f, lattice = (32, 32)),                 # D-238 amendment

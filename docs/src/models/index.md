@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Seven models from the literature, ready to run. Each page shows what the model is about, runs
+Eight models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
@@ -128,11 +128,28 @@ Checked against the paper: not yet. [Script](scripts/fortuna.jl)
 ```
 
 ```@raw html
+<div>
+<video src="../published/13_starruss_long.mp4#t=4" controls loop muted playsinline preload="metadata" style="width:100%;height:210px;object-fit:contain;"></video>
+```
+**[Swarming rods](@ref model-starruss)** (Starruß et al. 2007)
+
+Stiff bacteria that glide and push each other aside line up and move in streams.
+
+```julia
+@named m = StarrussMyxobacteria()
+```
+
+Checked against the paper: provisional, most checks fail. [Script](scripts/starruss.jl)
+```@raw html
 </div>
 ```
 
-The videos of the first five models are runs at the paper's size. Those of the foam and the
-3D cell are the short runs of their pages.
+```@raw html
+</div>
+```
+
+The videos of the first five models are runs at the paper's size. Those of the foam, the
+3D cell and the rods are the short runs of their pages.
 
 ## Start from a model
 

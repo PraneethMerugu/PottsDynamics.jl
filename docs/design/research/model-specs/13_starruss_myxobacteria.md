@@ -308,3 +308,15 @@ Placed after §7 so that no existing section is renumbered. Goal: infer every un
 - **Q-S8.** We used warm-up 2 × 10⁴ MCS, sampling every 500 MCS, and Δt / path length per S-S4. What were yours?
 
 Closed without the authors: the Eq. 7 sign (P-S1), the Eq. 10 sign (P-S2), θ as a unit vector (S-S1, expected decisive), and the MCS definition (P-S7).
+
+### 8b.4 Results of the screens (2026-12-29)
+
+Record: `lib/PottsModels/reproductions/data/13/record-2026-12-29/`, `SequentialCPM`. The rules above were not changed.
+
+- **S-S1: no candidate survives.** Unit chord: 18 % split frames, 3.18 nodes/100 MCS at s = 8 (Δt = 1000) against 1.81. Raw chord: 91 % split frames, 1.84 nodes/100 MCS. The split rule counts single loose sites. The rod itself was never in pieces with the unit chord (0 of 1200 frames), and in 94 % of the frames with the raw chord. The unit chord stays the provisional default.
+- **Not registered, after S-S1: the raw chord at every s.** Its mean speed (1.84, 1.77, 1.74) at s = 8, 12, 16 agrees with Fig. 5a. Its efficiency over 360 nodes is 0.69, 0.68, 0.68, but only 10, 11 and 8 of 15 runs reached 360 nodes, which drops the slower runs. The 180-node path uses all 15 runs and gives 0.75, 0.80, 0.79 (paper: 0.68–0.73). Below s = 8 it is too fast, at s = 20 too slow, and a bent rod does not relax. The length of θ is therefore an open question for the authors (add to Q-S8), and no longer "expected decisive".
+- **S-S2: no winner**, since every neighborhood fails the split rule. By the fallback, N12 is used.
+- **S-S4:** Δt = 1000 MCS and L_p = 360 nodes fit best (N12, unit chord).
+- **S-S5:** the tethered head (P2) passes at s = 12 and 16; the frozen head (P1) fails at s = 12 (3 of 5); P3 fails, as it must.
+- **S-S3: not run at its registered size** (34 core-hours for C2, 114 for both). A pilot (3 runs, 5000 + 5000 MCS) and nine runs of the registered length at 30 % stay below Fig. 8. At s = 8 the clusters are not steady after 70 000 MCS.
+- **V1, V2, V4 and V5** (levels) fail. A bent rod relaxes 5 to 12.5 times faster than in Fig. 2, and the speed is 1.5 to 1.9 times that of Fig. 5a, so one factor on the clock does not explain both.

@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-446`)
+# Decision Index (`D-001`–`D-447`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -114,3 +114,4 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 | `D-186`–`D-190`, `D-203`, `D-205`, `D-210`, `D-230`, `D-236`, `D-238` | **04 Foam (Jiang 1999)** (analysis, `direction`, `κ_b` scan stopped for F1 shear gate) | **Active / Shipped Provisional**. |
 | `D-067`, `D-327`, `D-328`, `D-331`, `D-347`, `D-353` | **14 Fortuna / Thomas** (`14a`/`14b` merged; `W6.1` FULL runs wait for Waves 0–5 `D-353`; `W3.1` no longer holds them, `D-387`) | **Active**. |
 | `D-234`, `D-235`, `D-346` | **05/07 Bauer**, **06 Jiang 2005**, **11a Jafari Nivlouei** reverse-engineered parameters | **Active** (awaiting Wave 2 builds). |
+| `D-447` | **13 Starruß 2007** (`StarrussMyxobacteria`, rod analysis, single-rod record 2026-12-29, page `13_starruss.jl`, 2 of 10 checks pass; cluster runs of Fig. 8 are a pilot) | **Active / Shipped Provisional**. |
