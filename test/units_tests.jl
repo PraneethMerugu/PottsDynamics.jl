@@ -37,6 +37,7 @@ end
     @parameters begin
         λ = 1.0, [unit = u"J"]
         μ = 1.0, [unit = u"m"]
+        a0 = 1.0, [unit = u"m"]
         T = 4.0, [unit = u"J"]
     end
     @variables begin
@@ -96,6 +97,10 @@ end
         @after_mcs r ~ sum(m * minimum_image(μ, 1) for n in cells)
     elseif kind_case === :image_bad_difference
         @after_mcs m ~ Pre(m) * minimum_image(centroid(1) - μ, 1)
+    elseif kind_case === :image_bad_scaled
+        @drive copy => λ * minimum_image(μ * position[target][1] - a0, 1) / μ
+    elseif kind_case === :image_good_scaled
+        @drive copy => λ * (μ * minimum_image(position[target][1] - a0 / μ, 1)) / a0
     end
     @sweep Metropolis(; temperature = T)
 end
@@ -273,6 +278,9 @@ end
         @test unit_compile(:image_good) isa CompiledPottsSystem
         @test unit_refuses(:image_bad_quantity)
         @test unit_refuses(:image_bad_difference)
+        # a scaled argument is refused, and the message gives the form that compiles
+        @test_throws "Scale the result" unit_compile(:image_bad_scaled)
+        @test unit_compile(:image_good_scaled) isa CompiledPottsSystem
         # `m - Pre(m)` in mol
         @test mtkcompile(UnitPreDiff(; name = :pd)) isa CompiledPottsSystem
     end

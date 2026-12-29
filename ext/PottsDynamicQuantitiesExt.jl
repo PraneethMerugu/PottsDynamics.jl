@@ -41,7 +41,8 @@ function MTK.get_unit(::typeof(PottsDynamics.axis_minimum_image), args)
     u = get_unit(args[1])
     _isunitless(u) || throw(
         ValidationError(", in minimum_image, [$u] is not dimensionless: positions, \
-            centroids and the lattice's `spacing` are plain numbers.")
+            centroids and the lattice's `spacing` are plain numbers. Scale the result \
+            and not the argument: `μ * minimum_image(position[1] - a0 / μ, 1)`.")
     )
     return UNITLESS
 end

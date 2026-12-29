@@ -1111,9 +1111,11 @@ Symbolics.@register_symbolic axis_minimum_image(d, k)
 nearest 0 (|d| = L/2 keeps its sign); on a closed axis `d` itself. `axis` is a literal
 lattice axis. L is in the unit of `d`: the physical length `spacing[axis] * dims[axis]` when
 `d` reads `position` or `direction`, else the number of sites `dims[axis]`, the unit of
-`centroid`, `separation` and `displacement`. Inputs are assumed within one period. A pure
-function of `d` and the lattice: every scope, drives, constraints and energies included.
-Square lattices (on a hexagonal one use `separation`).
+`centroid`, `separation` and `displacement`. With `spacing[axis] ≠ 1`, a sum of the two
+units is refused: write `position[1] - h * centroid(c, 1)`. A variable that stores a
+position wraps in sites. Inputs are assumed within one period. A pure function of `d` and
+the lattice: every scope, drives, constraints and energies included. Square lattices (on a
+hexagonal one use `separation`).
 """
 _minimum_image(d, k) = Symbolics.wrap(axis_minimum_image(_symarg(d), _symarg(k)))
 

@@ -68,6 +68,67 @@ isdefined(@__MODULE__, :PottsDevices) || include(joinpath(@__DIR__, "shared", "d
     @sweep Metropolis(; temperature = 4.0)
 end
 
+# One form of `d` that mixes a position and a centroid, in cells that keep their sites
+# (λ = 10⁶, T = 0.01). `mode` puts it in another context
+@potts_model MIForm begin
+    @structural_parameters begin
+        form = :p_1
+        mode = :site
+        spacing = (2.0, 2.0)
+    end
+    @kinds medium A
+    @variables begin
+        v(site) = 0.0
+        e(cell) = 0.0
+    end
+    @lattice Lattice((20, 12); spacing, boundary = Periodic(), neighborhood = Moore(1))
+    x, c, h = position[1], centroid(owner, 1), spacing[1]
+    d = Dict(
+        :p_c => x - c, :c_p => c - x, :p_over_h_c => x / h - c, :two_p_c => 2x - c,
+        :inner => 2 * (x - c), :chosen => x - max(c, 1.0), :p_hc => x - h * c,
+        :p_half_c => x - 0.5c, :p_1 => x - 1.0, :c_1 => c - 1.0
+    )[form]
+    @energy cells => 1.0e6 * (volume - 16.0 + 7.0 * (id == 2))^2
+    if mode === :site
+        @after_mcs v ~ ifelse(owner > 0, minimum_image(d, 1), 0.0)
+    elseif mode === :drive
+        @drive copy => 0.1 * minimum_image(direction[1] - displacement(new, 1), 1)
+    elseif mode === :observed
+        @observed begin
+            alias ~ d * (owner >= 0)
+            w ~ minimum_image(alias, 1)
+        end
+    end
+    @sweep Metropolis(; temperature = 0.01)
+end
+
+@potts_model MIStart begin
+    @structural_parameters geometry = Square()
+    @kinds medium A
+    @variables start(site) = minimum_image(position[1] - 1.0, 1)
+    @lattice Lattice(
+        (20, 12); geometry, boundary = Periodic(),
+        neighborhood = geometry isa Hexagonal ? Hex(1) : Moore(1)
+    )
+    @energy cells => (volume - 16.0)^2
+    @sweep Metropolis(; temperature = 1.0)
+end
+
+function mi_form_problem(; kw...)
+    σ = mi_sigma((20, 12), (true, true))
+    return PottsProblem(
+        MIForm(; name = :mf, kw...), [ownership => σ, kind => [:A, :A]], (0, 1)
+    )
+end
+mi_mixed(f) = try
+    f()
+    false
+catch e
+    e isa PottsDynamics.PottsCompileError || rethrow()
+    msg = sprint(showerror, e)
+    occursin("Multiply the sites by the spacing", replace(msg, r"\s+" => " "))
+end
+
 # two cells: 1 across the seam of every periodic axis, 2 inside
 function mi_sigma(dims, periodic)
     σ = zeros(Int32, dims)
@@ -168,6 +229,60 @@ end
     end
 end
 
+@testitem "minimum_image with spacing: a length and a number of sites do not add" setup = [
+    MinimumImageSpacingSetup,
+] tags = [:potts, :ref_helpers] begin
+    @testset "refused: $form, spacing $s" for s in ((2.0, 2.0), (0.5, 0.5)), form in (
+                :p_c, :c_p, :p_over_h_c, :two_p_c, :inner, :chosen,
+            )
+
+        @test mi_mixed(() -> mtkcompile(MIForm(; name = :mf, form, spacing = s)))
+    end
+    # the centroids of the two cells, which keep their sites: x ∈ {19, 20, 1, 2} and 5:7
+    σ = mi_sigma((20, 12), (true, true))
+    centroids = (20.5, 6.0)
+    function check(form, s, value, period)
+        u = solve(mi_form_problem(; form, spacing = s), SequentialCPM()).u[end]
+        @test Array(u.ownership) == σ
+        want = map(CartesianIndices(σ)) do I
+            c = σ[I]
+            c == 0 ? 0.0 : mi_wrap(value(s[1] * I[1], centroids[c]), period)
+        end
+        return @test Array(u.site.v) ≈ want
+    end
+    @testset "wraps: spacing $s" for s in ((2.0, 2.0), (0.5, 0.5))
+        h = s[1]
+        check(:p_hc, s, (p, c) -> p - h * c, 20h)
+        check(:p_half_c, s, (p, c) -> p - 0.5c, 20h)
+        check(:p_1, s, (p, c) -> p - 1, 20h)
+        check(:c_1, s, (p, c) -> c - 1, 20)
+    end
+    # the units agree on an axis of spacing 1, whatever the other axis has
+    check(:p_c, (1.0, 2.0), (p, c) -> p - c, 20)
+    check(:p_over_h_c, (1.0, 2.0), (p, c) -> p - c, 20)
+    # other contexts: a drive, and an `@observed` name read inside `minimum_image`
+    @test mi_mixed(() -> mtkcompile(MIForm(; name = :mf, mode = :drive)))
+    @test mtkcompile(MIForm(; name = :mf, mode = :drive, spacing = (1.0, 1.0))) isa
+        CompiledPottsSystem
+    prob = mi_form_problem(; form = :p_c, mode = :observed)
+    @test mi_mixed(() -> observe(prob, :w, prob.u0))
+end
+
+@testitem "minimum_image with spacing: a site default follows the lattice" setup = [
+    MinimumImageSpacingSetup,
+] tags = [:potts, :ref_helpers] begin
+    # on a hexagonal lattice a default is refused as any other statement is
+    @test_throws "minimum_image" mtkcompile(MIStart(; name = :hex, geometry = Hexagonal()))
+    # two systems with one variable list and two lattices do not share the default's code
+    sys = MIStart(; name = :sq)
+    spec(h) = PottsDynamics.lattice_spec((20, 12); spacing = (h, h))
+    op = [ownership => mi_sigma((20, 12), (true, true)), kind => [:A, :A]]
+    @testset "spacing $h" for h in (1.0, 2.0, 0.5, 1.0)
+        prob = PottsProblem(PottsDynamics._replace(sys; lattice = spec(h)), op, (0, 1))
+        @test Array(prob.u0.site.start)[:, 1] ≈ [mi_wrap(h * i - 1, 20h) for i in 1:20]
+    end
+end
+
 @testitem "minimum_image with spacing: the period in the generated code" setup = [
     MinimumImageSpacingSetup,
 ] tags = [:potts, :ref_helpers] begin
@@ -181,7 +296,9 @@ end
     @test wrap(9, 1) === -1.0f0                      # an integer in T
     # unit spacing, written or not, generates the code it did before
     code(h) = string(
-        PottsDynamics.generated_code(MISpacing(; name = :c, h, boundary = Periodic()))
+        PottsDynamics.generated_code(
+            MISpacing(; name = :c, h, hx = h === nothing ? 1.0 : h[1])
+        )
     )
     @test !occursin("_minimum_image_physical", code(nothing))
     @test !occursin("_minimum_image_physical", code((1.0, 1.0)))

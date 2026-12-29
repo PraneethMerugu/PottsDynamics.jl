@@ -147,10 +147,16 @@ end
     lengths, so when `d` reads one of them L is `spacing[k] * dims[k]`. Any other `d` is taken
     to be in sites, as `centroid` is, and L is `dims[k]`. With spacing 1 the two agree.
   - Give both terms of a difference the same unit. With spacing `h` on axis 1, write
-    `minimum_image(position[1] - h * centroid(owner, 1), 1)`.
-  - The rule sees what `d` is written with, also through `@observed` names, but not what a
-    variable stores. For a position that a variable holds, write the read of `position` inside
-    `minimum_image`, as in `minimum_image(position[1] - x[owner], 1)`.
+    `minimum_image(position[1] - h * centroid(owner, 1), 1)`. With spacing other than 1, a sum
+    of `position` or `direction` with an unscaled `centroid`, `separation` or `displacement` is
+    a `PottsCompileError`: `position[1] - centroid(owner, 1)`, and also
+    `position[1] / h - centroid(owner, 1)`.
+  - Any read of `position` in `d` makes L physical, so `minimum_image(position[1] / h - 3.0, 1)`
+    wraps at the wrong length and is not refused. Divide the result, not `d`:
+    `minimum_image(position[1] - 3.0 * h, 1) / h`.
+  - A position that a variable stores wraps in sites, not in physical lengths: after
+    `st ~ position[1]`, `minimum_image(st - 1.0, 1)` has L = `dims[1]`. With spacing other than
+    1, read `position` inside `minimum_image`.
   - At exactly ±L/2 the sign is unspecified, but the magnitude is L/2.
   - `d` is assumed to be within one period, as any difference of two coordinates is.
   - It is a pure function, so drives and energies can use it, for example
@@ -168,7 +174,7 @@ end
 The helpers also work in site scope between sweeps: the bindings of `@fields`, site
 updates and the decisions of a `@convert_sites` pass. For example, here is the x offset of a
 site from its cytoplasm's centroid, bound to the input `q` of a `PDESystem` with
-`Dt(signal) ~ q - signal`:
+`Dt(signal) ~ q - signal`. It assumes spacing 1; with spacing `h`, multiply the centroid by `h`:
 
 ```julia
 Q = minimum_image(position[1] - centroid(sibling(owner, cytoplasm), 1), 1)

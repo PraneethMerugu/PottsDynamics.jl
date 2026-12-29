@@ -1654,6 +1654,7 @@ function _check_variable_defaults(sys::PottsSystem)
         # the quantities the default reads
         allowed = i.role === :cell ? (:kind, :id) : (:position,)
         for e in (d isa AbstractArray ? d : (d,))
+            _check_geometry(e, _p(sys, :lattice))
             _walk(e) do y
                 j = info(y)
                 j === nothing && return
@@ -2562,7 +2563,7 @@ function _check_terminations(sys::PottsSystem)
         _located(sys, r) do
             what = "a @terminate condition"
             _check_names(r.when, (:mcs,), what; between_copies = true)
-            _check_geometry(r.when, N; hex = _is_hex(sys))
+            _check_geometry(r.when, _p(sys, :lattice))
             _check_integral_pre_outside(r.when)
             _check_ref_sources(r.when, what)
             (r.when isa Bool || SymbolicUtils.symtype(_unwrap(r.when)) <: Bool) || throw(
@@ -3308,19 +3309,15 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         _located(
             () -> foreach(
                 x -> (
-                    lower(x, env); _check_geometry(
-                        x, length(_p(sys, :lattice).dims);
-                        hex = _is_hex(sys)
-                    )
+                    lower(x, env); _check_geometry(x, _p(sys, :lattice))
                 ), b.next
             ), sys, b
         )
     end
     # geometry axes, and names the lowering environments cannot rule out
-    N = length(_p(sys, :lattice).dims)
-    hex = _is_hex(sys)
+    lat = _p(sys, :lattice)
     for e in _p(sys, :energies)
-        _located(() -> _check_geometry(e.expr, N; energy = true, hex), sys, e)
+        _located(() -> _check_geometry(e.expr, lat; energy = true), sys, e)
     end
     for (x, items) in (
             (d -> d.expr, _p(sys, :drives)), (
@@ -3344,7 +3341,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
         )
         foreach(
             i -> _located(
-                () -> foreach(y -> _check_geometry(y, N; hex), vcat(x(i))), sys,
+                () -> foreach(y -> _check_geometry(y, lat), vcat(x(i))), sys,
                 i
             ), items
         )
@@ -3352,10 +3349,10 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     # the conditions of the coupled PDESystems: a masked condition's predicate and value, a
     # face's value, are lowered in site scope at the field step
     for b in _p(sys, :bcs)
-        _located(() -> _check_geometry(b.rhs, N; hex), sys, _BcsLine(b))
+        _located(() -> _check_geometry(b.rhs, lat), sys, _BcsLine(b))
     end
     _located(
-        () -> _check_geometry(_p(sys, :sweep).temperature, N; hex), sys,
+        () -> _check_geometry(_p(sys, :sweep).temperature, lat), sys,
         _p(sys, :sweep)
     )
     # `integral(Pre(x))` is the block-start fold of an update block (D-042). Outside the
@@ -3383,7 +3380,7 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     )
     for o in _p(sys, :observed)
         _located(sys, o) do
-            _check_geometry(o.rhs, N; hex)
+            _check_geometry(o.rhs, lat)
             (_has_op(o.rhs, history_lag) || _has_op(o.rhs, history_window)) &&
                 throw(PottsCompileError("`lag(x, k)` and `window_mean` are not available \
                     in @observed; keep the lag in a variable updated @after_mcs"))
@@ -3466,7 +3463,6 @@ end
 # value or a face's value read CPM quantities at the field step
 _bcs_exprs(sys::PottsSystem) = Any[x for b in _p(sys, :bcs) for x in (b.lhs, b.rhs)]
 
-_is_hex(sys) = core_lattice(_p(sys, :lattice)).geometry isa CorePotts.Hexagonal
 
 function _energy_centroid_error(name)
     return PottsCompileError(
@@ -3633,7 +3629,8 @@ end
 
 """Axes of `centroid`/`displacement` and of the copy-scope `direction[k]` and
 `position[s][k]` must be literal lattice axes; `centroid` has no ΔH in energies."""
-function _check_geometry(x, N; energy = false, hex = false)
+function _check_geometry(x, lat::LatticeSpec; energy = false)
+    N, hex = length(lat.dims), lat.geometry isa CorePotts.Hexagonal
     _walk(x) do y
         iscall(y) || return
         op = operation(y)
@@ -3651,6 +3648,8 @@ function _check_geometry(x, N; energy = false, hex = false)
             (k isa Real && isinteger(k) && 1 <= k <= N) ||
                 throw(PottsCompileError("`$name`: axis `$k` is not an axis of the $(N)D \
                     lattice (a literal 1 to $N)"))
+            op === axis_minimum_image &&
+                _check_image_units(arguments(y)[1], Int(k), lat.spacing)
             return
         end
         if _is_cell_reduction(op)
