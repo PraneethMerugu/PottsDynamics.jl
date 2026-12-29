@@ -166,6 +166,13 @@ function population_jobs(
             for seed in 1:reps
     ]
 end
+# Added on 2026-12-29, before its runs: the control of the clusters, rods without propulsion
+# at 30 % and s = 8
+still_jobs(chord, shell; kw...) = [
+    merge(j, (; stage = :still, key = replace(j.key, "population" => "still"), ω = 0.0))
+        for j in population_jobs(chord, shell; conventions = ("c2",), kw...)
+        if j.density == 0.3 && j.segments == 8
+]
 # P-S6: Fig 8 right at 20 %, s = 8, and at 30 %, s = 4 and 5
 xi_jobs(chord, shell; reps = 5, warmup = WARMUP, measure = MEASURE) = [
     job(
@@ -181,6 +188,7 @@ function jobs(stage; chord = "unit", shell = "n12", conventions = ("c2", "c1"), 
     stage == "pin" && return pin_jobs(chord, shell)
     stage == "control" && return control_jobs(chord, shell)
     stage == "population" && return population_jobs(chord, shell; conventions, kw...)
+    stage == "still" && return still_jobs(chord, shell; kw...)
     stage == "xi" && return xi_jobs(chord, shell; kw...)
     throw(ArgumentError("unknown stage $stage"))
 end

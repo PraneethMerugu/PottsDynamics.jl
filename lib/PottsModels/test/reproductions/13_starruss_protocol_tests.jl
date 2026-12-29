@@ -19,7 +19,7 @@ end
 ] begin
     counts = Dict(
         "theta" => 30, "shell" => 30 + 360, "pin" => 30, "control" => 25,
-        "population" => 240, "xi" => 105
+        "still" => 5, "population" => 240, "xi" => 105
     )
     for (stage, n) in counts
         js = P.jobs(stage)

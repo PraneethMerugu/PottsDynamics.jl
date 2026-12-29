@@ -4,10 +4,10 @@
 #       lib/PottsModels/reproductions/data/13/scripts/run.jl <stage> --out <dir> \
 #       [--chord unit|raw] [--shell n12|n6|n18] [--conventions c2,c1] \
 #       [--alg seq|cb|rocm] [--dry-run] [--pilot <mcs>] [--load <factor>] \
-#       [--reps <n>] [--warmup <mcs>] [--measure <mcs>] [--lanes <n>]
+#       [--reps <n>] [--warmup <mcs>] [--measure <mcs>] [--lanes <n>] [--only <regex>]
 #
 # Stages, in the order of the plan: theta (S-S1), shell (S-S2 and S-S4), pin (S-S5),
-# control (V2 and ω = 0), population (S-S3, Fig 8 left), xi (Fig 8 right). `--chord` and `--shell` carry the choices
+# control (V2 and ω = 0), still (clusters at ω = 0), population (S-S3, Fig 8 left), xi (Fig 8 right). `--chord` and `--shell` carry the choices
 # of the earlier stages. Run evaluate.jl after each stage.
 #
 # One run per thread, longest first. `rocm` runs the seeds of a setting as one batch on the
@@ -35,10 +35,13 @@ end
 const ALG = option("alg", "seq")
 ALG in ("seq", "cb", "rocm") || error("--alg must be seq, cb or rocm, got $ALG")
 ALG == "rocm" && using AMDGPU
-const JOBS = P.jobs(
-    STAGE; chord = option("chord", "unit"), shell = option("shell", "n12"),
-    conventions = Tuple(split(option("conventions", "c2,c1"), ',')),
-    (k => parse(Int, option(String(k), "")) for k in P.LENGTHS if "--$k" in ARGS)...
+const ONLY = Regex(option("only", ""))                   # a part of a stage, by key
+const JOBS = filter(
+    j -> occursin(ONLY, j.key), P.jobs(
+        STAGE; chord = option("chord", "unit"), shell = option("shell", "n12"),
+        conventions = Tuple(split(option("conventions", "c2,c1"), ',')),
+        (k => parse(Int, option(String(k), "")) for k in P.LENGTHS if "--$k" in ARGS)...
+    )
 )
 const ROOT = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "..", ".."))
 git(args...) = readchomp(Cmd(`git $args`; dir = ROOT))
