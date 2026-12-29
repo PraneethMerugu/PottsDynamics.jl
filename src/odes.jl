@@ -1,12 +1,14 @@
-# A model's own cell and model ODEs through ModelingToolkit. The `@equations` of each scope
-# (cell, model) become one MTK `System`, the per-cell template: the scope's variables are
-# its unknowns, the declared parameters its parameters, and everything else the equations
-# read (built-ins, other scopes' variables, gathers, population folds, cross-cell reads) an
-# input parameter standing for that expression. `mtkcompile` simplifies the template,
+# A model's own site, cell and model ODEs through ModelingToolkit. The `@equations` of each
+# scope (site, cell, model) become one MTK `System`, the template of one entity: the scope's
+# variables are its unknowns, the declared parameters its parameters, and everything else
+# the equations read (built-ins, other scopes' variables, gathers, population folds,
+# cross-cell reads) an input parameter standing for that expression. `mtkcompile` simplifies
+# the template,
 # eliminating explicit algebraic equations `y ~ expr` as observed. PottsDynamics then
 # restores the inputs and lowers the simplified rates into its own batched
 # `CellPhase`/`ModelPhase`, as before; an algebraic variable is not stored, and everywhere
-# the model reads it, it reads its definition (MTK's observed semantics).
+# the model reads it, it reads its definition (MTK's observed semantics). A site ODE reads
+# an algebraic cell variable as `y[owner]` (site_odes.jl).
 #
 # ModelingToolkitBase moves `y ~ x` to `observed` and solves no implicit equation.
 # PottsDynamics accepts only explicit, acyclic definitions and checks that itself.
@@ -14,7 +16,7 @@
 """
     PottsDynamics.ode_system(csys::CompiledPottsSystem, scope::Symbol)
 
-Return the ModelingToolkit system of the cell or model ODEs of a compiled model: the
+Return the ModelingToolkit system of the site, cell or model ODEs of a compiled model: the
 `System` that `mtkcompile` produced from that scope's `@equations`.
 
 - It is complete and scheduled, as every `mtkcompile` result.
@@ -27,14 +29,16 @@ Return the ModelingToolkit system of the cell or model ODEs of a compiled model:
   neighbor gathers, folds over cells, and reads of other cells `y[j]`.
 
 A cell system is the template of one cell: PottsDynamics advances it for every cell in one
-batched kernel. A system without inputs is an ordinary MTK system, which `ODEProblem`
-accepts. The equations of `@components` systems are not listed here: each component is
-compiled as its own system.
+batched kernel. A site system is the template of one site, and an algebraic cell variable
+that it reads (`N_a[owner]`) is an input named after it. A system without inputs is an
+ordinary MTK system, which `ODEProblem` accepts. The equations of `@components` systems are
+not listed here: each component is compiled as its own system.
 
 # Arguments
 - `csys::CompiledPottsSystem`: the compiled model. A `PottsSystem` that has not been
   through `mtkcompile` throws an `ArgumentError`.
-- `scope::Symbol`: `:cell` or `:model`. Any other scope throws an `ArgumentError`.
+- `scope::Symbol`: `:site`, `:cell` or `:model`. Any other scope throws an
+  `ArgumentError`.
 
 # Returns
 - A `System`, or `nothing` when the scope has no `@equations`.
@@ -48,7 +52,7 @@ unknowns(odes)
 See also [`PottsDynamics.initialization_system`](@ref), [`PottsDynamics.inner`](@ref).
 """
 function ode_system(c::CompiledPottsSystem, scope::Symbol)
-    if !(scope in (:cell, :model))
+    if !(scope in (:site, _ODE_SCOPES...))
         note = if scope === :field
             " (field equations are stepped by PottsDynamics on the lattice and are not " *
                 "an ODE system; their PDESystem is `PottsDynamics.fields(csys)`: " *
@@ -61,7 +65,7 @@ function ode_system(c::CompiledPottsSystem, scope::Symbol)
         end
         throw(
             ArgumentError(
-                "ode_system: the scope is `:cell` or `:model`; got `:$scope`" *
+                "ode_system: the scope is `:site`, `:cell` or `:model`; got `:$scope`" *
                     note
             )
         )
@@ -122,11 +126,10 @@ function _template_op(op)
 end
 
 """
-The model's cell and model ODEs through `mtkcompile`: one template per scope that has
+The model's site, cell and model ODEs through `mtkcompile`: one template per scope that has
 `@equations`, the algebraic variables eliminated (not stored, read as their definitions
 everywhere), and the simplified rates in place of the authored ones. Returns the rewritten
-model and the compiled templates by scope (empty when the model has no cell or model
-equations).
+model and the compiled templates by scope (empty when the model has no such equations).
 """
 function _compile_odes(sys::PottsSystem)
     deqs = Dict{Symbol, Vector{Equation}}()
@@ -135,7 +138,7 @@ function _compile_odes(sys::PottsSystem)
         l = _unwrap(eq.lhs)
         if _is_derivative(l)
             i = info(arguments(l)[1])
-            i !== nothing && i.role in _ODE_SCOPES &&
+            i !== nothing && (i.role === :site || i.role in _ODE_SCOPES) &&
                 push!(get!(deqs, i.role, Equation[]), eq)
             continue
         end
@@ -172,11 +175,16 @@ function _compile_odes(sys::PottsSystem)
     end
     odes = Dict{Symbol, Any}()
     isempty(deqs) && isempty(aeqs) && return sys, odes, IdDict{Any, Any}()
+    # the site-ODE unknowns
+    site_eqs = get(deqs, :site, Equation[])
+    names = Set{Symbol}(_site_ode_name(eq) for eq in site_eqs)
+    foreach(eq -> _located(() -> _check_site_ode(eq, names, site_eqs), sys, eq), site_eqs)
     alg = _check_algebraic(sys, deqs, aeqs)
+    _check_condition_reads(sys, alg)
     # differential variable → simplified rate
     rates = Dict{Symbol, Any}()
     defs = Dict{Any, Any}()                           # algebraic variable → its definition
-    for scope in _ODE_SCOPES
+    for scope in (_ODE_SCOPES..., :site)
         d = get(deqs, scope, Equation[])
         a = get(aeqs, scope, Equation[])
         isempty(d) && isempty(a) && continue
@@ -196,6 +204,22 @@ function _compile_odes(sys::PottsSystem)
     for (x, r) in defs
         defs[x] = expand(r)
     end
+    # a site ODE reads `y[owner]` as the definition of `y`, live in the site-ODE unknowns
+    for eq in site_eqs
+        n = _site_ode_name(eq)
+        rates[n] = _located(() -> _live_rate(rates[n], defs, names), sys, eq)
+    end
+    # a field equation reads it as the definition at the site's cell (field_sums.jl)
+    fdefs = Dict{Any, Any}(x => r for (x, r) in defs if info(x).role === :cell)
+    feqs = [eq for eq in _p(sys, :equations) if _is_field_equation(eq)]
+    aux = Set{Symbol}(
+        info(_unwrap(eq.lhs)).name for eq in feqs if _field_lhs(eq)[2] === :aux
+    )
+    stepped = Set{Symbol}(
+        info(x).name for x in _p(sys, :variables)
+            if info(x).role === :field && !(info(x).name in aux) && !isempty(feqs)
+    )
+    at_cell(x) = _field_owner_reads(x, fdefs, stepped, aux)
     src = IdDict{Any, LineNumberNode}()
     srcs = _p(sys, :sources)
     # rewritten statement → the authored one
@@ -210,14 +234,17 @@ function _compile_odes(sys::PottsSystem)
             push!(equations, keep(eq, eq.lhs ~ Symbolics.wrap(expand(rates[x.name]))))
         elseif !_is_derivative(l) && !_is_coupling(l) && _field_lhs(eq) === nothing
             continue                                   # an algebraic equation: eliminated
+        elseif m !== nothing && _is_field_equation(eq)
+            r = _located(() -> at_cell(eq.rhs), sys, eq)
+            push!(equations, keep(eq, m.equations[j].lhs ~ Symbolics.wrap(expand(r))))
         else
             push!(equations, m === nothing ? eq : keep(eq, m.equations[j]))
         end
     end
     m === nothing &&
         return _replace(sys; equations, sources = merge(srcs, src)), odes, origin
-    names = Set{Symbol}(info(x).name for x in keys(alg))
-    variables = Any[x for x in _p(sys, :variables) if !(info(x).name in names)]
+    gone = Set{Symbol}(info(x).name for x in keys(alg))
+    variables = Any[x for x in _p(sys, :variables) if !(info(x).name in gone)]
     observed = [
         m.observed;
         [
@@ -230,8 +257,17 @@ function _compile_odes(sys::PottsSystem)
             ) for x in _algebraic_order(alg)
         ]
     ]
+    # the bindings of the fields' inputs, as `PottsDynamics.field_inputs` reads them
+    metadata = _p(sys, :metadata)
+    ins = get(metadata, _FieldInputs, nothing)
+    ins === nothing || (
+        metadata = Base.ImmutableDict(
+            metadata, _FieldInputs => [(e[1], at_cell(e[2]), e[3:end]...) for e in ins]
+        )
+    )
     return _replace(
-            sys; variables, equations, observed, energies = m.energies, drives = m.drives,
+            sys; metadata, variables, equations, observed, energies = m.energies,
+            drives = m.drives,
             constraints = m.constraints, updates = m.updates, divisions = m.divisions,
             transitions = m.transitions, removals = m.removals, creates = m.creates,
             terminations = m.terminations, converts = m.converts, membranes = m.membranes,
@@ -277,7 +313,7 @@ function _algebraic_note(x, msg)
     isempty(read) && return ""
     return "\n  (this statement reads the algebraic \
         variable$(length(read) == 1 ? "" : "s") " *
-        join(("`$n ~ $(ctx.defs[n])`" for n in read), ", ") *
+        join(("`$n ~ $(_live_input_text(ctx.defs[n]))`" for n in read), ", ") *
         ", which stand$(length(read) == 1 ? "s" : "") " *
         "for $(length(read) == 1 ? "its definition" : "their definitions"))"
 end
@@ -510,7 +546,7 @@ function _check_algebraic(sys::PottsSystem, deqs, aeqs)
         )
     end
     # every read is bare: an indexed read `y[j]` or a lag `Pre(y)` has no stored value to
-    # read
+    # read. (A site ODE reads the definition at the site's cell, `y[owner]`.)
     function bare(x)
         _walk_all(x) do y
             iscall(y) || return
@@ -524,13 +560,15 @@ function _check_algebraic(sys::PottsSystem, deqs, aeqs)
                     "`$(i.name)` is defined by an algebraic equation " *
                         "(`$(alg[byname[i.name]].eq)`) and is read as `$y`; an algebraic " *
                         "variable is read bare (its definition at the current cell or \
-                            model), not at another index or as a previous value"
+                            model), not at another index or as a previous value (a site \
+                            ODE or a field equation reads that of its cell, \
+                            `$(i.name)[owner]`)"
                 )
             )
         end
         return x
     end
-    _map_statements(bare, sys)
+    _map_statements(bare, _blank_live_reads(sys, alg))
     return alg
 end
 
@@ -562,7 +600,8 @@ function _ode_template(sys::PottsSystem, scope::Symbol, d, a, rates, defs)
     # the brownians the equations read
     noise = unique!(Any[w for eq in d for w in _brownians_in(eq.rhs)])
     function name(y)
-        i = info(y)
+        # (a site equation's `y[owner]` is named after `y`)
+        i = info(something(scope === :site ? _owner_read(y) : nothing, y))
         # a built-in or another scope's variable
         if i !== nothing && !(i.name in own) && !(i.name in used)
             push!(used, i.name)

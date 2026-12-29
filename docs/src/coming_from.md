@@ -153,6 +153,8 @@ are not the same.
 - **Bending energy.** [`Bending`](@ref manual-bending) (experimental, 2D) counts the energy of a boundary per
   cell, so a wall between two cells feels the modulus `2B`. When you port a bending term that counts each
   wall once, halve its modulus for walls between cells.
+- **Boundary normals.** [`boundary_normal(s; reach)`](@ref manual-boundary-normal) (experimental) is the unit
+  outward normal of the owner of site `s`. It replaces hand-written gradients of a cell's mask.
 
 ## CompuCell3D
 
@@ -369,7 +371,7 @@ where an item says otherwise.
 | `HomophilicAdhesion` | `HomophilicAdhesion(m; strength = -s)`, `m` a cell variable, in a contact term ([sign and filter](@ref coming-from-morpheus-adhesion)) | Converted. `equilibriumConstant`: None |
 | `HeterophilicAdhesion` | `HeterophilicAdhesion(m₁, m₂; strength = -s)` in a contact term | Converted. `equilibriumConstant`: None |
 | `AddonAdhesion` | `AdditiveAdhesion(m; strength = s)` in a contact term | Converted |
-| `DirectedMotion update-direction=…` | `@drive DirectedMotion(d; strength = μ, update_direction = …, kinds = (k,))`: `:copy` (default) for `source-to-target-norm`, `:centroid` for `cell-displacement-direction`, `:mass` for `cell-mass-displacement`. Without the attribute, the plugin takes the sampler's `update-direction` (default `source-to-target-norm`), so check that one too | Exact for these three values. `source-to-target`, `surface-normal`, `mode="oriented"`, `protrusion` and `retraction`: None |
+| `DirectedMotion update-direction=…` | `@drive DirectedMotion(d; strength = μ, update_direction = …, kinds = (k,))`: `:copy` (default) for `source-to-target-norm`, `:centroid` for `cell-displacement-direction`, `:mass` for `cell-mass-displacement`. Without the attribute, the plugin takes the sampler's `update-direction` (default `source-to-target-norm`), so check that one too | Exact for these three values. `surface-normal`: Closest, a hand-written drive with [`boundary_normal`](@ref drive-boundary-normal), whose estimate of the normal is another one. `source-to-target`, `mode="oriented"`, `protrusion` and `retraction`: None |
 | `MechanicalLink` | `@relationship` with `links(r) => (s / 2) * (distance - d₀)^2`, `@link`, `@unlink` | Closest: Morpheus uses a linear force on the centroid shift, not an energy difference. Its `d₀` follows the current volumes, and links form and break at random |
 | `InitRectangle`, `InitCircle` (random) | `Scattered(n, (1, 1); gap = 0, region = …, kinds, seed)`: Morpheus places cells of **one site** | Closest: a circle needs your own layer. `InsertUntil` paints into existing cells, so it does not seed an empty lattice |
 | `rand_uni(a, b)` in rules | `a + (b - a) * rand()` | Exact in distribution |

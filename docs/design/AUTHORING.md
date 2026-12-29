@@ -1078,7 +1078,8 @@ In `@drive`/`@bias`, in addition to `source`, `target`, `direction`:
 | Name | Meaning |
 |---|---|
 | `δcentroid[new]`, `δcentroid[old]` | centroid shift of the gaining / losing cell if the copy is accepted. **Implemented** as the vector `displacement(new)`, `displacement(old)` (no second name) |
-| `normal` | outward surface normal at the target, from the contact neighborhood |
+| `boundary_normal(s; reach = 3)` | unit outward normal, at site `s` (`source`, `target`; `site` in site scope), of the cell that owns `s`. **Implemented** (experimental): the integer sum of the offsets to the unlike sites of `EuclideanBall(reach)`, divided by the spacing and normalized; zero at a site without an unlike face neighbor. Refused in energies. Not called `normal`, which is the plane keyword of `@divide` |
+| `offset(n)` | in a neighborhood fold, the displacement from the fold's site to `n`, scaled as `position`. **Implemented** (experimental); refused in `distinct` |
 | `velocity[c]`, `displacement[c]` | tracked motility quantities (per MCS, since birth). Not built: they need a per-cell store of past centroids kept through division (engine work, #216). `displacement(c)` already names the copy's shift, so the since-birth quantity needs another name |
 
 ```julia
@@ -1107,8 +1108,8 @@ end
 ```
 
 (On periodic axes use a wrapped difference for the velocity.) `displacement(c)` without an
-axis is the vector of the shifts (the table's `δcentroid[c]`). `normal` and
-`velocity[c]` are still to come.
+axis is the vector of the shifts (the table's `δcentroid[c]`). `velocity[c]`
+is still to come.
 
 Library: `DirectedMotion(d; strength, update_direction, kinds)` (**implemented**, #216,
 Morpheus's `directed_motion.cpp`: `copy => Σ_{c ∈ new, old, c ≠ 0} -μ[c] · u(c) ·

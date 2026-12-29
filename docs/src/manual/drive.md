@@ -50,6 +50,7 @@ The cell moves up the gradient, along +x. Use a library drive ([chemotaxis](#Che
 | `displacement(c, k)` | how far the copy would move the centroid of cell `c` (`new` or `old`) along axis `k` |
 | `major_length[c]`, `minor_length[c]`, `eccentricity[c]`, `orientation[c]`, `polar_moment[c]` | the shape of cell `c` **before** the copy, 0 for the medium (in a cell energy, the same names are exact **after** it) |
 | `direction[k]` | component `k` of the offset from source to target |
+| `boundary_normal(source)`, `boundary_normal(target)` (experimental) | the unit outward normal of the owner of that site, before the copy ([below](@ref drive-boundary-normal)) |
 | `position[target][k]`, `position[source][k]` | component `k` of a site's position: lattice coordinates times `spacing` |
 | `mcs`, `time` | the clock at the start of the MCS |
 | `local_components`, `ring_arcs`, `ring_cells`, `ring_medium` | connectivity of the losing cell around the target ([Constraints](@ref manual-constraint)) |
@@ -179,6 +180,40 @@ sol = solve(prob, SequentialCPM(); saveat = 50)
 - `@remove … sites => ref` and `@create` can move the centroid of a neighbor when they change its
   sites. That jump does enter its polarity.
 
+## [Drives along the boundary normal](@id drive-boundary-normal)
+
+`boundary_normal(s; reach = 3)` (experimental) is the unit outward normal at site `s` of the cell that
+owns `s`, computed from the cells as they are at the copy attempt. This drive helps a cell to extend
+where its boundary faces +x:
+
+```@example drive
+@potts_model Protrusion begin
+    @kinds medium cell
+    @parameters μ = 4.0
+    @lattice Lattice((60, 30); neighborhood = Moore(1))
+    @energy begin
+        Volume(cell; target = 110.0, strength = 1.0)
+        contacts => 2.0 * (kind != neighbor_kind)
+    end
+    @drive copy => ifelse(new != 0, -μ * boundary_normal(source)[1], 0.0)
+    @sweep Metropolis(; temperature = 5.0)
+end
+
+@named protrusion = Protrusion()
+op = layout(Tiling((10, 10); region = (11:20, 11:20), kinds = [:cell]), protrusion)
+prob = PottsProblem(protrusion, op, (0, 40); seed = 1)
+sol = solve(prob, SequentialCPM(); saveat = 20)
+mean_x.(sol.u)    # the x of the cell's center
+```
+
+- **In 3D, use `reach = 2`.** On one AMD GPU, a drive at `source` on a 128³ lattice added about 2 ms per MCS at reach 2
+  and about 16 ms at reach 3. The angular error is 7 degrees RMS instead of 4.
+- **A stored normal is biased here.** A site that joins the cell during the sweep still holds the
+  normal of the medium, which points inward. In our test, a drive that read a normal
+  stored in `@before_mcs` moved the cell 30 % slower than the live one.
+- [Updates](@ref manual-boundary-normal) gives the definition, the accuracy, and the behavior at closed
+  walls and corners.
+
 ## Folds over neighborhoods
 
 A drive can fold over the sites around a site, with a generator over a neighborhood and an optional
@@ -223,6 +258,7 @@ and the empty case.
 | `rand()` in a drive, energy or constraint | a random ``\Delta H`` breaks detailed balance | draw the number in an update, and read the stored value |
 | `integral(x)`, `maximum(x)` or `minimum(x)` in a drive, constraint or on-copy update | these values are refreshed only between sweeps, and the cells change at every copy | store it in a cell variable, as below |
 | `direction` in an energy | the offset belongs to the copy, not to the state | write the term as a drive |
+| `boundary_normal` in an energy | a copy changes the normals of all sites within the reach, which ``\Delta H`` does not include | store it with `@before_mcs`, or write the term as a drive |
 
 This drive and this constraint read an integral through a cell variable. It holds the value at the
 start of the MCS:

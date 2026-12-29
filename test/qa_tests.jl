@@ -166,8 +166,11 @@ const POTTS_NONPUBLIC_QUALIFIED = (
     # PottsDynamics internals.
     :at, :at2, :history_lag, :cell_integral, :Δ, :cell_centroid, :copy_displacement,
     :random_uniform, :gather, :population, :cell_contact, :ContactRead, :neighbor_fold,
-    :bond_weight, :neighbor_weighted,   # operators whose `get_unit` rules it defines
+    # operators whose `get_unit` rules it defines
+    :bond_weight, :bond_offset, :site_normal, :neighbor_weighted,
     :cell_maximum, :cell_minimum,
+    :at_owner, :live_integral, :live_maximum, :live_minimum,
+    :_live_text,         # the text of an error without the names of these operators
     :ACCEPT_DH, :ACCEPT_TEMPERATURE,  # the two quantities of an `Acceptance` law
     :membrane_read, :membrane_at, :ref_centroid, :ref_separation, :axis_minimum_image,
     :_membrane_label, :_membrane_input_unit,  # the inputs of a `@membrane`
@@ -723,5 +726,89 @@ end
         )
         @test isempty(Base.invokelatest(qa_export_clashes, ours, upstream))
         qa_export_clash_control()
+    end
+end
+
+# The fused phase of the site ODEs: the generated code runs inside the host body of
+# `CellSitePhase`, which is also the body of the device kernel with one lane
+@testitem "QA: generated site ODEs are type stable and allocation free" setup =
+    [QaSetup] tags = [:potts, :qa] begin
+    include(joinpath(@__DIR__, "shared", "site_ode_models.jl"))
+    solvers = (
+        PottsDynamics.ExplicitEuler(; substeps = 5), PottsDynamics.RK4(; substeps = 5),
+        PottsDynamics.Rosenbrock23(),
+    )
+    @testset "$T, $(nameof(typeof(s))), $make" for T in (Float64, Float32), s in solvers,
+            make in (site_pair_problem, site_life_problem)
+
+        prob = make(s; T)
+        st, p, cpu = prob.u0, prob.p, CorePotts.KernelAbstractions.CPU()
+        phases = [ph for e in prob.f.phases.mcs if e isa Tuple for ph in e]
+        ph = only(filter(ph -> ph isa CorePotts.CellSitePhase, phases))
+        ctx = CorePotts.phase_context(ph, st, p, cpu)
+        cache = only(values(ctx))
+        name = make === site_pair_problem ? SitePair : SiteLife
+        unknowns = make === site_pair_problem ? (:A, :C) : (:N,)
+        code = generated_code(name(; name = :qa); T, solvers = [u => s for u in unknowns])
+        ex = only(e for e in code.phases if first(e.args[1].args) === :w)
+        @test _qa_closure_heads(ex) == 0
+        T === Float32 && @test _qa_float64_literals(ex) == 0
+        fn = Core.eval(_QA_MOD, ex)
+        args = (
+            1, fn, cache.lists.offsets, cache.lists.sites, cache.scratch,
+            CorePotts._reduce_bits(length(st.ownership)), st, p, ctx,
+            CorePotts.RNGKey(0), 0,
+        )
+        body, types = CorePotts._cell_host_body!, Tuple{typeof.(args)...}
+        reports = Base.invokelatest(
+            JET.report_opt, body, types;
+            target_modules = (CorePotts, PottsDynamics, _QA_MOD)
+        )
+        @test isempty(JET.get_reports(reports))
+        @test isempty(Base.invokelatest(check_allocs, body, types))
+    end
+end
+
+# The fill of the live inputs of `@fields` (src/field_sums.jl) runs at every site before
+# each substep, on the host and in the device kernel
+@testitem "QA: generated live field inputs are type stable and allocation free" setup =
+    [QaSetup] tags = [:potts, :qa] begin
+    include(joinpath(@__DIR__, "shared", "field_pde.jl"))
+    include(joinpath(@__DIR__, "shared", "live_field_models.jl"))
+    models = (
+        (FieldPool(; name = :qa), field_pool),
+        (WavePinning(; name = :qa), (; T) -> pinning_problem(5.0, 10.0; T)),
+        (FieldLife(; name = :qa), field_life_problem),
+        (FieldSums(; name = :qa, k = 3), (; T) -> field_sums(3; T)),
+        (FieldSums(; name = :qa, k = 6), (; T) -> field_sums(6; T)),
+    )
+    @testset "$T, $(nameof(make))" for T in (Float64, Float32), (sys, make) in models
+        prob = make(; T)
+        @test only(CorePotts._field_phases(prob.f.phases)).live !== nothing
+        solver = PottsDynamics.ExplicitEuler(; substeps = 5)
+        code = generated_code(sys; T, field_solver = solver)
+        # (the phases that write an input of the fields)
+        writes(e) = any(k -> occursin("$k[i] =", string(e)), keys(prob.u0.site))
+        fills = [
+            e for e in code.phases
+                if e isa Expr && e.head === :-> && occursin("__in", string(e)) && writes(e)
+        ]
+        ig = init(prob, SequentialCPM())
+        st, p, ctx = ig.state, ig.p, ig.ctx
+        args = (st, p, ctx, CorePotts.RNGKey(0), 0)
+        @test !isempty(fills)
+        for ex in fills
+            @test _qa_closure_heads(ex) == 0
+            T === Float32 && @test _qa_float64_literals(ex) == 0
+            fn = Core.eval(_QA_MOD, ex)
+            body = CorePotts._site_phase_body!
+            types = Tuple{typeof.((1, fn, args...))...}
+            reports = Base.invokelatest(
+                JET.report_opt, body, types;
+                target_modules = (CorePotts, PottsDynamics, _QA_MOD)
+            )
+            @test isempty(JET.get_reports(reports))
+            @test isempty(Base.invokelatest(check_allocs, body, types))
+        end
     end
 end

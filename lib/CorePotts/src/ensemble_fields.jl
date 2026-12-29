@@ -48,7 +48,9 @@ function _brun_phase!(B::_EnsembleBatch, c::BatchedFieldCache, part)
     b = c.batch
     b.nactive == length(B.running) ||
         Problems.set_active!(b, [r in B.running for r in eachindex(B.integs)])
-    n = batched_field_step!(c, _batch_mcs(B), part, _batch_ended(B.observer))
+    n = batched_field_step!(
+        c, _batch_mcs(B), part, _batch_ended(B.observer), _batch_refresh(B, c.phase.live)
+    )
     _count_launches!(B, n)
     return nothing
 end
@@ -56,3 +58,21 @@ end
 # the host drops the trajectory from `running` some samples later.
 _batch_ended(::Nothing) = nothing
 _batch_ended(ob::_BatchObserver) = ob.stop === nothing ? nothing : ob.ended
+
+# the live inputs of a field phase, taken again for every running replica
+_batch_refresh(B, ::Nothing) = nothing
+function _batch_refresh(B::_EnsembleBatch, live::LiveInputs)
+    refresh! = _LiveRefresh(
+        live, _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B), B
+    )
+    return Exec.ishost(_launcher_backend(B)) ? _HostRefresh(refresh!) : refresh!
+end
+# a batch on the host (tests only): its launches of the refresh run at once, after the
+# queued kernels of the substep before
+struct _HostRefresh{R}
+    refresh!::R
+end
+function (h::_HostRefresh)(slot::Int, t::Float64)
+    KernelAbstractions.synchronize(_launcher_backend(h.refresh!.launcher))
+    return h.refresh!(slot, t)
+end

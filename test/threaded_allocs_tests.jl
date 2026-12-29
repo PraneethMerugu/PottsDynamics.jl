@@ -204,3 +204,45 @@ end
     @test any(m .& (c0 .!= 1.0))
     @test maximum(abs.(current_state(integ).site.tmc .- hand(c0, m))) < 1.0e-14
 end
+
+# A live cell sum (src/field_sums.jl) launches a cell reduction and the input's fill before
+# every substep. 128² sites are more than one serial launch takes (8192).
+@testitem "a warm step with a live field sum allocates nothing at four threads" tags = [
+    :multithreaded,
+] begin
+    Threads.nthreads() >= 4 ||
+        error("This testitem requires at least 4 Julia threads \
+            (got $(Threads.nthreads())); run GROUP=Multithreaded with `julia -t 4`")
+    using PottsDynamics, Test
+    using PottsDynamics: CorePotts, t, D
+    include(joinpath(@__DIR__, "shared", "call_allocs.jl"))
+    include(joinpath(@__DIR__, "shared", "field_pde.jl"))
+    include(joinpath(@__DIR__, "shared", "live_field_models.jl"))
+    dims = (128, 128)
+    @test prod(dims) > 8192
+    for alg in (SequentialCPM(), CheckerboardCPM())
+        prob = field_life_problem(; dims, n = 5, tspan = (0, 100))
+        @test only(CorePotts._field_phases(prob.f.phases)).live !== nothing
+        integ = init(
+            prob, alg; save_start = false, save_end = false, save_everystep = false
+        )
+        foreach(_ -> step!(integ), 1:12)
+        @test [call_allocated(step!, integ) for _ in 1:3] == [0, 0, 0]
+        # (three sums and more: the phases must stay concrete to the compiler)
+        for k in (3, 6)
+            many = init(
+                field_sums(k), alg; save_start = false, save_end = false,
+                save_everystep = false
+            )
+            foreach(_ -> step!(many), 1:12)
+            @test [call_allocated(step!, many) for _ in 1:3] == [0, 0, 0]
+        end
+        # the stored input is the definition at the end of the step
+        st = integ.state
+        c = findfirst(==(1), st.cell.volume .> 0)
+        N = st.site.N[st.ownership .== c]
+        @test only(values(PottsDynamics.field_inputs(integ)))[
+            findfirst(==(c), st.ownership),
+        ] ≈ (st.cell.kind[c] == 1) * (60 - sum(N)) / (1 + maximum(N) - minimum(N))
+    end
+end

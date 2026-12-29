@@ -22,6 +22,8 @@ function MTK.get_unit(
             typeof(PottsDynamics.history_lag), typeof(PottsDynamics.cell_integral),
             typeof(PottsDynamics.cell_maximum), typeof(PottsDynamics.cell_minimum),
             typeof(PottsDynamics.membrane_read), typeof(PottsDynamics.membrane_at),
+            typeof(PottsDynamics.at_owner), typeof(PottsDynamics.live_integral),
+            typeof(PottsDynamics.live_maximum), typeof(PottsDynamics.live_minimum),
         }, args
     )
     return get_unit(args[1])
@@ -30,6 +32,7 @@ function MTK.get_unit(
         ::Union{
             typeof(PottsDynamics.cell_centroid), typeof(PottsDynamics.copy_displacement),
             typeof(PottsDynamics.random_uniform), typeof(PottsDynamics.bond_weight),
+            typeof(PottsDynamics.bond_offset), typeof(PottsDynamics.site_normal),
             typeof(PottsDynamics.ref_centroid), typeof(PottsDynamics.ref_separation),
         }, args
     )
@@ -140,7 +143,11 @@ function _unit(label, x)
             nothing
         end
         msg === nothing && rethrow()
-        throw(PottsDynamics.PottsCompileError("units: in $label$msg"))
+        throw(
+            PottsDynamics.PottsCompileError(
+                PottsDynamics._live_text("units: in $label$msg")
+            )
+        )
     end
 end
 

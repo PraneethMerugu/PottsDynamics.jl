@@ -32,6 +32,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Added
 
+- `FieldPhase(…; live)` and the experimental `CorePotts.LiveInputs`: inputs of a field group
+  that follow cell reductions of its own fields from substep to substep (#407).
+- `CorePotts.boundary_normal(T, σ, ctx, relation, i)`: the unit outward normal of a cell at a
+  site, from an integer sum of the offsets to the unlike sites (experimental) (#406).
 - `CorePottsMakieExt`, a package extension with the plots `pottsplot`, `pottsboundaries` and
   `contactmap`. It loads with a Makie backend and replaces the package `MakiePotts` (#352).
 - `EnsembleBatched`, which runs the trajectories of a `CheckerboardCPM` ensemble on a device as
@@ -148,6 +152,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   `25%` (3D) kinetic slowdown of `region = 2` on large lattices. Runs of such wide-footprint
   models change; pass explicit `region` and `parts` to keep the previous layout. Errors and
   notices for wide footprints now name `parts` (#398).
+- The text of the ODE failure status (`STATUS_ODE_STEPS`) also names a non-finite sum over a
+  cell (#405).
 
 ### Fixed
 

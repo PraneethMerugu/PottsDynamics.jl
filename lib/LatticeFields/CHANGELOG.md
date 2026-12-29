@@ -31,6 +31,10 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   (experimental) (#378).
 - `Exec.host_launch_weighted!`, a work-stealing host launcher for few uneven heavy items,
   balancing work by weight across threads (#401).
+- `Problems.advance!` and `Problems.advance_batch!` take a function `before(slot, t)`, called
+  before each explicit substep; `Problems.takes_hook` tells whether a batch accepts it (#407).
+- `Problems.eval_aux!` evaluates the aux fields of a `GroupRuntime` or a `GroupBatch` at the
+  current values, when it was bound with `end_aux = true` (#407).
 
 ### Changed
 
