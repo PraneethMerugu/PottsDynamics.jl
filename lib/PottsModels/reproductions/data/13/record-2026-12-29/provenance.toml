@@ -1,0 +1,69 @@
+commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
+commits = ["17a8e0797c36854a8013f1f2df3e930dff674a8f", "3166c98380fbbbb7890ffa1ab0357aae64bf1d50", "d65a0248622ee5e38c6b37e07f4c32a8d2289074", "44475d8d4b2ec85d2ef81440ac4abf3a3aa14cb8", "50c261c5a10729cd432de5ad498d760e3b841eea"]
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+path_length = 360
+replicate_wall_summed_h = 4.558000000000001
+runs = 949
+speed_interval_mcs = 1000
+threads = 1
+
+[stage.control]
+alg = "seq"
+commit = "50c261c5a10729cd432de5ad498d760e3b841eea"
+julia = "1.13.4"
+runs = 25
+wall_summed_h = 0.027
+
+[stage.pin]
+alg = "seq"
+commit = "44475d8d4b2ec85d2ef81440ac4abf3a3aa14cb8"
+julia = "1.13.4"
+runs = 30
+wall_summed_h = 0.026
+
+[stage.population]
+alg = "seq"
+commit = "3166c98380fbbbb7890ffa1ab0357aae64bf1d50"
+julia = "1.13.4"
+runs = 72
+wall_summed_h = 2.123
+
+    [stage.population.lengths]
+    measure = 5000
+    reps = 3
+    warmup = 5000
+
+[stage.population_long]
+alg = "seq"
+commit = "3166c98380fbbbb7890ffa1ab0357aae64bf1d50"
+julia = "1.13.4"
+runs = 9
+wall_summed_h = 0.936
+
+[stage.shell]
+alg = "seq"
+commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
+julia = "1.13.4"
+runs = 390
+wall_summed_h = 0.8
+
+[stage.shell_raw]
+alg = "seq"
+commit = "50c261c5a10729cd432de5ad498d760e3b841eea"
+julia = "1.13.4"
+runs = 390
+wall_summed_h = 0.534
+
+[stage.still]
+alg = "seq"
+commit = "d65a0248622ee5e38c6b37e07f4c32a8d2289074"
+julia = "1.13.4"
+runs = 3
+wall_summed_h = 0.056
+
+[stage.theta]
+alg = "seq"
+commit = "17a8e0797c36854a8013f1f2df3e930dff674a8f"
+julia = "1.13.4"
+runs = 30
+wall_summed_h = 0.056

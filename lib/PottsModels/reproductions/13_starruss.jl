@@ -94,8 +94,8 @@ end #hide
 # ## Visual validation against the paper
 #
 # The single rods below are the complete runs (15 a point). The clusters are a pilot: three
-# runs a point instead of five, and 10 000 steps instead of 70 000. The paper's values were
-# read from its figures by eye.
+# runs a point instead of five, and 10 000 steps instead of 70 000 (three points also have
+# runs of the full length). The paper's values were read from its figures by eye.
 #
 # ```@raw html
 # <details><summary>Code: loading the record</summary>
@@ -146,8 +146,10 @@ nothing #hide
 # In the paper a rod advances about 1.8 sites in 100 steps, a long one a little less, and its
 # path wanders. Ours advances about 3.2 sites, whatever its length, on an almost straight
 # path. The equation of the propulsion does not say whether the direction ``\theta`` has
-# length 1. We use length 1. With the full chord (gray) the speed at one length agrees, but
-# such rods break apart.
+# length 1. We use length 1. With the full chord (gray) the mean speed and the straightness of
+# rods 7 to 14 times longer than wide agree with the paper. But such rods break apart, their
+# runs differ widely, and a bent one does not straighten. So neither reading is the paper's
+# model as we understand it, and the question is open.
 
 C = Makie.wong_colors() #hide
 let f = Figure(size = (900, 340)) #hide
@@ -229,9 +231,11 @@ let f = Figure(size = (900, 320)) #hide
     f #hide
 end #hide
 
-# **Read the short runs with care.** They stop before the clusters have grown: in the longer
-# runs the share still rises after 10 000 steps. The short runs therefore lie too low, most
-# of all for long rods and at low density, where rods meet rarely.
+# The trend is the paper's: longer rods cluster more than short ones, and at high density the
+# longest a little less again. The values are lower, and the short runs are only a small part
+# of the reason. Seven times longer runs raise the share at 5 segments, but not at 3 and 8,
+# and all three stay below the paper. At 8 segments the clusters had not settled even after
+# 70 000 steps.
 
 let s = sort(unique(parse(Int, r["segments"]) for r in long_runs)) #hide
     head = "| Length / width (segments) | 10 000 steps | 70 000 steps | paper |\n|:---|:---|:---|:---|\n" #hide
@@ -280,8 +284,9 @@ end #hide
 # - **Segments shed single sites.** Our rule asks that every segment is in one piece in 99 %
 #   of the frames, and this fails. The rods themselves never broke in the 1200 frames that we
 #   checked, which may be all that the paper's "always remain connected" means.
-# - **The clusters are not judged yet.** The registered runs take hours and have not been
-#   made.
+# - **The clusters are not judged yet.** In the pilot long rods cluster more than short ones, as
+#   in the paper, but less than in the paper. The registered runs take hours and have not
+#   been made.
 #
 # The [audit](@ref audit-starruss) gives every rule, value and suspected cause.
 #
@@ -373,7 +378,7 @@ end #hide
 
 NA(q) = "not asked (on our open question list: spec 13 §8b.3 $q; README §5)" #hide
 let causes = Dict( #hide
-        "S-S1" => ("the rule counts a segment that sheds one site as split. Tested: with length 1 the rod was never in pieces, and 0.2 % of its sites were loose; with the full chord it was in pieces in 94 % of the frames", NA("Q-S8")), #hide
+        "S-S1" => ("the rule counts a segment that sheds one site as split. Tested: with length 1 the rod was never in pieces, and 0.2 % of its sites were loose; with the full chord it was in pieces in 94 % of the frames, although its mean speed and efficiency agree with the paper at 8 to 16 segments", NA("Q-S8")), #hide
         "S-S2" => ("as S-S1. The second shell alone splits segments in 97 % of the frames; shells 1 to 3 do no better on the speed than shells 1 and 2", NA("Q-S2")), #hide
         "V1" => ("two time scales: the corners open within some hundred MCS and the rest is slow, so one exponential does not fit. The rest at 6000 MCS is small, as required", "not asked (the start is not described; spec 13 §7 item 8)"), #hide
         "V2" => ("the paper gives no temperature; 0.2 is ours. Our cold rod does relax more slowly ($(round(num(relaxation[201], "n12"); digits = 1)) at 0.8 against $(round(num(relaxation[201], "cold"); digits = 1)) at 0.2, after 2000 MCS), but it is straight before the end, and then it fluctuates less", "not asked (spec 13 §7 item 8)"), #hide
@@ -391,8 +396,8 @@ let causes = Dict( #hide
                         "$(r["source"]); rule: $(esc(r["rule"])) | $(causes[r["id"]][1]) | $(causes[r["id"]][2]) |" #hide
                         for r in judged if !pass(r) #hide
                 )..., #hide
-                "| Clusters (V8 to V13) | a pilot, no verdict | Fig. 8, p.282 | the registered runs take hours | $(NA("Q-S3, Q-S8")) |", #hide
-                "| Direction θ | length 1 (`chord = :unit`); `:raw` keeps the chord | printed as a norm, ‖S_{ν−1} − S_{ν+1}‖ (Eq. 9, p.275) | a norm has no direction. Both readings fail S-S1; length 1 keeps the rods whole | $(NA("Q-S8")) |", #hide
+                "| Clusters (V8 to V13) | below the paper; a pilot, no verdict | Fig. 8, p.282 | the full-length runs at 30 % are below the paper as well, so the length of the runs explains little; the single rod, which is too fast and too straight, may explain more | $(NA("Q-S3, Q-S8")) |", #hide
+                "| Direction θ | length 1 (`chord = :unit`); `:raw` keeps the chord | printed as a norm, ‖S(ν−1) − S(ν+1)‖ (Eq. 9, p.275) | a norm has no direction. Both readings fail S-S1; length 1 keeps the rods whole | $(NA("Q-S8")) |", #hide
                 "| Range of the contacts | shells 1 and 2, 12 sites (`contact_shell`) | \"second-nearest neighbours\" (p.275) | the usual reading; the registered fallback when no candidate wins | $(NA("Q-S2")) |", #hide
                 "| Segments per rod in Fig. 2 | 12 | Table I gives 8, and the pictures show about 12 | the paper's figures and table differ | $(NA("Q-S1")) |", #hide
                 "| Bending energy at the start | $(round(num(relaxation[1], "n12"); digits = 1)) | ≈ 130, falling to ≈ 105 within 50 MCS (Fig. 2, p.277) | the bent shape is shown only as a picture; ours is a U with two right angles | not asked (spec 13 §7 item 8) |", #hide
@@ -412,7 +417,7 @@ end #hide
 # ### Verdicts at a glance
 #
 # The candidates and rules are those of the spec, fixed on 2026-10-13. V2 had no
-# temperature there: we fixed it, and the two controls, before their runs. Rows marked
+# temperature there: we fixed it, and the control C1, before their runs. Rows marked
 # "info: pilot" are not verdicts: they say whether the short runs lie inside the registered
 # rule.
 
