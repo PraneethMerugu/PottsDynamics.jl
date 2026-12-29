@@ -1,6 +1,6 @@
-# The chemotaxis variant of the Fortuna model (Dal-Castel et al. 2025, Physica A
-# 666:130524): the same three-compartment cell, with a binary F-actin field and a nucleation rule for the
-# lamellipodium that senses a chemical gradient at the base of the cell.
+# The chemotaxis variant of the Fortuna model (Dal-Castel et al. 2025, Physica A 666,
+# 130524). It has the same three-compartment cell, with a binary F-actin field and a nucleation rule
+# for the lamellipodium that senses a chemical gradient at the base of the cell.
 
 """
     DalCastelChemotaxis(; name, lattice = (59, 59, 21),
@@ -16,7 +16,8 @@ concentrated. The gradient does not push the cell. It turns the cell's polarizat
   a frozen `substrate` plane at `z = 1` and a frozen `lid` plane at `z = L_z`; the volume
   terms and the contact energies `J` of Fortuna et al. (2020, Table 1), except
   J_cytoplasm–lamellipodium = 10 (below). The base of the cell is its layer at `z = 2`,
-  on the substrate. [`dalcastel_dims`](@ref) gives the lattice of a radius `R` and a fraction `φ_l`.
+  on the substrate. [`dalcastel_dims`](@ref) gives the lattice of a radius `R` and a
+  fraction `φ_l`.
 - **F-actin.** `F` is binary: 1 on the lamellipodium sites that touch the substrate, 0
   elsewhere (p. 3). It is a site variable, updated once per MCS after the sweep. There is no
   field equation, unlike in `FortunaMigration`.
@@ -52,8 +53,8 @@ full table):
 - sign of Eq. 1: as printed it opposes protrusion for the paper's positive `λ_F`; the text
   and the authors' code favor it, and so does this model;
 - J_cytoplasm–lamellipodium: 10, the value of the authors' code for this paper, which
-  prints no contact energies. Table 1 of Fortuna et al. has 20, at which this cell hardly
-  moves;
+  prints no contact energies. Table 1 of Fortuna et al. has 20, at which this cell is about
+  half as fast and shows no clear response to the gradient;
 - first 100 MCS: not stated; `⟨φ⟩₁₀₀` is `φ_l`, as in the authors' code;
 - the switch (`gate`): the authors' code converts sites one by one and stops at the first
   that brings `φ` up to the mean. `gate = :per_site` has the same mean number of

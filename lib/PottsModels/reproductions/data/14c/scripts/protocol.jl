@@ -61,7 +61,7 @@ const CRR_SET = (0.1, 125, 0.0)
 const STILL = (0.2, 125)                                # no fit in the paper (Fig 6)
 # The replicate numbers of the tiers do not overlap, so no two runs share a seed
 seed(set, tier, k) = 1_430_000_000 + 10_000 * findfirst(==(set), SETS) +
-    (full = 0, pilot = 100, crr = 200)[tier] + k
+    (full = 0, pilot = 100, crr = 200, sequential = 300)[tier] + k
 
 # Tables S1 (μ = 0) and S2 (μ = 10⁶) of the supplement: V_d and V_T in R/MCS, ε
 const PAPER_VD = Dict(
@@ -114,11 +114,11 @@ const OBSERVE = (;
     vl = first_cell(c -> c.r_vl),
 )
 
-"""The problem of the sets with fraction `φ` (they share a lattice), in Float32."""
-function problem(φ, tmax)
+"""The problem of the sets with fraction `φ` (they share a lattice)."""
+function problem(φ, tmax; T = Float32)
     sys = Recorded(; name = :dalcastel, lattice = dalcastel_dims(R, φ))
     op = [dalcastel_state(R, φ, sys); :R => Float64(R); :φ_l => φ]
-    return PottsProblem(sys, op, (0, tmax); T = Float32)
+    return PottsProblem(sys, op, (0, tmax); T)
 end
 
 # ------------------------------------------------------------------------------------------

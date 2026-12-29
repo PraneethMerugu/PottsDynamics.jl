@@ -293,9 +293,9 @@ function sib_length(σ, c)
     sxy = mean((i[1] - mx) * (i[2] - my) for i in I)
     return 4 * sqrt((sxx + syy) / 2 + sqrt(((sxx - syy) / 2)^2 + sxy^2))
 end
-# Chemotaxis by nucleation of the front, in 2D: a logistic response to y (Dal-Castel et al.: a
-# tanh of the standardized x), an exponential memory of the front's share (a window of MCS),
-# sites at the cell's edge (the base layer), and no substrate
+# Chemotaxis by nucleation of the front, in 2D: a logistic response to y (Dal-Castel et al.:
+# a tanh of the standardized x), an exponential memory of the front's share (a window of
+# MCS), sites at the cell's edge (the base layer), and no substrate
 @potts_model CompassCrawler begin
     @kinds medium body front
     @parameters begin

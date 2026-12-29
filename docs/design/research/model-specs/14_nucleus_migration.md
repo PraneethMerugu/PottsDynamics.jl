@@ -377,6 +377,24 @@ Not stated in either version: T, λ, the contact energies and the nucleus fracti
 | Run length and seed | 100000 MCS, `random_seed = 1` | SC:8, 57 |
 | README suggestion | "try the parameters delta=0.01 and mu=1000000" for an intense chemotactic response | README / INSTRUCTIONS.txt |
 
+### 4.3 Screens of the unstated choices (2026-12-29)
+
+Three choices decide whether the cell follows the gradient. Neither version of the paper settles them. Screens at R = 10, φ_f = 0.05, λ_F = 125, µ = 10⁶: `CheckerboardCPM`, Float32, 16 replicates of 10⁴ MCS, statistics after 10³ MCS. v_x is the mean velocity up the gradient (± SE), the bias is ⟨cos θ⟩ of the polarization. The paper has V_d = 5.75 and V_T = 3.28 (14c-SM Table S2, 10⁻⁴ R/MCS).
+
+| Gate of Eq. 2 | J_cyto–lamel | Protrusion term | V_d | v_x | Bias |
+|---|---|---|---|---|---|
+| per MCS (literal) | 20 | extension | 4.82 | **−4.64 ± 0.07** | −0.98 |
+| per MCS (literal) | 10 | both directions | 2.50 | **−2.27 ± 0.05** | −0.90 |
+| per voxel | 20 | extension | 1.81 | 0.13 ± 0.20 | 0.04 |
+| per voxel | 20 | both directions | 3.09 | 0.21 ± 0.45 | 0.11 |
+| per voxel | 10 | extension | 2.09 | 1.46 ± 0.08 | 0.63 |
+| **per voxel** | **10** | **both directions** | **5.23** | **3.12 ± 0.36** | **0.52** |
+
+- **Evidence.** Read once per MCS, Eq. 2 converts about half of the base at once and the cell moves down the gradient. `SequentialCPM` in Float64 gives the same sign (v_x = −4.91 ± 0.16, 6 replicates of 4000 MCS), so the checkerboard is not the cause. The paper reports motion up the gradient.
+- **Interpretation.** The published results need a gate that stops when φ_f reaches its mean, as the loop of the released code does (item 10 of §9).
+- **As built.** `gate = :per_site`: each base voxel draws on its own, with P multiplied by min(1, ⌈(⟨φ_f⟩ − φ_f) V_cell⌉/ΣP). The mean number of conversions is that of the code's loop; the order of the voxels does not matter. `J[cytoplasm, lamellipodium] = 10` and `drive = :extension_retraction` follow the released code (§9 items 3 and 16; D-067). `gate = :per_mcs` and `drive = :extension_only` keep the other readings.
+- **Status: provisional.** This departs from the ruling at the end of §9 that Eq. 2 is evaluated per MCS, and waits for the maintainer's confirmation. The defaults were chosen on these screens, so φ_f = 0.05 is not an independent test of them. The other fractions are.
+
 ---
 
 ## 5. Parameter tables
@@ -647,7 +665,7 @@ Each item is marked **RESOLVED** (with a citation) or **STILL OPEN**. Resolution
   - **Starting cytoplasm sized to its target**: no lamellipodium (14a p.2806), the 6³ nucleus seed (§9 item 9), and a cytoplasm of ≈ (1 − φ_n − φ_l)V sites, i.e. a ball (strict `<`, tangent at z = 1) of ≈ (1 − φ_n − φ_l)V + 216 sites. Reason: with fixed targets, the code ball (cytoplasm target floor(0.85·4.19R³) + 0.5, actual ≈ (1 − φ_n)V) starts φ_l·V over target. At R = 15, φ_l = 0.30, V = (4π/3)·15³ = 14137.2, so the excess is 0.30·14137.2 ≈ **4241 sites** (target 7775.4 vs 12016.6); the code ball's actual 13997 − 216 = 13781 sites is ≈ 6006 over. With λ = 10 a 4241-site excess makes each lost cytoplasm site worth ≈ 2λ·4241 ≈ 8.5×10⁴ ≫ T = 100, so the cell would collapse by shedding cytoplasm to medium instead of building a lamellipodium.
   - The cytoplasm then refills from medium as conversion removes sites, and the nucleus grows from 216 to φ_n V at the cytoplasm's expense; both are ordinary volume-constraint dynamics.
 - **Code form = recorded variant only.** The sequential, shuffled, per-conversion form with target volumes (`codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D_Steppables.py:139–165`; §2.5, §2.9.5) is not built unless needed.
-- **14c Eq 7** (ρ[tanh(µ(Q − ⟨Q⟩)/σ_Q) + 1] × Switch) is also evaluated per MCS, from per-MCS statistics and the 100-MCS gate. So the same conversion mechanism serves 14c with a different p expression, through a named block that `@extend` replaces.
+- **14c Eq 7** (ρ[tanh(µ(Q − ⟨Q⟩)/σ_Q) + 1] × Switch) is also evaluated per MCS, from per-MCS statistics and the 100-MCS gate. So the same conversion mechanism serves 14c with a different p expression, through a named block that `@extend` replaces. **Under review (2026-12-29):** the literal per-MCS gate moves the cell down the gradient. The model uses a per-voxel gate, provisionally (§4.3).
 - **Consequence for P6.5b.** Each candidate's decision is independent given the start-of-pass state, so `@convert` can be one device-capable pass in generated KernelAbstractions kernels: decide, then allocate, then paint. It needs no sequential host pass. The sketch's `order = Shuffled()` and per-candidate re-evaluation are dropped from the base design.
 
 **API alignment (2026-10-14).** The P6.5d brief (`../p6-5d-brief.md` §8) checked this spec and the sketch against the merged API. Its §2 model is the reference spelling. The changes:
