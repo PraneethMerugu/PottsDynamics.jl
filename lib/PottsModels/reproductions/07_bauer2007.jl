@@ -84,7 +84,6 @@ fig #hide
 # take about 10 s after compilation.
 
 using PottsDynamics, PottsModels, CairoMakie
-using PottsDynamics.LatticePDE: LatticePCG
 
 @named sprout = Bauer2007()
 start = bauer2007_state()

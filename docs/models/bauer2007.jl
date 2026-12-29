@@ -15,7 +15,6 @@
 # Five days of one sprout, with the paper's stroma and in plain fluid:
 
 using PottsDynamics, PottsModels, CairoMakie
-using PottsDynamics.LatticePDE: LatticePCG
 
 @named sprout = Bauer2007()
 function five_days(; stroma...)

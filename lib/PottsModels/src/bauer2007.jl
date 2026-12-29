@@ -94,7 +94,6 @@ neighbor in another cell (`UnlikeNeighbor(Moore(1))`).
 # Examples
 ```julia
 using PottsModels, PottsDynamics
-using PottsDynamics.LatticePDE: LatticePCG
 @named sprout = Bauer2007()
 prob = PottsProblem(sprout, bauer2007_state(), (0, 398); seed = 1, capacity = 64,
     field_solver = BackwardEuler(; linsolve = LatticePCG(; maxiters = 200)))
