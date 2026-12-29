@@ -70,7 +70,8 @@ gallery( #hide
 # branches at 0.2, closes a loop at 0.25 and does not enter the tissue at 0.975. Here the
 # density makes no clear difference. Two things look wrong at every density. The cells of
 # the stalk are interlocked, and the black areas are their ragged borders, where the paper
-# shows compact cells. And the sprout can break in two, as here at ρ = 0.2.
+# shows compact cells. And the sprout does not hold together: after 14 h it is in more
+# than one part in 109 of the 130 runs, as here at ρ = 0.2.
 #
 # ## Run this in 10 seconds
 #
