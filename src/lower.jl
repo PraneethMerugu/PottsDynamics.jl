@@ -224,6 +224,7 @@ function lower(x, env::LowerEnv)
         )
     end
     (op === membrane_read || op === membrane_at) && return _lower_membrane(op, args, env)
+    op === at_owner && return _lower_at_owner(args[1], env)
     if _is_cell_reduction(op)
         haskey(env.bind, :__cell) ||
             throw(PottsCompileError("`$(_reduction_name(op))(x)` is per cell: use it in \

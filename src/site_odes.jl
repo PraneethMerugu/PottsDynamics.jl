@@ -126,13 +126,14 @@ function _check_site_ode(eq, names, eqs)
 end
 
 # `sys` with the reads `y[owner]` of the algebraic cell variables `alg` left out of the site
-# equations (`_check_algebraic` refuses every other indexed read)
+# and field equations (`_check_algebraic` refuses every other indexed read)
 function _blank_live_reads(sys::PottsSystem, alg)
-    any(eq -> _site_ode_name(eq) !== nothing, _p(sys, :equations)) || return sys
+    takes(eq) = _site_ode_name(eq) !== nothing || _is_field_equation(eq)
+    any(takes, _p(sys, :equations)) || return sys
     sources = copy(_p(sys, :sources))
     live(y) = (v = _owner_read(y); v !== nothing && haskey(alg, v))
     equations = map(_p(sys, :equations)) do eq
-        _site_ode_name(eq) === nothing && return eq
+        takes(eq) || return eq
         reads = Any[]
         _walk_all(y -> (live(y) && push!(reads, y); nothing), eq.rhs)
         isempty(reads) && return eq

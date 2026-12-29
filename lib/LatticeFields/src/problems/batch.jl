@@ -387,7 +387,7 @@ function set_active!(b::GroupBatch, active::AbstractVector{Bool})
 end
 
 """
-    advance_batch!(b::GroupBatch, clock, ended = nothing) -> Int
+    advance_batch!(b::GroupBatch, clock, ended = nothing, before = nothing) -> Int
 
 One window of every active replica, as [`advance!`](@ref)`(rt, clock)` steps each: the masks
 and the clamps at the window's start, each replica's substeps, and the copy back to slot 1
@@ -401,16 +401,30 @@ synchronizes. A replica with fewer substeps leaves the later launches.
 - `ended = nothing`: a vector of `Int32` on the backend, one per replica. An active replica
   `r` with `ended[r] >= 0` does nothing: a kernel can end a replica before the host calls
   [`set_active!`](@ref).
+- `before = nothing`: a function `before(slot, t)` called before each substep, as in
+  [`advance!`](@ref), for all replicas together. It needs the batched kernels and one
+  substep count for all replicas ([`takes_hook`](@ref)).
 
 # Returns
-- The number of device launches (0 on the host).
+- The number of device launches (0 on the host), without those of `before`.
 """
-function advance_batch!(b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing)
+function advance_batch!(
+        b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing, before::F = nothing
+    ) where {F}
     t, k = Float64(clock[1]), Int(clock[2])
     b.nactive == 0 && return 0
-    return _advance_batch!(b, b.dev, t, k, ended)
+    return _advance_batch!(b, b.dev, t, k, ended, before)
 end
-function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int, ended)
+"""
+    takes_hook(b::GroupBatch) -> Bool
+
+Whether [`advance_batch!`](@ref) of `b` takes a function `before`: the batch has batched
+kernels, and its replicas have one substep count, so that every replica is at the same time
+and in the same slot before each substep.
+"""
+takes_hook(b::GroupBatch) = b.dev !== nothing && allequal(b.ns)
+
+function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int, ended, ::Nothing)
     Exec.host_replicas!(_advance_replica!, b.nactive, b.sites, (b, t, k, ended))
     return 0
 end
@@ -419,7 +433,9 @@ function _advance_replica!(q, b::GroupBatch, t, k, ended)
     (ended === nothing || ended[r] < 0) && advance!(b.rts[r], (t, k))
     return nothing
 end
-function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, stops)
+function _advance_batch!(
+        b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, stops, before::F
+    ) where {F}
     ended = stops === nothing ? d.ended : stops
     c, order, ns = b.nactive, b.order, b.ns
     if b.window > 0
@@ -436,12 +452,17 @@ function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, sto
     d.clamps(w0)
     nmax = ns[order[1]]
     # (no state: the aux kernels once)
-    nmax == 0 && (d.odd(w0); launches += length(d.odd.launches))
+    nmax == 0 && (
+        before === nothing || before(1, t);
+        d.odd(w0);
+        launches += length(d.odd.launches)
+    )
     for j in 0:(nmax - 1)
         while ns[order[c]] <= j
             c -= 1                      # order[1] has nmax > j substeps, so c ≥ 1
         end
         w = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, j, k)
+        before === nothing || before(iseven(j) ? 1 : 2, t + j * b.hs[order[1]])
         iseven(j) ? d.odd(w) : d.even(w)
         launches += length(d.odd.launches)
     end

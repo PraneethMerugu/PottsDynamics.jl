@@ -37,7 +37,8 @@ end
 """
     FieldPhase{K}(group, alg, arrays; tables = Pair{Int, Symbol}[], params = Symbol[],
                   substeps, dt, period = dt, options, T, init = false,
-                  aux_only = false, start = false, rule_tables = Pair{String, Symbol}[])
+                  aux_only = false, start = false, rule_tables = Pair{String, Symbol}[],
+                  live = nothing)
 
 Construct a phase that steps a group of fields with algorithm `alg` over one MCS.
 
@@ -84,6 +85,8 @@ number of substeps, one copy brings the scratch buffer back.
   masked-condition clamp), never per MCS and not from a checkpoint.
 - `rule_tables = Pair{String, Symbol}[]`: the tables that only the substep rule reads, as
   `key => name`.
+- `live = nothing`: the [`LiveInputs`](@ref) of the group, taken again before each substep.
+  An implicit algorithm refuses them (`ArgumentError`).
 
 See also [`field_clamp`](@ref), `phase_context`, [`table_values`](@ref).
 
@@ -92,7 +95,7 @@ See also [`field_clamp`](@ref), `phase_context`, [`table_values`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct FieldPhase{K, G, AL, A, F, PR, SP}
+struct FieldPhase{K, G, AL, A, F, PR, SP, L}
     group::G
     alg::AL
     program::PR
@@ -113,14 +116,21 @@ struct FieldPhase{K, G, AL, A, F, PR, SP}
     rule_tables::Vector{Pair{String, Symbol}}
     options::Any                         # the compile options of the plans (host)
     T::Type                              # the value type of the plans
+    live::L                              # `LiveInputs`, or nothing
 end
 function FieldPhase{K}(
         group, alg, arrays::Tuple; tables = Pair{Int, Symbol}[], params = Symbol[],
         substeps,
         dt::Real, period::Real = dt, options, T::Type, init::Bool = false,
         aux_only::Bool = false,
-        start::Bool = false, rule_tables = Pair{String, Symbol}[]
+        start::Bool = false, rule_tables = Pair{String, Symbol}[], live = nothing
     ) where {K}
+    live === nothing || !(alg isa Problems.AbstractImplicitFieldAlgorithm) || throw(
+        ArgumentError(
+            "FieldPhase: `live` inputs are taken again before each substep of an explicit \
+                algorithm; got `$(nameof(typeof(alg)))`"
+        )
+    )
     program = Problems.group_program(group, alg)
     # the plans of value type `T`, made once per group (shared by every trajectory; the host
     # backend only decides the Float64 check here, which `options` already holds)
@@ -134,11 +144,11 @@ function FieldPhase{K}(
     end
     return FieldPhase{
         K, typeof(group), typeof(alg), typeof(arrays),
-        typeof(substeps), typeof(program), typeof(step),
+        typeof(substeps), typeof(program), typeof(step), typeof(live),
     }(
         group, alg, program, masks, step, arrays, tables, params,
         substeps, Float64(dt), Float64(period), init, aux_only,
-        start, collect(Pair{String, Symbol}, rule_tables), options, T
+        start, collect(Pair{String, Symbol}, rule_tables), options, T, live
     )
 end
 # the ids of a program's `aux:` kernels (an `aux_only` phase binds them alone)
@@ -162,8 +172,81 @@ function field_clamp(ph::FieldPhase{K}) where {K}
     return FieldPhase{K}(
         ph.group, ph.alg, ph.arrays; ph.tables, ph.params,
         ph.substeps, ph.dt, ph.period, ph.options, ph.T,
-        init = true, ph.aux_only, ph.rule_tables
+        init = true, ph.aux_only, ph.rule_tables, ph.live
     )
+end
+
+# ---------------------------------------------------------------------------------------
+# Live inputs: inputs of a field group that depend on sums of the group's own fields over
+# the cells. An input is filled once per MCS; a live one is taken again before each substep,
+# from the fields as the last substep left them.
+
+"""
+    LiveInputs(reduces::Tuple, fill!, pairs)
+
+The inputs of a [`FieldPhase`](@ref) that follow the group's fields from substep to substep.
+
+Before each substep, and once more at the end of the window, the phase runs the
+[`CellReduce`](@ref)s `reduces` and then `fill!(st, p, ctx, key, mcs, i)` at every site `i`
+of the domain. Both see a state `st` whose field arrays hold the current values. The last
+run leaves the cell columns and the inputs at the values of the end of the window.
+
+# Arguments
+- `reduces::Tuple`: the cell reductions that `fill!` reads.
+- `fill!`: the site function that writes the inputs.
+- `pairs`: `name => scratch name` in `st.site` for each field that the group steps.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
+"""
+struct LiveInputs{R <: Tuple, F, A, B}
+    reduces::R
+    fill!::F
+end
+function LiveInputs(reduces::R, fill!::F, pairs) where {R <: Tuple, F}
+    a, b = Tuple(first.(pairs)), Tuple(last.(pairs))
+    return LiveInputs{R, F, (a..., b...), (b..., a...)}(reduces, fill!)
+end
+
+# the state with the two buffers of each field exchanged: the same type, no copy
+function _swapped(::LiveInputs{R, F, A, B}, st::CPMState) where {R, F, A, B}
+    site = merge(st.site, NamedTuple{A}(Tuple(NamedTuple{B}(st.site))))
+    return CPMState(st.ownership, st.cell, site, st.model, st.history)
+end
+
+# One refresh of the live inputs `live`, called as `(slot, t)`: `now` and `other` are the
+# state with the fields in slot 1 and 2. `launcher` is a backend, or a batch (every launch
+# is then for all of its replicas).
+struct _LiveRefresh{L, S, P, C, K, M, B}
+    live::L
+    now::S
+    other::S
+    p::P
+    ctx::C
+    key::K
+    mcs::M
+    launcher::B
+end
+function _LiveRefresh(live::LiveInputs, st, p, ctx, key, mcs, launcher)
+    return _LiveRefresh(live, st, _swapped(live, st), p, ctx, key, mcs, launcher)
+end
+# returns the number of launches
+function (r::_LiveRefresh)(slot::Int, ::Float64)
+    st = slot == 1 ? r.now : r.other
+    n = _live_reduces!(r, st, r.live.reduces)
+    _run_launch!(
+        r.launcher, _site_phase_body!, length(st.ownership),
+        (r.live.fill!, st, r.p, r.ctx, r.key, r.mcs)
+    )
+    return n + 1
+end
+function _live_reduces!(r::_LiveRefresh, st, reduces::Tuple{Vararg{Any, N}}) where {N}
+    return sum(ntuple(@inline(i -> _live_reduce!(r, st, reduces[i])), Val(N)); init = 0)
+end
+function _live_reduce!(r::_LiveRefresh, st, ph)
+    return _launch_reduce!(ph, st, r.p, r.ctx, r.key, r.mcs, r.launcher)
 end
 
 """
@@ -661,10 +744,17 @@ function (ph::FieldPhase{K})(
     # (the at-init clamp runs outside the passes: `part = (1, 1)`, its window starts at `mcs
     # · period`)
     t0 = mcs * ph.period + (part[1] - 1) * ph.dt          # ph.dt = mcs_duration / R
+    window = ph.init ? 0.0 : rt.dt
     # (a run with derivative parts: its shadow runtime too, from the same start)
-    _field_advance!(ctx, ph, st, rt, (t0, mcs), n, ph.init ? 0.0 : rt.dt)
+    extra = if ph.live === nothing
+        _field_advance!(ctx, ph, st, rt, (t0, mcs), n, window)
+        0
+    else
+        refresh! = _LiveRefresh(ph.live, st, p, ctx, key, mcs, backend)
+        _live_advance!(tangent_on(ctx), rt, (t0, mcs), n, window, refresh!)
+    end
     # (a group with no state: `n = 0`, its kernels once)
-    launches = max(n, 1) * length(rt.steps[1].launches)
+    launches = extra + max(n, 1) * length(rt.steps[1].launches)
     # the masks (on a device they clamp the sites they mark; a clamp they cannot take is one
     # more kernel)
     rt.masks === nothing || (
@@ -729,32 +819,46 @@ function batched_field_cache(
         return _rebind!(rt, ph, st, p, backend)
     end
     scratch = [i for (i, a) in enumerate(ph.arrays) if a[1] isa BindingScratch]
-    batch = Problems.group_batch(rts; record, scratch, device)
+    # (live inputs are launched for the whole batch between its substeps, also in a test's
+    # batch on the host)
+    batch = Problems.group_batch(
+        rts; record, scratch, device = ph.live === nothing ? device : true
+    )
+    ph.live === nothing || Problems.takes_hook(batch) || throw(
+        Problems.BatchRefusal(
+            "a live cell sum needs the same substep count in every trajectory"
+        )
+    )
     Problems.compile!(backend, batch)
     return BatchedFieldCache(ph, batch)
 end
 
 """
-    batched_field_step!(c::BatchedFieldCache, mcs, part = (1, 1), ended = nothing) -> Int
+    batched_field_step!(
+        c::BatchedFieldCache, mcs, part = (1, 1), ended = nothing, refresh! = nothing
+    ) -> Int
 
 Run the field phase of every active trajectory after `mcs` completed MCS, as the phase runs
 in each solo run: its masks, its substeps and the copy back to the state's array. `part =
 (r, R)` is the pass of a sub-MCS [`Repeat`](@ref). `Problems.set_active!(c.batch, active)`
 chooses the trajectories, and one with `ended[r] >= 0` in the backend vector `ended` does
-nothing (`Problems.advance_batch!`).
+nothing (`Problems.advance_batch!`). `refresh!(slot, t)` takes the phase's
+[`LiveInputs`](@ref) again for every trajectory; a phase that has them needs it.
 
 # Returns
 - The number of device launches (0 on the host).
 """
 function batched_field_step!(
         c::BatchedFieldCache, mcs::Integer, part::NTuple{2, Int} = (1, 1),
-        ended = nothing
-    )
+        ended = nothing, refresh!::F = nothing
+    ) where {F}
     ph = c.phase
     # a map, and a group with no state, run in the first pass only (as in a solo run)
     (ph.alg isa Problems.ExplicitMap || _stateless(ph)) && part[1] != 1 && return 0
     t0 = mcs * ph.period + (part[1] - 1) * ph.dt
-    return Problems.advance_batch!(c.batch, (t0, mcs), ended)
+    refresh! === nothing && return Problems.advance_batch!(c.batch, (t0, mcs), ended)
+    n = Problems.advance_batch!(c.batch, (t0, mcs), ended, refresh!)
+    return n + (max(first(c.batch.ns), 1) + 1) * refresh!(1, t0 + c.batch.window)
 end
 
 # a field phase takes the pass of a sub-MCS `repeat` (`run_phases`); other phases do not.
@@ -1004,6 +1108,19 @@ function _field_advance!(::Val{true}, ctx, ph, st, rt, tm, n, h)
     return nothing
 end
 
+# … of a phase with live inputs: `refresh!` before each substep and at the end. Returns its
+# launches.
+function _live_advance!(::Val{false}, rt, tm, n, h, refresh!::F) where {F}
+    Problems.advance!(rt, tm, n, h, refresh!)
+    return (max(n, 1) + 1) * refresh!(1, tm[1] + h)
+end
+# the shadow store holds no derivative parts of a cell sum, so they would be lost
+function _live_advance!(::Val{true}, rt, tm, n, h, refresh!::F) where {F}
+    throw(ArgumentError(_LIVE_TANGENT))
+end
+const _LIVE_TANGENT = "derivative parts (ForwardDiff) do not run through a cell sum that \
+    the fields follow from substep to substep; take finite differences of the run"
+
 function _tvalue_body!(i, tw, a)
     (@inbounds tw[i] = LatticeFields.Compile.dreplace(tw[i], a[i]); nothing)
 end   # i ≤ length(tw)
@@ -1073,6 +1190,7 @@ function tangent_run(
         phases::Phases, st, p, tg::ParameterTangent, backend, ctx, fresh::Bool = true
     )
     phs = _bound_phases(phases)
+    any(ph -> ph.live !== nothing, phs) && throw(ArgumentError(_LIVE_TANGENT))
     T = isempty(phs) ? Float64 : phs[1].T
     E = _tangent_eltype(tg, T)
     # the arrays the field groups write: their state, aux and output fields

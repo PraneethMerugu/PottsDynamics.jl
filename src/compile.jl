@@ -1110,8 +1110,10 @@ function _compile_bound(
             elseif i.role === :field
                 # `time` reads the field's own time `t` (the window's start plus `j h` per
                 # substep)
+                _check_field_reductions(eq.rhs)
+                own = _blank(eq.rhs, _calls(==(at_owner), eq.rhs))
                 _check_names(
-                    eq.rhs, (_SITE_BUILTINS..., :time), "a field equation";
+                    own, (_SITE_BUILTINS..., :time), "a field equation";
                     between_copies = true
                 )
                 push!(fields, (x, eq.rhs))

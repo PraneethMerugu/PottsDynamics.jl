@@ -2049,7 +2049,7 @@ are bound to. Returns `nothing`.
 clamp_now!(rt::GroupRuntime) = (_clamp!(rt.clamps, rt.store, rt.p); nothing)
 
 """
-    advance!(rt, clock, n = rt.n, window = rt.dt) -> ReturnCode.T
+    advance!(rt, clock, n = rt.n, window = rt.dt, before = nothing) -> ReturnCode.T
 
 One window of the group: with `clock = (t0, k)` (the window's start time and the clock's
 step index), the masks and the clamp at the window's start (when the group has masked
@@ -2069,14 +2069,18 @@ run once, at the window's start `(t0, k)`, with the window as their step length.
 - `clock::Tuple{Real, Integer}`: `(t0, k)`.
 - `n::Integer = rt.n`: the substep count.
 - `window::Real = rt.dt`: the window.
+- `before = nothing`: a function `before(slot, t)` called before each substep of an explicit
+  algorithm, after the window's masks. The group's fields are in `slot` (1 or 2) of their
+  buffers, and the substep starts at time `t`. It may write the group's input arrays. An
+  implicit algorithm refuses it (`ArgumentError`).
 
 # Returns
 - The algorithm's `ReturnCode.T` for the step.
 """
 function advance!(
         rt::GroupRuntime, clock::Tuple{Real, Integer}, n::Integer = rt.n,
-        window::Real = rt.dt
-    )
+        window::Real = rt.dt, before::F = nothing
+    ) where {F}
     t = Float64(clock[1])
     k = Int(clock[2])
     # (an explicit group whose bound reads the time: the window's count)
@@ -2101,7 +2105,11 @@ function advance!(
         # here
         _clamp!(rt.stepclamps, rt.store, rt.p)
     end
-    _substeps!(rt.cache, rt, t, h, k, m)
+    if before === nothing
+        _substeps!(rt.cache, rt, t, h, k, m)
+    else
+        _hooked_substeps!(rt.cache, rt, t, h, k, m, before)
+    end
     rt.ends_in === :slot1 && _slot1!(rt.copies, st.cur, rt.swaps, 1)
     code = step_retcode!(rt.cache, rt)
     # (sticky: the worst so far, until `clear_status!`)
@@ -2443,6 +2451,26 @@ function _substeps!(::Any, rt::GroupRuntime, t::Float64, h::Float64, k::Int, n::
         _swap!(st.cur, rt.swaps)
     end
     return nothing
+end
+# … with a call `before(slot, t)` ahead of each launch of the step
+function _hooked_substeps!(
+        ::Nothing, rt::GroupRuntime, t::Float64, h::Float64, k::Int, n::Integer, before::F
+    ) where {F}
+    st = rt.store
+    for j in 0:(max(n, 1) - 1)
+        before(_parity(rt), t + j * h)
+        rt.steps[_parity(rt)]((t + j * h, h, k))
+        n == 0 || _swap!(st.cur, rt.swaps)
+    end
+    return nothing
+end
+function _hooked_substeps!(cache, rt::GroupRuntime, t, h, k, n, before::F) where {F}
+    throw(
+        ArgumentError(
+            "`advance!`: `before` runs between the substeps of an explicit algorithm; got \
+                `$(nameof(typeof(rt.alg)))`"
+        )
+    )
 end
 function _swap!(cur, swaps)
     for f in swaps

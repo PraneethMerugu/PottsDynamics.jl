@@ -141,6 +141,7 @@ include("jumps.jl")
 include("rosenbrock.jl")
 include("site_odes.jl")
 include("fields.jl")
+include("field_sums.jl")
 include("field_components.jl")
 include("membrane.jl")
 include("field_vocabulary.jl")       # `using PottsDynamics.Fields`

@@ -807,6 +807,25 @@ function _prime_error(e, targets::Dict{Symbol, String}, bases)
     )
 end
 
+# In a binding of `@fields names… = pdesys (…)`, `ex` is no sum of the fields `names`
+# (field_sums.jl): they are not yet fields of the model
+function _no_own_reduction(ex, names)
+    ex isa Expr || return nothing
+    reads(x) = x isa Expr ? any(reads, x.args) : x isa Symbol && x in names
+    if ex.head === :call && ex.args[1] in (:integral, :maximum, :minimum) &&
+            any(reads, ex.args[2:end])
+        throw(
+            ArgumentError(
+                "@fields: a binding reads `$ex`, a value of a cell; define an algebraic \
+                    cell variable (`@variables S(cell)`, `S ~ $ex` in @equations) and bind \
+                    the input to `S[owner]`, which follows the fields at every substep"
+            )
+        )
+    end
+    foreach(x -> _no_own_reduction(x, names), ex.args)
+    return nothing
+end
+
 # A name the model body reads that is not defined (a misspelled kind, `cells(drak)`) fails
 # the constructor with an `UndefVarError`; the constructor rethrows it as an error that
 # lists the model's names (#265 F23). Only a name written in the body and looked up as a
@@ -1598,6 +1617,7 @@ function _section!(parts, sec, args, ln = nothing)
             # a binding tests a kind set with `ismember`: `kind ∈ (a, b)` is an interval and
             # `kind ∈ Set(…)` the constant `false`
             _no_membership_sugar(b.args[3], "@fields $(sysex)", "a binding")
+            _no_own_reduction(b.args[3], names)
             # a bare-symbol key is an input's name first, its local value second
             k = b.args[2]
             :(
