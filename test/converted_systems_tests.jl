@@ -1,7 +1,7 @@
 # Components in the forms that converters write (#178): the `System`s of Catalyst's
-# `ode_model`, `sde_model` and `jump_model`, and of SBMLToolkit's `readSBML`. Neither package
-# is a test dependency (license), so each form is written by hand. The reference is the same
-# model in the plain form, and a closed solution where there is one.
+# `ode_model`, `sde_model` and `jump_model`, and of SBMLToolkit's `readSBML`. Neither
+# package is a test dependency (license), so each form is written by hand. The reference is
+# the same model in the plain form, and a closed solution where there is one.
 
 @testsetup module ConvertedSetup
 using PottsDynamics, Test
@@ -24,6 +24,12 @@ end
     @structural_parameters sys = nothing
     @kinds medium cell other
     @components model net = sys
+    @lattice Lattice((20, 20))
+    @energy cells => (volume - 25.0)^2
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+@potts_model Bare begin
+    @kinds medium cell other
     @lattice Lattice((20, 20))
     @energy cells => (volume - 25.0)^2
     @sweep Metropolis(; temperature = 1.0e-9)
@@ -113,6 +119,27 @@ end
         done = S.complete(decay)
         S.InCells(; name = :h, sys = done)
         @test S.MTK.iscomplete(done) && !S.MTK.does_namespacing(done)
+        # a change after `complete` is not in the system that the component is built from
+        values = copy(S.MTK.get_initial_conditions(done))
+        values[S.bare(X)] = 9.0
+        for (change, word) in (
+                (; initial_conditions = values) => "9.0",
+                (; eqs = [D(X) ~ -2k * X, D(Y) ~ k * X]) => "equations",
+            )
+            sys = PottsDynamics.ConstructionBase.setproperties(done, change)
+            words = ("net", "changed after `complete`", word)
+            @test S.says(() -> S.InCells(; name = :h, sys), words...)
+            @test S.says(() -> compose(S.Bare(; name = :h), [sys]), words...)
+        end
+        # the same change before `complete`
+        sys = S.complete(
+            PottsDynamics.ConstructionBase.setproperties(
+                decay, (; initial_conditions = values)
+            )
+        )
+        @test S.series(S.run(S.InCells, sys; solver...), :X)[1] == [9.0, 9.0]
+        simple = S.MTK.mtkcompile(decay)
+        @test S.says(() -> S.InCells(; name = :h, sys = simple), "net", "mtkcompile")
     end
     @testset "rate rules `f ~ D(x)`" begin
         sys = S.System([0.5 ~ D(Y), D(X) ~ -k * X], t; name = :net)
@@ -143,10 +170,17 @@ end
         own = S.System([D(X) ~ -k * X + d * (6 - X)], t; name = :net)
         a, b = (S.series(S.run(S.InCells, s; solver...), :X) for s in (sys, own))
         @test a ≈ b rtol = 1.0e-14
-        # refused as before: an equation that no variable solves with a constant factor
+        # a factor other than ±1: `A = 2X` in each
+        own = S.System([D(X) ~ -k * 2X], t; name = :net)
+        b = S.series(S.run(S.InCells, own; solver...), :X)
+        for eq in (0 ~ 3A - 6X, 0 ~ X - A / 2, 6X ~ 3A, 0 ~ q * X - A)
+            sys = S.System([D(X) ~ -k * A, eq], t; name = :net)
+            @test S.series(S.run(S.InCells, sys; solver...), :X) ≈ b rtol = 1.0e-14
+        end
+        # refused: an equation that no variable solves with a constant factor
         for eq in (0 ~ A^2 - X, 0 ~ X * A - q)
             sys = S.System([D(X) ~ -A, eq], t; name = :net)
-            @test S.says(() -> S.run(S.InCells, sys), "net", "only explicit ODEs")
+            @test S.says(() -> S.run(S.InCells, sys), "net", "cannot solve", "constant")
         end
     end
     @testset "a conservation law as an observed variable" begin
@@ -179,7 +213,6 @@ end
         n = 4
         solver = (; ode_solver = EulerMaruyama(substeps = n))
         sol = S.run(S.InCells, S.langevin(); solver...)
-        @test S.series(sol, :X) == S.series(S.run(S.InCells, S.langevin(); solver...), :X)
         # Euler–Maruyama on the host with the documented draws
         function ξ(j, m, s)
             stream = CP.stream_id("Potts.brownian.net₊αₘₜₖ_$j")
@@ -195,6 +228,32 @@ end
         @test S.series(sol, :X)[end] ≈ [x, 4.0]
         @test S.series(sol, :Y)[end] ≈ [y, 1.0]
     end
+    @testset "noise is never dropped" begin
+        using .ConvertedSetup: X, A, Y, k, t, D
+        # `noise_eqs` in a subsystem, beside a rate rule or an assignment rule
+        inside = S.MTK.rename(S.langevin(), :in)
+        for eq in (1.0 ~ D(A), 0 ~ A - 1)
+            sys = S.System([eq], t; name = :net, systems = [inside])
+            @test S.says(() -> S.run(S.InModel, sys), "net", "noise equations", "hierarchy")
+        end
+        # a noise row of an equation that is not solved for its variable
+        for eq in (0 ~ k * X - A, 0 ~ 2k * X - 2A, k * X ~ D(A)),
+                noise in ([0.1, 0.2], [0.1 0.0; 0.0 0.2])
+
+            sys = S.System([D(X) ~ -A, eq], t, [X, A], [k]; name = :net, noise_eqs = noise)
+            @test S.says(() -> S.run(S.InCells, sys), "net", "noise_eqs", "@brownians")
+        end
+        # a zero row is no noise
+        rows(eq, a) = S.System(
+            [D(X) ~ -a, eq], t, [X, A], [k]; name = :net, noise_eqs = [0.1 0.2; 0 0]
+        )
+        a, b = (
+            S.series(S.run(S.InCells, rows(eq, A)), :X)
+                for eq in (0 ~ 2k * X - 2A, A ~ k * X)
+        )
+        @test a ≈ b rtol = 1.0e-13
+        @test a[end][1] != 4.0
+    end
     @testset "jumps of unwrapped species" begin
         converted, plain = S.network(S.catalyst_jumps()), S.network(S.plain_jumps())
         for host in (S.InCells, S.InModel), T in (Float64, Float32)
@@ -208,6 +267,26 @@ end
         @test string.(S.MTK.unknowns(with)) ⊇ ["rn₊X(t)", "rn₊Y(t)"]
         prob = PottsProblem(with, S.two(), (0, 8); seed = 3)
         @test all(isinteger, solve(prob, SequentialCPM())[:rn₊X])
+        # and a completed one
+        done = S.complete(S.network(S.catalyst_jumps(); name = :rn))
+        with = compose(S.Bare(; name = :h), [done])
+        again = PottsProblem(with, S.two(), (0, 8); seed = 3)
+        @test solve(again, SequentialCPM())[:rn₊X] == solve(prob, SequentialCPM())[:rn₊X]
+        # in a subsystem (ModelingToolkitBase itself cannot build a system that has
+        # unwrapped species two levels down)
+        nest(sys) = S.System(S.Equation[], S.t; name = :net, systems = [sys])
+        a, b = (
+            S.run(S.InModel, nest(S.network(jumps; name = :in)))
+                for jumps in (S.catalyst_jumps(), S.plain_jumps())
+        )
+        @test S.series(a, :in₊X) == S.series(b, :in₊X)
+        @test S.series(a, :in₊X)[end] != 4.0
+        # a rate jump in a subsystem is refused by name, also beside unwrapped species
+        X = S.X
+        burst = S.MTK.ConstantRateJump(0.1 * X, [X ~ S.MTK.Pre(X) + 1])
+        sys = nest(S.network([S.catalyst_jumps(); burst]; name = :in))
+        words = ("net", "subsystem `in`", "own component")
+        @test S.says(() -> S.run(S.InModel, sys), words...)
     end
 end
 
@@ -221,7 +300,7 @@ end
             backend = PottsDevices.device_backend()
             alg = CheckerboardCPM()
             rules = S.complete(
-                S.System([D(X) ~ -k * A, 0.5 ~ D(Y), 0 ~ -A + X / (1 + X)], t; name = :net)
+                S.System([D(X) ~ -k * A, 0.5 ~ D(Y), 0 ~ -3A + X / (1 + X)], t; name = :net)
             )
             for (sys, solver) in (
                     (rules, S.RK4(substeps = 4)),

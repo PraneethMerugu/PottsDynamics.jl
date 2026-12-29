@@ -267,9 +267,9 @@ sol[:decay₊y][end]
 ## [Reaction networks and SBML files](@id reaction-networks-sbml)
 
 [Catalyst](https://docs.sciml.ai/Catalyst/stable/) and
-[SBMLToolkit](https://docs.sciml.ai/SBMLToolkit/stable/) convert a reaction network or an SBML
-file to a ModelingToolkit `System`, which `@components` puts in every cell. PottsDynamics.jl
-does not depend on them: add them to your own environment.
+[SBMLToolkit](https://docs.sciml.ai/SBMLToolkit/stable/) convert a reaction network or an
+SBML file to a ModelingToolkit `System`, which `@components` puts in every cell.
+PottsDynamics.jl does not depend on them: add them to your own environment.
 
 ```julia
 using PottsDynamics, Catalyst
@@ -317,8 +317,8 @@ ssa[:net₊X][end]                                  # one value per cell
 
 `@components model net = …` gives the model one copy of the network.
 
-`readSBML` with the `ODESystemImporter` reads an SBML file. Here `model.xml` is the cell cycle
-model of Tyson (1991), entry `BIOMD0000000005` of the BioModels database:
+`readSBML` with the `ODESystemImporter` reads an SBML file. Here `model.xml` is the cell
+cycle model of Tyson (1991), entry `BIOMD0000000005` of the BioModels database:
 
 ```julia
 using PottsDynamics, SBMLToolkit
@@ -330,7 +330,7 @@ cycle = readSBML("model.xml", ODESystemImporter())
     @structural_parameters network = nothing
     @kinds medium cell
     @components cells(cell) cycle = network
-    @observed cyclin(cell) ~ cycle.YT             # a variable that an assignment rule defines
+    @observed cyclin(cell) ~ cycle.YT           # a variable that an assignment rule defines
     @lattice Lattice((40, 40))
     @energy cells => (volume - 25.0)^2
     @sweep Metropolis(; temperature = 5.0, mcs_duration = 0.5)   # one MCS is 0.5 min
@@ -348,39 +348,45 @@ Check these points first:
 
 - **Name a solver.** The default is one Euler step per MCS, which is too coarse for most
   networks. SBML models are often stiff.
-- **Use `T = Float64` for a very stiff network.** The cell cycle model has a rate constant of
-  10⁶ per minute. In `Float32`, `Rosenbrock23` with its default tolerances ends that run with
-  `ReturnCode.Failure`.
+- **Use `T = Float64` for a very stiff network.** The cell cycle model has a rate constant
+  of 10⁶ per minute. In `Float32`, `Rosenbrock23` with its default tolerances ends that run
+  with `ReturnCode.Failure`.
 - **Set the time unit.** One MCS is `mcs_duration` time units of the network.
-- **Read the species names.** `ModelingToolkitBase.unknowns(cycle)` and `parameters(cycle)` list
-  them. SBMLToolkit names a local parameter of a reaction `Reaction1_k6`, and its species are
-  amounts, not concentrations.
-- **Read an algebraic variable through `@observed`.** An `@observables` entry of Catalyst or an
-  assignment rule of SBML is not stored, so `sol[:cycle₊YT]` is an error.
-- **Couple parameters only.** `@equations net.k ~ …` replaces a rate constant. A species changes
-  through its reactions, and through update and division rules such as `net.X => Halve()`.
+- **Read the species names.** `ModelingToolkitBase.unknowns(cycle)` and `parameters(cycle)`
+  list them. SBMLToolkit names a local parameter of a reaction `Reaction1_k6`, and its
+  species are amounts, not concentrations.
+- **Read an algebraic variable through `@observed`.** An `@observables` entry of Catalyst or
+  an assignment rule of SBML is not stored, so `sol[:cycle₊YT]` is an error.
+- **Change a system before `complete`.** `readSBML` returns a completed system, and a change
+  of a completed system is refused. Use
+  `readSBML(file, ODESystemImporter(); complete_system = false)` to change it, or give the
+  value in the operating point or with `remake`.
+- **Couple parameters only.** `@equations net.k ~ …` replaces a rate constant. A species
+  changes through its reactions, and through update and division rules such as
+  `net.X => Halve()`.
 
 These conversions have limits:
 
 - **Events are refused.** Write an SBML event or a Catalyst `@continuous_events` or
-  `@discrete_events` block as an update rule (`@after_mcs`). SBMLToolkit itself cannot read some
-  files, such as one with several assignments in one event.
+  `@discrete_events` block as an update rule (`@after_mcs`). SBMLToolkit itself cannot read
+  some files, such as one with several assignments in one event.
 - **Keep `remove_conserved = false`** (the default). The conserved constants of
   `remove_conserved = true` have no value before ModelingToolkit's initialization, which
   PottsDynamics.jl does not run.
 - **Langevin noise can make a small count negative.** Catalyst writes the amplitude
-  `sqrt(abs(rate))`, so the run continues. Use `jump_model` when a species has few molecules.
+  `sqrt(abs(rate))`, so the run continues. Use `jump_model` when a species has few
+  molecules.
 - **A jump rate cannot read the time `t`**, and a network with jumps has no ODEs. Use two
   components for a hybrid model.
-- **An algebraic loop is refused.** Each algebraic equation must give one variable, as an
-  assignment rule does.
+- **An algebraic loop is refused.** Each algebraic equation must give one variable, with a
+  constant factor, as an assignment rule does.
 
 !!! note "License of Catalyst's dependencies"
-    Catalyst loads Latexify. Latexify 0.16 installs `Ghostscript_jll`, which has the AGPL-3.0
-    license, and Latexify 0.17 does not. For Catalyst alone,
-    `Pkg.add(name = "Latexify", version = "0.17")` avoids it. SBMLToolkit does not load with Latexify 0.17 on Julia 1.13,
-    because that combination selects an old version of Unitful (checked in December 2026 with
-    Catalyst 17.2.1 and SBMLToolkit 0.1.52).
+    Catalyst loads Latexify. Latexify 0.16 installs `Ghostscript_jll`, which has the
+    AGPL-3.0 license, and Latexify 0.17 does not. For Catalyst alone,
+    `Pkg.add(name = "Latexify", version = "0.17")` avoids it. SBMLToolkit does not load with
+    Latexify 0.17 on Julia 1.13, because that combination selects an old version of Unitful
+    (checked in December 2026 with Catalyst 17.2.1 and SBMLToolkit 0.1.52).
 
 ## Update rules in MTK's `Pre` form [C6]
 

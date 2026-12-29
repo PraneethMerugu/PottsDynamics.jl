@@ -314,7 +314,7 @@ sys = compose(model, [PottsDynamics.component(:decay, decay, model)])
 See also [`PottsDynamics.couple`](@ref), [`PottsDynamics.wrap_system`](@ref).
 """
 function component(name::Symbol, sys::ModelingToolkitBase.System, model::PottsSystem)
-    return wrap_system(name, _wrapped_reactants(sys), nothing, _component_part(model))
+    return wrap_system(name, _written_system(name, sys), nothing, _component_part(model))
 end
 
 """
@@ -1130,19 +1130,17 @@ end
 _hierarchy(s) = something(ModelingToolkitBase.get_parent(s), s)
 
 # The names by which the inner Systems `I` and `ref` differ (empty: the same content).
-function _inner_diff(I, ref)
+# what an MTK System holds, by name, without its events and guesses: `label => accessor`.
+# MTK's accessors are recursive, so a subsystem's content is included
+function _system_contents()
     M = ModelingToolkitBase
-    names(xs) = Set(string.(collect(xs)))
-    # MTK's accessors are recursive: a subsystem's content is in both; a top-level extra
-    # differs
-    checks = (
+    return (
         "unknowns" => M.unknowns, "equations" => M.equations, "parameters" => M.parameters,
         "observed equations" => M.observed, "initialization equations" =>
             M.initialization_equations,
         "initial conditions" =>
             s -> (string(k) * " => " * string(v) for (k, v) in M.initial_conditions(s)),
         "bindings" => s -> (string(k) * " = " * string(v) for (k, v) in M.bindings(s)),
-        "continuous events" => M.continuous_events, "discrete events" => M.discrete_events,
         "jumps" =>
             M.jumps,
         "brownians" => M.brownians, "tstops" => _all_tstops, "poissonians" =>
@@ -1150,6 +1148,15 @@ function _inner_diff(I, ref)
         "noise equations" => s -> _all_noise_eqs(_hierarchy(s)), "constraints" =>
             M.constraints, "costs" => _nonzero_costs,
         "assertions" => s -> (string(k) * " => " * string(v) for (k, v) in M.assertions(s)),
+    )
+end
+function _inner_diff(I, ref)
+    M = ModelingToolkitBase
+    names(xs) = Set(string.(collect(xs)))
+    # a subsystem's content is in both; a top-level extra differs
+    checks = (
+        _system_contents()..., "continuous events" => M.continuous_events,
+        "discrete events" => M.discrete_events,
     )
     diff = String[]
     for (label, f) in checks
