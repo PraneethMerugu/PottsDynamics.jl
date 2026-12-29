@@ -8,11 +8,11 @@ keywords override structural parameters and parameter defaults, and `@extend` bu
 """
 module PottsModels
 
-using PottsDynamics: PottsDynamics, @potts_model, Closed, DiscreteCallback, Lattice,
-    Metropolis, Moore, NeighborOrder, Periodic,
-    RandomPlane, VonNeumann, kind, major_length, ownership, terminate!
-using PottsDynamics.Layouts: Border, Center, Circle, Eden, Fill, Group, InsertUntil,
-    Interior, Objects, Point, RandomPoints, Scattered, Sphere, Splits, Tiling, Voronoi,
+using PottsDynamics: PottsDynamics, @potts_model, Closed, DiscreteCallback, Hex, Hexagonal,
+    Lattice, Metropolis, Moore, NeighborOrder, Periodic,
+    RandomPlane, VonNeumann, cluster, kind, major_length, ownership, terminate!
+using PottsDynamics.Layouts: Border, Center, Chains, Circle, Eden, Fill, Group, InsertUntil,
+    Interior, Objects, Point, RandomPoints, Rod, Scattered, Sphere, Splits, Tiling, Voronoi,
     layout, overlay
 # for the compile workload (end of this file)
 using PottsDynamics: CheckerboardCPM, ExplicitEuler, PottsProblem, SequentialCPM, init,
@@ -24,13 +24,15 @@ using SciMLBase: ReturnCode
 
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
-    ShearedFoam, FortunaMigration, PersistentMotion, JafariTumorAngiogenesis
+    ShearedFoam, FortunaMigration, PersistentMotion, StarrussMyxobacteria,
+    JafariTumorAngiogenesis
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
     merks_layout, merks2006_layout,
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
-    fortuna_state, jafari_dims, jafari_state, jafari_phenotype
+    fortuna_state, starruss_dims, starruss_state, starruss_rod_state,
+    jafari_dims, jafari_state, jafari_phenotype
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -50,6 +52,7 @@ include("akeeb.jl")
 include("foam.jl")
 include("fortuna.jl")
 include("persistent_motion.jl")
+include("starruss.jl")
 include("jafari.jl")
 
 include("benchmarks/openvt_analysis.jl")
@@ -57,11 +60,11 @@ include("benchmarks/openvt_analysis.jl")
 # Precompile the models (D-047; in this file because the guardrails build every other src
 # file from `using PottsDynamics` alone): every constructor and its `mtkcompile`, and for
 # the published models the first `PottsProblem` and sequential MCS in their usual
-# configuration (Akeeb also in Float32, sequential and checkerboard; Merks and Fortuna also
-# in Float32 under checkerboard), so a session's first construction, problem and MCS reuse
-# cached code. The generated code does not depend on the lattice size and RGF ids are
-# content hashes, so the small lattices here compile the same functions as any other.
-# Developers switch it off with the PrecompileTools preference
+# configuration (Akeeb also in Float32, sequential and checkerboard; Merks, Fortuna and
+# Starruß also in Float32 under checkerboard), so a session's first construction, problem
+# and MCS reuse cached code. The generated code does not depend on the lattice size and RGF
+# ids are content hashes, so the small lattices here compile the same functions as any
+# other. Developers switch it off with the PrecompileTools preference
 # `precompile_workload = false`.
 function _first_mcs(c, op, alg = SequentialCPM(); kw...)
     prob = PottsProblem(c, op, (0, 10); kw...)
@@ -133,6 +136,13 @@ function _precompile_workload()
     _first_mcs(
         ft, fop, CheckerboardCPM(); T = Float32, field_solver = ExplicitEuler(substeps = 1)
     )
+    # ordered chains, link and angle terms on a hexagonal lattice: Starruß, sequential and
+    # Float32 checkerboard
+    ssys = StarrussMyxobacteria(; name = :s, lattice = (40, 40))
+    sop = starruss_state(ssys; rods = 2, segments = 4, seed = 1)
+    rods = mtkcompile(ssys)
+    _first_mcs(rods, sop)
+    _first_mcs(rods, sop, CheckerboardCPM(); T = Float32)
     _first_mcs(
         mtkcompile(JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0)),
         jafari_state(; lattice = (80, 80), center = (51, 40)); capacity = 256,

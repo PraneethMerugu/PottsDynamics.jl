@@ -129,6 +129,23 @@ Checked against the paper: not yet. [Script](scripts/fortuna.jl)
 
 ```@raw html
 <div>
+<video src="../published/13_starruss_long.mp4#t=4" controls loop muted playsinline preload="metadata" style="width:100%;height:210px;object-fit:contain;"></video>
+```
+**[Swarming rods](@ref model-starruss)** (Starruß et al. 2007)
+
+Stiff bacteria that glide and push each other aside line up and move in streams.
+
+```julia
+@named m = StarrussMyxobacteria()
+```
+
+Checked against the paper: provisional, most checks fail. [Script](scripts/starruss.jl)
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
 <div style="height:210px;display:flex;align-items:center;justify-content:center;">Paper-size video after the full run</div>
 ```
 **[Tumor growth and angiogenesis](@ref model-jafari)** (Jafari Nivlouei et al. 2021)
@@ -148,8 +165,8 @@ Checked against the paper: provisional, short pilot runs only.
 </div>
 ```
 
-The videos of the first five models are runs at the paper's size. Those of the foam and the
-3D cell are the short runs of their pages.
+The videos of the first five models are runs at the paper's size. Those of the foam, the
+3D cell and the rods are the short runs of their pages.
 
 ## Start from a model
 
