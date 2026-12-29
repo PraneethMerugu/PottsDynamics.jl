@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Seven models from the literature, ready to run. Each page shows what the model is about, runs
+Eight models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
@@ -123,6 +123,23 @@ A thin sheet of actin at the substrate pulls a cell and its nucleus along.
 ```
 
 Checked against the paper: not yet. [Script](scripts/fortuna.jl)
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Paper-size video after the full run</div>
+```
+**[Tumor growth and angiogenesis](@ref model-jafari)** (Jafari Nivlouei et al. 2021)
+
+A tumor outgrows its blood supply, and its starved core calls new vessels to it.
+
+```julia
+@named m = JafariTumorAngiogenesis()
+```
+
+Checked against the paper: provisional, short pilot runs only.
 ```@raw html
 </div>
 ```

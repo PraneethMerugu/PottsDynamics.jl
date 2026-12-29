@@ -104,9 +104,19 @@ deviations = [
 [[model]]
 spec = "11"
 name = "2D multiscale: Boolean network / cell / ECM-PDE (Jafari Nivlouei et al. 2021; Andasari et al. 2012 as an ODE conformance test)"
-status = "not started"
-status_note = "planned: see the remaining build order below"
-deviations = ["Planned provisional defaults N1–N3: a clamp, per-cell uptake, χ calibrated; hypoxia, necrosis, Wnt and division calibrated."]
+status = "partial"
+status_note = "11a: provisional; pilot record 2026-12-29 (5 runs of 3 to 6 days, PC, CPU): 13 of 20 rows pass, 7 fail and 8 are parked; the FULL run (56 runs) is not yet run. 11b not started"
+data = "11a"
+published = "11a_jafari"
+deviations = [
+    "Nutrient diffusion: the printed D_n (3750 sites² per MCS) gives no hypoxia. The runs use 25, set once from the paper's 200 µm hypoxic core; hypoxia then starts at about 333 µm.",
+    "Growth does not slow: area on day 5 is 68 549 µm² against 45 424, and the radius on day 6 is 210 µm against 128.",
+    "No necrotic cell by day 6 (paper: day 5), and more tumor cells on days 1 to 4 (8, 16, 32, 64 against 6, 12, 24, 41.5).",
+    "Therapy removes every tumor cell; the paper keeps about 27 % of the area.",
+    "The pilot's negative control (no hypoxia with the printed D_n) ends on day 3, before any run has hypoxia, so it has no power yet.",
+    "Provisional defaults: integrin as contact with any neighbor, Wnt as ECM contact, T_hyp = 2 T_RTK, χ_n = 100, χ_V from the group's 2022 paper, necrosis below T_RTK, contact inhibition of active vessel cells only, vessel geometry read from Fig 6A.",
+    "Parked: V11a-2b, V11a-3, V11a-6 days 8–15, V11a-7 to V11a-9, the V11a-10 plateau and V11a-11.",
+]
 
 [[model]]
 spec = "12"

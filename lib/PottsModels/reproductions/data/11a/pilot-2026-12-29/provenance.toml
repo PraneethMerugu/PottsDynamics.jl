@@ -1,0 +1,26 @@
+algorithm = "SequentialCPM(; skip_interior = true), Float64"
+commit = "3261587bc3594f40e37b24ee5e3b820e7f39c09e"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+date = "2026-12-29"
+dirty = false
+field_solver = "ExplicitEuler() (automatic substeps); BackwardEuler() in the `printed` arm"
+julia = "1.13.4"
+manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+tier = "pilot"
+
+[seeds]
+effective_s1101 = 1101
+effective_s1102 = 1102
+effective_s1103 = 1103
+printed_s1201 = 1201
+therapy3_s1101 = 1101
+
+[sha256]
+"runs.tsv" = "a111a316ca56313270c59e433111753e2b5a49b8c8aeef324face092b167d95e"
+"scripts/analyze.jl" = "facc6d4a5cde1efe02cb1846e0467de7232b134933accb1507c76fdd3cd402b2"
+"scripts/protocol.jl" = "8e71a105961a0695fb2acca0da8200f556dd91f01d2f45e212424853feb0dc0f"
+"scripts/run.jl" = "61fba85e2754ffdfea999a14d462fedb95aa9951b82067b58675b532dd41c615"
+"scripts/run_full.sh" = "75a1c7e92f285383b07ca2a4b671bde2a01779691556081e4282b1d03b2eb361"
+"series.tsv" = "bf45e77278d11523f2bf0bcd7c8a2c3ffaf540632d796fe9ee391cbb3fe1065c"
+"src/jafari.jl" = "367a2528220fb9efd86394ebd57643037d6be2d2eaf2d1da2332807e961faf74"
+"verdicts.tsv" = "385a13c626db91b011c6d49f4eefe5858b0f61ff0f4430aa5d7e3ad39fd6bcee"
