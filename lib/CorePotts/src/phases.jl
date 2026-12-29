@@ -764,10 +764,11 @@ end
 const NO_PHASES = Phases((), (), (), ())
 
 # The phases of the entries of an MCS order in run order, with those of each `Repeat` once:
-# host, setup only. Every walk over all phases uses it. Do not write that walk as nested
-# loops over the tuples: for a mixed order, Julia 1.13.4 infers the entries of the inner
-# loop as `Union{…, Tuple{Union{A, B}}}` and compiles a reachable `unreachable`, which kills
-# the process (SIGILL). In a `Vector{Any}` each entry has its own run-time type.
+# host setup, parameter writes, and reports. Every CorePotts walk over all phases uses it.
+# Do not write that walk as nested loops over the tuples: for a mixed order, Julia 1.13.4
+# infers the entries of the inner loop as `Union{…, Tuple{Union{A, B}}}` and compiles a
+# reachable `unreachable`, which kills the process (SIGILL). In a `Vector{Any}` each entry
+# has its own run-time type.
 function _order_phases(@nospecialize(order::Tuple))
     out = Any[]
     for e in Any[order...]
