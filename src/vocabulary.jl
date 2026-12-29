@@ -4153,6 +4153,12 @@ function Bending(kinds::_KindArg...; modulus, reach = 5)
     0 in ks && throw(
         ArgumentError("`Bending(…)` cannot include the medium kind; list only cell kinds")
     )
+    _uses_builtin(modulus, :weight) && throw(
+        ArgumentError(
+            "`Bending(…; modulus = $modulus)`: the term multiplies the modulus by the \
+                bending weights itself; give a modulus that does not read `weight`"
+        )
+    )
     own(k) = isempty(ks) ? k != 0 : foldl(|, [k == j for j in ks])
     # the modulus of the cell on each side of the pair
     here = _cellvars_at_owner(_unwrap(modulus))

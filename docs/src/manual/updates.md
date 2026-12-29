@@ -209,8 +209,11 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
   | `any(…)`, `all(…)` | the test alone: no weight is needed |
 
   A fold that would ignore the weights is an error at `mtkcompile`: every `count` over a weighted
-  neighborhood, and a `sum`, `mean`, `maximum` or `minimum` that does not read `weight`. For a number
-  of sites, declare an unweighted neighborhood with the same offsets. Inside a contact term, the
+  neighborhood, and a `sum`, `mean`, `maximum`, `minimum`, `prod`, `var`, `geomean` or `log1p_geomean`
+  that does not read `weight`. `argmax`, `only` and `distinct` pick elements and stay allowed, as `any` and
+  `all` do. A factor `weight` in the body does not weight a geometric mean; write
+  `exp(sum(weight * log(c[n]) for n in wd(site)) / sum(weight for n in wd(site)))`. For a number of
+  sites, declare an unweighted neighborhood with the same offsets. Inside a contact term, the
   `weight` in a fold is the fold's own, not the weight of the contact pair. `shell(…)` and `distinct`
   have no weights and refuse `weight`.
 - **Picking folds.** `argmax` and `only` can give an element, not a value:

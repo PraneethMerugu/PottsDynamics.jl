@@ -137,8 +137,10 @@ bending = total_energy(prob) - total_energy(remake(prob; p = [:B => 0.0]))
 ```
 
 The term is a weighted sum over pairs of sites. Its weights are the neighborhood
-[`PottsDynamics.BendingPair`](@ref)`(reach)`, which the model lists as `bending_pair_<reach>`. The weights
-of a flat wall add up to zero, so the term adds no tension.
+[`PottsDynamics.BendingPair`](@ref)`(reach)`, which the model lists as `bending_pair_<reach>`. The
+tension that the weights give a flat wall is zero on average over the directions of the wall. A small
+part that depends on the direction remains, at most 1.6 % of `B` per unit length (square, `reach = 5`),
+0.9 % (square, `reach = 6`) and 1.3 % (hexagonal).
 
 | Lattice | `reach` | Neighbors per copy |
 |:---|:---|:---|
@@ -173,6 +175,10 @@ Other reaches, 3D lattices and a `spacing` that differs between the axes are err
   per cell. Each cell uses its own value on its side of a wall.
 - **Units.** The weights are in lattice units. `B` has the unit of the other energies and stands for energy
   times site length. Divide a physical modulus in J·m by the length of a site.
+- **`Closed()` boundaries.** Pairs that leave the lattice are dropped, so each end of a wall at the edge
+  of the domain adds an energy. On a square lattice with `reach = 5` it is about `0.9 B` for a wall
+  perpendicular to the edge, `1.4 B` for a wall at 45° to it, and `2.2 B` for a diagonal wall into a
+  corner.
 - **By hand.** With `@neighborhoods bend = BendingPair(5)`, the term `contacts(bend) => B * weight` counts
   every wall once. Always write `weight`: without it, the term is a plain contact energy.
 

@@ -5,7 +5,9 @@
 # The sum Σ w(o) over the unlike pairs of offset o around a smooth wall of curvature κ is
 # T L + B ∮κ² ds with T = Σ w |o| / (π a) and B = -Σ w |o|³ / (24 π a), a the area of a
 # site (1 on the square lattice, √3/2 on the hexagonal one). Each table has T = 0 and B = 1
-# to the 7 decimals of its literals. `mu` is the regularization of the design: the r = 6
+# within 1e-5. T is the mean over the directions of a wall: the tension of one direction
+# lies in -0.0095..0.0160 (square, r = 5), -0.0049..0.0090 (square, r = 6) and
+# -0.0105..0.0132 (hexagonal) times B. `mu` is the regularization of the design: the r = 6
 # table uses mu = 1, which relaxes rounder and leaves fewer fragments than mu = 0.
 
 # offset class => weight; a square class is (larger, smaller) of the offset's |components|,
@@ -30,7 +32,8 @@ const _BENDING_HEX_5 = Dict(                          # 90 offsets, mu = 0
 )
 const _BENDING_SQUARE = Dict(5 => _BENDING_SQUARE_5, 6 => _BENDING_SQUARE_6)
 const _BENDING_HEX = Dict(5 => _BENDING_HEX_5)
-const _BENDING_REACHES = (5, 6)                       # the reaches of any geometry
+# the reaches of any geometry
+const _BENDING_REACHES = union(keys(_BENDING_SQUARE), keys(_BENDING_HEX))
 
 # the weight of a lattice offset, read from its class (a callable struct, no closure)
 struct _BendingWeight{K}
@@ -50,8 +53,9 @@ weights whose sum over the unlike pairs of a wall is ``∮ κ^2 ds``.
 
 `contacts(bend) => B * weight` over `@neighborhoods bend = BendingPair(5)` is `B ∮κ² ds` of
 every wall, once. `Bending(kinds…; modulus, reach)` is the term to use for a modulus per
-cell; it reads this neighborhood. The weights sum to zero tension, so the term adds no
-energy per length. They are in lattice units: `B` is an energy times a site length.
+cell; it reads this neighborhood. The tension of the weights is zero on average over the
+directions of a wall, and at most 1.6 % of `B` in any one direction. The weights are in
+lattice units: `B` is an energy times a site length.
 
 The weights exist for 2D lattices: `reach` 5 (80 offsets) and 6 (112) on a square lattice,
 and 5 (90) on a hexagonal one. `relation` throws an `ArgumentError` for any other lattice
@@ -142,34 +146,45 @@ function _bending_part(part)
 end
 
 """
-Refuse, at the statement that reads it, a `BendingPair` that has no weights on the model's
-lattice: 3D, a reach without a table, or a `spacing` that differs between the axes.
+Refuse a `BendingPair` that has no weights on the model's lattice: 3D, a reach without a
+table, or a `spacing` that differs between the axes. The neighborhoods of contact terms and
+folds are checked at the statement that reads them, then the lattice's and the other named
+ones.
 """
 function _check_bending(sys)
     lat = _p(sys, :lattice)
-    seen = Set{Symbol}()
-    function check(name)
-        spec = get(_p(sys, :relations), name, nothing)
+    seen = Set{Any}()
+    function check(spec, what)
         spec isa BendingPair || return nothing
-        push!(seen, name)
+        push!(seen, spec)
         h = lat.spacing
         h === nothing || allequal(h) || throw(
             PottsCompileError(
-                "neighborhood `$name`: the bending weights need isotropic `@lattice \
-                    spacing`, got $h. Use one spacing on all axes"
+                "$what: the bending weights need isotropic `@lattice spacing`, got $h. \
+                    Use one spacing on all axes"
             )
         )
         try
             CorePotts.relation(spec, core_lattice(lat))
         catch e
             e isa ArgumentError || rethrow()
-            throw(PottsCompileError("neighborhood `$name`: $(e.msg)"))
+            throw(PottsCompileError("$what: $(e.msg)"))
         end
         return nothing
     end
+    named(r) = check(_fold_spec(sys, RelationRef(r)), "neighborhood `$r`")
     for e in _p(sys, :energies)
-        e.domain isa ContactDomain && _located(() -> check(e.domain.relation), sys, e)
+        e.domain isa ContactDomain && _located(() -> named(e.domain.relation), sys, e)
     end
-    foreach(n -> n in seen || check(n), sort!(collect(keys(_p(sys, :relations)))))
+    _each_statement(sys) do x
+        for (i, _) in _gathers(x)
+            r = i.options.relation
+            r isa RelationRef ? named(r.name) : check(r, "neighborhood `$r`")
+        end
+    end
+    lat.neighborhood in seen || check(lat.neighborhood, "the neighborhood of `@lattice`")
+    for (r, spec) in sort!(collect(_p(sys, :relations)); by = first)
+        spec in seen || named(r)
+    end
     return nothing
 end

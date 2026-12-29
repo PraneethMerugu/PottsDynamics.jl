@@ -191,6 +191,18 @@ end
         end
         @test abs(sum(w * l for (l, w) in W)) < 1.0e-5
         @test abs(-sum(w * l^3 for (l, w) in W) / (24π * site) - 1) < 1.0e-5
+        # the tension of one direction of a wall, in units of B (docs: manual/energy.md)
+        across(θ) = sum(1:length(r)) do k
+            x = embedded(geo, Tuple(Int.(r.offsets[k]))...)
+            Float64(CorePotts.weight(r, k)) * abs(x[1] * cos(θ) + x[2] * sin(θ))
+        end / (2 * site)
+        lo, hi = Dict(
+            (:square, 5) => (-0.0095, 0.016), (:square, 6) => (-0.0049, 0.009),
+            (:hex, 5) => (-0.0105, 0.0132),
+        )[(geo, reach)]
+        tensions = map(across, range(0, π; length = 7201))
+        @test minimum(tensions) ≈ lo atol = 1.0e-4
+        @test maximum(tensions) ≈ hi atol = 1.0e-4
         # discs: the mean over 100 centers of the energy at B = 1, against 2π / R
         function disc(R)
             s = 0.0
@@ -253,6 +265,36 @@ end
             foreach(_ -> step!(integ), 1:3)
             @test minimum(call_allocated(step!, integ) for _ in 1:5) == 0
         end
+    end
+end
+
+# a pair that leaves a closed lattice is dropped: the energy of each end of a wall, without
+# the tension of the wall (docs: manual/energy.md)
+@testitem "bending: the ends of a wall on a closed lattice" setup = [BendingSetup] tags = [
+    :potts, :bending,
+] begin
+    using PottsDynamics
+    @potts_model BDClosed begin
+        @structural_parameters dims = (180, 60)
+        @kinds medium cell
+        @lattice Lattice(dims; boundary = Closed(), neighborhood = Moore(1))
+        @energy Bending(cell; modulus = 1.0, reach = 5)
+        @sweep Metropolis(; temperature = 1.0)
+    end
+    for (dims, inside, normal, len, expected) in (
+            ((180, 60), (x, y) -> x <= 90, (1.0, 0.0), 60.0, 0.9),
+            ((180, 60), (x, y) -> x + y <= 120, (1.0, 1.0) ./ sqrt(2), 60 * sqrt(2), 1.4),
+            ((60, 60), (x, y) -> x + y <= 60, (1.0, 1.0) ./ sqrt(2), 60 * sqrt(2), 2.2),
+        )
+        σ = [inside(x, y) ? 1 : 0 for x in 1:dims[1], y in 1:dims[2]]
+        prob = PottsProblem(
+            BDClosed(; name = :m, dims),
+            [ownership => σ, PottsDynamics.kind => [:cell]], (0, 1)
+        )
+        tension = sum(bonds(:square, 5)) do (a, b, w)
+            w * abs(a * normal[1] + b * normal[2]) / 2
+        end
+        @test (total_energy(prob) - tension * len) / 2 ≈ expected atol = 0.05
     end
 end
 
@@ -422,6 +464,75 @@ end
     end
     even = spec((40, 40); spacing = (2.0, 2.0))
     @test mtkcompile(BDLattice(; name = :m, lattice = even)) isa CompiledPottsSystem
+    # every other way to read the weights: the lattice's neighborhood, a named or an inline
+    # neighborhood of a fold, a neighbor write, and a named neighborhood that nothing reads
+    @potts_model BDPaths begin
+        @structural_parameters begin
+            lattice = PottsDynamics.lattice_spec((40, 40))
+            path = :none
+        end
+        @kinds medium cell
+        @variables q(site) = 0.0
+        @lattice lattice
+        if path === :named || path === :unread
+            @neighborhoods bend = BendingPair(5)
+        end
+        @energy cells(cell) => (volume - 81.0)^2
+        if path === :contacts
+            @energy contacts => weight
+        elseif path === :named
+            @after_mcs q ~ sum(weight for n in bend(site) if owner[n] != owner)
+        elseif path === :inline
+            @after_mcs q ~ sum(weight for n in BendingPair(5)(site) if owner[n] != owner)
+        elseif path === :drive
+            @drive copy => sum(weight for n in BendingPair(5)(target) if owner[n] == old)
+        elseif path === :write
+            @on_copy (q[n] ~ 1.0 for n in BendingPair(5)(target))
+        end
+        @sweep Metropolis(; temperature = 10.0)
+    end
+    on_lattice(dims, path; kw...) = BDPaths(;
+        name = :m, path, lattice = spec(
+            dims; neighborhood = path in (:contacts, :lattice) ? BendingPair(5) : Moore(1),
+            kw...
+        )
+    )
+    @testset "refused on every path: $path" for (path, words) in (
+            (:contacts, ("`contact`", "in @energy")),
+            (:lattice, ("the neighborhood of `@lattice`",)),
+            (:named, ("`bend`", "in @after_mcs")),
+            (:inline, ("BendingPair(5)", "in @after_mcs")),
+            (:drive, ("BendingPair(5)", "in @drive")),
+            (:write, ("BendingPair(5)", "in @on_copy")),
+            (:unread, ("`bend`",)),
+        )
+        @test mtkcompile(on_lattice((40, 40), path)) isa CompiledPottsSystem
+        even = on_lattice((40, 40), path; spacing = (2.0, 2.0))
+        @test mtkcompile(even) isa CompiledPottsSystem
+        for (sys, why) in (
+                (on_lattice((40, 40), path; spacing = (1.0, 2.0)), ("isotropic", "2.0")),
+                (on_lattice((20, 20, 20), path), ("2D", "3D")),
+            )
+            e = thrown(() -> mtkcompile(sys))
+            @test e isa PottsDynamics.PottsCompileError
+            @test all(w -> occursin(w, e.msg), (words..., why...))
+        end
+    end
+    # the modulus is multiplied by the weights once
+    for modulus in (PottsDynamics.B.weight, 2.0 * PottsDynamics.B.weight)
+        e = thrown(() -> PottsDynamics.Bending(1; modulus))
+        @test e isa ArgumentError && occursin("does not read `weight`", e.msg)
+    end
+    e = thrown() do
+        @eval @potts_model BDSquared begin
+            @kinds medium cell
+            @lattice Lattice((40, 40))
+            @energy Bending(cell; modulus = weight)
+            @sweep Metropolis(; temperature = 10.0)
+        end
+        Base.invokelatest(() -> BDSquared(; name = :m))
+    end
+    @test e isa ArgumentError && occursin("does not read `weight`", e.msg)
     # the modulus is an energy; the weights have no unit
     @potts_model BDJoule begin
         @kinds medium cell

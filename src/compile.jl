@@ -2014,30 +2014,11 @@ function _check_static(x, what; exact = ())
     return nothing
 end
 
-# A fold over a weighted neighborhood (`Weighted`) gives each bond the weight 1 unless it
-# reads `weight`. `count` is therefore refused over one, and `sum`, `mean`, `maximum` and
-# `minimum` are when neither the body nor the filter reads `weight`; `any` and `all` need no
-# weights. This runs at `mtkcompile`, not when the fold is built: an extension can replace a
-# named neighborhood.
-const _WEIGHED_FOLDS = (:sum, :mean, :maximum, :minimum)
-function _check_weighted_folds(sys::PottsSystem)
-    lat = core_lattice(_p(sys, :lattice))
-    rels = _p(sys, :relations)
-    known = IdDict{Any, Bool}()
-    function weighted(spec)
-        spec isa ShellRelation && return false
-        spec isa RelationRef &&
-            (spec = get(rels, spec.name, _p(sys, :lattice).neighborhood))
-        return get!(() -> _is_weighted(spec, lat), known, spec)
-    end
-    check(x) = _walk(x) do y
-        (iscall(y) && operation(y) === gather) || return
-        n, _, body, cond = arguments(y)
-        op, spec = info(n).options.op, info(n).options.relation
-        (op === :count || op in _WEIGHED_FOLDS) && weighted(spec) || return
-        op !== :count && (_reads_bond(body, n) || _reads_bond(cond, n)) && return
-        throw(_unweighted_fold_error(op, spec))
-    end
+"""
+Call `f(x)` on every folded expression `x` of the model's statements; an error of `f` names
+the statement.
+"""
+function _each_statement(f::F, sys::PottsSystem) where {F}
     for (items, exprs) in (
                 (_p(sys, :energies), e -> (e.expr,)), (_p(sys, :drives), d -> (d.expr,)),
                 (_p(sys, :constraints), c -> c.kind === :expr ? (c.expr,) : ()),
@@ -2058,9 +2039,40 @@ function _check_weighted_folds(sys::PottsSystem)
                 (map(_BcsLine, _p(sys, :bcs)), b -> (b.eq.lhs, b.eq.rhs)),
                 ((_p(sys, :sweep),), s -> (s.temperature,)),
             ), item in items
-        _located(() -> foreach(check, exprs(item)), sys, item)
+        _located(() -> foreach(f, exprs(item)), sys, item)
     end
     return nothing
+end
+# the neighborhood of a fold: a named one by its value in the model
+function _fold_spec(sys::PottsSystem, spec)
+    spec isa RelationRef || return spec
+    return get(_p(sys, :relations), spec.name, _p(sys, :lattice).neighborhood)
+end
+
+# A fold over a weighted neighborhood (`Weighted`) gives each bond the weight 1 unless it
+# reads `weight`. `count` is therefore refused over one, and the folds of `_WEIGHED_FOLDS`
+# are when neither the body nor the filter reads `weight`; `any`, `all`, `argmax`, `only`
+# and `distinct` need no weights. This runs at `mtkcompile`, not when the fold is built: an
+# extension can replace a named neighborhood.
+const _WEIGHED_FOLDS =
+    (:sum, :mean, :maximum, :minimum, :prod, :var, :geomean, :log1p_geomean)
+function _check_weighted_folds(sys::PottsSystem)
+    lat = core_lattice(_p(sys, :lattice))
+    known = IdDict{Any, Bool}()
+    function weighted(spec)
+        spec isa ShellRelation && return false
+        s = _fold_spec(sys, spec)
+        return get!(() -> _is_weighted(s, lat), known, s)
+    end
+    check(x) = _walk(x) do y
+        (iscall(y) && operation(y) === gather) || return
+        n, _, body, cond = arguments(y)
+        op, spec = info(n).options.op, info(n).options.relation
+        (op === :count || op in _WEIGHED_FOLDS) && weighted(spec) || return
+        op !== :count && (_reads_bond(body, n) || _reads_bond(cond, n)) && return
+        throw(_unweighted_fold_error(op, spec))
+    end
+    return _each_statement(check, sys)
 end
 # whether the neighborhood `spec` has weights on `lat`; a neighborhood that `lat` refuses is
 # reported where it is resolved
@@ -2080,17 +2092,34 @@ function _unweighted_fold_error(op, spec)
     named = spec isa RelationRef
     nb = named ? "the weighted neighborhood `$(spec.name)`" : "a weighted neighborhood"
     R = named ? spec.name : "R"
-    return PottsCompileError(
-        if op === :count
-            "`count` over $nb would ignore its weights. For a weighted sum write \
-                `sum(weight for n in $R(site) if cond)`; for a number of sites declare an \
-                unweighted neighborhood with the same offsets"
-        else
-            "`$op` over $nb never reads `weight`, so it would ignore the weights. Write \
-                them into the fold, `$op(weight * x[n] for n in $R(site))`, or declare an \
-                unweighted neighborhood with the same offsets"
-        end
+    op === :count && return PottsCompileError(
+        "`count` over $nb would ignore its weights. For a weighted sum write \
+            `sum(weight for n in $R(site) if cond)`; for a number of sites declare an \
+            unweighted neighborhood with the same offsets"
     )
+    return PottsCompileError(
+        "`$op` over $nb never reads `weight`, so it would ignore the weights. Write \
+            $(_weighted_form(op, R)), or declare an unweighted neighborhood with the same \
+            offsets"
+    )
+end
+# The weighted form of the fold `op`. A factor `weight` in the body of a product, variance
+# or geometric mean does not weight it, so these are written with sums.
+function _weighted_form(op, R)
+    over = "for n in $R(site)"
+    total = "sum(weight $over)"
+    return if op === :prod
+        "the weighted product `exp(sum(weight * log(x[n]) $over))`"
+    elseif op === :geomean
+        "the weighted geometric mean `exp(sum(weight * log(x[n]) $over) / $total)`"
+    elseif op === :log1p_geomean
+        "the weighted form `expm1(sum(weight * log1p(x[n]) $over) / $total)`"
+    elseif op === :var
+        "the weighted variance `sum(weight * (x[n] - m)^2 $over) / $total`, with \
+            the weighted mean `m = sum(weight * x[n] $over) / $total`"
+    else
+        "them into the fold, `$op(weight * x[n] $over)`"
+    end
 end
 
 # Link and angle terms evaluate the copy's after side with the after-copy `volume`,

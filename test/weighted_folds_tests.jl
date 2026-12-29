@@ -257,6 +257,26 @@ end
                 :WFMin, :(minimum(q[n] for n in wd(site) if owner[n] != 0)),
                 ("`minimum` over", "`weight`"),
             ),
+            (
+                :WFProd, :(prod(q[n] for n in wd(site))),
+                ("`prod` over", "`exp(sum(weight * log(x[n]) for n in wd(site)))`"),
+            ),
+            (
+                :WFVar, :(var(q[n] for n in wd(site); corrected = false)),
+                ("`var` over", "`sum(weight * (x[n] - m)^2 for n in wd(site)) / "),
+            ),
+            (
+                :WFGeo, :(geomean(q[n] for n in wd(site))),
+                (
+                    "`geomean` over",
+                    "`exp(sum(weight * log(x[n]) for n in wd(site)) / \
+                        sum(weight for n in wd(site)))`",
+                ),
+            ),
+            (
+                :WFLog1p, :(log1p_geomean(q[n] for n in wd(site))),
+                ("`log1p_geomean` over", "`expm1(sum(weight * log1p(x[n])"),
+            ),
             # the weight that an inner fold reads is not the outer fold's
             (
                 :WFInner,
@@ -274,10 +294,40 @@ end
         for w in (words..., "in @after_mcs q(t) ~", "weighted_folds_tests.jl")
             @test occursin(w, e.msg)
         end
+        # these folds are not weighted by a factor in their body
+        op = String(fold.args[1])
+        op in ("prod", "var", "geomean", "log1p_geomean") &&
+            @test !occursin("$op(weight", e.msg)
     end
     @testset "allowed: $name" for (name, fold, nb) in (
             (:WFAny, :(any(owner[n] != owner for n in wd(site))), WD),
             (:WFAll, :(all(owner[n] != owner for n in wd(site))), WD),
+            (:WFArgmax, :(q[argmax(q[n] for n in wd(site))]), WD),
+            (:WFOnly, :(only(owner[n] for n in wd(site) if q[n] > 1)), WD),
+            (:WFDistinctPlain, :(distinct(owner[n] for n in wd(site))), WD),
+            # the forms that the errors suggest
+            (:WFProdForm, :(exp(sum(weight * log(q[n] + 1) for n in wd(site)))), WD),
+            (
+                :WFGeoForm,
+                :(
+                    exp(
+                        sum(weight * log(q[n] + 1) for n in wd(site)) /
+                            sum(weight for n in wd(site))
+                    )
+                ),
+                WD,
+            ),
+            (
+                :WFLog1pForm,
+                :(
+                    expm1(
+                        sum(weight * log1p(q[n]) for n in wd(site)) /
+                            sum(weight for n in wd(site))
+                    )
+                ),
+                WD,
+            ),
+            (:WFPlainGeo, :(geomean(q[n] for n in wd(site))), Moore(1)),
             (:WFPlainCount, :(count(owner[n] != owner for n in wd(site))), Moore(1)),
             (:WFPlainSum, :(sum(q[n] for n in wd(site))), Moore(1)),
         )
