@@ -278,7 +278,7 @@ end
         cs = mtkcompile(CpFields2(; name = :m))
         e = cp_msg(() -> PottsDynamics.ode_system(cs, :field))
         @test occursin("field", e)
-        @test !occursin("field_inputs", cp_msg(() -> PottsDynamics.ode_system(cs, :site)))
+        @test !occursin("field_inputs", cp_msg(() -> PottsDynamics.ode_system(cs, :link)))
     end
 end
 
