@@ -535,7 +535,9 @@ rows 10 pass and 28 fail, and 4 are parked. Both negative controls fail as they 
   the disc-shaped new cells, S2 and S4 were not tested.
 - **S3 stays unidentified.** The best fit recruits about 48 cells, and the holdout (the rank order
   of Fig. 5) fails: all five patterns recruit 43 to 45 cells.
-- **S1 stays unidentified.** Orders 2 and 3 tie; the tie rule takes order 2.
+- **S1 stays unidentified.** Orders 2 and 3 tie; the tie rule takes order 2. Its cells are
+  interlocked, and those of order 3 (first, superseded tier) are compact as in the paper. S1 (a),
+  a shape target, would be the next screen.
 - **S5:** gain and loss is the default. The half speed is at χ = 4.8 × 10⁵, outside [7, 10] × 10⁵.
 - **The matrix hardly acts.** J_em − J_ef = −10 is small against χΔV ≈ 190 per site. A volume term
   of the matrix and fluid cells (R7, left out) is an untested candidate for the missing effect.

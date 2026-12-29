@@ -68,7 +68,9 @@ gallery( #hide
 
 # The sprout crosses the domain at every density. In the paper it breaks up at ρ = 0.05,
 # branches at 0.2, closes a loop at 0.25 and does not enter the tissue at 0.975. Here the
-# six panels look alike.
+# density makes no clear difference. Two things look wrong at every density. The cells of
+# the stalk are interlocked, and the black areas are their ragged borders, where the paper
+# shows compact cells. And the sprout can break in two, as here at ρ = 0.2.
 #
 # ## Run this in 10 seconds
 #
@@ -420,10 +422,10 @@ gallery( #hide
 #
 # ### Does it match?
 #
-# No, not in what matters most. The sprout has the right width, cell length and early
-# speed, it does not move without VEGF or without chemotaxis, and its speed rises steeply
-# with the chemotactic sensitivity. But the paper's main result, that the matrix sets the
-# speed and the shape, is absent.
+# No, not in what matters most. The sprout has the right width and early speed, it does
+# not move without VEGF or without chemotaxis, and its speed rises steeply with the
+# chemotactic sensitivity. But the paper's main result, that the matrix sets the speed and
+# the shape, is absent.
 #
 # The energies of Table 1 say why ours ignores the matrix. A contact with matrix costs 66
 # and one with fluid 76, while one step up the gradient gains about 190. When we raise the
@@ -436,7 +438,8 @@ gallery( #hide
 # Our sprout also recruits about 48 cells where the paper has 15 to 20. The paper does not
 # define when a cell has left the vessel, and this rule sets the number. Of two readings,
 # one gives far too many cells and the other almost none. We did not tune a rule between
-# them. Every row is in the [audit](@ref audit-bauer).
+# them. The cell length passes too, but our cells are interlocked where the paper's are
+# compact, so that row says little. Every row is in the [audit](@ref audit-bauer).
 #
 # ## Explore and measure
 #
@@ -549,6 +552,8 @@ end #hide
 # | V6 to V12, matrix effects (**FAIL**) | at most a weak effect of the direction, none of density or pattern | the main result of the paper | a site of matrix is 10 energy units cheaper than fluid, and one step up the gradient gains about 190. The paper's stronger effect needs something that we do not have; see the text above | drafted, not sent |
 # | V3, V11 number of cells (**FAIL**) | about 48 by 14 h | 15 to 20 | the rule for "detached" sets it, and the paper does not define it. With the rule "no contact" 0 to 1 cells come | drafted, not sent |
 # | V5, V1b arrival and speed at 10 h (**FAIL**) | far face at 9.6 h | 15.6 h | new cells come too often and push | with the above |
+# | Shape of the cells (not a target) | interlocked, with ragged borders | compact (Figs. 3 and 7) | seen on the maps after the runs. The runs of the first record with third-order contacts, the candidate that tied, show compact cells; the rule of the screen has no target for the shape | with the question on neighbors |
+# | V4 cell length (**PASS**, weak) | the larger side of the box around a cell | "15 to 40 μm" (Table 2) | an interlocked cell has a large box | |
 # | V1c, V10c, V18 (**PASS**, weak) | | | at 14 h every sprout has reached the far face, which caps the mean speed at 11.1 μm/h. An equal value there says little | |
 # | V13, V14 (**PASS**, weak) | | | the sprout crosses ρ = 0.975 and has branches without degradation too (V9, V14b) | |
 # | V12b (**PASS**, weak) | 5 % slower | "slightly" slower | smaller than the scatter of the runs (t = 0.7) | |
