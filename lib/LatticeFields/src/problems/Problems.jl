@@ -133,7 +133,7 @@ public CLOCK_KEY, clock_slot
 public rebind_launches, install_launches!
 # batched replicas of an explicit group (batch.jl)
 public GroupBatch, BatchRefusal, group_batch, bind_batch, batch_stores, advance_batch!,
-    set_active!
+    set_active!, takes_hook, eval_aux!
 # computed parameters
 public Derivation, derive_at, derive_fail, derive!, rgf, rhs_tables
 

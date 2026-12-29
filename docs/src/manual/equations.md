@@ -82,7 +82,8 @@ maximum(sol[:c][end])
   `volume[owner]`, site variables, `position`, folds over the neighbors and helper
   functions of `site`. A `Bool` input (`endo(..)::Bool`) takes a truth value, and a numeric
   input takes a number. PottsDynamics fills every input at every site once per MCS, before the
-  fields step, and holds it over the substeps.
+  fields step, and holds it over the substeps. An input that reads an algebraic cell variable
+  can change with every substep: see [live cell sums](@ref manual-live-sums).
 - **Unbound inputs.** An input without a binding is filled by its `lattice_input_name`, or
   else by its own name: `kind` (the kind number of the site, 0 for the medium), `owner`,
   `position`, `site`, `mcs`, `time`, or a field or site variable of the model. A `Bool`
@@ -153,6 +154,92 @@ so the first sweep reads `expr`, not the declared value. Such a model takes no
 `ExplicitMap()` (the default for a map). Under `repeat(R, sweep(…), fields)`, a map steps in
 the first pass only, so it reads the CPM state after the first part of the sweep. A model
 has rate equations or maps, not both ([Limits](#Limits)).
+
+### [Live cell sums: a pool of the cell](@id manual-live-sums)
+
+A field can share a pool with the rest of its cell. In wave pinning (Mori, Jilkine and
+Edelstein-Keshet 2008, [Biophys. J. 94:3684](https://doi.org/10.1529/biophysj.107.120824)) a protein
+has an active form `G`, which diffuses slowly in the membrane, and an inactive form in the
+cytosol. The cell has a fixed total, so the inactive form falls as `G` spreads, and this stops the front:
+
+```@example equations
+@variables G(..) = 0.0 pool(..) [input = true] D_in(..) [input = true]
+@parameters k₀ = 0.067
+A, B, K = G(t, x, y), pool(t, x, y), D_in(t, x, y)
+rho = PDESystem([Dt(A) ~ DivKGrad(:harmonic)(K, A) + B * (k₀ + A^2 / (1 + A^2)) - A], [],
+    lattice_domain(t, (x, y), (26, 26); spacing = 0.4), [t, x, y], [A, B, K], [k₀]; name = :rho)
+
+@potts_model Polarity begin
+    @kinds medium cell
+    @parameters begin
+        total = 2.268                       # mean of G + inactive over the cell
+        D_G = 0.1                           # µm²/s
+    end
+    @variables inactive(cell)               # algebraic
+    @lattice Lattice((26, 26); spacing = (0.4, 0.4))
+    @energy cells => (volume - 377.0)^2
+    @fields G = rho (pool => inactive[owner], D_in => ifelse(owner != 0, D_G, 0))
+    @equations inactive ~ total - integral(G) / volume
+    @sweep Metropolis(; temperature = 1.0e-9, mcs_duration = 5.0)
+end
+disc = Int32[hypot(i - 13, j - 13) <= 11 for i in 1:26, j in 1:26]
+stimulus = [0.27 + 1.5 * (i > 19) for i in 1:26, j in 1:26] .* disc
+pinned = solve(PottsProblem(Polarity(; name = :polarity),
+        [ownership => disc, kind => [:cell], :G => stimulus], (0, 24);
+        field_solver = ExplicitEuler(; substeps = 100)), SequentialCPM())
+spread(k) = count(>(0.8), pinned[:G][k]) / count(==(1), disc)
+(start = spread(1), after_60_s = spread(13), after_120_s = spread(25), inactive = only(pinned[:inactive][end]))
+```
+
+The region where `G` is high grows, then stops. The two kinds of cell variable differ as in a
+[site ODE](@ref manual-site-odes):
+
+- A **stored** cell variable (`@after_mcs held ~ …`, `pool => held[owner]`) is read once per MCS and
+  held over the substeps.
+- An **algebraic** cell variable is its definition. When the definition reads a field that the
+  equations step (`integral`, `maximum`, `minimum`), PottsDynamics computes it again before every substep. It can go through other algebraic variables.
+
+The difference matters when an MCS is long against the reactions. With a 0.25 µm lattice, a cell of
+radius 5 µm and MCS of 10 s, the largest error of `G` after 60 s is above 0.05 with a stored pool, and
+below 0.001 with the algebraic one. More substeps do not reduce the first error.
+
+The total `integral(G) + volume * inactive` is constant by the definition of `inactive`. This does not show that `G`
+is accurate: compare a run with twice as many substeps.
+
+**What it needs.**
+
+- `ExplicitEuler(; substeps)` with a count of your own. The automatic count bounds each site alone, and
+  the feedback through a sum grows with the number of sites of the cell. A map (`ExplicitMap`) reads the
+  sum just before its one application.
+- `BackwardEuler`, `CrankNicolson`, `BDF2` and `QuasiSteady` are errors with a live sum. They would hold
+  it over the MCS.
+- The sum is of fields of the same solver group. With several groups, a field that reads the sum of
+  another group's field is an error: give both one solver. An aux field may read
+  such a sum if no equation reads the aux field, and the other fields that it reads step in the group of
+  the sum or before it (`QuasiSteady` fields step first).
+- A sum over other cells (`sum(integral(G) for c in cells)`) is an error in such a definition. Store it in
+  a cell or model variable. The same holds for such a sum written in an input.
+- Derivatives with ForwardDiff are errors. Take finite differences.
+
+**The medium.** `inactive[owner]` is 0 at a site of the medium. Diffusion across the border of the cell is a
+separate choice: `DivKGrad(:harmonic)(K, u)` with `K = 0` in the medium closes it, and `laplacian(u)`
+does not.
+
+**Aux fields.** An aux field `K ~ rhs` of a field group with a live sum is evaluated once more at the end of
+the field step, so the `K` at the end of an MCS is its definition at the fields, sums and time of that end.
+Without a live sum, `K` keeps the value of the last substep. When an equation reads `K`, that value comes
+from the fields before the substep.
+
+**Units.** `integral(G)` has the unit of `G`, without the area of a site. For a concentration, divide by
+`volume` as above. The unit check does not read the `[unit = …]` of a PDESystem: its fields count as
+plain numbers there.
+
+**The lifecycle.** The sum is computed from the current sites of the cell, so a copy, `@divide`,
+`@remove` or `@transition` leaves no old pool. The field keeps its values at its sites. After a division,
+each daughter cell has the full `total`.
+
+**Cost.** Each substep sums over the lattice and writes the input again. On a device these are about five
+more launches per substep.
 
 ### [Membranes between cells](@id fields-membranes)
 
@@ -378,7 +465,8 @@ solve(prob_n, SequentialCPM(); save_everystep = false)[expressing.gene.N][end]
 
 An equation `D(N) ~ rhs` of a site variable `N(site)` is one ODE per lattice site. Use it for
 quantities that stay at their site but share a pool of the cell, such as the bonds of focal
-adhesions. It has no diffusion: a quantity that spreads is a [field](#Fields:-@fields).
+adhesions. It has no diffusion: a quantity that spreads is a [field](#Fields:-@fields), which can share
+a pool too ([live cell sums](@ref manual-live-sums)).
 
 A rate reads the pool through an algebraic cell variable. In this model each cell has `P`
 molecules, and the free ones bind at all of its sites:
@@ -868,9 +956,10 @@ These are errors when the model is built or compiled:
 | Where | Not allowed |
 |:---|:---|
 | `@fields` | a name that the model already has; a domain that is not the lattice's; a `Bool` input that would be filled with numbers |
+| an input of `@fields` | `integral(c)` without an algebraic variable; a live cell sum with an implicit solver, without `substeps`, or of another solver group's field |
 | a model with fields | rate equations and maps together: write the map as a site update, `@after_mcs m ~ rhs` on a site variable |
 | `laplacian` | anywhere but in a `PDESystem` equation |
-| an algebraic variable `y ~ …` | a declared value other than zero (`y(cell) = 2.0`); an indexed read (`y[j]`, `y[new]`, `sum(y[c] for c in cells)`), and `y[owner]` outside a site ODE; a site or field variable as `y` |
+| an algebraic variable `y ~ …` | a declared value other than zero (`y(cell) = 2.0`); an indexed read (`y[j]`, `y[new]`, `sum(y[c] for c in cells)`), and `y[owner]` outside a site ODE and the inputs of `@fields`; a site or field variable as `y` |
 | a site ODE `D(N) ~ …` | a bare cell quantity (`y`, `volume`, `integral(N)`); an unknown at another site (`N[n]`); noise; a problem without a solver for `N` |
 | the definition of `y` | `rand()` and `Pre`; an implicit form (`y + x ~ 1`); a cycle; two definitions of one variable; `D(y)` beside `y ~ …` |
 | an update or division rule | writing an algebraic `y`, or reading `Pre(y)` |

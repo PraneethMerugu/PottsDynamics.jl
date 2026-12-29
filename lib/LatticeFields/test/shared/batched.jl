@@ -252,7 +252,7 @@ function case_bind(c::BatchCase, st, r)
     options = CompileOptions(; T = Float32, float64_ok = Exec.supports(st.backend, Float64))
     return bind_group(
         c.group, c.alg, st, c.ps(r); n = c.ns(r), dt = c.dt, c = 0.0f0, ends_in = :slot1,
-        backend = st.backend, options, V = Float32
+        backend = st.backend, options, V = Float32, end_aux = true
     )
 end
 function case_batch(c::BatchCase, kind, dev, R; layout = :dense)

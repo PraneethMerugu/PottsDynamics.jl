@@ -215,12 +215,13 @@ end
 # The batch
 
 # the launches of a batch on a device, and the arrays that only they hold
-struct _DeviceBatch{M, C, S1, S2, CP, O}
+struct _DeviceBatch{M, C, S1, S2, CP, AX, O}
     masks::M
     clamps::C
     odd::S1                             # the step from slot 1 (substeps 1, 3, …)
     even::S2                            # the step from slot 2
     copies::CP
+    aux::AX                             # the aux kernels alone (`eval_aux!`)
     order::O
     ended::O                            # all -1: no replica ended on the device
     hold::Vector{Any}
@@ -387,7 +388,7 @@ function set_active!(b::GroupBatch, active::AbstractVector{Bool})
 end
 
 """
-    advance_batch!(b::GroupBatch, clock, ended = nothing) -> Int
+    advance_batch!(b::GroupBatch, clock, ended = nothing, before = nothing) -> Int
 
 One window of every active replica, as [`advance!`](@ref)`(rt, clock)` steps each: the masks
 and the clamps at the window's start, each replica's substeps, and the copy back to slot 1
@@ -401,16 +402,47 @@ synchronizes. A replica with fewer substeps leaves the later launches.
 - `ended = nothing`: a vector of `Int32` on the backend, one per replica. An active replica
   `r` with `ended[r] >= 0` does nothing: a kernel can end a replica before the host calls
   [`set_active!`](@ref).
+- `before = nothing`: a function `before(slot, t)` called before each substep, as in
+  [`advance!`](@ref), for all replicas together. It needs the batched kernels and one
+  substep count for all replicas ([`takes_hook`](@ref)).
 
 # Returns
-- The number of device launches (0 on the host).
+- The number of device launches (0 on the host), without those of `before`.
 """
-function advance_batch!(b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing)
+function advance_batch!(
+        b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing, before::F = nothing
+    ) where {F}
     t, k = Float64(clock[1]), Int(clock[2])
     b.nactive == 0 && return 0
-    return _advance_batch!(b, b.dev, t, k, ended)
+    return _advance_batch!(b, b.dev, t, k, ended, before)
 end
-function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int, ended)
+"""
+    eval_aux!(b::GroupBatch, clock, ended = nothing) -> Int
+
+[`eval_aux!`](@ref) of every active replica's runtime, in the batched kernels. `clock` and
+`ended` are those of [`advance_batch!`](@ref), at the time of the evaluation. Returns the
+number of device launches. A batch on the host without batched kernels throws an
+`ArgumentError`.
+"""
+function eval_aux!(b::GroupBatch, clock::Tuple{Real, Integer}, ended = nothing)
+    d = b.dev
+    d === nothing && throw(ArgumentError("`eval_aux!` of a batch needs batched kernels"))
+    b.nactive == 0 && return 0
+    stops = ended === nothing ? d.ended : ended
+    t, k = Float64(clock[1]), Int(clock[2])
+    d.aux(_Substep(b.backend, d.order, stops, b.order, b.hs, 0, b.nactive, t, 0, k))
+    return length(d.aux.launches)
+end
+"""
+    takes_hook(b::GroupBatch) -> Bool
+
+Whether [`advance_batch!`](@ref) of `b` takes a function `before`: the batch has batched
+kernels, and its replicas have one substep count, so that every replica is at the same time
+and in the same slot before each substep.
+"""
+takes_hook(b::GroupBatch) = b.dev !== nothing && allequal(b.ns)
+
+function _advance_batch!(b::GroupBatch, ::Nothing, t::Float64, k::Int, ended, ::Nothing)
     Exec.host_replicas!(_advance_replica!, b.nactive, b.sites, (b, t, k, ended))
     return 0
 end
@@ -419,7 +451,9 @@ function _advance_replica!(q, b::GroupBatch, t, k, ended)
     (ended === nothing || ended[r] < 0) && advance!(b.rts[r], (t, k))
     return nothing
 end
-function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, stops)
+function _advance_batch!(
+        b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, stops, before::F
+    ) where {F}
     ended = stops === nothing ? d.ended : stops
     c, order, ns = b.nactive, b.order, b.ns
     if b.window > 0
@@ -436,12 +470,17 @@ function _advance_batch!(b::GroupBatch, d::_DeviceBatch, t::Float64, k::Int, sto
     d.clamps(w0)
     nmax = ns[order[1]]
     # (no state: the aux kernels once)
-    nmax == 0 && (d.odd(w0); launches += length(d.odd.launches))
+    nmax == 0 && (
+        before === nothing || before(1, t);
+        d.odd(w0);
+        launches += length(d.odd.launches)
+    )
     for j in 0:(nmax - 1)
         while ns[order[c]] <= j
             c -= 1                      # order[1] has nmax > j substeps, so c ≥ 1
         end
         w = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, j, k)
+        before === nothing || before(iseven(j) ? 1 : 2, t + j * b.hs[order[1]])
         iseven(j) ? d.odd(w) : d.even(w)
         launches += length(d.odd.launches)
     end
@@ -465,7 +504,7 @@ function compile!(backend, b::GroupBatch)
     w = _Substep(backend, d.order, d.ended, b.order, b.hs, 0, 1, 0.0, 0, 0)
     ls = Any[
         d.masks.launches..., d.clamps.launches..., d.odd.launches..., d.even.launches...,
-        d.copies.launches...,
+        d.copies.launches..., d.aux.launches...,
     ]
     # (a launch of both parities has one kernel)
     unique!(typeof, ls)
@@ -518,12 +557,14 @@ function _device_batch(rts, ns, hs, record::Int, scratch)
                 for i in eachindex(rt1.copies)
         )
     )
+    aux = rt1.aux === nothing ? _stage(()) :
+        stage([rt.aux.launches for rt in rts], rt1.auxplan)
     order = _device_vector(bb, zeros(Int32, 2R))
     ended = _device_vector(bb, fill(Int32(-1), R))
-    for s in (masks, clamps, odd, even, copies), l in s.launches
+    for s in (masks, clamps, odd, even, copies, aux), l in s.launches
         _check_argument_bytes(bb, l, order)
     end
-    return _DeviceBatch(masks, clamps, odd, even, copies, order, ended, bb.hold)
+    return _DeviceBatch(masks, clamps, odd, even, copies, aux, order, ended, bb.hold)
 end
 _stage(ls::Tuple) = BoundStep(ls, each(length(ls)))
 _reads_time_slot(k) = any(n -> n.op == RUNTIME && n.imm == RT_T, k.nodes)

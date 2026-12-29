@@ -180,6 +180,7 @@ function _compile_odes(sys::PottsSystem)
     names = Set{Symbol}(_site_ode_name(eq) for eq in site_eqs)
     foreach(eq -> _located(() -> _check_site_ode(eq, names, site_eqs), sys, eq), site_eqs)
     alg = _check_algebraic(sys, deqs, aeqs)
+    _check_condition_reads(sys, alg)
     # differential variable → simplified rate
     rates = Dict{Symbol, Any}()
     defs = Dict{Any, Any}()                           # algebraic variable → its definition
@@ -208,6 +209,17 @@ function _compile_odes(sys::PottsSystem)
         n = _site_ode_name(eq)
         rates[n] = _located(() -> _live_rate(rates[n], defs, names), sys, eq)
     end
+    # a field equation reads it as the definition at the site's cell (field_sums.jl)
+    fdefs = Dict{Any, Any}(x => r for (x, r) in defs if info(x).role === :cell)
+    feqs = [eq for eq in _p(sys, :equations) if _is_field_equation(eq)]
+    aux = Set{Symbol}(
+        info(_unwrap(eq.lhs)).name for eq in feqs if _field_lhs(eq)[2] === :aux
+    )
+    stepped = Set{Symbol}(
+        info(x).name for x in _p(sys, :variables)
+            if info(x).role === :field && !(info(x).name in aux) && !isempty(feqs)
+    )
+    at_cell(x) = _field_owner_reads(x, fdefs, stepped, aux)
     src = IdDict{Any, LineNumberNode}()
     srcs = _p(sys, :sources)
     # rewritten statement → the authored one
@@ -222,6 +234,9 @@ function _compile_odes(sys::PottsSystem)
             push!(equations, keep(eq, eq.lhs ~ Symbolics.wrap(expand(rates[x.name]))))
         elseif !_is_derivative(l) && !_is_coupling(l) && _field_lhs(eq) === nothing
             continue                                   # an algebraic equation: eliminated
+        elseif m !== nothing && _is_field_equation(eq)
+            r = _located(() -> at_cell(eq.rhs), sys, eq)
+            push!(equations, keep(eq, m.equations[j].lhs ~ Symbolics.wrap(expand(r))))
         else
             push!(equations, m === nothing ? eq : keep(eq, m.equations[j]))
         end
@@ -242,8 +257,17 @@ function _compile_odes(sys::PottsSystem)
             ) for x in _algebraic_order(alg)
         ]
     ]
+    # the bindings of the fields' inputs, as `PottsDynamics.field_inputs` reads them
+    metadata = _p(sys, :metadata)
+    ins = get(metadata, _FieldInputs, nothing)
+    ins === nothing || (
+        metadata = Base.ImmutableDict(
+            metadata, _FieldInputs => [(e[1], at_cell(e[2]), e[3:end]...) for e in ins]
+        )
+    )
     return _replace(
-            sys; variables, equations, observed, energies = m.energies, drives = m.drives,
+            sys; metadata, variables, equations, observed, energies = m.energies,
+            drives = m.drives,
             constraints = m.constraints, updates = m.updates, divisions = m.divisions,
             transitions = m.transitions, removals = m.removals, creates = m.creates,
             terminations = m.terminations, converts = m.converts, membranes = m.membranes,
@@ -289,7 +313,7 @@ function _algebraic_note(x, msg)
     isempty(read) && return ""
     return "\n  (this statement reads the algebraic \
         variable$(length(read) == 1 ? "" : "s") " *
-        join(("`$n ~ $(ctx.defs[n])`" for n in read), ", ") *
+        join(("`$n ~ $(_live_input_text(ctx.defs[n]))`" for n in read), ", ") *
         ", which stand$(length(read) == 1 ? "s" : "") " *
         "for $(length(read) == 1 ? "its definition" : "their definitions"))"
 end
@@ -537,7 +561,8 @@ function _check_algebraic(sys::PottsSystem, deqs, aeqs)
                         "(`$(alg[byname[i.name]].eq)`) and is read as `$y`; an algebraic " *
                         "variable is read bare (its definition at the current cell or \
                             model), not at another index or as a previous value (a site \
-                            ODE reads that of its cell, `$(i.name)[owner]`)"
+                            ODE or a field equation reads that of its cell, \
+                            `$(i.name)[owner]`)"
                 )
             )
         end

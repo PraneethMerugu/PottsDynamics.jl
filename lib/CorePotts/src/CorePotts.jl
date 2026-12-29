@@ -42,6 +42,7 @@ export linked, link_count, centroid_distance, centroid_separation, HostPhase, pi
     menger_curvature
 export cluster_of, same_cluster
 export FieldPhase
+public LiveInputs
 export Metropolis, Barker, MetropolisHastings, UnlikeNeighbor
 export SequentialCPM, CheckerboardCPM
 export PottsProblem, PottsIntegrator, PottsSolution, current_state, refresh_frozen!,

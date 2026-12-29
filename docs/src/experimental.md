@@ -135,6 +135,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.is_boundary_site` | Return `true` if a neighbor of a site has another owner. |
 | `CorePotts.Lifecycle` | Construct the lifecycle of a model. |
 | `CorePotts.LifecyclePhase` | The lifecycle, as an entry of an MCS order (`Phases(; mcs)`). |
+| `CorePotts.LiveInputs` | The inputs of a `FieldPhase` that follow the group's fields from substep to substep. |
 | `CorePotts.local_components` | Count the pieces that the losing cell's sites around the target would form after the copy. |
 | `CorePotts.locally_connected` | Return `true` if the losing cell stays one local piece. |
 | `CorePotts.Log1pGeometricMean` | The fold `exp(mean(log1p(max(x, 0)))) − 1` of `neighborhood_mean`. |
