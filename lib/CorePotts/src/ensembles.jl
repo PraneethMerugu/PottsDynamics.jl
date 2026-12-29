@@ -1885,7 +1885,7 @@ function _solo_blocks(p::PottsProblem, alg::CheckerboardCPM)
     min_read = _copy_step_reach(p, merge((; p.contact), p.relations))
     b, k, _ = _region_parts(
         p.f, relation(proposal_relation(_proposal(alg, p)), lat), length(lat.dims);
-        alg.region, alg.parts, min_read
+        alg.region, alg.parts, alg.switches, min_read
     )
     return nblocks(BlockLayout(lat.dims, b, k))
 end

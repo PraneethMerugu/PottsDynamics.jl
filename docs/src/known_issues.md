@@ -22,6 +22,6 @@ to do about it, and the issue that tracks the fix.
   `region` silences the warning. For the exact energy change of cells of about 18 sites,
   pass `region = 3` with the default `parts`. For larger or elongated cells, choose
   `region` so that `(parts - 1) * region` covers about two cell lengths. To keep the
-  default spacing, pass the value that the warning prints (1 for most 2D models).
+  default spacing, pass what the warning prints (`region = 1` for most 2D models).
   `verbose = false` silences the warning too.
 - **Issue.** [#242](https://github.com/PraneethMerugu/PottsDynamics.jl/issues/242).
