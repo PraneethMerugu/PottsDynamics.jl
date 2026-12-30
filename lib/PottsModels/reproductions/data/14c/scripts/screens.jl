@@ -31,7 +31,7 @@ const SCREENS = [
     "E" => (:per_site, 10, :extension_only, (125,)),
     "F" => (:per_site, 20, :extension_retraction, (125,)),
 ]
-const REPS, SEED0 = 16, 1000
+const REPS, BASE_ID = 16, 1000
 const COLUMNS = (
     :config, :gate, :J, :drive, :lambda, :mu, :cell, :seed, :V_d, :V_d_cn, :V_T, :bias,
     :bias_y,
@@ -65,7 +65,7 @@ function gpu_rows()
         prob, sets = screen_problem(gate, J, drive, 10_000; T = Float32), screen_sets(λs)
         function prob_func(prob, ctx)
             λ, μ = sets[fld1(ctx.sim_id, REPS)]
-            return remake(prob; p = [:λ_F => λ, :μ => μ], seed = SEED0 + ctx.sim_id)
+            return remake(prob; p = [:λ_F => λ, :μ => μ], seed = BASE_ID + ctx.sim_id)
         end
         sol = solve(
             EnsembleProblem(prob; prob_func), CheckerboardCPM(),
@@ -75,7 +75,7 @@ function gpu_rows()
         for (i, s) in enumerate(sol.u)
             j, k = fldmod1(i, REPS)
             row = screen_row(
-                name, gate, J, drive, sets[j]..., k, SEED0 + i, s.observables, 10
+                name, gate, J, drive, sets[j]..., k, BASE_ID + i, s.observables, 10
             )
             push!(rows, row)
         end
