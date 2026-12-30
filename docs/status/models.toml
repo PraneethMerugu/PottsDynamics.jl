@@ -158,9 +158,9 @@ deviations = [
 
 [[model]]
 spec = "14"
-name = "Cell nucleus and migration (Fortuna et al. 2020; 14a, 14b, 14c)"
+name = "Cell nucleus and migration (Fortuna et al. 2020, Thomas et al. 2022; 14a, 14b)"
 status = "partial"
-status_note = "14a built: the model, its tests and the reproduction runner; the FULL record is not yet run; 14b and 14c not started"
+status_note = "14a built: the model, its tests and the reproduction runner; the FULL record is not yet run"
 models_page = "model-fortuna"
 deviations = [
     "The protrusion rate c is not stated: 0.1 (the authors' code) is provisional until the runner calibrates it on the volume check.",
@@ -169,6 +169,21 @@ deviations = [
     "The update order is not stated: sweep, field step, protrusion. The field step is the same update as the authors' code (CompuCell3D diffuses and decays, then secretes; with one explicit step per MCS and a source that does not depend on F the two are identical). Secreting first would give F ≈ 0.1.",
     "The drive is Eq 7 as printed (extensions only); the authors' code form with retractions is the option drive = :extension_retraction.",
     "The start is the supplement's concentric spheres at (L_x/2, L_y/2, L_z/2), with an outer ball of radius R (the whole cell volume) and a 216-site nucleus ball, placed tangent to the substrate (lowest layer z = 2 for every R), relaxing to the targets; the authors' code starts on the substrate with a cube nucleus.",
+]
+
+[[model]]
+spec = "14c"
+name = "Chemotaxis of a crawling cell (Dal-Castel et al. 2025)"
+status = "partial"
+status_note = "provisional; pilot record 2026-12-29 (1/50 of the paper's run length; its other 5 checks are unresolved); the full runs are not made"
+data = "14c"
+published = "14c_dalcastel"
+deviations = [
+    "Run length: 2 × 10⁴ MCS and 12 cells per set, against the paper's 10⁶ MCS and 10 cells. The persistence times and the fits of the mean-square displacement are not tested.",
+    "The switch of Eq 2 acts per site (gate = :per_site, provisional). Read literally, once per MCS, the cell crawls down the gradient. The authors' code tests the switch after each new site.",
+    "J cytoplasm–lamellipodium is 10, from the authors' code (provisional); the paper prints none and Fortuna et al. have 20.",
+    "The push acts on extensions and retractions, CompuCell3D's default and so the authors' code; the supplement describes the extension.",
+    "Solver: the shares of 5 % and 10 % ran with CheckerboardCPM on a GPU, where the cells are 1 to 19 % slower than the paper's (mean ratio 0.91); the share of 20 % ran with SequentialCPM (1.02). Solver and share are confounded in the pilot.",
 ]
 
 [[model]]

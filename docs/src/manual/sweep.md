@@ -82,10 +82,15 @@ the cells move (`@schedule fields, sweep`):
   that lists phases in their default relative order is no schedule at all, bit for bit.
 - `end_mcs` is always last; `before_mcs` must precede `sweep` and `after_mcs` must follow
   it. An unknown name, a name listed twice or a broken rule is an error naming the phase.
-- Every phase reads current values in any order: integrals (`integral(x)`) are refreshed
-  after each phase that moves cells (the sweep, a lifecycle that divides) and after each
-  update that writes their operand, before the next phase that reads them. A sum that the
-  fields follow ([live cell sums](@ref manual-live-sums)) is refreshed before every substep and
+- Integrals (`integral(x)`) are refreshed after each phase that moves cells (the sweep, a
+  lifecycle that divides), after the field step if they read a field, and after each update
+  that writes their operand, before the next phase that reads them, also from one pass of a
+  `repeat` to the next. So a phase reads current integrals in any order, with one exception:
+  an integral over a cell or model variable that an equation steps (`integral(w * y[owner])`
+  with `D(y) ~ …`, or `integral(w * m)` with `D(m) ~ …`; #411) still holds the value from
+  before that step in the phases between `components` and the end of the MCS. In an update
+  block, `integral(Pre(x))` sums the values from before the block. A sum that the fields
+  follow ([live cell sums](@ref manual-live-sums)) is refreshed before every substep and
   after the last one.
 - The order is part of the model (its fingerprint): a checkpoint does not cross orders.
 - Reordering costs nothing on any backend: `step!` is one fold over a static tuple of the

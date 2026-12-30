@@ -276,8 +276,8 @@ end
         got_c = sol.u[end].site.c
         got_y = sol.u[end].cell.y[1]
 
-        # With T = 1e-12 and σ already at target volume 4, σ stays fixed; cell reads
-        # integral(c) from the previous MCS step (2 MCS = 8 substeps, dt = 2.0).
+        # With T = 1e-12 and σ already at target volume 4, σ stays fixed; after_mcs
+        # runs after the fields and reads integral(c) of the same MCS.
         @test sol.u[end].ownership == σ
         ref_c = ref_step_euler(
             rhs_coupled, C_sym, lap_sym, c0; nsteps = 12, dt = 3.0,
@@ -295,9 +295,11 @@ end
                 mem_sym => (σ[i, j] > 0 ? 1.0 : 0.0),
             )
         )
-        ref_y = sum(ref_c_prev[i, j] for j in 1:6, i in 1:6 if σ[i, j] == 1)
+        cell_sum(c) = sum(c[i, j] for j in 1:6, i in 1:6 if σ[i, j] == 1)
         @test maximum(abs, got_c .- ref_c) < 1.0e-13
-        @test got_y ≈ ref_y rtol = 1.0e-13
+        @test got_y ≈ cell_sum(ref_c) rtol = 1.0e-13
+        # Negative control: the sum of the field one MCS earlier (8 substeps, dt = 2.0)
+        @test !isapprox(got_y, cell_sum(ref_c_prev); rtol = 1.0e-2)
 
         # Negative control: drop the cell-membership source term
         no_src = ref_step_euler(

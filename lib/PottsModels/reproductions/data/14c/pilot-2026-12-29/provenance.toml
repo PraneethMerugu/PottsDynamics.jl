@@ -1,0 +1,100 @@
+tier = "pilot"
+
+[[batch]]
+commit = "c2da6752fe581899be80166f1f21186cb6beb660"
+date = "2026-12-29"
+dirty = false
+every = 10
+gpu = "AMD Radeon 8060S Graphics"
+julia = "1.13.4"
+mcs = 20000
+phi = 0.05
+runs = 72
+tier = "pilot"
+trial = false
+wall_s = 392.9
+[[batch]]
+commit = "c2da6752fe581899be80166f1f21186cb6beb660"
+date = "2026-12-29"
+dirty = false
+every = 10
+gpu = "AMD Radeon 8060S Graphics"
+julia = "1.13.4"
+mcs = 20000
+phi = 0.1
+runs = 72
+tier = "pilot"
+trial = false
+wall_s = 422.4
+[[batch]]
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 14 threads"
+dirty = false
+every = 10
+julia = "1.13.4"
+mcs = 20000
+phi = 0.2
+runs = 72
+solver = "SequentialCPM, Float64"
+tier = "pilot"
+trial = false
+wall_s = 2095.0
+[[batch]]
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 8 threads"
+dirty = false
+every = 1
+julia = "1.13.4"
+mcs = 6000
+phi = 0.1
+runs = 16
+solver = "SequentialCPM, Float64"
+tier = "crr"
+trial = false
+wall_s = 290.2
+
+[machine]
+backend = "ROCm (Radeon 8060S) and CPU, see the batches"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+
+[manifest]
+note = "SHA-256 of the workspace Manifest.toml, taken after the runs. The file was last written after the first batch (share 0.05) had ended and before the second began, so the hash is known to hold for the other three batches and the solver check, and not for the first."
+sha256 = "80f01daedc283007cf6b3c2a43cb0136cc1a9de40d421cb4ab5fc2811cfcecd1"
+
+[sha256]
+"crr.tsv" = "fb031c0e9a4560b7a0a1b407eca681c08f143473d604a39f140a3fafa387db49"
+"headings.tsv" = "54ba4778f4c5a1cb02b5b68490156e5d2d0da4289715d86a610083ec81dc3526"
+"msd.tsv" = "313b83158fc29a95aa032f96dd6708ead52466d377b04d129dfef8ff3d89a9de"
+"paths.tsv" = "d859a771c7cf94d8575f6fa6d1d4e490c54f1e5bfcc5ea73762a838692a7c9a3"
+"sets.tsv" = "a1e0ea97b4e6c6b6581119e26eeb393fded9e327891421f552723a8f7668cdb3"
+"solver_checkerboard.tsv" = "9e8ce15a4a42d750008fbe894d10cde9eccfaeecd72c3bf432ce6268b00c8800"
+"solver_sequential.tsv" = "bda13a6603d11b15740d724c03f2b21cc6ab24f20b51ae14fbe11f5bbad7ba7b"
+"velocities.tsv" = "dd59df35cc8f0b956ce323a7187a0fb542bc4b93e6aac8d83652cad17e0cc07a"
+"verdicts.tsv" = "3641403076e6defe3b98bbef39a1d450f796b9481f05fcb685c06ccfa0a28f46"
+
+[[solver_check]]
+cells_per_condition = 40
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 8 threads"
+every = 10
+file = "solver_sequential.tsv"
+lambda = 125
+mcs = 6000
+phi = 0.05
+script = "scripts/solvers.jl"
+solver = "SequentialCPM, Float64"
+[[solver_check]]
+cells_per_condition = 40
+commit = "ccbd6064ef9756580aa25d7cd2af3c17604bc15c"
+date = "2026-12-29"
+device = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, 8 threads"
+every = 10
+file = "solver_checkerboard.tsv"
+lambda = 125
+mcs = 6000
+phi = 0.05
+script = "scripts/solvers.jl"
+solver = "CheckerboardCPM, Float32, on the CPU"

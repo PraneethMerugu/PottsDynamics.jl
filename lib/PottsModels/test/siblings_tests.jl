@@ -293,6 +293,60 @@ function sib_length(σ, c)
     sxy = mean((i[1] - mx) * (i[2] - my) for i in I)
     return 4 * sqrt((sxx + syy) / 2 + sqrt(((sxx - syy) / 2)^2 + sxy^2))
 end
+# Chemotaxis by nucleation of the front, in 2D: a logistic response to y (Dal-Castel et al.:
+# a tanh of the standardized x), an exponential memory of the front's share (a window of
+# MCS), sites at the cell's edge (the base layer), and no substrate
+@potts_model CompassCrawler begin
+    @kinds medium body front
+    @parameters begin
+        λ = 2.0
+        T = 10.0
+        λ_F = 12.0
+        k = 0.0                                   # the response to the gradient
+        rate = 0.2
+        τ = 20.0                                  # memory of the front's share (MCS)
+        J[kind, kind] = 0.0
+        J[medium, body] = 10
+        J[medium, front] = 6
+        J[body, front] = 6
+    end
+    @variables begin
+        V_target(cell) = ifelse(kind == front, 30.0, ifelse(kind == body, 60.0, 0.0))
+        F(site) = 0.0
+        share(cell) = 0.0
+        memory(cell) = 0.33
+        births(model) = 0.0
+    end
+    @lattice Lattice((40, 40); boundary = Periodic(), neighborhood = Moore(1))
+    at_edge(s) = count(true for n in Moore(1)(s) if owner[n] == 0) > 0
+    up = minimum_image(position[2] - centroid(owner, 2), 2)
+    @after_mcs begin
+        F ~ ifelse(kind == front, 1.0, 0.0)
+        share ~ ifelse(
+            kind == body, volume[sibling(front)] / (volume + volume[sibling(front)]), 0.0
+        )
+        memory ~ Pre(memory) + (share - Pre(memory)) / τ
+    end
+    @energy begin
+        cells(body, front) => λ * (volume - V_target)^2
+        contacts => J[kind, neighbor_kind]
+    end
+    @drive copy => ifelse(
+        (kind[new] == front) & (old == 0), λ_F * (F[target] - F[source]), 0.0
+    )
+    @convert_sites nucleation clusters(body) begin
+        to = sibling(front)
+        at = at_edge(site)
+        p = ifelse(share[owner] < memory[owner], rate / (1 + exp(-k * up)), 0.0)
+        births += created
+    end
+    @terminate when = (births > 0) | (count(true for c in cells(front)) == 0)
+    @observed begin
+        by(cell) ~ centroid(2)
+        lead(cell) ~ minimum_image(centroid(sibling(front), 2) - centroid(2), 2)
+    end
+    @sweep Metropolis(; temperature = T)
+end
 # published model => the file that holds its sibling item, for siblings with their own file
 const SIBLING_FILES = Dict(
     :FortunaMigration => "fortuna_sibling_tests.jl",
@@ -303,6 +357,29 @@ const SIBLING_FILES = Dict(
 )
 # published model => (sibling label, check); every check builds, self-checks and runs
 const SIBLINGS = Dict(
+    :DalCastelChemotaxis => (
+        "a 2D compass crawler", function ()
+            σ = zeros(Int32, 40, 40)
+            σ[16:23, 16:23] .= 1
+            σ[24:26, 15:24] .= 2
+            op = [ownership => σ, kind => [:body, :front], cluster => [1, 1]]
+            sys = CompassCrawler(; name = :c)
+            @test selfcheck(PottsProblem(sys, op, (0, 1))) < 1.0e-9
+            # the lead of the front over the body in y, averaged over 2000 MCS
+            function lead(k, seed, alg)
+                p = PottsProblem(sys, [op; :k => k], (0, 2000); seed)
+                sol = solve(p, alg; saveat = 0:20:2000)
+                @test sol.t[end] == 2000
+                return mean(observe(p, :lead, u)[1] for u in sol.u)
+            end
+            # up the gradient in every run (4.0 to 4.9 sites in 16 runs); control: without
+            # a response the runs scatter about 0 (|mean of 4| below 1.3)
+            for alg in (SequentialCPM(), CheckerboardCPM())
+                @test all(>(3), lead(5.0, s, alg) for s in 1:4)
+                @test abs(mean(lead(0.0, s, alg) for s in 1:4)) < 2
+            end
+        end
+    ),
     :GranerGlazier => (
         "hexagonal sorting", function ()
             σ = zeros(Int32, 30, 30)

@@ -36,6 +36,12 @@ profiles after a simulation, never inside a Monte Carlo step.
 - Polarization (Thomas et al. 2022): the MSD slope [`furth_exponent`](@ref), its maximum
   [`optimal_interval`](@ref), the fit-free [`max_slope_interval`](@ref),
   [`mean_velocity`](@ref) and [`polarization_statistics`](@ref) (ξ, ε, σθ, u_∥).
+- Directed migration (Dal-Castel et al. 2025): [`velocity_components`](@ref) (V_∥, V_⊥ and
+  the drift speed), [`heading_histogram`](@ref), the MSD with a terminal ballistic regime
+  [`directed_furth_mean_squared_displacement`](@ref) and its fit
+  [`directed_furth_fit`](@ref), [`chemotactic_efficiency`](@ref),
+  [`velocity_autocorrelation`](@ref), [`displacement_autocorrelation`](@ref) and
+  [`displacement_histogram`](@ref).
 - Self-propelled rods (Starruß et al. 2007): [`rod_segments`](@ref),
   [`rod_centroids`](@ref), [`rod_shape`](@ref) (length and bending),
   [`rod_directions`](@ref) (Eq 9), the clusters [`aligned_clusters`](@ref) (Eqs 11 and 12)
@@ -66,6 +72,9 @@ export unwrap_track, mean_squared_displacement, furth_mean_squared_displacement,
     natural_units
 export furth_exponent, optimal_interval, max_slope_interval, mean_velocity,
     polarization_statistics
+export velocity_components, heading_histogram, directed_furth_mean_squared_displacement,
+    directed_furth_fit, chemotactic_efficiency, velocity_autocorrelation,
+    displacement_autocorrelation, displacement_histogram
 export skeletonize, skeleton_graph, skeleton_counts
 export spanning_cluster, percolates, pair_graph
 export sprout_length, width_profile, sprout_thickness
@@ -84,6 +93,7 @@ include("edges.jl")
 include("foam.jl")
 include("motility.jl")
 include("polarization.jl")
+include("chemotaxis.jl")
 include("skeleton.jl")
 include("clusters.jl")
 include("sprouts.jl")

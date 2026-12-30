@@ -52,10 +52,9 @@ end
     # step between the two (the default order loses none: 1 - (1 - 0.002)^1000 = 86 %)
     solver, p = ExplicitEuler(; substeps = 10), [:k_c => 0.02]
     run(M) = conserve_run(M, SequentialCPM(); field_solver = solver, p).change
-    # `fields, sweep`: the whole decay
+    # `fields, sweep` and `repeat(4, …)` (with `after_mcs` after the repeat): the whole decay
     @test maximum(abs, run(ConservedFieldFirst)) <= 1.0e-13
-    # `repeat(4, …)`: the decay of every pass but the last (10 substeps of 1/40 MCS)
-    @test run(ConservedRepeat) ≈ fill((1 - 0.02 / 40)^1000 - 1, 9) rtol = 1.0e-12
+    @test maximum(abs, run(ConservedRepeat)) <= 1.0e-13
 end
 
 @testitem "conservation recipe: a division" setup = [ConservationSetup] tags = [
