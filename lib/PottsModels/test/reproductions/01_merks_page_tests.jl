@@ -683,7 +683,7 @@ end
 const REPRODUCTIONS = dirname(PAGE)
 const SHOWCASE = (
     "01_merks.jl", "04_foam.jl", "07_bauer2007.jl", "09_cell_sorting.jl", "10_akeeb.jl",
-    "11a_jafari.jl", "13_starruss.jl",
+    "11a_jafari.jl", "13_starruss.jl", "14c_dalcastel.jl",
 )
 """
 The code chunks of a Literate script that do not parse (empty when all do). Literate reads a

@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-450`)
+# Decision Index (`D-001`–`D-451`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -118,3 +118,4 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 | `D-447` | **13 Starruß 2007** (`StarrussMyxobacteria`, rod analysis, single-rod record 2026-12-29, page `13_starruss.jl`, 2 of 10 checks pass; cluster runs of Fig. 8 are a pilot) | **Active / Shipped Provisional**. |
 | `D-448` | **11a Jafari Nivlouei 2021** (`JafariTumorAngiogenesis`, `jafari_dims`, `jafari_state`, experimental `jafari_phenotype`, pilot record `pilot-2026-12-29`, page `11a_jafari.jl`, 13/26 PASS, 13 FAIL, 14 PARKED; FULL 56-run sweep open) | **Active / Shipped Provisional**. |
 | `D-449` | **07 Bauer 2007 sprouting** (`Bauer2007`, `bauer2007_dims`, `bauer2007_state`, `bauer2007_fibers`, `bauer2007_observables`; 216 registered runs `sweep-2026-12-29`, 6/29 PASS, 23 FAIL, 2 PARKED; no parameter tuned) | **Active / Shipped Provisional** (author questions open). |
+| `D-451` | **Code-over-paper with disclosure (amends `D-154`) & 14c Dal-Castel 2025** (`DalCastelChemotaxis`, `gate = :per_site`, `J_cyto–lam = 10`, bidirectional push from authors' code/CC3D 4.2.3; pilot record `pilot-2026-12-29`, 41/54 PASS; FULL `10⁶`-MCS tier open) | **Active / Shipped Provisional** (maintainer-approved 2026-12-29; amends `D-154`). |

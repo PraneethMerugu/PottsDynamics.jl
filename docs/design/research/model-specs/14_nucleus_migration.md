@@ -7,7 +7,7 @@
 | **14a** | I. Fortuna, G.C. Perrone, M.S. Krug, E. Susin, J.M. Belmonte, G.L. Thomas, J.A. Glazier, R.M.C. de Almeida, "CompuCell3D Simulations Reproduce Mesenchymal Cell Migration on Flat Substrates", *Biophys. J.* **118** (2020) 2801–2815 | 10.1016/j.bpj.2020.04.024 | `docs/references/14a_Fortuna2020_BiophysJ_nucleus-migration.pdf` (15 pp.) | **Base model (primary definition)** |
 | **14a-code** | I. Fortuna, G.L. Thomas et al., CC3D project `SF1_Code.zip` ("written between 2014-2015", codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D.py:9), cited as 14b ref. [14] | – | `docs/references/codebases/14a_Fortuna2020_Crawling/`: `SF1_Code.zip` plus extracted `Published/CellMig3D.cc3d` (5 lines), `Published/Simulation/CellMig3D.py` (302 lines), `Published/Simulation/CellMig3D_Steppables.py` (416 lines), `Published/Simulation/ParameterScanSpecs.xml` (20 lines). Source: https://lief.if.ufrgs.br/pub/biosoftwares/Crawling/SF1_Code.zip. Zip entry dates: 2017-08-16 (`.cc3d`), 2021-08-12/13 (Python, XML), i.e. repackaged after 14a appeared. | **Released code for the base model** (§2.9) |
 | **14b** | G.L. Thomas, I. Fortuna, G.C. Perrone, F. Graner, R.M.C. de Almeida, "Shape–velocity correlation defines polarization in migrating cell simulations", *Physica A* **587** (2022) 126511. On disk as arXiv:2103.12879v3 (7 Oct 2021). | 10.1016/j.physa.2021.126511 (DOI not printed in the arXiv PDF; taken from 14c ref. [12]) | `docs/references/14b_Thomas2022_PhysicaA_shape-velocity-polarization_arXiv.pdf` (16 pp.) | Polarization observables; restates the model |
-| **14c** | P.C. Dal-Castel, G.L. Thomas, G.C. Perrone, R.M.C. de Almeida, "CompuCell3D Model of Cell Migration Reproduces Chemotaxis", *Physica A* (2025). On disk as **arXiv:2312.00776v1 (1 Dec 2023)**. | not printed in the PDF on disk | `docs/references/14c_DalCastel2025_PhysicaA_chemotaxis_arXiv.pdf` (35 pp.) | **Chemotaxis variant** |
+| **14c** | P.C. Dal-Castel, G.L. Thomas, G.C. Perrone, R.M.C. de Almeida, "CompuCell3D Model of Cell Migration Reproduces Chemotaxis", *Physica A* **666** (2025) 130524 (received 18 Dec 2023, revised 2 Feb 2025). **Read in both versions**: arXiv:2312.00776v1 (1 Dec 2023) and, on 2026-12-29, the version of record (**14c-VoR**, 19 pp.). | 10.1016/j.physa.2025.130524 | `docs/references/14c_DalCastel2025_PhysicaA_chemotaxis_published.pdf` (19 pp.) and `docs/references/14c_DalCastel2025_PhysicaA_chemotaxis_arXiv.pdf` (35 pp.) | **Chemotaxis variant** |
 | **14c-code** | P.C. Dal-Castel, *Single_Cell_Chemotaxis_2.3* (CC3D 4.2.3 project), cited as 14c ref. [23] | – | https://github.com/pdalcastel/Single_Cell_Chemotaxis_2.3 @ `c1353d35286ba3ef0362356fbc6b6f4c1f69a670` (23 Jan 2023). Files: `SCellSign_DISTRIBUTED/Simulation/SCellSign.py` (180 lines), `SCellSign_DISTRIBUTED/Simulation/SCellSignSteppables.py` (329 lines) | Released code for 14c |
 | **14c-SM** | P.C. Dal-Castel, *CC3D-Chemotaxis-SuppMat*, cited as 14c ref. [30] | – | https://github.com/pdalcastel/CC3D-Chemotaxis-SuppMat @ `21974b8cc47a4f8d9fcaa7cfdcfd4ba9598799b1` (`SuppMat_Chemotaxis_CC3D_2024.pdf`, 14 pp., dated 8 Nov 2024) | Supplementary tables S1–S2 (**not in `docs/references`**) |
 | **14a-S1** | Fortuna et al. 2020, Supporting Material, Document S1 ("Supporting Materials and Methods, Figs. S1–S5, and Table S1"), 12 pp., PDF dated 28 May 2020 | – | **On disk** (obtained 2026-09-30): `docs/references/supplementary/14a_Fortuna2020_DocumentS1_mmc1.pdf`, from the publisher's supplementary CDN (https://ars.els-cdn.com/content/image/1-s2.0-S0006349520303490-mmc1.pdf; the same file PMC7264849 lists as mmc1.pdf). Cited by PDF page. | Run instructions (S2), fitting procedure (S1), lattice rule (Eq. S1), output-file columns, Table S1 |
@@ -17,18 +17,17 @@
 
 **Page conventions.**
 - 14a uses journal pages 2801–2815; PDF page = journal page − 2800.
-- 14b and 14c use the printed arXiv page numbers, which equal the PDF page numbers.
+- 14b and 14c use the printed arXiv page numbers (14c-VoR: the pages printed in the journal, 1–19), which equal the PDF page numbers.
 - 14c-SM pages are its own printed pages.
 - Code citations are `file:line` at the commits above. `SCellSign.py` is abbreviated **SC**, and `SCellSignSteppables.py` is abbreviated **SS**.
 - 14a-code citations are written in full as `(codebases/14a_Fortuna2020_Crawling/<path>:line)`, with paths relative to `docs/references/`.
 - "(CC3D-external)" marks a statement about CompuCell3D internals that comes from general CC3D knowledge, not from a file on disk. The solver order, the secretion-on-contact neighbourhood and the chemotaxis formula **have now been checked** against CC3D-src (2026-09-30; §2.9.2, §2.9.4) and are cited as CC379:/CC362: instead. The Potts → C++ steppable → Python steppable order (§2.9.6) and the z-boundary default remain CC3D-external.
 
-**Version caveat.** The 14c on disk is arXiv **v1 (2023)**, not the 2025 Physica A version of record (*Physica A* **666** (2025) 130524, doi 10.1016/j.physa.2025.130524). Checked 2026-09-30: arXiv has **only v1** (no later revision), and the version of record is **closed access** (Elsevier licence; Unpaywall reports no open copy). The diff could not be made; parameters and equations may differ in the published version. The code commit (Jan 2023) predates the arXiv v1.
+**Version note.** The version of record of 14c was read on 2026-12-29 and compared with arXiv v1 (§4.0). It wins over arXiv v1 wherever they differ. "(14c p.N)" cites the arXiv page, "(14c-VoR p.N)" the printed page of the version of record.
 
 **Not read.**
 - 14a Video S1 (`mmc2.mp4`) and Document S2 (`mmc3.pdf`, "Article plus Supporting Material"). Not needed: Document S1 is on disk.
 - 14b Supplementary (Tables S1–S2, Figs. S1–S21). Not on disk.
-- 14c version of record (see the version caveat).
 
 **Read 2026-09-30 (pre-send checks).** 14a-S1 in full; 14a-instr in full; 14a-nH diffed against 14a-code (§2.9.8); CC3D-src `DiffusionSolverFE` and `Chemotaxis` (§2.9.2, §2.9.4). 14a-S1 does **not** contain the code itself (its §S2 describes the project files; PMC lists no code file), so it was compared with 14a-code by content (§2.9, §2.9.7 items 5, 6, 12, 16). The code (`SF1_Code.zip`) **has been read in full**; see §2.9.
 
@@ -309,6 +308,24 @@ Method: both main scripts and both steppable files were diffed after stripping c
 
 ## 4. Mechanics — CHEMOTAXIS VARIANT (Dal-Castel, 14c + 14c-code)
 
+### 4.0 Version of record against arXiv v1 (compared 2026-12-29)
+
+| Topic | arXiv v1 | Version of record | Effect on the model |
+|---|---|---|---|
+| Run length | 100 000 MCS in about 4 h (p.9) | **10⁶ MCS** in about 4 h, "enough to capture all expected regimes" (p.5) | **Changed.** Figs. 6 and 10 agree with 10⁶: the MSD at φ_f = 0.05, λ = 125 reaches Δτ ≈ 900 with P ≈ 1.2 × 10³ MCS, and C_rr reaches about 8 × 10⁵ MCS. |
+| F-actin field | F = 1 "in Lamel voxels", 0 otherwise (p.6) | F = 1 "in Lamel voxels that are in contact with the Substrate" and 0 everywhere else (p.3) | **Changed**, and now the same as the released code: the base layer only. The refresh cadence is still not stated. |
+| Conversion law | Eqs. 6 and 7: P = ρ[tanh(…) + 1] × Switch (pp.8–9) | one Eq. 2: the same product (p.5). "The fraction on the far right is a switch that only allows the creation of new Lamel voxels when the current Lamel volume fraction falls **below** an average." | Same law. No δ in the equation or the text. |
+| ρ = 1/2, σ_Q, the 100-MCS window | main text | supplement only (14c-SM pp.4–5) | Same values |
+| Sensing region | "in the cell base" (p.7) | "all voxels of the cell (Cyto or Lamel) in the xy plane of z = 1" (p.5) | Clarified, as 14c-SM |
+| CPM energy, acceptance, protrusion detail | Eqs. 1–5 (pp.5–6) | only the protrusion term, now Eq. 1; the rest is in 14c-SM §I and by reference to 14a | Same. The sign problem of the printed term remains (§4.1). |
+| Fig. 2 | two snapshots | a histogram of where Lamel voxels are created, against x: uniform over the base without a gradient, only on the high-Q side at µ = 10⁶ | New target (C10) |
+| Fig. 1c | – | a 2D layer on axes from 0 to about 67 sites | Agrees with the lattice rule of 14c-code at R = 10, φ_f = 0.10 (L = 67) |
+| Observables | V_∥, V_⊥ in the results | V_∥ and V_⊥ defined (Eqs. 6, 7); the averages are over 10 simulations (p.6) | Same definitions |
+| Limitation | – | "This model remains non validated" against experiments (p.18) | None |
+| Released code | cited | cited, same repository (p.5, ref. 25). "Data will be made available on request" (p.18) | None |
+
+Not stated in either version: T, λ, the contact energies and the nucleus fraction (all "as in 14a"), the lattice size, the first 100 MCS of the switch, and any warm-up.
+
 ### 4.1 As stated in the paper (14c)
 
 - **Structure.** The same three objects, named Lamel, Nuc and Cyto. Labels are σ (cell) and τ (compartment) (14c p.4–5).
@@ -326,7 +343,7 @@ Method: both main scripts and both steppable files were diffed after stripping c
   - µ is the steepness. It is 0 for the isotropic case and a "saturation value µ = 10⁶" for the gradient runs (14c p.15).
   - σ_{Q,cell} = √(⟨Q²⟩ − ⟨Q⟩²) over the base (14c-SM p.5).
   - It applies to Cyto voxels at the base. It is independent of the copy acceptance (14c-SM p.5).
-- **Runs.** Main results use R = 10 (14c p.15). Scans are λ_F-actin ∈ {125, 150, 175} and φ_f ∈ {0.05, 0.10, 0.20}, plus R ∈ {10, 15, 20} in Fig. 3. There are 10 replicas (14c p.31). One cell at R = 10 for 10⁵ MCS takes about 4 h on an i7-3770K (14c p.9).
+- **Runs.** Main results use R = 10 (14c p.15). Scans are λ_F-actin ∈ {125, 150, 175} and φ_f ∈ {0.05, 0.10, 0.20}, plus R ∈ {10, 15, 20} in Fig. 3. There are 10 replicas (14c p.31). **Run length: 10⁶ MCS** (14c-VoR p.5; arXiv v1 p.9 printed 10⁵).
 - **Lattice.** "we adjust the lattice to the cell" (14c p.9). No dimensions are given in the paper.
 - **Initial condition.** "a symmetrical semi-sphere over the flat substrate" (Fig. 1a caption, 14c p.7). The figure shows a Lamel ring already present.
 
@@ -359,6 +376,24 @@ Method: both main scripts and both steppable files were diffed after stripping c
 | Order per MCS | CC3D Potts sweep, then the steppable at frequency 1: first the F update, then the φ_EST update, then conversions. The ordering relative to the Potts sweep follows the standard CC3D steppable order (external). | SS:82–172; SC:172–173 |
 | Run length and seed | 100000 MCS, `random_seed = 1` | SC:8, 57 |
 | README suggestion | "try the parameters delta=0.01 and mu=1000000" for an intense chemotactic response | README / INSTRUCTIONS.txt |
+
+### 4.3 Screens of the unstated choices (2026-12-29)
+
+Three choices decide whether the cell follows the gradient. Neither version of the paper settles them. Screens at R = 10, φ_f = 0.05, λ_F = 125, µ = 10⁶: `CheckerboardCPM`, Float32, 16 replicates of 10⁴ MCS, statistics after 10³ MCS. v_x is the mean velocity up the gradient (± SE), the bias is ⟨cos θ⟩ of the polarization. The paper has V_d = 5.75 and V_T = 3.28 (14c-SM Table S2, 10⁻⁴ R/MCS).
+
+| Gate of Eq. 2 | J_cyto–lamel | Protrusion term | V_d | v_x | Bias |
+|---|---|---|---|---|---|
+| per MCS (literal) | 20 | extension | 4.82 | **−4.64 ± 0.07** | −0.98 |
+| per MCS (literal) | 10 | both directions | 2.50 | **−2.27 ± 0.05** | −0.90 |
+| per voxel | 20 | extension | 1.81 | 0.13 ± 0.20 | 0.04 |
+| per voxel | 20 | both directions | 3.09 | 0.21 ± 0.45 | 0.11 |
+| per voxel | 10 | extension | 2.09 | 1.46 ± 0.08 | 0.63 |
+| **per voxel** | **10** | **both directions** | **5.23** | **3.12 ± 0.36** | **0.52** |
+
+- **Evidence.** Read once per MCS, Eq. 2 converts about half of the base at once and the cell moves down the gradient. `SequentialCPM` in Float64 gives the same sign (v_x = −4.91 ± 0.16, 6 replicates of 4000 MCS), so the checkerboard is not the cause. The paper reports motion up the gradient.
+- **Interpretation.** The published results need a gate that stops when φ_f reaches its mean, as the loop of the released code does (item 10 of §9).
+- **As built.** `gate = :per_site`: each base voxel draws on its own, with P multiplied by min(1, ⌈(⟨φ_f⟩ − φ_f) V_cell⌉/ΣP). The mean number of conversions is that of the code's loop; the order of the voxels does not matter. `J[cytoplasm, lamellipodium] = 10` and `drive = :extension_retraction` follow the released code (§9 items 3 and 16; D-067). `gate = :per_mcs` and `drive = :extension_only` keep the other readings.
+- **Status: provisional.** This departs from the ruling at the end of §9 that Eq. 2 is evaluated per MCS, and waits for the maintainer's confirmation. The defaults were chosen on these screens, so φ_f = 0.05 is not an independent test of them. The other fractions are.
 
 ---
 
@@ -422,13 +457,13 @@ The last column gives the 14a-code value (§2.9). A **bold** code value differs 
 | ρ | 1/2 | 0.5 (SC:45) | – |
 | µ | 0 (isotropic) or 10⁶ (gradient) (p.15) | 0 (SC:49) | – |
 | χ | absent (equivalent to 1) | 1.0 (SC:51) | Code-only parameter |
-| δ | absent (Switch is strict) | 0.0 (SC:47); the README suggests 0.01 | Code-only parameter. The value used for the paper's figures is **UNSPECIFIED**. |
+| δ | absent in both versions (Switch is strict) | 0.0 (SC:47); the README suggests 0.01 | Code-only parameter. The model has no δ (§9 item 10). |
 | memory window | 100 MCS | 100 (SS:110–114) | The code includes the current MCS in the average |
 | Q | linear in x, constant in time | Q = x, unwrapped (SS:137–145) | – |
 | Contact J (Contact plugin, SC:104–125) | – | Medium–SUBS_A 20; **Medium–SUBS_NA −20**; Medium–CYTO 20; Medium–LAMEL 40/3; Medium–NUC 100; SUBS_A–CYTO 20; SUBS_A–LAMEL 20/3; SUBS_A–NUC 100; SUBS_NA–CYTO 20; SUBS_NA–LAMEL 40/3; SUBS_NA–NUC 100; **CYTO–LAMEL 10**; CYTO–NUC 20; LAMEL–NUC 40; LAMEL–LAMEL 40; CYTO–CYTO 0; NUC–NUC 0; Medium–Medium 1; SUBS_A–SUBS_A 1; SUBS_A–SUBS_NA 1; SUBS_NA–SUBS_NA 1 | Everything else matches 14a Table 1, except that CYTO–LAMEL is 10 instead of 20. |
 | ContactInternal J (SC:128–144) | – | CYTO–LAMEL 10; CYTO–NUC 20; LAMEL–NUC 40; LAMEL–LAMEL 0; CYTO–CYTO 0; NUC–NUC 0; SUBS_*–* 10 | Probably inert (see §4.2) |
 | lattice | "adjusted to the cell" | L_x = L_y = 59 and L_z = 21 at R = 10, φ_F = 0.05 (**derived** from SC:32–33) | – |
-| run length | 10⁵ MCS (p.9) | 100000 (SC:57) | – |
+| run length | **10⁶ MCS** (14c-VoR p.5; arXiv v1: 10⁵) | 100000 (SC:57) | §4.0 |
 | replicas | 10 (p.31) | – | – |
 
 ---
@@ -525,7 +560,8 @@ Policy: agreement is statistical, over ensembles, with no bitwise parity. MSD-fi
 | C6 | Table S1 fits (µ = 0): V_d between 3.81E−4 and 9.65E−4 R/MCS, and P between 1.05E3 and 7.20E3 MCS | 14c-SM p.7 | quantitative | V_d ±25%, P ±50%. **Do not target the S column in S1** (see §9). |
 | C7 | mVACF tends to V_T² at large Δτ with a gradient, and to 0 without one. It shows a negative short-Δτ correlation. C_rr(Δt) < 0 at small Δt. | Figs. 9–10 | qualitative | Sign and asymptote |
 | C8 | λ = 125, φ_f = 0.20 does not move enough to fit | Fig. 6 caption | qualitative | Confined behaviour reproduced |
-| C9 | Cost: R = 10, 10⁵ MCS ≈ 4 h (i7-3770K) | p.9 | performance | Informational |
+| C9 | Cost: R = 10, 10⁶ MCS ≈ 4 h (i7-3770K) | 14c-VoR p.5 | performance | Informational |
+| C10 | Lamel voxels are created uniformly over the base at µ = 0, and only at x above the mean of Q at µ = 10⁶ | 14c-VoR Fig. 2 | qualitative | No creation below the mean at µ = 10⁶; mean x within 1 site of the base center at µ = 0 |
 
 ---
 
@@ -599,16 +635,15 @@ Each item is marked **RESOLVED** (with a citation) or **STILL OPEN**. Resolution
    - **14a-S1 p.6 (recorded audit 2026-10-13)** describes a different IC: a sphere centred at (L_x/2, L_y/2, L_z/2) made of a central nucleus sphere and a cytoplasm shell. Fig. 4A″ still supports the code state over S1: its nucleus is a small square-looking blob, far below the φ_n-sized sphere (radius ≈ 0.53R) that S1 implies, and B″ shows it grown and rounded; the cell bottom in A″ is flat on the substrate. So the 6³-cube decision stands (the figure wins over the S1 wording). The cytoplasm **size** is changed by the fixed-target ruling at the end of §9.
    - 14c-code's hemisphere plus ring is a separate 14c choice.
    - The code has no built-in warm-up; statistics windows are chosen in post-processing. The 14a warm-up (SM S2) and 14b's 1000 MCS remain the only statements.
-10. **14c gate details. STILL OPEN.** These are not addressed by 14a-code:
-    - the δ used in the paper figures (the code default is 0; the README suggests 0.01);
-    - strict "<" (the paper's sign function) vs "≤" (the code);
-    - CELLvol using the Cyto *target* volume;
-    - whether the current MCS is included in the 100-MCS average.
-
-    Note that the use of target volumes in CELLvol is inherited from 14a-code (codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D_Steppables.py:132–138).
+10. **14c gate details. RESOLVED for the paper; one author question remains** (version of record read 2026-12-29).
+    - **δ:** absent from Eq. 2 and from the text of the version of record. The model has none. Whether the published runs used the README's δ = 0.01 is not stated (the author question).
+    - **Strict or not:** strict. New voxels are allowed "when the current Lamel volume fraction falls below an average" (14c-VoR p.5), and Eq. 2 is 0/0 at equality. The code uses "≤".
+    - **Volume:** φ_f is "relative to cell's volume" (14c-SM p.4), so the sum of the three current volumes. The code uses the Cyto *target* volume.
+    - **Window:** Eq. 2 prints the average from n − 100 to n, so it includes the current MCS, as the code does. The first 100 MCS are not stated; the code holds the average at φ_F.
+    - **Per voxel or per MCS:** Eq. 2 indexes φ_f by the MCS n, so all voxels of one MCS see one value. The code adds 1 to the Lamel volume after each conversion and tests again, so it stops within one voxel of the average. This is the largest difference between the paper's law and the code.
 11. **14c-SM Table S1 S column. STILL OPEN.** The values (0.81–0.95) are inconsistent with Table S2 (0.003–0.10) and with 14a Table 2 at similar parameters. The column may be mislabelled or computed from a different quantity. Do not use it as a target.
-12. **14c Fig. 8 caption. STILL OPEN (paper-internal).** The caption says the non-fitting set is λ = 125, φ_f = 0.05. Fig. 6 caption and Table S2 show that it is λ = 125, φ_f = **0.20**.
-13. **14c version. STILL OPEN.** The spec is based on arXiv v1 (2023). The version of record is *Physica A* 666 (2025) 130524, doi 10.1016/j.physa.2025.130524. Checked 2026-09-30: arXiv has only v1, and the version of record is closed access with no open copy (Unpaywall), so it could not be diffed. Items 10 and 12 stay open until it is.
+12. **14c Fig. 8 caption. RESOLVED (a misprint, 2026-12-29).** The version of record still prints λ = 125, φ_f = 0.05 as the set that "does not present enough movement". Its own Fig. 8 plots that set at ε = 0.57 and has no point at λ = 125, φ_f = 0.20. Fig. 6 and Table S2 also leave out φ_f = **0.20**, which is the set meant.
+13. **14c version. RESOLVED 2026-12-29.** The version of record was read and compared with arXiv v1: §4.0. The two changes that matter are the run length (10⁶ MCS) and the F-actin field (base layer only).
 14. **Multi-cell J values. PARTIALLY RESOLVED.** 14a-code's Contact table gives inter-cell compartment values: CYTO–CYTO 40, CYTO–FRONT 40, CYTO–NUCL 100, FRONT–FRONT 40, FRONT–NUCL 100, NUCL–NUCL 100 (codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D.py:198–209). No source runs multi-cell simulations, so these are unvalidated. 14c-code's external table cannot serve as an inter-cell table, because it doubles as the intra-cell table.
 15. **F-actin magnitude at source sites. RESOLVED 2026-09-30 (CC3D source).** In both CC3D 3.7.9 and 3.6.2, `DiffusionSolverFE` makes one call per MCS for D_F = 1e-4 (no sub-stepping) and runs diffusion + decay **before** secretion (CC379:steppables/PDESolvers/DiffusionSolverFE_CPU.cpp:835–841; CC362:steppables/PDESolvers/DiffusionSolverFE.cpp:537–557). So c ← 0.1c + 0.9 at a source site and **F → 1** during the next Potts sweep: F_n = 1 − 0.1ⁿ after activation, with steady value 0.9/(0.9 + k·D_F) = 0.9993–0.9998 for k = 6–2 low-F face neighbours. The other order would give 0.1, so the effective λ_F equals the nominal value (§2.9.2). Also checked: no sub-steps (ceil(1e-4/0.14) = 1; CC379:steppables/PDESolvers/DiffusionSolverFE.cpp:136, 218–230). `scaleSecretion` defaults to true and scaling by 1 is a no-op (:91, 150–166). `ExtraTimesPerMCS` is not set and is overridden by the scaling count (:144). Decay is explicit (1 − k)c inside the diffusion update (CC379:steppables/PDESolvers/DiffusionSolverFE_CPU.cpp:1204). `SecretionOnContact` tests only the 6 face neighbours and adds the rate once per site per call (CC379:steppables/PDESolvers/DiffusableVectorCommon.h:78; CC379:steppables/PDESolvers/DiffusionSolverFE_CPU.cpp:316–335). Details in §2.9.2. Caveat: 14a-S1 p.2 names 3.5.1 as the version used; its source is not on the official GitHub and was not checked. `Instructions_To_Run.pdf` (14a-instr, read 2026-09-30) names **3.6.2** as the version used for the paper and says 3.7.9 reproduces it (14a-instr p.1). Both are checked above, so under 14a-instr the question is fully settled. 14a-instr does not discuss the solver. Its run protocol (Twedit++/Player, ParameterScan-driven replicas, output files, lattice rule S1) matches §2.9 and §2.9.1 and adds nothing new for the solver.
 16. **Chemotaxis plugin scope on retraction. RESOLVED 2026-09-30 (CC3D 3.7.9 and 3.6.2 source); decision changed and approved (D-067).** With the default "merks" algorithm, `ChemotaxisByType Type="FRONT" ChemotactTowards="Medium"` contributes both when FRONT overwrites Medium and when Medium overwrites FRONT, with the same formula λ_CC3D [c(source) − c(target)] (CC379:plugins/Chemotaxis/ChemotaxisPlugin.cpp:272–273, 434–455, 487–502; §2.9.4). CC3D 3.6.2 is the same (CC362:plugins/Chemotaxis/ChemotaxisPlugin.cpp:57, 295, 491, 513). 14c-code uses the same plugin with no `Algorithm` element (SC:147–149), so there too Medium overwriting a z = 1 LAMEL pixel with F = 1 costs +175; its CC3D 4.2.3 was not checked but is very likely the same. This differs from a literal extension-only reading of 14a Eq. 7 and from the comment (codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D.py:6); it is listed as §2.9.7 item 19 and asked in the letter as part of the provenance question. **Decision changed** (specs README §4 C7; changed 2026-09-30 on new evidence; approved by the maintainer 2026-09-30; D-067): the default follows the code, applying the term in both directions for 14a and 14c; the paper's Eq. 7 extension-only form is a variant. Previously: Eq. 7, extension only.
@@ -630,7 +665,7 @@ Each item is marked **RESOLVED** (with a citation) or **STILL OPEN**. Resolution
   - **Starting cytoplasm sized to its target**: no lamellipodium (14a p.2806), the 6³ nucleus seed (§9 item 9), and a cytoplasm of ≈ (1 − φ_n − φ_l)V sites, i.e. a ball (strict `<`, tangent at z = 1) of ≈ (1 − φ_n − φ_l)V + 216 sites. Reason: with fixed targets, the code ball (cytoplasm target floor(0.85·4.19R³) + 0.5, actual ≈ (1 − φ_n)V) starts φ_l·V over target. At R = 15, φ_l = 0.30, V = (4π/3)·15³ = 14137.2, so the excess is 0.30·14137.2 ≈ **4241 sites** (target 7775.4 vs 12016.6); the code ball's actual 13997 − 216 = 13781 sites is ≈ 6006 over. With λ = 10 a 4241-site excess makes each lost cytoplasm site worth ≈ 2λ·4241 ≈ 8.5×10⁴ ≫ T = 100, so the cell would collapse by shedding cytoplasm to medium instead of building a lamellipodium.
   - The cytoplasm then refills from medium as conversion removes sites, and the nucleus grows from 216 to φ_n V at the cytoplasm's expense; both are ordinary volume-constraint dynamics.
 - **Code form = recorded variant only.** The sequential, shuffled, per-conversion form with target volumes (`codebases/14a_Fortuna2020_Crawling/Published/Simulation/CellMig3D_Steppables.py:139–165`; §2.5, §2.9.5) is not built unless needed.
-- **14c Eq 7** (ρ[tanh(µ(Q − ⟨Q⟩)/σ_Q) + 1] × Switch) is also evaluated per MCS, from per-MCS statistics and the 100-MCS gate. So the same conversion mechanism serves 14c with a different p expression, through a named block that `@extend` replaces.
+- **14c Eq 7** (ρ[tanh(µ(Q − ⟨Q⟩)/σ_Q) + 1] × Switch) is also evaluated per MCS, from per-MCS statistics and the 100-MCS gate. So the same conversion mechanism serves 14c with a different p expression, through a named block that `@extend` replaces. **Under review (2026-12-29):** the literal per-MCS gate moves the cell down the gradient. The model uses a per-voxel gate, provisionally (§4.3).
 - **Consequence for P6.5b.** Each candidate's decision is independent given the start-of-pass state, so `@convert` can be one device-capable pass in generated KernelAbstractions kernels: decide, then allocate, then paint. It needs no sequential host pass. The sketch's `order = Shuffled()` and per-candidate re-evaluation are dropped from the base design.
 
 **API alignment (2026-10-14).** The P6.5d brief (`../p6-5d-brief.md` §8) checked this spec and the sketch against the merged API. Its §2 model is the reference spelling. The changes:
