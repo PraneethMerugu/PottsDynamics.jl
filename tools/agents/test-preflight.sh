@@ -54,7 +54,7 @@ fresh() {
 expect() {
     local name=$1 code=$2 text=$3 out rc
     shift 3
-    out=$("$preflight" "$@" "$tmp/repo" main 2>&1)
+    out=$(timeout -s KILL 10 "$preflight" "$@" "$tmp/repo" main 2>&1) # a hang is a failed case
     rc=$?
     if [ $rc = "$code" ] && { [ -z "$text" ] || grep -qF -- "$text" <<< "$out"; } &&
         { [ -z "${secret:-}" ] || ! grep -qF -- "$secret" <<< "$out"; }; then
@@ -226,6 +226,8 @@ expect "table in a folder moved up and edited" 1 "hashed file sub/a.tsv is not i
 # --- no provenance.toml
 fresh; mkdir -p "$data/92/figure"; echo 1 > "$data/92/figure/a.tsv"; commit
 expect "tables without a provenance.toml" 0 "NOTE 92/figure: tables without a provenance.toml"
+fresh; mkdir -p "$data/92/figure"; echo 1 > "$data/92/figure/a\"b.tsv"; commit
+expect "table with a quoted name, and the script ends" 1 "hides it from the checks below: rename it"
 new_record; commit; git rm -q "$new/provenance.toml"; echo 9 > "$new/runs.tsv"; commit
 expect "provenance.toml of the branch deleted" 0 "CHECK 91/new: the branch deleted its provenance.toml"
 new_record; commit; git rm -rq "$new"; commit

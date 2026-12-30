@@ -254,7 +254,8 @@ done < <(g log --full-history -m --no-renames --diff-filter=A --format= --name-o
     grep '/provenance\.toml$' | sort -u)
 while IFS= read -r d; do
     up=$d
-    while [ "$up" != "$data" ] && ! in_head "$up/provenance.toml"; do up=$(dirname "$up"); done
+    # `.`: a path that Git quotes (it fails above) starts with a quote and never meets $data
+    while [ "$up" != "$data" ] && [ "$up" != . ] && ! in_head "$up/provenance.toml"; do up=$(dirname "$up"); done
     [ "$up" != "$data" ] || echo "NOTE ${d#"$data"/}: tables without a provenance.toml, not checked"
 done < <(g diff --no-renames --name-only --diff-filter=d "$base" HEAD -- "$data/**/*.tsv" "$data/**/*.csv" | sed 's|/[^/]*$||' | sort -u)
 
