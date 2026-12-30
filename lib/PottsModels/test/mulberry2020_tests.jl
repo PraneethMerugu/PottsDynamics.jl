@@ -208,6 +208,9 @@ end
     # three layers: two of the outer cells are induced
     o = mulberry2020_observables(σ, fill(:A, 8), [9.0, 9, 3, 3, 0, 0, 0, 0])
     @test o.middle_order == 1 && (o.core, o.middle) == (2, 2)
+    # beside B cells, an A cell with much cadherin (noise) is not in the core
+    o = mulberry2020_observables(σ, inside, [fill(9.0, 4); 6.0; 3.0; 0.0; 0.0])
+    @test (o.core, o.middle, o.layer_order, o.middle_order) == (4, 2, 1, 0.5)
     # two aggregates, one core each; the larger one gives the center
     two = zeros(Int, 40, 20)
     two[3:12, 5:14] .= 1

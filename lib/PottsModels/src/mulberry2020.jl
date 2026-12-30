@@ -210,11 +210,11 @@ See also [`mulberry2020_state`](@ref), [`mulberry2020_observables`](@ref).
     @after_mcs Every(signal_every) begin
         L_nb ~ mean(
             binds[kind, kind[n]] * net.L[n]
-                for n in neighbors(id; medium = true, max_neighbors = 32)
+                for n in neighbors(id; medium = true, max_neighbors = 64)
         ) / Ω
         R_nb ~ mean(
             binds[kind, kind[n]] * net.R[n]
-                for n in neighbors(id; medium = true, max_neighbors = 32)
+                for n in neighbors(id; medium = true, max_neighbors = 64)
         ) / Ω
     end
     @after_mcs cad ~ share[kind] * net.E / Ω
@@ -319,10 +319,10 @@ end
 
 Return the layer measures of one state of [`Mulberry2020`](@ref).
 
-Each cell is in one layer. The core has the `B` cells, and the `A` cells with a cadherin
-level of at least 5. The middle has the other `A` cells with at least 5/3, half of the level
-that a fully induced `A` cell of the three-layer circuit reaches. The remaining `A` cells
-are the outer layer. Distances are from the center of the largest aggregate.
+Each cell is in one layer. The core has the `B` cells. Without `B` cells, as in the circuit
+`:single_genotype`, it has the `A` cells with a cadherin level of at least 5. The middle has
+the other `A` cells with at least 5/3, half of the level that a fully induced `A` cell of the
+three-layer circuit reaches. The remaining `A` cells are the outer layer. Distances are from the center of the largest aggregate.
 
 - `layer_order`: the probability that a random core cell is closer to the center than a
   random other cell. It is 1 for a core inside a shell, 0.5 without order and 0 inside out.
@@ -400,8 +400,10 @@ function mulberry2020_observables(
     )
     r = [hypot(x[c] / max(n[c], 1) - x_0, y[c] / max(n[c], 1) - y_0) for c in 1:ncells]
     # the layer of each cell, from its kind and its cadherin
-    core = [c for c in live if kinds[c] === :B || cadherin[c] >= 5]
-    middle = [c for c in live if kinds[c] === :A && 5 / 3 <= cadherin[c] < 5]
+    # with `B` cells the core is a genotype, which noise in the cadherin does not change
+    has_B = any(c -> kinds[c] === :B, live)
+    core = [c for c in live if has_B ? kinds[c] === :B : cadherin[c] >= 5]
+    middle = [c for c in setdiff(live, core) if cadherin[c] >= 5 / 3]
     outer = [c for c in live if kinds[c] === :A && cadherin[c] < 5 / 3]
     is_core = falses(ncells)
     is_core[core] .= true
