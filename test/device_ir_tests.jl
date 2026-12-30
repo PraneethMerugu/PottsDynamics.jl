@@ -419,7 +419,9 @@ end
                 end
             end
             if name == "Sibling"
-                # the slot scan in the conversion's prepare stage and in the cell update
+                # the slot scan in the conversion's prepare stage and in the cell update:
+                # only its checked conversion is looked for, because the prepare stage has
+                # another throw exit, not of the scan
                 scans = filter(ir) do k
                     occursin("gpu__cv_prepare!", first(k)) || (
                         occursin("_cell_phase_body!", first(k))

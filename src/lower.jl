@@ -1533,7 +1533,7 @@ end
 is 0 or outside the capacity."""
 @inline function _slot_birth(ctx, cell, r)
     haskey(cell, :birth) && return _slot_read(ctx, cell.birth, r)
-    return (0 < r) & (r <= length(cell.volume)) ? Int32(r) : Int32(0)
+    return (0 < r) & (r <= length(cell.volume)) ? r % Int32 : Int32(0)
 end
 @inline function _deref_volume(ctx, vol, r)
     return _alive_slot(ctx, vol, r) ? CorePotts.read_cell(ctx, vol, r) : zero(eltype(vol))
@@ -1561,7 +1561,7 @@ end
 @inline _birth_at(cell, c) = c == 0 ? Int32(0) : _birth(cell, c)
 @inline function _deref_birth(ctx, cell, r)
     return if _alive_slot(ctx, cell.volume, r)
-        haskey(cell, :birth) ? CorePotts.read_cell(ctx, cell.birth, r) : Int32(r)
+        haskey(cell, :birth) ? CorePotts.read_cell(ctx, cell.birth, r) : r % Int32
     else
         Int32(0)
     end

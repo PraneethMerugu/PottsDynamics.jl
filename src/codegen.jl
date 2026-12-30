@@ -1989,6 +1989,17 @@ function _phases_parts(
                 if !isempty(intersect(operands[j], written(phase)))
         ]
     end
+    # the integrals that block `phase` reads and that read a name it writes through `Pre`
+    # (in the operand or in a hoisted fold): `integral(Pre(w))` has no snapshot, it folds
+    # `w` itself, so its refresh must precede the block's first write
+    function before_writes(phase)
+        w = written(phase)
+        old(x) = any(((n, pre, _),) -> pre && n in w, _reads(x))
+        return [
+            j for j in block_reads(phase) if ints[j] !== nothing &&
+                (old(ints[j]) || any(f -> old(last(f)), folds[j]))
+        ]
+    end
     # the integrals of a site-ODE unknown, and those that the components refresh themselves
     unknowns = Set{Symbol}(info(x).name for (x, _) in sites)
     solved = [j for j in eachindex(ints) if !isempty(intersect(operands[j], unknowns))]
@@ -2005,8 +2016,9 @@ function _phases_parts(
         end
         return out
     end
-    # update blocks (D-042): snapshots of previous values, then the ordered stages, each
-    # after its hoisted population folds; `stale` in, `stale` out. Run once to plan (`build
+    # update blocks (D-042): snapshots of previous values, the stale integrals of values
+    # before the block (`before_writes`), then the ordered stages, each after its hoisted
+    # population folds; `stale` in, `stale` out. Run once to plan (`build
     # = false`, nothing compiled) and once to build, in the compile order of the default
     # layout.
     function run_block!(phase, stale, later, build)
@@ -2017,6 +2029,10 @@ function _phases_parts(
                 push!(dst, CorePotts.CopyPhase((scope, Symbol(n, :__pre)) => (scope, n)))
             end
         end
+        # once, whatever the cadence of the stage that reads it
+        first_js = sort!(filter(in(stale), before_writes(phase)))
+        build && append!(dst, refresh(first_js))
+        setdiff!(stale, first_js)
         for stage in getfield(c, :schedule)[phase]
             for j in rd(
                     Any[

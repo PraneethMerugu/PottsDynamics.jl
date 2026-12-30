@@ -90,6 +90,40 @@ end
     @sweep Metropolis(; temperature = 1.0e-6)
 end
 
+# a block that writes the field: `two` reads `integral(Pre(c))` in a stage after the write
+# (`zz = 0` only orders it after `d`), and `three` through a fold hoisted out of the operand
+@potts_model FiWrite begin
+    @structural_parameters begin
+        order = :plain
+        every = 1
+    end
+    @kinds medium A
+    @parameters zz = 0.0
+    @variables begin
+        w(site) = 1.0
+        d(cell) = 0.0
+        two(cell) = 0.0
+        three(cell) = 0.0
+    end
+    @lattice Lattice((16, 16); boundary = Closed())
+    @energy cells => 100.0 * (volume - 16.0)^2
+    @fields c, K = FiPDE.ramp()
+    @after_mcs begin
+        c ~ Pre(c) + 100.0
+        d ~ integral(c) / volume
+    end
+    @after_mcs Every(every) begin
+        two ~ integral(Pre(c)) / volume + zz * d
+        three ~ integral(w * sum(Pre(c)[s] for s in sites)) / (256 * volume) + zz * d
+    end
+    if order === :plain
+        @schedule sweep, fields, after_mcs
+    else
+        @schedule repeat(2, sweep(fraction = 1 // 2), fields, after_mcs)
+    end
+    @sweep Metropolis(; temperature = 1.0e-6)
+end
+
 # a pass of a `repeat` reads what the pass before left: the temperature of pass `k` sees
 # `c = (k - 1)/4`, and `w = k`, so the cell moves in the passes with a value above `θ`
 @potts_model FiCarry begin
@@ -166,6 +200,28 @@ end
     end
 end
 
+@testitem "field integrals: `integral(Pre(c))` in a block that writes the field" setup = [
+    FieldIntegralSetup,
+] tags = [:potts, :fields] begin
+    # each MCS adds 1 (the field step) and each run of the block 100: `d` has the write of
+    # its own block, `two` and `three` do not (`≈`: the Laplacian of 100 rounds)
+    for alg in (SequentialCPM(), CheckerboardCPM())
+        s = solve(fi_problem(FiWrite; tspan = (0, 2)), alg)
+        @test [u.cell.d[1] for u in s.u] ≈ [0, 101, 202]
+        @test [u.cell.two[1] for u in s.u] ≈ [0, 1, 102]
+        @test [u.cell.three[1] for u in s.u] ≈ [0, 1, 102]
+        # two blocks per MCS, half a unit of time each: the value before the second one
+        s = solve(fi_problem(FiWrite; order = :repeat, tspan = (0, 2)), alg)
+        @test [u.cell.d[1] for u in s.u] ≈ [0, 201, 402]
+        @test [u.cell.two[1] for u in s.u] ≈ [0, 101, 302]
+        @test [u.cell.three[1] for u in s.u] ≈ [0, 101, 302]
+        # with a cadence the stage reads the block's start in the MCS in which it runs
+        s = solve(fi_problem(FiWrite; every = 2, tspan = (0, 4)), alg)
+        two = [round(u.cell.two[1]) for u in s.u]
+        @test issubset(two, [0, 1, 102, 203, 304]) && length(unique(two)) == 3
+    end
+end
+
 @testitem "field integrals: from one pass of a repeat to the next" setup = [
     FieldIntegralSetup,
 ] tags = [:potts, :fields] begin
@@ -207,6 +263,7 @@ end
                 fi_problem(FiDefault; T, tspan = (0, 100)),
                 fi_problem(FiAfter; order = :plain, T, tspan = (0, 100)),
                 fi_problem(FiAfter; order = :repeat, T, tspan = (0, 100)),
+                fi_problem(FiWrite; order = :repeat, T, tspan = (0, 100)),
                 fi_problem(FiCarry; T, tspan = (0, 100), p = [:θ => 1000.0]),
             )
             ig = init(prob, alg; save_start = false, save_everystep = false)
@@ -244,6 +301,11 @@ end
                     @test (u.cell.y[1], u.cell.g[1]) == (1, 2)
                     @test u.cell.d[1] == u.cell.dK[1] == digits
                 end
+            end
+            for (order, two) in ((:plain, 102), (:repeat, 302))
+                u = last_u(fi_problem(FiWrite; order, T, tspan = (0, 2)))
+                @test u.cell.two[1] ≈ two
+                @test u.cell.three[1] ≈ two
             end
             σ = fi_state(true)[1].second
             @test last_u(fi_problem(FiCarry; T, p = [:θ => 0.2])).ownership != σ
