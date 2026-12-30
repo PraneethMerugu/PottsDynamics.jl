@@ -38,9 +38,9 @@ Rulings:       <maintainer decisions for this item, with source>
 
 - **No engine edits:** `src/`, `ext/`, `lib/CorePotts/`, `lib/LatticeFields/`,
   `lib/LatticePDE/`. The same holds for `test/runner/`, `test/shared/`, `.github/`, `tools/`,
-  every `Project.toml`, `test_groups.toml`, `kaimon.toml` and Manifest. If one must change,
+  `.claude/agents/`, every `Project.toml`, `test_groups.toml`, `kaimon.toml` and Manifest. If one must change,
   ask the coordinator.
-- **Coordinator files:** `DECISIONS*`, `AGENTS.md`, `CLAUDE.md`, `MEMORY.md`. Write `D-XXX`
+- **Coordinator files:** `DECISIONS*`, `AGENTS.md`, `CLAUDE.md`, `docs/agent-memory/`. Write `D-XXX`
   for a new decision; the coordinator stamps the number.
 - **Do not start agents** with any tool: `Agent`, `Workflow`, Paseo, mesh or Kaimon
   `agent_*`. Ask the coordinator.

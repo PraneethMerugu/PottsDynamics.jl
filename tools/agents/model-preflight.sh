@@ -42,7 +42,7 @@ g diff --check "$base" HEAD > /dev/null ||
 # --- Protected paths. --no-renames: a moved engine file shows its old path too.
 changed=$(g diff --no-renames --name-only "$base" HEAD)
 decisions=docs/design/DECISIONS.md
-protected='^(src|ext|lib/(CorePotts|LatticeFields|LatticePDE)|test/(runner|shared)|\.github|tools|docs/references)/'
+protected='^(src|ext|lib/(CorePotts|LatticeFields|LatticePDE)|test/(runner|shared)|\.github|tools|\.claude/agents|docs/(agent-memory|references))/'
 protected+='|(^|/)(Project\.toml|test_groups\.toml|kaimon\.toml|Manifest[^/]*\.toml|AGENTS\.md|CLAUDE\.md|MEMORY\.md)$'
 protected+='|(^|/)DECISIONS[^/]*$|^docs/design/AUTONOMY\.md$|(^|/)author-questions/'
 hits=$(grep -E "$protected" <<< "$changed")

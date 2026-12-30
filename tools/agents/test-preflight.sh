@@ -110,7 +110,7 @@ fresh; git mv src/engine.jl lib/PottsModels/src/engine.jl; commit
 expect "engine file moved into lib/PottsModels/src" 1 "src/engine.jl"
 for f in ext/A.jl lib/CorePotts/a.jl lib/LatticeFields/a.jl lib/LatticePDE/a.jl test/runner/a.jl test/shared/a.jl \
     .github/a.yml tools/a.sh Project.toml lib/PottsModels/Project.toml lib/PottsModels/test/test_groups.toml \
-    lib/PottsModels/kaimon.toml docs/design/DECISIONS-INDEX.md AGENTS.md CLAUDE.md docs/agent-memory/MEMORY.md Manifest.toml; do
+    lib/PottsModels/kaimon.toml docs/design/DECISIONS-INDEX.md AGENTS.md CLAUDE.md docs/agent-memory/MEMORY.md docs/agent-memory/paper-models.md .claude/agents/a.md Manifest.toml; do
     fresh; mkdir -p "$(dirname "$f")"; echo x >> "$f"; commit
     expect "protected: $f" 1 "       $f"
 done
@@ -123,10 +123,12 @@ fresh; sed -i '/One/d' docs/design/DECISIONS.md; commit
 expect "DECISIONS.md line deleted, coordinator" 1 "append-only" --coordinator
 fresh; git rm -q docs/design/DECISIONS.md; commit
 expect "DECISIONS.md deleted, coordinator" 1 "append-only" --coordinator
-fresh; mkdir -p docs/agent-memory; for f in docs/design/{DECISIONS-INDEX,ROADMAP}.md AGENTS.md CLAUDE.md docs/agent-memory/MEMORY.md; do echo x >> "$f"; done; commit
+fresh; mkdir -p docs/agent-memory; for f in docs/design/{DECISIONS-INDEX,ROADMAP}.md AGENTS.md CLAUDE.md docs/agent-memory/{MEMORY,paper-models}.md; do echo x >> "$f"; done; commit
 expect "index, memory and roadmap, coordinator" 0 "preflight OK" --coordinator
 fresh; echo x >> src/engine.jl; commit
 expect "engine edit, coordinator" 1 "src/engine.jl" --coordinator
+fresh; mkdir -p .claude/agents; echo x > .claude/agents/a.md; commit
+expect "role file edit, coordinator" 1 ".claude/agents/a.md" --coordinator
 
 # --- records
 fresh; echo '2	9' >> "$rec/runs.tsv"; commit
