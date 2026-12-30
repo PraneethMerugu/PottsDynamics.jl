@@ -8595,6 +8595,7 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Pilot result (`pilot-2026-12-29`, `2 × 10⁴` MCS, 12 replicates):** **41 of 54** checks PASS, **8 FAIL**, **5 unresolved**; all 16 drift speeds within 25% of paper (GPU checkerboard averages `0.91×` paper vs `1.02×` sequential, disclosed on page and docstring). FULL `10⁶`-MCS tier script committed, not run (~14–17 GPU hours).
 - **Verification.** Adversarially audited by `e531d533` (`APPROVE WITH NITS` on `32ec9b205`; confirmed all 3 defaults against authors' repo & CC3D 4.2.3 source). CPU: `463/463` + `64/64` guardrails; ROCm `gfx1151`: `227/227` `0 double` scan + `106/106` device IR (previous `@test_broken` in `test/device_ir_tests.jl` now clean `@test` after `D-450` / `#412`). Not run: FULL `10⁶`-MCS tier, CUDA, Metal, Julia 1.12.
 
+
 ### D-452 The block order of a CPU checkerboard phase is drawn per axis and phase (2026-12-30; amends D-370)
 
 - **Defect.** On the CPU, `CheckerboardCPM` ran the blocks of each phase (and `serial_pass!`) in fixed linear order against live cell totals, causing out-of-equilibrium growing or crawling cells to drift systematically (Model `14c` polarization `sin θ = 0.459 ± 0.078`, 5.9 SE; 3D growing cell `z = -0.189 ± 0.022`, -8.5 SE; 2D `y = -0.254 ± 0.043`, -5.9 SE).
