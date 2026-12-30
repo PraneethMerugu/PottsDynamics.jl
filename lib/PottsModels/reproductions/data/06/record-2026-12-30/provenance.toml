@@ -1,0 +1,177 @@
+algorithm = "CheckerboardCPM(), Float32"
+capacity = 1000000
+commit = "6d3909d7f31e85afaf7e31b0f24ae5bc822ccea6"
+dirty = false
+field_solver = "BackwardEuler(; lower_bound = 0.0), 4 windows of 45 min per MCS"
+finished = 2026-12-30T05:36:33.293Z
+julia = "1.13.4"
+manifest_sha256 = "80f01daedc283007cf6b3c2a43cb0136cc1a9de40d421cb4ab5fc2811cfcecd1"
+processes = 2
+random_key = 2005
+started = 2026-12-30T05:15:43.556Z
+threads = 4
+wall_s = 1419.0
+
+[field_solves]
+blocked_r1 = 960
+blocked_r2 = 1070
+blocked_r3 = 960
+lactate_high_r1 = 7040
+lactate_high_r2 = 7030
+lactate_high_r3 = 7040
+lactate_r1 = 7040
+lactate_r2 = 7040
+lactate_r3 = 7040
+no_arrest_r1 = 3200
+no_arrest_r2 = 3200
+no_arrest_r3 = 3200
+no_nutrient_r1 = 1395
+no_nutrient_r2 = 1395
+no_nutrient_r3 = 1395
+printed_high_r1 = 7040
+printed_high_r2 = 7040
+printed_high_r3 = 7040
+printed_r1 = 7040
+printed_r2 = 7040
+printed_r3 = 7040
+stiff_r1 = 7040
+stiff_r2 = 7040
+stiff_r3 = 7025
+
+[job_wall_s]
+blocked_r1 = 22.3
+blocked_r2 = 23.6
+blocked_r3 = 22.4
+lactate_high_r1 = 122.6
+lactate_high_r2 = 120.3
+lactate_high_r3 = 121.5
+lactate_r1 = 124.0
+lactate_r2 = 130.6
+lactate_r3 = 129.0
+no_arrest_r1 = 45.6
+no_arrest_r2 = 50.7
+no_arrest_r3 = 56.9
+no_nutrient_r1 = 22.7
+no_nutrient_r2 = 22.0
+no_nutrient_r3 = 22.7
+printed_high_r1 = 123.5
+printed_high_r2 = 121.5
+printed_high_r3 = 125.8
+printed_r1 = 93.6
+printed_r2 = 123.7
+printed_r3 = 119.4
+stiff_r1 = 121.4
+stiff_r2 = 128.2
+stiff_r3 = 125.0
+
+[linear_budget_hits]
+blocked_r1 = 0
+blocked_r2 = 0
+blocked_r3 = 0
+lactate_high_r1 = 0
+lactate_high_r2 = 0
+lactate_high_r3 = 0
+lactate_r1 = 0
+lactate_r2 = 0
+lactate_r3 = 0
+no_arrest_r1 = 0
+no_arrest_r2 = 0
+no_arrest_r3 = 0
+no_nutrient_r1 = 250
+no_nutrient_r2 = 250
+no_nutrient_r3 = 250
+printed_high_r1 = 0
+printed_high_r2 = 0
+printed_high_r3 = 0
+printed_r1 = 0
+printed_r2 = 0
+printed_r3 = 0
+stiff_r1 = 0
+stiff_r2 = 0
+stiff_r3 = 0
+
+[machine]
+backend = "ROCm"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+device = "AMD Radeon 8060S Graphics"
+
+[replicas]
+blocked = [1, 2, 3]
+lactate = [1, 2, 3]
+lactate_high = [1, 2, 3]
+no_arrest = [1, 2, 3]
+no_nutrient = [1, 2, 3]
+printed = [1, 2, 3]
+printed_high = [1, 2, 3]
+stiff = [1, 2, 3]
+
+[retcodes]
+blocked_r1 = "Default"
+blocked_r2 = "Default"
+blocked_r3 = "Default"
+lactate_high_r1 = "Default"
+lactate_high_r2 = "Default"
+lactate_high_r3 = "Default"
+lactate_r1 = "Default"
+lactate_r2 = "Default"
+lactate_r3 = "Default"
+no_arrest_r1 = "Default"
+no_arrest_r2 = "Default"
+no_arrest_r3 = "Default"
+no_nutrient_r1 = "Default"
+no_nutrient_r2 = "Default"
+no_nutrient_r3 = "Default"
+printed_high_r1 = "Default"
+printed_high_r2 = "Default"
+printed_high_r3 = "Default"
+printed_r1 = "Default"
+printed_r2 = "Default"
+printed_r3 = "Default"
+stiff_r1 = "Default"
+stiff_r2 = "Default"
+stiff_r3 = "Default"
+
+[scripts_sha256]
+"analyze.jl" = "e288c874deeaced85eff3e486192821efe151a6d9b59daedb79b243fde29ac8f"
+"cells.jl" = "07e596934397f267dea6bf2a9f21cef57ca1131c650717efdf3ed9830c024dcc"
+"onset.jl" = "bb52f35a8b0e59eb13f6dbaf41844100848e7e798a9877243d8c152e3c3ba37b"
+"protocol.jl" = "8a18d5d521fee7ef55445d1b6bd3de992897d28e084191ac85ff11dd739fdb2a"
+"run.jl" = "98d4a7b7ed14913929635c783c50f3f7f4f4712c0b5b47fe4c8b6d1682dcd0e1"
+
+[sha256]
+"blocked_r1_day2.plane" = "573df61384017b915b72879e1c8691f0190db46db9b2b56437646884a41026fd"
+"blocked_r1_day5.plane" = "ebb4f2944cc41d040fcaafd982d4759b66004ac28a17457642b5fc3587f14b33"
+"lactate_high_r1_day10.plane" = "5f344fa78e2f9f7f964eaba68ecd658195a18589a79c5868f8aeeb2f7d9dc3b8"
+"lactate_high_r1_day18.plane" = "03293d6d08ecca74ba67715e4c14f2f0a3c366bef21d4378e6566158a8ecdc0e"
+"lactate_high_r1_day2.plane" = "da74730f811618021abb0f9b7479a370f733fac4eba151806229bcf181c49c7d"
+"lactate_high_r1_day22.plane" = "f0fbba83f13cb98c933d31ad5eebc77bb258f0a455859eb4eca7c193b44e3a33"
+"lactate_r1_day10.plane" = "8ba076a1061a731bdf2c279acc932f2812270a4ab0676f0060d0459bbba208bc"
+"lactate_r1_day18.plane" = "910475b19743cb6f5b2203b350994ebd2f8f7b563b668a6fbbb4791d30429817"
+"lactate_r1_day2.plane" = "03fb1ecb3f29d8fd0243acb79b683d4f50d4f5f489ae81de3fcbd6f766a36467"
+"lactate_r1_day22.plane" = "ba744a63c996ca66c0cc838b5e141cb86915c14b16d66ba409db8cb355bcf3a5"
+"no_arrest_r1_day10.plane" = "54e7c205e8fc9947688b193542426e3116e430541753ca7395341c78b19f211e"
+"no_arrest_r1_day2.plane" = "879acea66a2a9335db9e2f698d4dda7545b433cfaeeb20f78a53af9e7a1aabac"
+"no_nutrient_r1_day2.plane" = "2ac9222998b62947fdc623eef2b75a6f92eedc8efeac68fa37a2617b94330231"
+"no_nutrient_r1_day5.plane" = "2ac9222998b62947fdc623eef2b75a6f92eedc8efeac68fa37a2617b94330231"
+"printed_high_r1_day10.plane" = "2bb82f4698723bc71ab063c10cbe33d08a72fdad8e04c6408c6da064f05f8da4"
+"printed_high_r1_day18.plane" = "a951a53cd3fa0701cf1a4118ad2d036ba4707c27925e0ae3e0b441b2d20177e6"
+"printed_high_r1_day2.plane" = "6813afa673bff81b7dc0c8115d457f297a6275a996a05b7feea1d508b2e21437"
+"printed_high_r1_day22.plane" = "0c86d15a17064244b7eb2f073e14b054a31a7da249a1e0dcf9fc848aaade3660"
+"printed_r1_day10.plane" = "3cd944ef7b430088d1d653adc53d1646afe31957ea26c859256cdcec8a8e6942"
+"printed_r1_day18.plane" = "490b8cbb309b307f77d53f8e3934812048535ef0bb0cc7674785d9bc4cfa6ab4"
+"printed_r1_day2.plane" = "c6ca3f941477a59c0286729ad73fa1cd12d4b947d95ae060c629735689f75cdf"
+"printed_r1_day22.plane" = "2d3f9a72ce134ebab27003de8c14df4b1bf6dbf608291f6fce2b814b1f4dd0b3"
+"runs.tsv" = "409b8e823dc3d5b0e32753dfb909ef24df84ade08c672ea0a269e99db53f6def"
+"series.tsv" = "a6d9226045d27a733075c5097c7271a8c8ebeb3fe01059ea13000954bbad9a3e"
+"stiff_r1_day10.plane" = "8875cfe1ef312f4b86021877c5de50c27deb92bec0145bb958f197ae484dcc4a"
+"stiff_r1_day18.plane" = "8cc271b26d6b8e3e220c2b18ef032e137186e96d40ed5d5a5244131d695b2d85"
+"stiff_r1_day2.plane" = "3e1b102e9043819e9b91bdeb75d9f7c3bc119131e3cecca77033c678120691b8"
+"stiff_r1_day22.plane" = "08e971ba24db8086729428c8150001caffaacd609c289ce27d3e6b806080f4de"
+"verdicts.tsv" = "3b576c8ef4998814e24149994b0f0e8f66f7f250219365ef7745f31e14ebe634"
+# added after the runs: these files at `commit`, from the git history
+"scripts/analyze.jl" = "e288c874deeaced85eff3e486192821efe151a6d9b59daedb79b243fde29ac8f"
+"scripts/cells.jl" = "07e596934397f267dea6bf2a9f21cef57ca1131c650717efdf3ed9830c024dcc"
+"scripts/onset.jl" = "bb52f35a8b0e59eb13f6dbaf41844100848e7e798a9877243d8c152e3c3ba37b"
+"scripts/protocol.jl" = "8a18d5d521fee7ef55445d1b6bd3de992897d28e084191ac85ff11dd739fdb2a"
+"scripts/run.jl" = "98d4a7b7ed14913929635c783c50f3f7f4f4712c0b5b47fe4c8b6d1682dcd0e1"
+"src/jiang.jl" = "cbb20a63db394b568d4fe6340e20b261edc2f78fed206ce3bc299e80d9f5abfd"

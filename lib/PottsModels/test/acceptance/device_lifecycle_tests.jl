@@ -437,6 +437,11 @@ function device_lifecycle_published(T)
                 sys, [fortuna_state(10, sys); :R => 10.0; :φ_l => 0.05], (0, 8); T
             )
         end,
+        :DalCastelChemotaxis =>
+            function ()
+            sys = DalCastelChemotaxis(; name = :dc, lattice = dalcastel_dims(10, 0.05))
+            return PottsProblem(sys, dalcastel_state(10, 0.05, sys), (0, 8); T)
+        end,
         :StarrussMyxobacteria =>
             function ()
             sys = StarrussMyxobacteria(; name = :st, lattice = (48, 48))
@@ -451,11 +456,26 @@ function device_lifecycle_published(T)
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
         ),
+        :Jiang2005 =>
+            () -> PottsProblem(
+            Jiang2005(; name = :j, lattice = (24, 24, 24)),
+            # 100 stages before the start of the cycle, so nothing divides in the window
+            [jiang_state(; lattice = (24, 24, 24))[1:2]; :stage => -100.0], (0, 8);
+            T, capacity = 64,
+            field_solver = BackwardEuler(; lower_bound = 0.0)
+        ),
         :Bauer2007 =>
             () -> PottsProblem(
             Bauer2007(; name = :b, lattice = (60, 48)),
             bauer2007_state(; lattice = (60, 48)), (0, 8); T, capacity = 32,
             field_solver = BackwardEuler()
+        ),
+        :Bauer2009 =>
+            () -> PottsProblem(
+            Bauer2009(; name = :b, lattice = (48, 40)),
+            bauer2009_state(;
+                lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+            ), (0, 8); T, capacity = 64, field_solver = BackwardEuler()
         ),
         :JafariTumorAngiogenesis =>
             () -> PottsProblem(
@@ -463,6 +483,11 @@ function device_lifecycle_published(T)
             jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
             capacity = 256, field_solver = ExplicitEuler()
         ),
+        :SeifertVesicle =>
+            function ()
+            sys = SeifertVesicle(; name = :v, lattice = (48, 48), W = 2.0)
+            return PottsProblem(sys, seifert_state(sys; area = 300, wall = 8), (0, 8); T)
+        end,
         :Mulberry2020 =>
             () -> PottsProblem(
             Mulberry2020(; name = :mu, lattice = (60, 60)),

@@ -50,6 +50,8 @@ function _record_rows(dir)
         _, rs = _read_tsv(joinpath(dir, f))
         for r in rs
             r["_file"] = f
+            # 14c writes "pass", "fail" and "unresolved"
+            haskey(r, "result") && (r["result"] = uppercase(r["result"]))
             push!(rows, r)
         end
     end
@@ -187,7 +189,7 @@ const BUILD_ORDER = [
             ),
             (
                 "Nucleus and migration reproduction",
-                "open", "reproduction 14a / 14b (and 14c)",
+                "open", "reproduction 14a / 14b",
             ),
         ],
     ),
@@ -199,14 +201,20 @@ const BUILD_ORDER = [
                 "myxobacteria (13; ships provisional, the FULL cluster runs are open)",
             ),
             ("Convergent extension", "planned", "Zajac convergent extension (12)"),
-            ("Chemotaxis variant", "planned", "the 14c chemotaxis variant"),
+            (
+                "Chemotaxis variant", "open",
+                "14c: model, page and pilot record done; full runs open",
+            ),
             (
                 "Sprouting angiogenesis", "open",
                 "Bauer 2007 sprouting (07; ships provisional, most checks fail)",
             ),
-            ("ECM topography", "planned", "Bauer 2009 ECM topography (05)"),
+            ("ECM topography", "open", "Bauer 2009 ECM topography (05; ships provisional)"),
             ("2D multiscale", "open", "Jafari Nivlouei FULL run (11a), Andasari ODE test (11b)"),
-            ("3D avascular tumor", "planned", "Jiang 2005 tumor, 3D (06)"),
+            (
+                "3D avascular tumor", "open",
+                "Jiang 2005 tumor, 3D (06; ships provisional, no necrotic core as printed)",
+            ),
         ],
     ),
     (

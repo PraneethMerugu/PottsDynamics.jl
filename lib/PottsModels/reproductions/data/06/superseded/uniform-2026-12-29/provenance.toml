@@ -1,0 +1,157 @@
+algorithm = "CheckerboardCPM(), Float32"
+commit = "daa5f6ce7b0d00d49ef635560c9b5b0a4d9bebef"
+dirty = false
+field_solver = "BackwardEuler(; lower_bound = 0.0), 4 windows of 45 min per MCS"
+finished = 2026-12-30T02:34:38.013Z
+julia = "1.13.4"
+manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+processes = 2
+random_key = 2005
+started = 2026-12-30T02:21:52.638Z
+threads = 4
+wall_s = 838.0
+
+[field_solves]
+blocked_r1 = 1475
+blocked_r2 = 1160
+blocked_r3 = 1025
+lactate_high_r1 = 7040
+lactate_high_r2 = 7040
+lactate_high_r3 = 7040
+lactate_r1 = 7040
+lactate_r2 = 7040
+lactate_r3 = 7040
+no_arrest_r1 = 3200
+no_arrest_r2 = 3200
+no_arrest_r3 = 3200
+no_nutrient_r1 = 1395
+no_nutrient_r2 = 1395
+no_nutrient_r3 = 1395
+printed_high_r1 = 7040
+printed_high_r2 = 7040
+printed_high_r3 = 7040
+printed_r1 = 7040
+printed_r2 = 7040
+printed_r3 = 7040
+
+[job_wall_s]
+blocked_r1 = 16.7
+blocked_r2 = 16.0
+blocked_r3 = 15.8
+lactate_high_r1 = 95.2
+lactate_high_r2 = 95.5
+lactate_high_r3 = 95.4
+lactate_r1 = 97.2
+lactate_r2 = 97.2
+lactate_r3 = 95.2
+no_arrest_r1 = 41.2
+no_arrest_r2 = 40.9
+no_arrest_r3 = 26.2
+no_nutrient_r1 = 17.0
+no_nutrient_r2 = 16.9
+no_nutrient_r3 = 16.5
+printed_high_r1 = 95.6
+printed_high_r2 = 93.7
+printed_high_r3 = 93.9
+printed_r1 = 97.7
+printed_r2 = 97.6
+printed_r3 = 95.3
+
+[linear_budget_hits]
+blocked_r1 = 0
+blocked_r2 = 0
+blocked_r3 = 0
+lactate_high_r1 = 0
+lactate_high_r2 = 0
+lactate_high_r3 = 0
+lactate_r1 = 0
+lactate_r2 = 0
+lactate_r3 = 0
+no_arrest_r1 = 0
+no_arrest_r2 = 0
+no_arrest_r3 = 0
+no_nutrient_r1 = 250
+no_nutrient_r2 = 250
+no_nutrient_r3 = 250
+printed_high_r1 = 0
+printed_high_r2 = 0
+printed_high_r3 = 0
+printed_r1 = 0
+printed_r2 = 0
+printed_r3 = 0
+
+[machine]
+backend = "ROCm"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+device = "AMD Radeon 8060S Graphics"
+
+[replicas]
+blocked = [1, 2, 3]
+lactate = [1, 2, 3]
+lactate_high = [1, 2, 3]
+no_arrest = [1, 2, 3]
+no_nutrient = [1, 2, 3]
+printed = [1, 2, 3]
+printed_high = [1, 2, 3]
+
+[retcodes]
+blocked_r1 = "Default"
+blocked_r2 = "Default"
+blocked_r3 = "Default"
+lactate_high_r1 = "Default"
+lactate_high_r2 = "Default"
+lactate_high_r3 = "Default"
+lactate_r1 = "Default"
+lactate_r2 = "Default"
+lactate_r3 = "Default"
+no_arrest_r1 = "Default"
+no_arrest_r2 = "Default"
+no_arrest_r3 = "Default"
+no_nutrient_r1 = "Default"
+no_nutrient_r2 = "Default"
+no_nutrient_r3 = "Default"
+printed_high_r1 = "Default"
+printed_high_r2 = "Default"
+printed_high_r3 = "Default"
+printed_r1 = "Default"
+printed_r2 = "Default"
+printed_r3 = "Default"
+
+[scripts_sha256]
+"analyze.jl" = "11c40b37efb51267a28746582c9ca41c18fd9dab8a1b505b71cf581beb6b1615"
+"onset.jl" = "bb52f35a8b0e59eb13f6dbaf41844100848e7e798a9877243d8c152e3c3ba37b"
+"protocol.jl" = "0f7aa1e9a2ceb549d1e800fe74825bc4b5ba1383f0e9a329d82b520287baa757"
+"run.jl" = "85e8292016012df8ba3d9096fed0dcbe891d632979be7f465a1a0ec99ef5496e"
+
+[sha256]
+"blocked_r1_day2.plane" = "21adcb6d31cff8ce8b9d4284c7c1f179f111c14c11fc4843fec3d0800994bf9c"
+"blocked_r1_day5.plane" = "c8132979f40496ee701da51a00c1e63ca5e086c8bb345319724b925a13e8cd61"
+"lactate_high_r1_day10.plane" = "b52df14d054694a56a8e66b39797b3e2093a3acbd65de280e8cbf02912a5d28a"
+"lactate_high_r1_day18.plane" = "c1444e12ab8c61373b20cec3ea06091a413b7dfd70d9220837c427685ed460af"
+"lactate_high_r1_day2.plane" = "799164c760fedb7289d7ca316d0f8389ccadf38ee9af5936a9ca2be637bddc25"
+"lactate_high_r1_day22.plane" = "bcb8ea80df87f965ab6d91040f05228548aa3272f8444dd0efde6ad8bc6b3d88"
+"lactate_r1_day10.plane" = "ab1fdceb552a3fc6b6fa3b1c5e9c42115f5c72210b282e2d926b28bbb7787363"
+"lactate_r1_day18.plane" = "2292ff6e9f94e894d20b9c4f69ddf9bfeafbe31c3ae2d7658f47a47397139e2d"
+"lactate_r1_day2.plane" = "d31d061969523de02e77f5abe4e7d9bcea010f57e062cf8d123b5caf034fb723"
+"lactate_r1_day22.plane" = "5b4f99f7d4f9f64463dbdabebcfde757fb258c513718b0caeb57f3523eac06c2"
+"no_arrest_r1_day10.plane" = "88a8b764aa5b65c5c35a3e7c92ec01d09b63eaed8bad1e67476ebda5af3a203d"
+"no_arrest_r1_day2.plane" = "3d6234e526f832040ed5f97025df660c4ff4900e35d21b3d51a8904580540db6"
+"no_nutrient_r1_day2.plane" = "215e584396831b68f6a751ca02b93325cdda57a1356f7daa27d152491272ab9e"
+"no_nutrient_r1_day5.plane" = "215e584396831b68f6a751ca02b93325cdda57a1356f7daa27d152491272ab9e"
+"printed_high_r1_day10.plane" = "c638166f29174b6782ec8cc47a7ceb84efa3f97446c4e86dd2e5bbfa976af7ed"
+"printed_high_r1_day18.plane" = "317989f0f946920c9c1557d176936467381cfd0e184780d47e86766a1f121538"
+"printed_high_r1_day2.plane" = "e66f6e001001235b4bc5a5f69777f1f05c68761f2cda61d482d478bbfab010c4"
+"printed_high_r1_day22.plane" = "ed2b9b1725c196997c0807517e90e57de5b18fa265a6e3a58637d8de56c4f9bf"
+"printed_r1_day10.plane" = "0546523f7ea1029698ec3ee7e5b004327a6df32cf6f614ac2fa84d24743b7340"
+"printed_r1_day18.plane" = "d0bb7eee89b8b79a72429892301182412ed33a92fdd55d9325b1b506c1ea2d28"
+"printed_r1_day2.plane" = "984c4fb52c1af076746255a638937786316f146ea49ded9190a53f4c49259baf"
+"printed_r1_day22.plane" = "fb4d0f477fea5a886117966987d0d57abdec711e46a94d5ef181d4ccd9f21f0b"
+"runs.tsv" = "471fe4b7638a4891225688226b10e7fadec8bbcc83526aea244033aaea0d243e"
+"series.tsv" = "aa401126b33eef7ae6374b97d3ff74b845c7ce860e0aed0aaba8272ca195c37f"
+"verdicts.tsv" = "afbee251ee6e089ff87670db41ee714f70e9723bac427df44c052ccbf2ec3b1e"
+# added after the runs: these files at `commit`, from the git history
+"scripts/analyze.jl" = "b2cc0c2ab4dd23c64d05a4a962eb99a7f800ba109621edf39dbb335971c7bf7a"
+"scripts/onset.jl" = "bb52f35a8b0e59eb13f6dbaf41844100848e7e798a9877243d8c152e3c3ba37b"
+"scripts/protocol.jl" = "0f7aa1e9a2ceb549d1e800fe74825bc4b5ba1383f0e9a329d82b520287baa757"
+"scripts/run.jl" = "85e8292016012df8ba3d9096fed0dcbe891d632979be7f465a1a0ec99ef5496e"
+"src/jiang.jl" = "3a6e7407e9721a1cdfd08abf90d48a82cc86e052653b449ccbcae1ab9d62de5b"

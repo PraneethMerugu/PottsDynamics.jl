@@ -1,0 +1,2 @@
+# raw tables: an empty last column is a trailing tab
+*.tsv -whitespace

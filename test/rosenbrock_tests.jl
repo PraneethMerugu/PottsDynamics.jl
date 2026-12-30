@@ -512,7 +512,7 @@ end
         B = host_batch(probs, alg; group = G, fuse = 4)
         CorePotts._batch_solve!(B)
         for (q, b) in zip(probs, B.integs)
-            solo = init(q, alg; save_start = false, save_everystep = false)
+            solo = host_solo(q, alg; save_start = false, save_everystep = false)
             foreach(_ -> step!(solo), 1:12)
             @test b.t == 12 && S.events_state(b.state) == S.events_state(solo.state)
             @test count(>(0), Array(b.state.cell.volume)) == 4
@@ -523,7 +523,7 @@ end
         probs = S.speeds(; T)
         B = host_batch(probs, alg; run = (; verbose = false))
         CorePotts._batch_solve!(B)
-        solo = [solve(q, alg; verbose = false) for q in probs]
+        solo = [solve!(host_solo(q, alg; verbose = false)) for q in probs]
         F, ok = ReturnCode.Failure, ReturnCode.Success
         @test [s.retcode for s in solo] == [ok, F, ok, F]
         @test [b.retcode for b in B.integs] == [ok, F, ok, F]

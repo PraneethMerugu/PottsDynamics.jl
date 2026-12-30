@@ -1,0 +1,32 @@
+# The screens behind the defaults `gate`, `J[cytoplasm, lamellipodium]` and `drive`.
+date = "2026-12-29"
+script = "scripts/screens.jl"
+manifest_sha256 = "80f01daedc283007cf6b3c2a43cb0136cc1a9de40d421cb4ab5fc2811cfcecd1"
+
+["screen.tsv"]
+solver = "CheckerboardCPM, Float32"
+device = "AMD Radeon 8060S Graphics"
+mcs = 10000
+every = 10
+cells_per_set = 16
+seeds = "1000 + i for trajectory i of a row's batch (column seed)"
+commit = "none: the runs used a prototype of the model that was not committed, before the first commit of the model. manifest_sha256 was not taken at the time of these runs."
+equivalence = """
+The prototype has the rules of the shipped model. Its conversion phase was named
+`protrusion`, and the name selects the random stream. Checked on 2026-12-29 with
+SequentialCPM over 400 MCS from equal seeds: rows A and D give the same final lattice as the
+shipped model as they are (every probability is 0 or 1 there); rows B, C, E and F give the
+same lattice at every MCS once the phase is named `nucleation`, as in the shipped model."""
+
+["sequential.tsv"]
+solver = "SequentialCPM, Float64"
+device = "CPU, 6 threads"
+mcs = 4000
+every = 20
+cells_per_set = 6
+seeds = "1 to 6"
+commit = "the shipped model at the commit that adds this file"
+
+[sha256]
+"screen.tsv" = "e822f614c0a5caba103a4989ff2357bdc23e68f2c48d29b48c08a01368969708"
+"sequential.tsv" = "a9a1ecaa93bac08ccbca1ad6643093cd2c96c12105afd134473372ed28985fca"

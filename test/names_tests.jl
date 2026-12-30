@@ -192,7 +192,10 @@ end
         for n in (
                 :fortuna_state, :fortuna_dims, :merks2008_sprout_layout,
                 :merks2008_denovo_layout, :bauer2007_state, :bauer2007_dims,
-                :jafari_state, :jafari_dims, :mulberry2020_state,
+                :bauer2009_state, :bauer2009_dims,
+                :jafari_state, :jafari_dims, :seifert_state, :seifert_dims,
+                :jiang_state, :jiang_dims,
+                :mulberry2020_state,
             )
             @test Base.isexported(PottsModels, n)
         end

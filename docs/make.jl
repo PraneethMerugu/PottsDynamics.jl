@@ -67,12 +67,15 @@ const PAPER_PAGES = [
     ("graner_glazier", "Cell sorting (Graner & Glazier 1992)"),
     ("akeeb", "Leader–follower invasion (Akeeb, Marcus & Jiang 2026)"),
     ("fortuna", "Nucleus migration (Fortuna et al. 2020)"),
+    ("bauer2009", "Sprouting on a fibrous matrix (Bauer et al. 2009)"),
     ("starruss", "Swarming rods (Starruß et al. 2007)"),
+    ("jiang2005", "Tumor spheroid (Jiang et al. 2005)"),
 ]
 # model pages that are not reproductions of a paper's results (the status page says so)
 const NOT_REPRODUCTIONS = [
     ("openvt", "Growing monolayer (OpenVT benchmark)"),
     ("wortel_act", "Actin-driven migration (Act model)"),
+    ("seifert1991", "Vesicle shapes and adhesion (Seifert 1991)"),
     ("mulberry2020", "Self-organized layers (Mulberry & Edelstein-Keshet 2020)"),
 ]
 

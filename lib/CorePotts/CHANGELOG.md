@@ -178,6 +178,11 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - `init` of an MCS order that mixes a `Repeat` with other phase tuples, such as
   `(Repeat(2, ((a,), SweepPhase())), (b,), LifecyclePhase())`, no longer crashes Julia 1.13.4
   with an illegal instruction (#403).
+- `CheckerboardCPM` on the CPU no longer pushes growing or crawling cells to one side. Each
+  phase ran its blocks in the same order, and the first blocks acted on a cell's volume before
+  the others. The direction of the order is now random along each axis. Runs on one Julia
+  thread still repeat from their seed, but give other trajectories than before. GPU runs do
+  not change (D-452).
 
 ### Known issues
 
