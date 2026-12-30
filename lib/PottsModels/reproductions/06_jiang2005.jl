@@ -488,7 +488,8 @@ fig #hide
 # `lib/PottsModels/reproductions/data/06/record-2026-12-29/`: 21 runs on the full lattice of
 # 304³ sites, three of each arm, in Float32 on a ROCm device. `scripts/protocol.jl` in the
 # parent directory has the arms, the run lengths and the targets. It was committed before
-# the first of these runs.
+# the first of these runs. After the runs only the layout of the tables changed (two columns
+# and the machine entry), and no value, target or tolerance.
 #
 # | Arm | Days | What differs from the printed Table 1 |
 # |---|---|---|
@@ -629,13 +630,14 @@ end #hide
 
 let p = TOML.parsefile(joinpath(RECORD, "provenance.toml")) #hide
     esc(x) = replace(string(x), "_" => "\\_") #hide
+    m = p["machine"] #hide
     wall = sort(collect(p["job_wall_s"])) #hide
     Markdown.parse( #hide
-        "Commit `$(first(p["commit"], 9))` (clean tree), Julia $(p["julia"]), $(p["cpu"]), " * #hide
-            "$(p["backend"]) (`$(p["device"])`). $(esc(p["algorithm"])). Field solver: " * #hide
+        "Commit `$(first(p["commit"], 9))` (clean tree), Julia $(p["julia"]), $(m["cpu"]), " * #hide
+            "$(m["backend"]) (`$(m["device"])`). $(esc(p["algorithm"])). Field solver: " * #hide
             "`$(p["field_solver"])`. $(p["processes"]) processes with $(p["threads"]) " * #hide
             "threads each, from $(p["started"]) to $(p["finished"]) UTC, " * #hide
-            "$(round(p["elapsed_s"] / 60; digits = 1)) min in all. The seed of every " * #hide
+            "$(round(p["wall_s"] / 60; digits = 1)) min in all. The seed of every " * #hide
             "problem is $(p["random_key"]); the replica number separates the runs. Wall " * #hide
             "times: " * esc(join(("$k $v s" for (k, v) in wall), ", ")) * "." #hide
     ) #hide

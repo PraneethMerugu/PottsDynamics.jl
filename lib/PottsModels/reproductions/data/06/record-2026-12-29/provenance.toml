@@ -1,10 +1,6 @@
 algorithm = "CheckerboardCPM(), Float32"
-backend = "ROCm"
 commit = "daa5f6ce7b0d00d49ef635560c9b5b0a4d9bebef"
-cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
-device = "AMD Radeon 8060S Graphics"
 dirty = false
-elapsed_s = 838.0
 field_solver = "BackwardEuler(; lower_bound = 0.0), 4 windows of 45 min per MCS"
 finished = 2026-12-30T02:34:38.013Z
 julia = "1.13.4"
@@ -13,6 +9,7 @@ processes = 2
 random_key = 2005
 started = 2026-12-30T02:21:52.638Z
 threads = 4
+wall_s = 838.0
 
 [field_solves]
 blocked_r1 = 1475
@@ -83,6 +80,11 @@ printed_r1 = 0
 printed_r2 = 0
 printed_r3 = 0
 
+[machine]
+backend = "ROCm"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+device = "AMD Radeon 8060S Graphics"
+
 [replicas]
 blocked = [1, 2, 3]
 lactate = [1, 2, 3]
@@ -116,7 +118,7 @@ printed_r2 = "Default"
 printed_r3 = "Default"
 
 [scripts_sha256]
-"analyze.jl" = "b2cc0c2ab4dd23c64d05a4a962eb99a7f800ba109621edf39dbb335971c7bf7a"
+"analyze.jl" = "11c40b37efb51267a28746582c9ca41c18fd9dab8a1b505b71cf581beb6b1615"
 "onset.jl" = "bb52f35a8b0e59eb13f6dbaf41844100848e7e798a9877243d8c152e3c3ba37b"
 "protocol.jl" = "0f7aa1e9a2ceb549d1e800fe74825bc4b5ba1383f0e9a329d82b520287baa757"
 "run.jl" = "85e8292016012df8ba3d9096fed0dcbe891d632979be7f465a1a0ec99ef5496e"
@@ -146,4 +148,4 @@ printed_r3 = "Default"
 "printed_r1_day22.plane" = "fb4d0f477fea5a886117966987d0d57abdec711e46a94d5ef181d4ccd9f21f0b"
 "runs.tsv" = "471fe4b7638a4891225688226b10e7fadec8bbcc83526aea244033aaea0d243e"
 "series.tsv" = "aa401126b33eef7ae6374b97d3ff74b845c7ce860e0aed0aaba8272ca195c37f"
-"verdicts.tsv" = "14b391c96c701d119270aa2566c2f1993a3beaa84be8867b5850d6de5c8937fe"
+"verdicts.tsv" = "afbee251ee6e089ff87670db41ee714f70e9723bac427df44c052ccbf2ec3b1e"

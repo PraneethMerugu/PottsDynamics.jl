@@ -105,7 +105,9 @@ function quantities(s)
     return q
 end
 
-const HEADER = "arm\ttarget\tpaper\tlow\thigh\tsource\tvalue\tmin\tmax\tn\tresult\trequired"
+# The rows of the sensitivity arms have the kind `info`: the status page counts the others.
+const HEADER = "arm\ttarget\tpaper\tlow\thigh\tsource\tvalue\tmin\tmax\tn\t" *
+    "kind\trequired\tresult"
 fmt(x) = isnan(x) ? "NaN" : string(round(x; sigdigits = 4))
 function verdict_rows(Q)
     rows = String[]
@@ -118,7 +120,7 @@ function verdict_rows(Q)
             lo <= m <= hi ? "PASS" : "FAIL"
         add(
             arm, id, paper, lo, hi, source, fmt(m), fmt(minimum(x)), fmt(maximum(x)),
-            length(x), result, ""
+            length(x), startswith(string(arm), "lactate") ? "info" : "", "", result
         )
     end
     for (id, arm, k, lo, hi) in CONTROLS
@@ -126,11 +128,11 @@ function verdict_rows(Q)
         ok = all(v -> lo <= v <= hi, x)
         add(
             "control", id, "", lo, hi, "protocol", fmt(mean(x)), fmt(minimum(x)),
-            fmt(maximum(x)), length(x), ok ? "PASS" : "FAIL", "PASS"
+            fmt(maximum(x)), length(x), "", "PASS", ok ? "PASS" : "FAIL"
         )
     end
     for (id, why) in PARKED
-        add("", id, "", "", "", why, "", "", "", 0, "PARKED", "")
+        add("", id, "", "", "", why, "", "", "", 0, "", "", "PARKED")
     end
     return rows
 end
@@ -168,14 +170,16 @@ if abspath(PROGRAM_FILE) == @__FILE__
     tables = filter(f -> endswith(f, ".tsv") || endswith(f, ".plane"), readdir(dir))
     scripts = filter(endswith(".jl"), readdir(@__DIR__))
     provenance = Dict(
-        "commit" => one("commit"), "julia" => one("julia"), "cpu" => one("cpu"),
-        "device" => one("device"), "backend" => one("backend"), "dirty" => false,
+        "commit" => one("commit"), "julia" => one("julia"), "dirty" => false,
+        "machine" => Dict(
+            "cpu" => one("cpu"), "device" => one("device"), "backend" => one("backend")
+        ),
         "algorithm" => "CheckerboardCPM(), Float32",
         "field_solver" => "BackwardEuler(; lower_bound = 0.0), 4 windows of 45 min per MCS",
         "processes" => parse(Int, option("processes")), "threads" => one("threads"),
         "started" => minimum(m["started"] for m in values(metas)),
         "finished" => maximum(m["finished"] for m in values(metas)),
-        "elapsed_s" => parse(Float64, option("elapsed")),
+        "wall_s" => parse(Float64, option("elapsed")),
         "manifest_sha256" => one("manifest_sha256"), "random_key" => RUN_KEY,
         "replicas" => Dict(string(a[1]) => collect(1:a[4]) for a in ARMS),
         "retcodes" => Dict(k => m["retcode"] for (k, m) in metas),

@@ -20,7 +20,7 @@ end
     prov = TOML.parsefile(joinpath(RECORD, "provenance.toml"))
     # D-146: how the numbers were made
     @test !prov["dirty"] && length(prov["commit"]) == 40
-    @test prov["processes"] == 2 && prov["threads"] == 4 && prov["elapsed_s"] > 0
+    @test prov["processes"] == 2 && prov["threads"] == 4 && prov["wall_s"] > 0
     @test prov["started"] < prov["finished"]
     @test sort(collect(keys(prov["job_wall_s"]))) == sort(key.(jobs()))
     tables = filter(f -> endswith(f, ".tsv") || endswith(f, ".plane"), readdir(RECORD))
@@ -109,10 +109,11 @@ end
         @test occursin("# ```julia\n" * listing * "\n# ```", page)
     end
     rows = split.(readlines(joinpath(RECORD, "verdicts.tsv"))[2:end], '\t')
-    counted(arms, result) = count(r -> r[1] in arms && r[11] == result, rows)
+    counted(arms, result) = count(r -> r[1] in arms && r[13] == result, rows)
     printed, varied = ("printed", "printed_high"), ("lactate", "lactate_high")
     @test (counted(printed, "PASS"), counted(printed, "FAIL")) == (8, 15)
     @test [counted(varied, r) for r in ("PASS", "FAIL", "FITTED")] == [10, 12, 1]
-    @test all(r -> r[11] == r[12] == "PASS", filter(r -> r[1] == "control", rows))
+    @test all(r -> (r[11] == "info") == (r[1] in varied), rows)
+    @test all(r -> r[12] == r[13] == "PASS", filter(r -> r[1] == "control", rows))
     @test occursin("With the printed parameters 8 checks pass and 15 fail.", page)
 end
