@@ -133,6 +133,12 @@ end
                 (; capacity = 256, field_solver = ExplicitEuler()),
             ),
             (
+                "Mulberry 2020",
+                Mulberry2020(; name = :mulberry, lattice = (60, 60), mcs_duration = 1.0),
+                mulberry2020_state(; lattice = (60, 60), senders = 5, receivers = 4),
+                (; ode_solver = PottsDynamics.Rosenbrock23()),
+            ),
+            (
                 "Seifert vesicle on a wall",
                 SeifertVesicle(; name = :vesicle, lattice = (48, 48), W = 2.0, T = 4.5),
                 seifert_state(

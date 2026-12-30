@@ -13,6 +13,7 @@
 # The bauer2007 rows are estimates from one cold local run, until the next refresh.
 # So were the four files of model 05 (bauer2009_*, 05_bauer2009_*): item times on a loaded
 # workstation, 2026-12-29.
+# The mulberry2020 rows too: item times of one local run, 2026-12-30.
 [seconds]
 "acceptance/abstract_system_tests.jl" = 25.8
 "acceptance/acceptance_law_fingerprint_tests.jl" = 16.1
@@ -131,6 +132,8 @@
 "jafari_model_tests.jl" = 81.5
 "jafari_sibling_tests.jl" = 29.7
 "mechanisms_tests.jl" = 67.2
+"mulberry2020_sibling_tests.jl" = 12.0
+"mulberry2020_tests.jl" = 25.0
 "neighbor_write_sibling_tests.jl" = 12.2
 "openvt_algorithms_tests.jl" = 28.0
 "openvt_analysis_tests.jl" = 5.0

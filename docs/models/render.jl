@@ -42,7 +42,7 @@ using TOML: TOML
 
 const MODEL_PAGES = [
     "graner_glazier", "merks", "foam", "akeeb", "wortel_act", "openvt", "fortuna",
-    "bauer2007", "bauer2009", "starruss", "seifert1991",
+    "bauer2007", "bauer2009", "starruss", "seifert1991", "mulberry2020",
 ]
 # the models whose page is a reproduction, `lib/PottsModels/reproductions/<stem>.jl`,
 # built at `published/<stem>/`
