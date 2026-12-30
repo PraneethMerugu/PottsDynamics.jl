@@ -192,6 +192,7 @@ end
         for n in (
                 :fortuna_state, :fortuna_dims, :merks2008_sprout_layout,
                 :merks2008_denovo_layout, :jafari_state, :jafari_dims,
+                :jiang_state, :jiang_dims,
             )
             @test Base.isexported(PottsModels, n)
         end

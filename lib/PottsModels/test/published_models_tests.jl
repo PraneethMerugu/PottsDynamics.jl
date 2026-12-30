@@ -120,6 +120,12 @@ end
                 jafari_state(; lattice = (80, 80), center = (51, 40)),
                 (; capacity = 256, field_solver = ExplicitEuler()),
             ),
+            (
+                "Jiang tumor spheroid",
+                Jiang2005(; name = :jiang, lattice = (24, 24, 24)),
+                jiang_state(; lattice = (24, 24, 24)),
+                (; capacity = 64, field_solver = BackwardEuler(; lower_bound = 0.0)),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

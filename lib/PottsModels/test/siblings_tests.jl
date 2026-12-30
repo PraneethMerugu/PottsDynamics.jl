@@ -298,6 +298,7 @@ const SIBLING_FILES = Dict(
     :FortunaMigration => "fortuna_sibling_tests.jl",
     :PersistentMotion => "persistent_motion_tests.jl",
     :JafariTumorAngiogenesis => "jafari_sibling_tests.jl",
+    :Jiang2005 => "jiang_sibling_tests.jl",
     :StarrussMyxobacteria => "starruss_sibling_tests.jl",
 )
 # published model => (sibling label, check); every check builds, self-checks and runs

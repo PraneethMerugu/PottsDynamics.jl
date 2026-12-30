@@ -451,6 +451,12 @@ function device_lifecycle_published(T)
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
         ),
+        :Jiang2005 =>
+            () -> PottsProblem(
+            Jiang2005(; name = :j, lattice = (24, 24, 24)),
+            jiang_state(; lattice = (24, 24, 24)), (0, 8); T, capacity = 64,
+            field_solver = BackwardEuler(; lower_bound = 0.0)
+        ),
         :JafariTumorAngiogenesis =>
             () -> PottsProblem(
             JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0),

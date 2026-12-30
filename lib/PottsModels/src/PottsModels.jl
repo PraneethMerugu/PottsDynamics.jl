@@ -25,14 +25,14 @@ using SciMLBase: ReturnCode
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
     ShearedFoam, FortunaMigration, PersistentMotion, StarrussMyxobacteria,
-    JafariTumorAngiogenesis
+    JafariTumorAngiogenesis, Jiang2005
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
     merks_layout, merks2006_layout,
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
     fortuna_state, starruss_dims, starruss_state, starruss_rod_state,
-    jafari_dims, jafari_state, jafari_phenotype
+    jafari_dims, jafari_state, jafari_phenotype, jiang_dims, jiang_state
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -54,6 +54,7 @@ include("fortuna.jl")
 include("persistent_motion.jl")
 include("starruss.jl")
 include("jafari.jl")
+include("jiang.jl")
 
 include("benchmarks/openvt_analysis.jl")
 
