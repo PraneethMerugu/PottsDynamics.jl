@@ -462,6 +462,13 @@ function device_lifecycle_published(T)
             bauer2007_state(; lattice = (60, 48)), (0, 8); T, capacity = 32,
             field_solver = BackwardEuler()
         ),
+        :Bauer2009 =>
+            () -> PottsProblem(
+            Bauer2009(; name = :b, lattice = (48, 40)),
+            bauer2009_state(;
+                lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+            ), (0, 8); T, capacity = 64, field_solver = BackwardEuler()
+        ),
         :JafariTumorAngiogenesis =>
             () -> PottsProblem(
             JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0),

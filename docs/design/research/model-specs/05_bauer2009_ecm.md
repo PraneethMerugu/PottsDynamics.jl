@@ -524,6 +524,28 @@ provisional choice only when its rule passes.
 Dropped as answered by arithmetic: B3 (domain), B4 (Table 2 speed), q11 (χ thresholds), and the
 degradation product.
 
+### 8b.5 Results (2026-12-29)
+
+Record: `lib/PottsModels/reproductions/data/05/record-2026-12-29/`, `SequentialCPM`, 460 runs. Of 38
+rows 10 pass and 28 fail, and 4 are parked. Both negative controls fail as they must.
+
+- **The screens above were not run as written.** One joint screen replaced S1, S3 and S5: adhesion
+  order {1, 2, 3} × gain only or gain and loss × no contact or center for the detachment, 4 runs
+  each, judged by the fewest misses of eight targets of V1 to V4. S1 (a), the 8-connected trigger,
+  the disc-shaped new cells, S2 and S4 were not tested.
+- **S3 stays unidentified.** The best fit recruits about 48 cells, and the holdout (the rank order
+  of Fig. 5) fails: all five patterns recruit 43 to 45 cells. The center rule is no literal
+  detachment: cells come from the first MCS on, while an older cell still touches the wall.
+- **S1 stays unidentified.** Orders 2 and 3 tie; the tie rule takes order 2. Its cells are
+  interlocked, and those of order 3 are compact on the one archived map (superseded tier). S1 (a),
+  a shape target, would be the next screen.
+- **S5:** gain and loss is the default. The half speed is at χ = 4.8 × 10⁵, outside [7, 10] × 10⁵.
+- **The matrix hardly acts.** J_em − J_ef = −10 per contact, so at most about 80 per copy (8 contacts),
+  against χΔV ≈ 190 per copy. The review of the page tested one volume term of the matrix and fluid
+  cells (R7, left out): γ = 0.5 on uncovered sites with the initial totals as targets gave 6 to 11
+  recruits and cells of about 115 sites, without a peak in ρ or an effect of 90° fibers. Other
+  readings are open.
+
 ---
 
 ## 7. Ambiguities, conflicts, questions
