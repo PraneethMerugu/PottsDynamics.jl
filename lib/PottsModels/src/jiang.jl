@@ -217,23 +217,28 @@ See also [`jiang_state`](@ref), [`jiang_dims`](@ref).
     cycling = (kind == proliferating) & (Pre(arrest) == 0)
     s = Pre(stage)
     on(i) = Pre(protein)[i] > 0
-    # protein i, of the tier read in stage k + 1: its rule above θ, random below
-    update(i, k, rule) = ifelse(
-        cycling & (s == k), ifelse(level > θ, rule, rand() < level), on(i)
+    # protein i, of the tier read in stage k + 1: its rule above θ, random below. `f` is the
+    # factor level and `above` is `f > θ`
+    update(i, k, rule, f, above) = ifelse(
+        cycling & (s == k), ifelse(above, rule, rand() < f), on(i)
     )
     checkpoint = (s == 5) | (s == 11) | (s == 15)
     small = volume < (1 - ε) * V₀ * (1 + stage / 16)
+    above = level > θ
     hostile = (integral(oxygen) / volume < oxy_N) | (integral(glucose) / volume < glc_N) |
         (integral(lactate) / volume > lac_N)
     @after_mcs begin
         level ~ 1 / (1 + exp(-α * (integral(growth - inhibitor) / volume - θ)))
         protein ~ [
-            update(1, 0, true), update(2, 0, true), update(3, 0, true),
-            update(4, 1, on(2)),
-            update(5, 2, on(4)), update(6, 2, on(4) & on(3)), update(7, 2, on(3)),
-            update(8, 3, !on(1) & !on(5) & !on(6)), update(9, 3, !on(6) & !on(7)),
-            update(10, 4, !on(8) & !on(9)),
-            update(11, 5, on(10)),
+            update(1, 0, true, level, above), update(2, 0, true, level, above),
+            update(3, 0, true, level, above),
+            update(4, 1, on(2), level, above),
+            update(5, 2, on(4), level, above),
+            update(6, 2, on(4) & on(3), level, above), update(7, 2, on(3), level, above),
+            update(8, 3, !on(1) & !on(5) & !on(6), level, above),
+            update(9, 3, !on(6) & !on(7), level, above),
+            update(10, 4, !on(8) & !on(9), level, above),
+            update(11, 5, on(10), level, above),
         ]
         stage ~ s + ifelse(cycling & (s < 16), 1.0, 0.0)
         arrest ~ ifelse(

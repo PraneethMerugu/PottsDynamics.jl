@@ -454,7 +454,9 @@ function device_lifecycle_published(T)
         :Jiang2005 =>
             () -> PottsProblem(
             Jiang2005(; name = :j, lattice = (24, 24, 24)),
-            jiang_state(; lattice = (24, 24, 24)), (0, 8); T, capacity = 64,
+            # 100 stages before the start of the cycle, so nothing divides in the window
+            [jiang_state(; lattice = (24, 24, 24))[1:2]; :stage => -100.0], (0, 8);
+            T, capacity = 64,
             field_solver = BackwardEuler(; lower_bound = 0.0)
         ),
         :JafariTumorAngiogenesis =>
