@@ -103,9 +103,8 @@ diffusing out of its cell, use a closed membrane ([Membranes between cells](@ref
 
     `ref` is taken once per MCS, in `before_mcs`. The rescale returns each total to `ref`, so
     it also cancels every change made between the two: sources, decay and exchange. With
-    `@schedule fields, sweep` it cancels the whole field step. With
-    `@schedule repeat(n, sweep(…), fields)` it cancels the field steps of every pass but the
-    last.
+    `@schedule fields, sweep` or `@schedule repeat(n, sweep(…), fields)` it cancels the whole
+    field step.
 
     A `@divide` rule copies `ref` to both daughters. With `@schedule sweep, lifecycle,
     after_mcs` the rescale then gives each daughter the whole total of the parent, so a
