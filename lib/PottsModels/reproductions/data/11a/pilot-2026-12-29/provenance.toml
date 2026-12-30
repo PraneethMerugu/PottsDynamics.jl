@@ -1,0 +1,36 @@
+algorithm = "SequentialCPM(; skip_interior = true), Float64"
+commit = "3261587bc3594f40e37b24ee5e3b820e7f39c09e"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+date = "2026-12-29"
+dirty = false
+field_solver = "ExplicitEuler() (automatic substeps); BackwardEuler() in the `printed` arm"
+julia = "1.13.4"
+manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+note = "The runs are those of the first version of this record, unchanged, made with the runner and protocol at the commit above. The verdicts were computed again on 2026-12-29 after a review, with the scripts whose hashes are in this file. Threads and wall times are from the runner's command and logs; the five runs ran side by side."
+replicate_wall_summed_h = 0.78
+threads = 2
+tier = "pilot"
+
+[job_wall_s]
+effective_s1101 = 595.2
+effective_s1102 = 579.3
+effective_s1103 = 603.7
+printed_s1201 = 615.7
+therapy3_s1101 = 397.2
+
+[seeds]
+effective_s1101 = 1101
+effective_s1102 = 1102
+effective_s1103 = 1103
+printed_s1201 = 1201
+therapy3_s1101 = 1101
+
+[sha256]
+"runs.tsv" = "85d345f2ae5d693b5df8d342c9d5363d1836e33ebe1199bda5bb37ba0473632d"
+"scripts/analyze.jl" = "5cd634bfd369652f4b29fc00a6c6f800a6c31e57e584255bbea7a85592ca35d3"
+"scripts/protocol.jl" = "42842076d7ebfefc068dc699ded58df5221f7699ae6ad235a60e33d046332deb"
+"scripts/run.jl" = "6dd3bbbb44b53d8b20b0d21fe38ec3d2870260355dc48c0515116e0afbf42c94"
+"scripts/run_full.sh" = "75a1c7e92f285383b07ca2a4b671bde2a01779691556081e4282b1d03b2eb361"
+"series.tsv" = "bf45e77278d11523f2bf0bcd7c8a2c3ffaf540632d796fe9ee391cbb3fe1065c"
+"src/jafari.jl" = "367a2528220fb9efd86394ebd57643037d6be2d2eaf2d1da2332807e961faf74"
+"verdicts.tsv" = "9206f531a82307cfeb33617346727bf47a4bb78c3861fc9fd03f2d0eac81a7f8"

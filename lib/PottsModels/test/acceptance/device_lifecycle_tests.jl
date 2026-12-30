@@ -451,6 +451,12 @@ function device_lifecycle_published(T)
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
         ),
+        :JafariTumorAngiogenesis =>
+            () -> PottsProblem(
+            JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0),
+            jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
+            capacity = 256, field_solver = ExplicitEuler()
+        ),
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(

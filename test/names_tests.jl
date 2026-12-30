@@ -191,7 +191,7 @@ end
         # D-395 N15, N16: `*_layout` returns a layout, `*_state` an operating point
         for n in (
                 :fortuna_state, :fortuna_dims, :merks2008_sprout_layout,
-                :merks2008_denovo_layout,
+                :merks2008_denovo_layout, :jafari_state, :jafari_dims,
             )
             @test Base.isexported(PottsModels, n)
         end
