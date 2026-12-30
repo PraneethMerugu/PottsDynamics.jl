@@ -58,7 +58,7 @@ Rulings:       <maintainer decisions for this item, with source>
 - **A/B window.** While `flock -ns ~/potts-queue/ab.lock true` fails: no `ex` and no sweep.
 - **Report** what ran, at which commit, with item counts, and what did not run.
 
-## Source rule (`D-451`)
+## Source rule (`D-451`, `D-458`)
 
 1. The authors' code exists and reproduces the paper's figures: the default follows the code.
    Each difference from the text goes in the deviations table. Add a keyword where the text

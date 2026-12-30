@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-451`)
+# Decision Index (`D-001`–`D-458`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -119,4 +119,4 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 | `D-448` | **11a Jafari Nivlouei 2021** (`JafariTumorAngiogenesis`, `jafari_dims`, `jafari_state`, experimental `jafari_phenotype`, pilot record `pilot-2026-12-29`, page `11a_jafari.jl`, 13/26 PASS, 13 FAIL, 14 PARKED; FULL 56-run sweep open) | **Active / Shipped Provisional**. |
 | `D-449` | **07 Bauer 2007 sprouting** (`Bauer2007`, `bauer2007_dims`, `bauer2007_state`, `bauer2007_fibers`, `bauer2007_observables`; 216 registered runs `sweep-2026-12-29`, 6/29 PASS, 23 FAIL, 2 PARKED; no parameter tuned) | **Active / Shipped Provisional** (author questions open). |
 | `D-451` | **Code-over-paper with disclosure (amends `D-154`) & 14c Dal-Castel 2025** (`DalCastelChemotaxis`, `gate = :per_site`, `J_cyto–lam = 10`, bidirectional push from authors' code/CC3D 4.2.3; pilot record `pilot-2026-12-29`, 41/54 PASS; FULL `10⁶`-MCS tier open) | **Active / Shipped Provisional** (maintainer-approved 2026-12-29; amends `D-154`). |
-| `D-XXX` | **Five model-agent roles, rule ledger, short pass A before a sweep; scope of `D-451`** (`.claude/agents/`, `tools/agents/`): no freeze for model items; no silent tuning; preflight with per-commit privacy scan | **Active** (amends `D-200`, `D-327` and AUTONOMY §7.1–§7.2; clarifies `D-451`; keeps `D-219`; `14a` keeps its paper defaults until `W6.1`). |
+| `D-458` | **Five model-agent roles, rule ledger, short pass A before a sweep; scope of `D-451`** (`.claude/agents/`, `tools/agents/`): no freeze for model items; no silent tuning; preflight with per-commit privacy scan | **Active** (amends `D-200`, `D-327` and AUTONOMY §7.1–§7.2; clarifies `D-451`; keeps `D-219`; `14a` keeps its paper defaults until `W6.1`). |
