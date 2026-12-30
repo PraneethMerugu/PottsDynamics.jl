@@ -179,6 +179,23 @@ Checked against the paper: provisional, short pilot runs only.
 ```
 
 ```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Figures on the page of the model</div>
+```
+**[Vesicle shapes and adhesion](@ref model-seifert1991)** (Seifert 1991)
+
+A deflated bag of membrane turns biconcave and spreads on a sticky wall.
+
+```julia
+@named m = SeifertVesicle()
+```
+
+Checked against the paper: short runs against its equations. [Script](scripts/seifert1991.jl)
+```@raw html
+</div>
+```
+
+```@raw html
 </div>
 ```
 
