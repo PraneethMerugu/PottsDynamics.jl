@@ -67,6 +67,7 @@ const PAPER_PAGES = [
     ("akeeb", "Leader–follower invasion (Akeeb, Marcus & Jiang 2026)"),
     ("fortuna", "Nucleus migration (Fortuna et al. 2020)"),
     ("starruss", "Swarming rods (Starruß et al. 2007)"),
+    ("jiang2005", "Tumor spheroid (Jiang et al. 2005)"),
 ]
 # model pages that are not reproductions of a paper's results (the status page says so)
 const NOT_REPRODUCTIONS = [

@@ -48,6 +48,10 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `JafariTumorAngiogenesis`, the 2D model of tumor growth and angiogenesis of Jafari Nivlouei
   et al. (2021), with `jafari_dims`, `jafari_state`, and the experimental `jafari_phenotype`.
   Provisional: short pilot runs only, and half of the checks fail.
+- `Jiang2005`, the 3D model of an avascular tumor spheroid of Jiang et al. (2005), with
+  `jiang_dims`, `jiang_state` and its reproduction page. Provisional: with the printed
+  parameters 8 of 23 checks pass, and no necrotic core forms at 0.08 mM oxygen and 5.5 mM
+  glucose.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0
