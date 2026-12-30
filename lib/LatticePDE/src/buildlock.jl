@@ -6,9 +6,12 @@
 # system or generates code runs under `SYMBOLIC_LOCK`.
 #
 # The order of locks: `SYMBOLIC_LOCK` first, then the lock of a cache (`cached_build`),
-# which is never held while something is built. No solve and no phase of a run works under
-# `SYMBOLIC_LOCK`: a solve holds locks of its solver while it builds an implicit operator,
-# which takes `SYMBOLIC_LOCK`, so the opposite order could deadlock.
+# which is never held while something is built. No field solve and no phase of a run works
+# under `SYMBOLIC_LOCK`: a field solve can hold a lock of its solver while it builds an
+# implicit operator, which takes `SYMBOLIC_LOCK`, so the opposite order could deadlock. One
+# solve does work under it: the initialization of a state in PottsDynamics
+# (`_initialize_scope!`), with its nonlinear solve per cell and the user's `nlsolve`. It
+# builds no field operator.
 
 const SYMBOLIC_LOCK = ReentrantLock()
 
