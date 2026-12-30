@@ -42,6 +42,16 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   `bauer2009_state`, `bauer2009_dims`, `bauer2009_fibers`, `bauer2009_cords`,
   `bauer2009_observables` (experimental) and its reproduction page. Provisional: 10 of 38 checks pass,
   and the matrix does not steer the sprout as in the paper.
+- `StarrussMyxobacteria`, the segmented-rod model of gliding myxobacteria of Starruß et al.
+  (2007), with `starruss_state`, `starruss_rod_state`, `starruss_dims`, and its reproduction
+  page. Provisional: 2 of 10 single-rod checks pass, and the cluster runs are a pilot (#113).
+- `PottsModels.Analysis`: `rod_segments`, `rod_centroids`, `rod_shape`, `rod_directions`,
+  `aligned_clusters`, `largest_cluster_fraction`, `cluster_size_distribution`,
+  `orientational_order`, `rod_motion`, `track_speed`, `motion_efficiency`, `relaxation_fit`,
+  `split_segments`, `steepest_rise` (#113).
+- `JafariTumorAngiogenesis`, the 2D model of tumor growth and angiogenesis of Jafari Nivlouei
+  et al. (2021), with `jafari_dims`, `jafari_state`, and the experimental `jafari_phenotype`.
+  Provisional: short pilot runs only, and half of the checks fail.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0

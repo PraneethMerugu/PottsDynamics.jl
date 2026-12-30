@@ -194,12 +194,15 @@ const BUILD_ORDER = [
     (
         "The other paper models (expanded into items when model 14 is done)",
         [
-            ("Myxobacteria", "planned", "myxobacteria (13)"),
+            (
+                "Myxobacteria", "open",
+                "myxobacteria (13; ships provisional, the FULL cluster runs are open)",
+            ),
             ("Convergent extension", "planned", "Zajac convergent extension (12)"),
             ("Chemotaxis variant", "planned", "the 14c chemotaxis variant"),
             ("Sprouting angiogenesis", "planned", "Bauer 2007 sprouting (07)"),
             ("ECM topography", "open", "Bauer 2009 ECM topography (05; ships provisional)"),
-            ("2D multiscale", "planned", "Andasari / Jafari Nivlouei multiscale (11)"),
+            ("2D multiscale", "open", "Jafari Nivlouei FULL run (11a), Andasari ODE test (11b)"),
             ("3D avascular tumor", "planned", "Jiang 2005 tumor, 3D (06)"),
         ],
     ),
