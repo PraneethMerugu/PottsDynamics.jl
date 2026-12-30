@@ -228,7 +228,8 @@ end
                 ), SequentialCPM(), EnsembleThreads(); trajectories = 8
             ),
             "an operator built before" =>
-                () -> (@assert Problems.build_operator(deferred.operator, deferred) === built),
+                () -> Problems.build_operator(deferred.operator, deferred) === built ||
+                error("the operator was built again"),
         ]
         @test ends(f)
     end
@@ -249,7 +250,9 @@ end
     build(sys, i) = PottsProblem(sys, fielded_op(), (0, 2); seed = i, kw...)
     # compiled systems and new ones in turn, each trajectory with its own operator
     pick(i) = isodd(i) ? csys : Fielded()
-    ens = EnsembleProblem(build(csys, 1); prob_func = (p, ctx) -> build(pick(ctx.sim_id), ctx.sim_id))
+    ens = EnsembleProblem(
+        build(csys, 1); prob_func = (p, ctx) -> build(pick(ctx.sim_id), ctx.sim_id)
+    )
     task = Threads.@spawn solve(
         ens, SequentialCPM(), EnsembleThreads(); trajectories = 12
     )

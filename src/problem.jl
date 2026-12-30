@@ -272,8 +272,8 @@ function CorePotts.PottsProblem(
     )
 end
 
-# What `PottsProblem` builds from the symbolic model, under the lock of all symbolic work: the
-# parameters, the state before its at-init phases, the generated functions and the run
+# What `PottsProblem` builds from the symbolic model, under the lock of all symbolic work:
+# the parameters, the state before its at-init phases, the generated functions and the run
 # context
 function _problem_parts(
         c::CompiledPottsSystem, op, tspan, backend, T, capacity, key, expression,

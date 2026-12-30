@@ -2774,9 +2774,13 @@ A system mixes no rate equations (`D(c) ~ …`) and maps (`Shift(t, 1)(m) ~ …`
 steps one kind.
 """
 function discretize(sys::PDESystem, disc::LatticeDiscretization; kw...)
-    return symbolic_build(() -> _discretize(sys, disc; kw...))
+    fp, jkw = symbolic_build(() -> _field_problem(sys, disc; kw...))
+    # the owned problem of the group (its plans and checks), held by the SciML problem's
+    # metadata
+    return Problems.lattice_problem(fp; jkw...)
 end
-function _discretize(
+# the owned problem of `discretize` and the Jacobian keywords of its SciML problem
+function _field_problem(
         sys::PDESystem, disc::LatticeDiscretization{N}; inputs = (), u0 = nothing,
         p = nothing,
         tspan = nothing, jac::Bool = false, sparse::Bool = false, jvp::Bool = true, kw...
@@ -2824,12 +2828,8 @@ function _discretize(
     Problems.check_declared(spec.stability, Problems.with_tables(map(primal, pv), tables))
     ins = Pair[_input_defaults(cf, sys); collect(inputs); pins]
     _check_fusion(s, sys, disc)
-    # the owned problem of the group (its plans and checks), held by the SciML problem's
-    # metadata
-    return Problems.lattice_problem(
-        FieldProblem(spec, x0, span, pv; index, tables, inputs = ins, backend, options);
-        jac, sparse, jvp
-    )
+    fp = FieldProblem(spec, x0, span, pv; index, tables, inputs = ins, backend, options)
+    return fp, (; jac, sparse, jvp)
 end
 
 """

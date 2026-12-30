@@ -6,9 +6,9 @@
 # system or generates code runs under `SYMBOLIC_LOCK`.
 #
 # The order of locks: `SYMBOLIC_LOCK` first, then the lock of a cache (`cached_build`),
-# which is never held while something is built. No run code (a solve, a phase, a kernel
-# launch) runs under `SYMBOLIC_LOCK`: a solve holds locks of its solver while it builds an
-# implicit operator, which takes `SYMBOLIC_LOCK`, so the opposite order could deadlock.
+# which is never held while something is built. No solve and no phase of a run works under
+# `SYMBOLIC_LOCK`: a solve holds locks of its solver while it builds an implicit operator,
+# which takes `SYMBOLIC_LOCK`, so the opposite order could deadlock.
 
 const SYMBOLIC_LOCK = ReentrantLock()
 
