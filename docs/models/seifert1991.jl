@@ -170,7 +170,7 @@ fig
 #
 # - The paper minimizes the energy. The runs have a temperature, and the shapes match only
 #   when the persistence length ``2B/T`` is much larger than the vesicle. At `T = 4.5` the
-#   waist of the vesicle of ``\nu = 0.52`` is 43 % too thick.
+#   waist of the vesicle of ``\nu = 0.52`` is about 40 % too thick.
 # - Weak adhesion bends the contour too much: the contact curvature is 12 % above the exact
 #   one at ``\sqrt{W/B} = 0.1`` and 25 % above at 0.07. The contact is 5 to 10 sites too long. The
 #   contact energy reaches two sites, so it is not a pure contact potential.

@@ -61,6 +61,13 @@ end
     @test seifert_reduced_area(A, L) ≈ 0.7
     @test count(==(1), σ) ≈ 1000 rtol = 0.02
     @test seifert_observables(σ; wall = 8).contact > 0
+    # the thickness of a bar is exact, wherever its centroid lies between the sites
+    for n in (30, 31), h in (9, 10)
+        bar = zeros(Int, 60, 40)
+        bar[10:(9 + n), 11:(10 + h)] .= 1
+        o = seifert_observables(bar)
+        @test (o.width, o.waist, o.lobe) == (n, h, h)
+    end
     @test_throws ArgumentError seifert_state(sys; ν = 1.2)
     @test_throws ArgumentError seifert_state(sys; area = 5000)
     energy(sys, op, new...) =

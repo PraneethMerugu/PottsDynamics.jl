@@ -340,7 +340,7 @@ end
 Return the shape measures of the vesicle `cell` in the ownership matrix `σ`.
 
 The long axis is that of the second moments of the sites. The thickness at a position on the
-axis is the number of sites within 2.5 of it, divided by 5. The vesicle must not cross the
+axis is the number of sites in a window 5 wide around it, divided by 5. The vesicle must not cross the
 edge of the lattice.
 
 # Keywords
@@ -389,7 +389,8 @@ function seifert_observables(σ::AbstractMatrix; cell::Integer = 1, wall::Intege
         area = n, width = hi - lo + 1, waist, lobe, ratio = waist / lobe, contact, angle,
     )
 end
-_thickness(along, t) = count(a -> abs(a - t) <= 2.5, along) / 5
+# half open, so that the window always holds 5 columns of an axis-aligned vesicle
+_thickness(along, t) = count(a -> -2.5 <= a - t < 2.5, along) / 5
 
 """
     seifert_contour(σ, nx, ny; cell = 1) -> Vector{NTuple{4, Float64}}
