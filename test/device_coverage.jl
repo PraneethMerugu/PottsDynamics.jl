@@ -8,9 +8,15 @@
 using Test
 using CorePotts: CorePotts
 
-# name => why the ROCm GPU group cannot compile it (empty since the claiming checkerboard's
-# bodies went with it)
-const ALLOWLIST = Dict{String, String}()
+# name => why the ROCm GPU group cannot compile it
+const ALLOWLIST = Dict{String, String}(
+    "_cell_host_body!" =>
+        "host-only weighted cell launch (Exec.host_launch_weighted!, #401)",
+    "gpu_walk_kernel!" =>
+        "CPU-only checkerboard phase kernel (_phase_kernels, #417)",
+    "gpu_walk_serial_kernel!" =>
+        "CPU-only checkerboard serial pass kernel (_phase_kernels, #417)",
+)
 
 @testset "device IR: every CorePotts kernel and launch body is scanned" begin
     dir = get(ENV, "POTTS_DEVICE_IR_DIR", "")
