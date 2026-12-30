@@ -155,11 +155,19 @@ and a device, in one form (D-271, D-370). The user docstring is in
   item may be changing them, and so does a copy of a cell wider than the spacing. There
   is no read set, conflict scan or priority round (D-370; RL1 and RL2 retired by D-389).
 - **Exactness and repeatability.** A phase of at most 256 blocks (one workgroup), and any
-  run on one Julia thread, runs in block order on one task: its copies see each other, ΔH
+  run on one Julia thread, runs its blocks in order on one task: its copies see each other, ΔH
   and `stats.accepted_energy_change` are exact, and the run repeats from its seed on the
   same machine (D-359). With more threads, as on a device, neither holds. The tier-2
   kinetics checks against `SequentialCPM` pass on the CPU and ROCm (D-370), and a lag
   that a stale read would cause fails them.
+- **Block order on the CPU.** The blocks that run first act on a cell's live totals before
+  the others. In a fixed order, a growing or crawling cell drifts. Each CPU phase
+  therefore draws the direction of its order along each axis (`BlockWalk`, from a random
+  stream of its own), and its serial pass follows the same order. A device numbers its
+  blocks linearly and runs them at once. Its serial pass takes them in linear order.
+  The order favors no side on an axis that divides evenly into sub-regions. Another axis
+  has sub-regions of two widths, and a growing cell across their border drifts, on every
+  backend.
 
 **Whole-cell connectivity under `CheckerboardCPM` (`GlobalBoard`).** The checkerboard
 puts `global_mode = GlobalBoard()` in the run context; the host algorithms put

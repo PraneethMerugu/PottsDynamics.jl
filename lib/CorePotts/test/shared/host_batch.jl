@@ -37,3 +37,11 @@ function host_batch(probs, alg; run = (;), kw...)
     callbacks = Any[a.callback for a in recs]
     return CorePotts._batch_check(integs, arena, S, cpu; callbacks, kw...)
 end
+# The solo run (an integrator) that a trajectory of `host_batch` is compared with. A batch
+# runs the blocks of a phase in linear order, as a device does, and a solo run on the CPU in
+# a drawn one, so with a volume term the two differ unless the solo run is linear too.
+function host_solo(prob, alg; kw...)
+    integ = init(prob, alg; kw...)
+    CorePotts._linear_walk!(integ.cache)
+    return integ
+end
