@@ -7,6 +7,7 @@
 # 123 files, 4581.0 s
 # The jafari and jiang files were added by hand (2026-12-29, one local run with 4 threads);
 # their device files have no item without a device.
+# The bauer2007 rows are estimates from one cold local run, until the next refresh.
 [seconds]
 "acceptance/abstract_system_tests.jl" = 25.8
 "acceptance/acceptance_law_fingerprint_tests.jl" = 16.1
@@ -108,6 +109,8 @@
 "analysis_morphology_tests.jl" = 26.8
 "analysis_tests.jl" = 5.8
 "callback_set_heap_tests.jl" = 7.2
+"bauer2007_sibling_tests.jl" = 98.0
+"bauer2007_tests.jl" = 420.0
 "foam_model_source_tests.jl" = 3.7
 "fortuna_field_tests.jl" = 51.6
 "fortuna_model_tests.jl" = 161.2
@@ -132,6 +135,7 @@
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
 "reproductions/06_jiang2005_tests.jl" = 4.8
+"reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8
 "reproductions/11a_jafari_tests.jl" = 5.4

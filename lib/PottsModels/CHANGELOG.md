@@ -38,6 +38,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `PottsModels.Analysis`, the analysis functions of the reproductions.
 - `PersistentMotion`, a base model for `@extend`: each cell keeps a running mean of its
   centroid's motion and is driven along it (#216, #391).
+- `Bauer2007`, the model of sprouting angiogenesis of Bauer, Jackson and Jiang (2007), with
+  `bauer2007_dims`, `bauer2007_state` and the experimental `bauer2007_observables`.
+  Provisional: the sprouts are shorter and wider than in the paper.
 - `StarrussMyxobacteria`, the segmented-rod model of gliding myxobacteria of Starruß et al.
   (2007), with `starruss_state`, `starruss_rod_state`, `starruss_dims`, and its reproduction
   page. Provisional: 2 of 10 single-rod checks pass, and the cluster runs are a pilot (#113).

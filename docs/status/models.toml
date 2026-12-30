@@ -73,9 +73,19 @@ deviations = [
 [[model]]
 spec = "07"
 name = "Sprouting angiogenesis (Bauer, Jackson & Jiang 2007)"
-status = "not started"
-status_note = "planned: see the remaining build order below"
-deviations = ["Planned provisional default B2: pixel size 0.55 µm/px; recruitment and degradation calibrated."]
+status = "partial"
+status_note = "registered sweep 2026-12-29 (216 runs, complete, CPU; provisional): 6 of 29 checks pass and 23 fail, and the three controls fail as required"
+data = "07"
+models_page = "model-bauer2007"
+published = "07_bauer2007"
+deviations = [
+    "W1 to W3 FAIL: the sprouts grow at 28 to 47 % of the paper's speeds and are 2.1 to 2.8 times too wide.",
+    "W4 and W6 FAIL with the wrong sign: division at the tip speeds the sprout up, and degradation slows it down.",
+    "W7 and W8 FAIL: with VEGF-driven division the first cell never divides, so the steep and shallow gradients are not compared.",
+    "W9 FAIL with fibers only: no branch in 12 runs. With tissue cells only, 1 of 12.",
+    "The control without chemotaxis misses the paper's speed, but so does the full model: it does not discriminate.",
+    "Provisional defaults: matrix and fluid without a volume term, one degraded site per tip and MCS, and a division at 90 % of the doubled area.",
+]
 
 [[model]]
 spec = "08"

@@ -200,7 +200,10 @@ const BUILD_ORDER = [
             ),
             ("Convergent extension", "planned", "Zajac convergent extension (12)"),
             ("Chemotaxis variant", "planned", "the 14c chemotaxis variant"),
-            ("Sprouting angiogenesis", "planned", "Bauer 2007 sprouting (07)"),
+            (
+                "Sprouting angiogenesis", "open",
+                "Bauer 2007 sprouting (07; ships provisional, most checks fail)",
+            ),
             ("ECM topography", "planned", "Bauer 2009 ECM topography (05)"),
             ("2D multiscale", "open", "Jafari Nivlouei FULL run (11a), Andasari ODE test (11b)"),
             (
