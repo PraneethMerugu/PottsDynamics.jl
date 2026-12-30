@@ -197,6 +197,23 @@ Checked against the paper: provisional, short pilot runs only.
 
 ```@raw html
 <div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Pictures and the ensemble are on the page</div>
+```
+**[Cells that sort into layers](@ref model-mulberry2020)** (Mulberry & Edelstein-Keshet 2020)
+
+Cells that touch turn on each other's adhesion, and a mixture sorts into a core and a shell.
+
+```julia
+@named m = Mulberry2020()
+```
+
+Checked against the paper: its parameters and equations (one exception, the medium in the mean over the neighbors), and 16 runs per circuit beside its core counts. Not a reproduction. [Script](scripts/mulberry2020.jl)
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
 <div style="height:210px;display:flex;align-items:center;justify-content:center;">Figures on the page of the model</div>
 ```
 **[Vesicle shapes and adhesion](@ref model-seifert1991)** (Seifert 1991)

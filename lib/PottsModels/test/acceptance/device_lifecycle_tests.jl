@@ -480,6 +480,12 @@ function device_lifecycle_published(T)
             sys = SeifertVesicle(; name = :v, lattice = (48, 48), W = 2.0)
             return PottsProblem(sys, seifert_state(sys; area = 300, wall = 8), (0, 8); T)
         end,
+        :Mulberry2020 =>
+            () -> PottsProblem(
+            Mulberry2020(; name = :mu, lattice = (60, 60)),
+            mulberry2020_state(; lattice = (60, 60), senders = 5, receivers = 4), (0, 8); T,
+            ode_solver = PottsDynamics.Rosenbrock23()
+        ),
         :MoriWavePinning =>
             function ()
             sys = MoriWavePinning(; name = :m)

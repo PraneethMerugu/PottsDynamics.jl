@@ -65,10 +65,17 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   Seifert (1991), free or on a sticky wall, with `seifert_dims`, `seifert_state`,
   `seifert_reduced_area`, the exact shapes and spectra `seifert_shape` and
   `seifert_fluctuations`, and the experimental measurements `seifert_observables`,
-  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum`.
-- `MoriWavePinning` (experimental), the wave-pinning model of cell polarity of Mori, Jilkine and
-  Edelstein-Keshet (2008) inside one cell, fixed or moving, with `mori_dims`, `mori_state` and
-  the predictions of the front position `mori_front`.
+  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum` (#421).
+- `Mulberry2020`, the model of self-organized cell layers of Mulberry and Edelstein-Keshet
+  (2020), with the circuits of the authors' three Morpheus files, as rate equations or as
+  jumps between whole numbers of molecules, `mulberry2020_state` and the experimental
+  `mulberry2020_observables`. The equations and the parameters agree with the files. They
+  agree with the paper too, with two exceptions, where the model follows the files: the
+  medium counts in the mean over the neighbors, and the clock is 1000 MCS per hour (the
+  paper's text has 10 000).
+- `MoriWavePinning` (experimental), the wave-pinning model of cell polarity of Mori, Jilkine
+  and Edelstein-Keshet (2008) inside one cell, fixed or moving, with `mori_dims`,
+  `mori_state` and the predictions of the front position `mori_front` (D-459).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0

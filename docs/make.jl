@@ -6,7 +6,7 @@
 # - The paper reproductions, `lib/PottsModels/reproductions/*.jl`, are rendered by Literate
 #   into `docs/src/published/` (generated, gitignored). The old URL of such a model,
 #   `models/<name>/`, is a short page linking to `published/<NN_name>/`.
-# - A model with no reproduction (Fortuna, OpenVT, Wortel Act) has a model page at
+# - A model with no reproduction (Fortuna, OpenVT, Wortel Act, Mulberry) has a model page at
 #   `models/<name>/`, rendered from its Literate script in `docs/models/` (see
 #   `docs/models/render.jl`).
 #
@@ -75,6 +75,7 @@ const NOT_REPRODUCTIONS = [
     ("openvt", "Growing monolayer (OpenVT benchmark)"),
     ("wortel_act", "Actin-driven migration (Act model)"),
     ("seifert1991", "Vesicle shapes and adhesion (Seifert 1991)"),
+    ("mulberry2020", "Self-organized layers (Mulberry & Edelstein-Keshet 2020)"),
     ("mori2008", "Wave pinning in one cell (Mori et al. 2008)"),
 ]
 

@@ -254,6 +254,7 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | `PottsModels.edge_guard` | Return a callback that guards a run on a finite lattice that stands for an unbounded domain. |
 | `PottsModels.jafari_phenotype` | Return the phenotype of a cell of `JafariTumorAngiogenesis` from its four receptor inputs. |
 | `PottsModels.MoriWavePinning` | The wave-pinning model of cell polarity of Mori et al. (2008) inside one cell. |
+| `PottsModels.mulberry2020_observables` | Return the layer measures of one state of `PottsModels.Mulberry2020`. |
 | `PottsModels.openvt_chain` | Return an initial chain of `PottsModels.OpenVTChain`, placed as in the benchmark's Morpheus models. |
 | `PottsModels.openvt_filename` | Return the file name that the OpenVT benchmark expects for a format. |
 | `PottsModels.openvt_frame` | Return the per-cell rows of the OpenVT time-series output (O1) for a save. |

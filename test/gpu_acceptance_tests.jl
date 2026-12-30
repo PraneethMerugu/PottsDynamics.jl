@@ -365,6 +365,26 @@ end
     @test SeifertOnDevice.N_ITEMS >= 1
 end
 
+# The Mulberry (2020) layers: neighbor means and batches with the rate equations and with the
+# jumps (its item runs only where a device backend is loaded: here)
+@testitem "Mulberry layers: the acceptance file on the device" setup = [GpuSetup] tags = [
+    :potts, :gpu, :device,
+] begin
+    module MulberryOnDevice
+    include(joinpath(@__DIR__, "shared", "pottsmodels_test_file.jl"))
+    const N_ITEMS = PottsModelsTestFile.run_file(
+        @__MODULE__,
+        joinpath(
+            @__DIR__, "..", "lib", "PottsModels", "test",
+            "acceptance", "mulberry2020_device_tests.jl"
+        );
+        tags = [:device]
+    )
+    end
+    # the filter selected at least one item: a typo cannot make this item vacuous
+    @test MulberryOnDevice.N_ITEMS >= 1
+end
+
 # Wave pinning (Mori et al. 2008): a batch over the total and a moving cell (its item runs only
 # where a device backend is loaded: here)
 @testitem "Mori wave pinning: the acceptance file on the device" setup = [GpuSetup] tags = [
