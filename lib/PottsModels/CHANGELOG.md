@@ -66,6 +66,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   `seifert_reduced_area`, the exact shapes and spectra `seifert_shape` and
   `seifert_fluctuations`, and the experimental measurements `seifert_observables`,
   `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum`.
+- `MoriWavePinning` (experimental), the wave-pinning model of cell polarity of Mori, Jilkine and
+  Edelstein-Keshet (2008) inside one cell, fixed or moving, with `mori_dims`, `mori_state` and
+  the predictions of the front position `mori_front`.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0
