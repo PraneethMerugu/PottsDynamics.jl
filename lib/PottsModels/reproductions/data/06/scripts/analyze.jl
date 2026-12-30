@@ -112,7 +112,7 @@ function quantities(s)
     return q
 end
 
-# The rows of the sensitivity arms have the kind `info`: the status page counts the others.
+# The rows of `INFO_ARMS` have the kind `info`: the status page counts the others.
 const HEADER = "arm\ttarget\tpaper\tlow\thigh\tsource\tvalue\tmin\tmax\tn\t" *
     "kind\trequired\tresult"
 fmt(x) = isnan(x) ? "NaN" : string(round(x; sigdigits = 4))
@@ -127,7 +127,7 @@ function verdict_rows(Q)
             lo <= m <= hi ? "PASS" : "FAIL"
         add(
             arm, id, paper, lo, hi, source, fmt(m), fmt(minimum(x)), fmt(maximum(x)),
-            length(x), startswith(string(arm), "lactate") ? "info" : "", "", result
+            length(x), arm in INFO_ARMS ? "info" : "", "", result
         )
     end
     for (id, arm, k, lo, hi) in CONTROLS

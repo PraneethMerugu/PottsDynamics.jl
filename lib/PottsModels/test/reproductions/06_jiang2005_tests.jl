@@ -70,7 +70,8 @@ end
         dead = 1.0 .* dead, G1 = 0.75 .* cells, S = 0.2 .* cells, tumor_sites = sites.(R),
         core_sites = core, radius = R, lactate_max = zero(R), divisions = cells,
         shed = zero(R), arrest_protein = zero(R), arrest_chemistry = zero(R),
-        arrest_volume = zero(R),
+        arrest_volume = 0.25 .* (day .>= 5), quiescent_G1 = 0.75 .* (day .>= 5),
+        wall_sites = 1.0 .* (day .>= 21),
     )
     q = Dict(quantities(s))
     shift = 9 * log2(26) / 24 - 1.76
@@ -81,6 +82,9 @@ end
     @test q[:onset_diameter] ≈ 555 atol = 7
     @test q[:rim] ≈ 145 && q[:core_slope] ≈ 1
     @test q[:G1_late] ≈ 75 && q[:S_late] ≈ 20
+    @test q[:arrest_volume_20] ≈ 25 && q[:resting_G1_20] ≈ 75
+    @test q[:arrest_protein_20] == q[:arrest_chemistry_20] == 0
+    @test q[:wall_day] ≈ 21 - shift
     @test isnan(q[:slowing_day])                    # it never takes 12 h to double
 end
 

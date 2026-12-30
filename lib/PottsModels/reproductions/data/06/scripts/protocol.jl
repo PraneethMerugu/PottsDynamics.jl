@@ -6,15 +6,30 @@
 # "read from Fig n" were read by eye from the figure and are good to about 10 %. A target
 # that the runs do not test is PARKED, never PASS.
 #
-# What was known before the runs: `ε = 0.3` is the smallest of 0.1, 0.2 and 0.3 at which
-# each of three founders grew for 3 days on 48³ sites (T_m of 10 and of 20 gave the same
-# choice); `γ = 3` is the value of the paper's range 1 to 3 at which a free cell doubles its
-# volume in about 4 MCS; and one timing run of the `printed` arm on the full lattice for 20
-# days, with the seed 1, which no arm uses. That run was seen before this file was
-# committed: 54056 viable cells, 45514 of them quiescent, a radius of 323 μm and no necrotic
-# cell on day 20. So the rows of the `printed` arm are registered, but not blind. The
-# targets and tolerances are those of the spec, which is older than the run, and no
-# parameter changed after it.
+# This is the second protocol. The first record drew copies from all neighbors, where the
+# paper draws from the unlike neighbors (p. 3886). It is in `superseded/`.
+#
+# What was known before these runs, so that they are registered but not blind:
+#
+# - The whole first record: 8 of 23 printed rows passed. There was no necrotic core at
+#   0.08/5.5 mM and one at 0.28/16.5 mM, a volume of 0.43 of the paper's on day 20, 42 %
+#   of the cells in G1, and 99 % of the resting cells stopped by the volume check.
+# - Exploratory runs of a reviewer with the unlike draw and the parameters of the first
+#   record on this lattice: about 389000 cells at the end, and one run with `ε = 0.5`. On a
+#   small lattice all of their 12 founders grew at `ε = 0.1`, and a volume check against the
+#   birth volume left fewer cells at rest early on. We were told these results in words, and
+#   have not seen the data.
+# - No run of this size with the unlike draw and the values below had been made.
+#
+# `T_m = 5`, `γ = 1` and `ε = 0.3` come from cells.jl and cells.tsv, by rules on single
+# cells and small colonies that were committed before their first run. The arm `stiff` has
+# the reviewer's values with `ε = 0.1`. `F_LAC` is that of the first protocol: onset.jl does
+# not depend on the draw. It lies outside the range of 1.8 to 3.2 of the specification (§8b
+# A3).
+#
+# The targets and tolerances are those of the first protocol. T13 and T14 are new. They are
+# statements of the paper about the resting cells (T13: arrest "is not caused by
+# restrictions on volumetric expansion"), and the first record would fail T13.
 
 const MCS_PER_DAY = 8                     # 1 MCS = 3 h (p. 3888)
 const SPACING = 4.4                       # μm
@@ -28,13 +43,17 @@ struct Job
 end
 const RUN_KEY = 2005                      # the `seed` of every problem
 const PREDICTION = [:oxy_M => 0.28, :glc_M => 16.5]
+const STIFF = [:T_m => 10.0, :γ => 3.0, :ε => 0.1]
 # The primary arms are the printed Table 1 at the paper's two conditions. The two arms with
-# `f_lac` are a sensitivity test. The controls start from the calibration condition.
+# `f_lac` and the arm `stiff` are sensitivity tests, whose rows have the kind `info` and are
+# not counted. The controls start from the calibration condition.
 const ARMS = [
     (:printed, 22, Pair{Symbol, Float64}[], 3),
     (:printed_high, 22, PREDICTION, 3),
     (:lactate, 22, [:f_lac => F_LAC], 3),
     (:lactate_high, 22, [PREDICTION; :f_lac => F_LAC], 3),
+    # the silent parameters that the review of the first record used with the unlike draw
+    (:stiff, 22, STIFF, 3),
     # nothing to live on
     (:no_nutrient, 5, [:oxy_M => 0.0, :glc_M => 0.0], 3),
     # E2F always off: the factor level is 0 and below the threshold in every cell
@@ -65,6 +84,11 @@ const CALIBRATION_TARGETS = [
     ("T6 S fraction from day 15 (%)", :S_late, "18", 12.0, 28.0, "Fig 6"),
     ("T7 diameter at necrosis onset (μm)", :onset_diameter, "555", 450.0, 700.0, "Fig 7"),
     ("T7 plateau of the viable rim (μm)", :rim, "145", 110.0, 180.0, "Fig 7"),
+    (
+        "T13 resting, stopped by volume, day 20 (%)", :arrest_volume_20, "a minority",
+        0.0, 50.0, "p. 3892",
+    ),
+    ("T14 resting, in G1, day 20 (%)", :resting_G1_20, "above 85", 85.0, 100.0, "p. 3887"),
     ("T8 core growth per spheroid growth", :core_slope, "1", 0.8, 1.2, "p. 3890"),
 ]
 const PREDICTION_TARGETS = [
@@ -79,8 +103,10 @@ const TARGETS = [
     [(:printed, t) for t in CALIBRATION_TARGETS];
     [(:printed_high, t) for t in PREDICTION_TARGETS];
     [(:lactate, t) for t in CALIBRATION_TARGETS];
-    [(:lactate_high, t) for t in PREDICTION_TARGETS]
+    [(:lactate_high, t) for t in PREDICTION_TARGETS];
+    [(:stiff, t) for t in CALIBRATION_TARGETS]
 ]
+const INFO_ARMS = (:lactate, :lactate_high, :stiff)
 # `f_lac` was set from the onset diameter, so this row is a check of that estimate and not
 # evidence for the arm
 const FITTED = [(:lactate, :onset_diameter)]

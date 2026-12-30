@@ -48,11 +48,12 @@ fig
 #
 # | Mechanism | In the paper | In the model |
 # |:--|:--|:--|
-# | Contacts and cell volume | Eq. (1) | `contacts => J[kind, neighbor_kind]`, `cells => …`
-# | | Oxygen, glucose, lactate, growth promoter, inhibitor | Appendix, Table 1 | `@fields` |
-# | The cell cycle, in 16 stages of 45 min | Fig. 3 | `repeat(4, …)`, `stage` | | The
-# proteins that end G1 | Fig. 2, Eq. (4) | `protein`, `level` | | Cells that rest, and cells
-# that die | Fig. 3 | `@transition`, `@remove … sites => core` |
+# | Copies from another cell only | p. 3886 | `proposal = UnlikeNeighbor(…)` |
+# | Contacts and cell volume | Eq. (1) | `contacts => …`, `cells => …` |
+# | Oxygen, glucose, lactate, promoter, inhibitor | Appendix, Table 1 | `@fields` |
+# | The cell cycle, in 16 stages of 45 min | Fig. 3 | `repeat(4, …)`, `stage` |
+# | The proteins that end G1 | Fig. 2, Eq. (4) | `protein`, `level` |
+# | Cells that rest, and cells that die | Fig. 3 | `@transition`, `@remove` |
 #
 # The five field equations:
 

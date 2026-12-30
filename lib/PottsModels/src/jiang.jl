@@ -70,7 +70,7 @@ One MCS is 3 h and one site is `spacing` μm wide. An MCS has four passes, as in
 Fig 3. Each pass makes a quarter of the copy attempts, solves the fields for 45 min and
 moves every proliferating cell one stage on. Kind changes, divisions and removals apply at
 the end of the MCS. A cycle has 16 stages (4 MCS), so a cell that meets no delay divides on
-time.
+time. A copy takes the ID of an unlike neighbor (p. 3886).
 
 - **Kinds.** `medium`, `proliferating`, `quiescent`, and `necrotic`: one cell, the core.
 - **Energy.** Eq 1: the contacts `J`, and `γ (volume − V_target)²`. `γ` is four times larger
@@ -83,7 +83,8 @@ time.
   equal to the factor level.
 - **Arrest.** A proliferating cell becomes quiescent when E2F is off at the end of G1
   (`arrest = 1`), when its chemistry is hostile (2), or when it is too small at the end of
-  G1, S or G2/M (3): below `(1 − ε) V₀ (1 + stage/16)`. It does not start again.
+  G1, S or G2/M (3): below `(1 − ε) V₀ (1 + stage/16)`, with the same `V₀` for every cell.
+  It does not start again.
 - **Necrosis.** Oxygen below `oxy_N`, glucose below `glc_N` or lactate above `lac_N`, as
   means over the cell. The first dying cell becomes the core, and the core takes the sites
   of every later one. A dead site secretes for 24 h.
@@ -95,13 +96,13 @@ time.
     At 0.08 mM oxygen and 5.5 mM glucose: with the uptake law of the Appendix, oxygen and
     glucose stay above their necrosis thresholds, and the steady lactate stays below 4.6 mM
     at any size of the spheroid. The threshold is 8 mM. The paper shows a core. `f_lac`
-    scales the lactate production and is 1 in the paper. `f_lac = 3.4` puts the first
-    necrosis near the paper's diameter of 555 μm; it is a calibration to that number, not a
-    value of the paper.
+    scales the lactate production and is 1 in the paper. `f_lac = 3.4` is the value that a
+    steady-state estimate gives for the paper's onset at a diameter of 555 μm; it is a
+    calibration to that number, not a value of the paper.
 
 The paper leaves several values and rules open, and has no code. These are choices of this
 model, and the reproduction page has the reason for each one:
-- `T_m = 10.0`, `γ = 3.0` (the paper: 1 to 3), `order = 1`, `ε = 0.3`, `α = 10.0`,
+- `T_m = 5.0`, `γ = 1.0` (the paper: 1 to 3), `order = 1`, `ε = 0.3`, `α = 10.0`,
   `θ = 0.5`, `γ_N = 1000.0`, and 28 for the contact of two quiescent cells;
 - `spacing = 4.4`, from the volume per cell in the paper's figures;
 - any one of the three hostile conditions is enough;
@@ -112,7 +113,8 @@ model, and the reproduction page has the reason for each one:
 - `lattice = (304, 304, 304)`: the lattice size (structural), a multiple of 4 on each axis.
   See [`jiang_dims`](@ref).
 - `spacing = 4.4`: the width of a site in μm (structural).
-- `order = 1`: the neighbor order of the contacts and of the copies (structural).
+- `order = 1`: the neighbor order of the contacts and of the copies (structural). For copies
+  from all neighbors, solve with `CheckerboardCPM(; proposal = NeighborOrder(1))`.
 - `T_m`, `γ`, `γ_N`, `J`, `V₀ = 32.0`: the temperature, the elasticities, the contact
   energies and the volume of a new cell in sites. The target volume is `2V₀`.
 - `α`, `θ`, `ε`: the slope and the threshold of the factor level, and the volume tolerance.
@@ -161,8 +163,8 @@ See also [`jiang_state`](@ref), [`jiang_dims`](@ref).
         viable = (proliferating, quiescent)
     end
     @parameters begin
-        T_m = 10.0
-        γ = 3.0
+        T_m = 5.0
+        γ = 1.0
         γ_N = 1000.0
         V₀ = 32.0
         J[kind, kind] = [

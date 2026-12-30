@@ -5,17 +5,17 @@
 #
 # The rules, written down before the first run with `UnlikeNeighbor`:
 #
-# 1. "cells typically double their volume in four Monte Carlo steps" (p. 3887). `T_m = 10` and
-#    `γ = 3` stay if a free founder of 27 sites that never divides reaches 54 sites in 3 to 5
-#    MCS (the mean of 12). If not, the nearest pair of the grid that does is taken.
+# 1. "cells typically double their volume in four Monte Carlo steps" (p. 3887). `T_m = 10`
+#    and `γ = 3` stay if a free founder of 27 sites that never divides reaches 54 sites in
+#    3 to 5 MCS (the mean of 12). If not, the nearest pair of the grid that does is taken.
 # 2. The paper lets a cell go on when it has grown in proportion to its time, and gives no
 #    tolerance. `ε` is the smallest value of 0, 0.05, 0.1, 0.2 and 0.3 at which each of 12
 #    founders has at least 8 cells after 24 MCS on 64³ sites. `ε` = 0 is the paper's text.
 #
-# The causes of arrest are written for information. They do not enter a rule. The colonies run
-# with the pair of rule 1, and with `T_m = 10`, `γ = 3` for comparison. (The first run of this
-# script had the colonies at the second pair only, and labels of 24 and 40 MCS for the states at
-# 0 and 24 MCS. The rules have not changed.)
+# The causes of arrest are written for information. They do not enter a rule. The colonies
+# run with the pair of rule 1, and with `T_m = 10`, `γ = 3` for comparison. (The first run
+# of this script had the colonies at the second pair only, and labels of 24 and 40 MCS for
+# the states at 0 and 24 MCS. The rules have not changed.)
 using PottsDynamics, PottsModels
 using Statistics: mean
 

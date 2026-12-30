@@ -292,3 +292,19 @@ end
         @test starved.u[end].cell.kind[1] == KIND.necrotic
     end
 end
+
+@testitem "Jiang2005: a copy comes from an unlike neighbor (p. 3886)" setup = [
+    JiangSetup,
+] tags = [:pottsmodels, :core] begin
+    prob = PottsProblem(
+        Jiang2005(; name = :j, lattice = DIMS), jiang_state(; lattice = DIMS), (0, 4);
+        capacity = 64, field_solver = IMPLICIT, seed = 1
+    )
+    ownership(alg) = settle(prob, alg).u[end].ownership
+    for alg in (SequentialCPM, CheckerboardCPM)
+        default = ownership(alg())
+        @test default == ownership(alg(; proposal = UnlikeNeighbor(NeighborOrder(1))))
+        # the draw from all neighbors, for one solve
+        @test default != ownership(alg(; proposal = NeighborOrder(1)))
+    end
+end

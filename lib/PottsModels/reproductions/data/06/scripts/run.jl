@@ -106,7 +106,7 @@ function run_job(prob, job, backend, out)
     end
     rows[end][2:8] == Tuple(Int(integ[s]) for s in OBSERVABLES) ||
         error("$(key(job)): a count differs from the model's observable")
-    # nothing may be dropped: a full cell list, a skipped event or a removal without a target
+    # nothing may be dropped: a full cell list, a skipped event, a removal without a target
     life = integ.stats.lifecycle
     lost = (life.deferred, life.remove_unresolved, life.empty_daughters, life.log_lost)
     all(iszero, lost) || error("$(key(job)): lifecycle events were dropped: $lost")

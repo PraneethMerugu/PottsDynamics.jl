@@ -58,7 +58,7 @@ function hamiltonian(σ, kinds, targets)
         checkbounds(Bool, σ, y) && σ[x] != σ[y] && (H += coupling(k(σ[x]), k(σ[y])))
     end
     for c in 1:maximum(σ)
-        γ = (3.0, 12.0, 1000.0)[k(c)]
+        γ = (1.0, 4.0, 1000.0)[k(c)]      # p. 3889: 1 to 3, and 4 times that at rest
         H += γ * (count(==(c), σ) - targets[c])^2
     end
     return H
