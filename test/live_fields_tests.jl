@@ -560,7 +560,7 @@ end
         @test length(caches) == 1 && only(caches).phase.live !== nothing
         CorePotts._batch_solve!(B)
         for (q, b) in zip(probs, B.integs)
-            solo = init(q, alg; save_start = false, save_everystep = false)
+            solo = host_solo(q, alg; save_start = false, save_everystep = false)
             foreach(_ -> step!(solo), 1:9)
             @test b.state.ownership == solo.state.ownership
             @test b.state.site.N == solo.state.site.N
@@ -576,7 +576,7 @@ end
     B = host_batch(probs, alg)
     CorePotts._batch_solve!(B)
     for (r, b) in enumerate(B.integs)
-        solo = solve(probs[r], alg)
+        solo = solve!(host_solo(probs[r], alg))
         @test b.t == solo.t[end] == (r in (2, 5) ? r : 9)
         for k in (:N, :K, :M)
             @test getfield(b.state.site, k) == getfield(solo.u[end].site, k)
@@ -590,7 +590,7 @@ end
         CorePotts._batch_solve!(B)
         for (r, b) in enumerate(B.integs)
             st = b.state
-            solo = solve(probs[r], alg).u[end]
+            solo = solve!(host_solo(probs[r], alg)).u[end]
             @test st.site.N == solo.site.N && st.site.K == solo.site.K
             @test st.site.K ≈ aux_definition(st, which, 3; P = 5.0r) rtol = 1.0e-12
         end

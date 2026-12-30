@@ -111,7 +111,24 @@ end
         @test sol_split.stats.connectivity_deferred == sol_plain.stats.connectivity_deferred
         @test sol_split.stats.attempts == sol_plain.stats.attempts
         @test sol_split.u[end].ownership == sol_plain.u[end].ownership
-        @test sol_split.u[end].cell.anchor == sol_plain.u[end].cell.anchor
+        # `Repeat` re-centers after each pass while plain re-centers once per MCS;
+        # `_recenter!` has hysteresis (`abs(shift) >= RECENTER`), so `anchor` can differ by
+        # a shift while the represented first moment `anchor * V + m1` (mod L * V) is exact
+        for c in 1:2, d in 1:2
+            V = Int(sol_plain.u[end].cell.volume[c])
+            @test Int(sol_split.u[end].cell.volume[c]) == V
+            s_split = mod(
+                Int(sol_split.u[end].cell.anchor[d, c]) * V +
+                    Int(sol_split.u[end].cell.m1[d, c]),
+                24 * V
+            )
+            s_plain = mod(
+                Int(sol_plain.u[end].cell.anchor[d, c]) * V +
+                    Int(sol_plain.u[end].cell.m1[d, c]),
+                24 * V
+            )
+            @test s_split == s_plain
+        end
         @test sol_split.u[end].cell.x0 == sol_plain.u[end].cell.x0
     end
 end
