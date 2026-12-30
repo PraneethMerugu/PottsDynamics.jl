@@ -32,7 +32,7 @@ fig = Figure(size = (840, 300))
 for (j, (sol, title)) in enumerate(((tissue, "fibers and tissue"), (fluid, "plain fluid")))
     ax = Axis(fig[1, j]; title, aspect = DataAspect())
     hidedecorations!(ax)
-    pottsplot!(ax, sol; color = :kind)
+    pottsplot!(ax, sol; color = :kind, boundaries = false)
 end
 fig
 
