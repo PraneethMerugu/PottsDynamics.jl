@@ -90,6 +90,13 @@ function quantities(s)
         sum((R[k] .- mean(R[k])) .* (C[k] .- mean(C[k]))) / sum(abs2, R[k] .- mean(R[k]))
     add(:core_slope, slope)
     ends = (:divisions, :shed, :arrest_protein, :arrest_chemistry, :arrest_volume, :viable)
+    # the resting cells on the paper's day 20: why they stopped, and in which phase
+    resting = at(s, s.quiescent, 20 + shift)
+    for c in (:arrest_volume, :arrest_protein, :arrest_chemistry)
+        add(Symbol(c, :_20), 100 * at(s, s[c], 20 + shift) / resting)
+    end
+    add(:resting_G1_20, 100 * at(s, s.quiescent_G1, 20 + shift) / resting)
+    add(:wall_day, first_day(s, s.wall_sites) - shift)
     for c in ends
         add(c, s[c][end])
     end
@@ -171,6 +178,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     scripts = filter(endswith(".jl"), readdir(@__DIR__))
     provenance = Dict(
         "commit" => one("commit"), "julia" => one("julia"), "dirty" => false,
+        "capacity" => one("capacity"),
         "machine" => Dict(
             "cpu" => one("cpu"), "device" => one("device"), "backend" => one("backend")
         ),

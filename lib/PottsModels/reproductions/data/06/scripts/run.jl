@@ -19,12 +19,20 @@ const TRIAL, ON_CPU = "--trial" in ARGS, "--cpu" in ARGS
 ON_CPU || @eval using AMDGPU
 const ROOT = normpath(joinpath(@__DIR__, "..", "..", "..", "..", "..", ".."))
 const PLANES = (2, 10, 18)
+# more cells than the lattice of 28.1 million sites holds at 28 sites per cell
+const CAPACITY = 1_000_000
 
 const COLUMNS = (
     "mcs", "viable", "quiescent", "dead", "G1", "S", "tumor_sites", "core_sites", "radius",
     "oxygen_min", "glucose_min", "lactate_max", "divisions", "shed", "arrest_protein",
-    "arrest_chemistry", "arrest_volume",
+    "arrest_chemistry", "arrest_volume", "quiescent_G1", "wall_sites",
 )
+# The sites of the tumor on the six faces of the box: 0 until the tumor touches it.
+function wall_sites(σ)
+    return sum(1:3) do d
+        sum(k -> count(!=(0), selectdim(σ, d, k)), (1, size(σ, d)))
+    end
+end
 # One row, from one copy of the cell columns. The counts are the observables of the model:
 # `run_job` compares them at the end of each job. (Eight reads of `integ[:name]` copy the
 # state eight times, and took three times as long as the MCS.)
@@ -33,7 +41,7 @@ function measure(integ)
     volume, kinds, cause = Array(c.volume), Array(c.kind), Array(c.arrest)
     stage, deaths = Array(c.stage), Array(c.deaths)
     viable = quiescent = G1 = S = dead = sites = core = 0
-    arrests = zeros(Int, 3)
+    arrests, quiescent_G1 = zeros(Int, 3), 0
     for i in eachindex(kinds)
         volume[i] > 0 || continue
         sites += volume[i]
@@ -49,6 +57,7 @@ function measure(integ)
         if kinds[i] == 2
             quiescent += 1
             arrests[Int(cause[i])] += 1
+            quiescent_G1 += phase < 6
         end
     end
     divisions = integ.stats.lifecycle.divisions
@@ -58,7 +67,7 @@ function measure(integ)
         integ.t, viable, quiescent, dead, G1, S, sites, core,
         SPACING * cbrt(3 * sites / 4π), Float64(minimum(f.oxygen)),
         Float64(minimum(f.glucose)), Float64(maximum(f.lactate)), divisions, shed,
-        arrests...,
+        arrests..., quiescent_G1, wall_sites(integ.u.ownership),
     )
 end
 const OBSERVABLES = (
@@ -97,6 +106,11 @@ function run_job(prob, job, backend, out)
     end
     rows[end][2:8] == Tuple(Int(integ[s]) for s in OBSERVABLES) ||
         error("$(key(job)): a count differs from the model's observable")
+    # nothing may be dropped: a full cell list, a skipped event or a removal without a target
+    life = integ.stats.lifecycle
+    lost = (life.deferred, life.remove_unresolved, life.empty_daughters, life.log_lost)
+    all(iszero, lost) || error("$(key(job)): lifecycle events were dropped: $lost")
+    rows[end][2] < CAPACITY || error("$(key(job)): the cell list is full")
     code = string(integ.retcode)
     meta = Dict(
         "commit" => readchomp(`git -C $ROOT rev-parse HEAD`), "trial" => TRIAL,
@@ -107,6 +121,7 @@ function run_job(prob, job, backend, out)
         "field_solves" => integ.stats.fields.solves,
         "linear_budget_hits" => integ.stats.fields.budget,
         "retcode" => code, "part" => option("part", "1/1"),
+        "capacity" => CAPACITY,
         "manifest_sha256" => bytes2hex(open(sha256, joinpath(ROOT, "Manifest.toml")))
     )
     open(io -> TOML.print(io, meta; sorted = true), base * ".toml", "w")
@@ -125,7 +140,7 @@ let out = option("out", nothing), (i, n) = parse.(Int, split(option("part", "1/1
     backend = ON_CPU ? nothing : @eval AMDGPU.ROCBackend()
     prob = PottsProblem(
         Jiang2005(; name = :jiang), jiang_state(), (0, 1); T = Float32, seed = RUN_KEY,
-        capacity = 400_000, field_solver = BackwardEuler(; lower_bound = 0.0)
+        capacity = CAPACITY, field_solver = BackwardEuler(; lower_bound = 0.0)
     )
     for job in jobs()[i:n:end]
         run_job(prob, job, backend, out)
