@@ -29,6 +29,16 @@ end
     for f in ("protocol.jl", "run.jl", "analyze.jl")
         @test sha(joinpath(DATA, "scripts", f)) == prov["sha256"]["scripts/$f"]
     end
+    # the superseded tier: the files that are kept are those that ran
+    old = joinpath(DATA, "superseded-2026-12-29")
+    first_run = TOML.parsefile(joinpath(old, "provenance.toml"))
+    for f in filter(!=("provenance.toml"), readdir(old))
+        @test sha(joinpath(old, f)) == first_run["sha256"][f]
+    end
+    for p in (prov, first_run), t in ("timing", "timing_screen")
+        @test p[t]["threads_per_process"] == 1 && p[t]["wall_seconds"] > 0
+        @test p[t]["processes"] > 0 && p[t]["started"] < p[t]["finished"]
+    end
     values(R, arm, q) = [parse(Float64, r[string(q)]) for r in R if r["arm"] == arm]
     runs = Dict(tier => rows("$(tier)_runs.tsv") for tier in (:screen, :full))
     for tier in (:screen, :full)

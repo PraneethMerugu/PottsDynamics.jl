@@ -6,7 +6,24 @@ dirty = false
 field_solver = "BackwardEuler, one multigrid cycle and one Newton iteration"
 julia = "1.13.4"
 manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+note = "only screen.tsv, screen_runs.tsv, full_runs.tsv, verdicts.tsv and the maps of the baseline are committed; the other hashes name files that are not archived, or the scripts and the source at `commit`"
 tier = "full"
+
+[timing]
+started = "2026-12-29T15:52:11-05:00"
+finished = "2026-12-29T16:09:37-05:00"
+wall_seconds = 1046
+job_seconds = 8555
+processes = 11
+threads_per_process = 1
+source = "the creation and modification times of the logs and job files, on one workstation with 32 hardware threads that other jobs shared"
+
+[timing_screen]
+started = "2026-12-29T15:44:40-05:00"
+finished = "2026-12-29T15:51:18-05:00"
+wall_seconds = 398
+processes = 7
+threads_per_process = 1
 
 [seeds.full]
 "Jem_200.0_r01" = 4101

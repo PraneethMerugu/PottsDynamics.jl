@@ -240,13 +240,51 @@ end
         @test length(found) == n
         n == 1 && @test only(found) in (18, 19)
     end
-    # the start touches the wall, so it holds the vessel back
+    # a start that rests touches the wall, and holds the vessel back; copies end that
     start = bauer2009_state(; lattice = SMALL, fibers = falses(SMALL))
     prob = PottsProblem(
         BlockedCenter(; name = :c), start, (0, 5); field_solver = BackwardEuler()
     )
     u = solve(prob, SequentialCPM(); save_everystep = false).u[end]
     @test !any(==(STALK), u.cell.kind) && u.model.attached[1] == 1
+end
+
+@testitem "Bauer2009: the center rule recruits while a cell is at the wall" setup = [
+    Bauer2009Setup,
+] tags = [:pottsmodels, :core] begin
+    # The rule is no literal detachment (see the deviations of the reproduction page). The
+    # start is attached by 0.03 sites only, so the copies of the first MCS detach it, and
+    # later cells also come while an older one is at the wall. This pins the record's model.
+    # the sites next to the wall of the cells that are not `new`
+    touching(σ, k, new) = count(
+        c -> c > 0 && k[c] >= TIP && !(c in new), view(σ, 1:2, :)
+    )
+    alive(u) = Set(
+        c for c in eachindex(u.cell.kind) if u.cell.kind[c] >= TIP && u.cell.volume[c] > 0
+    )
+    sys = Bauer2009(; name = :b)
+    solver = BackwardEuler(;
+        linsolve = LatticeMultigrid(; cycle = (1, 1), cycles = 1),
+        nlsolve = LatticeNewton(; max_iter = 1, check_div = false)
+    )
+    for seed in 1:4
+        op = bauer2009_state(; fibers = bauer2009_fibers(0.4; seed))
+        integ = init(
+            PottsProblem(sys, op, (0, 100); seed, capacity = 256, field_solver = solver),
+            SequentialCPM(; skip_interior = true); save_everystep = false
+        )
+        old, recruited, contact = alive(integ.u), Int[], Int[]
+        while integ.t < (seed == 1 ? 100 : 1)
+            step!(integ)
+            new = setdiff(alive(integ.u), old)
+            isempty(new) && continue
+            push!(recruited, integ.t)
+            push!(contact, touching(integ.u.ownership, integ.u.cell.kind, new))
+            union!(old, new)
+        end
+        @test recruited[1] == 1 && all(>(0), contact)
+        seed == 1 && @test length(recruited) > 2
+    end
 end
 
 @testitem "Bauer2009: degradation" setup = [Bauer2009Setup] tags = [

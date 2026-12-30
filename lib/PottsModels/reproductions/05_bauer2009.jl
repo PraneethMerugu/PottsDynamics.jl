@@ -115,8 +115,8 @@ fig
 #   + \sum_\sigma \alpha\, [\sigma \text{ is in more than one piece}]
 # ```
 #
-# An activated cell gains energy ``\chi_\sigma \Delta V`` by a copy up the VEGF gradient.
-# VEGF follows Eq. (2), with ``V = 0`` at the vessel and ``V = S`` at the tumor:
+# For an activated cell, a copy up the VEGF gradient lowers the energy by
+# ``\chi_\sigma \Delta V``. VEGF follows Eq. (2), with ``V = 0`` at the vessel and ``V = S`` at the tumor:
 #
 # ```math
 # \partial_t V = D \nabla^2 V - \lambda V - B(x, y, V)
@@ -374,6 +374,12 @@ fig #hide
 # and ours does not: it reaches the far face after 9.6 h, against 15.6 h. From then on the
 # mean speed can only fall, and all curves for 14 h meet at 11.1 μm/h.
 #
+# The speeds follow the tip cell, as in the paper, but in our sprout the tip does not
+# always lead. At 7.8 h another cell is ahead of it by more than one site in 54 of the 130
+# density runs. The mean lead of the front over the tip in all 130 runs is 7.6 μm. The
+# arrival at the far face (V5) counts any cell, so it can come before the arrival of the
+# tip.
+#
 # The paper's speed has a maximum at ρ = 0.35 and falls by more than a third toward ρ =
 # 0.8. Ours does not depend on the density at 2, 5 or 10 h beyond the scatter of the runs.
 # A matrix with the same density but without fibers (`control_scrambled`) gives the same
@@ -428,19 +434,29 @@ gallery( #hide
 # chemotactic sensitivity. But the paper's main result, that the matrix sets the speed and
 # the shape, is absent.
 #
-# The energies of Table 1 say why ours ignores the matrix. A contact with matrix costs 66
-# and one with fluid 76, while one step up the gradient gains about 190. When we raise the
-# cost of matrix to 200 the sprout does slow down, from 13.8 to 8.7 μm/h over 5 h.
+# The energies of Table 1 suggest why ours ignores the matrix. A contact with matrix costs
+# 10 less than one with fluid (66 against 76). One copy changes up to 8 contacts, so the
+# matrix can change its energy by up to 80. One step up the gradient lowers it by about
+# 190. The matrix does act when it counts for more: with a cost of 200 per contact with
+# matrix our sprout slows down from 13.8 to 8.7 μm/h over 5 h. In a separate program
+# written for the review of this page, a difference of 200 between fluid and matrix made
+# the direction of the fibers matter (2.2 against 7.2 μm/h at 5 h).
 #
-# What makes the paper's sprout feel the matrix is open. One candidate is the volume
-# elasticity of matrix and fluid, which we leave out: a sprout would then pay for the
-# matrix that it covers. This is a hypothesis, and we have not tested it.
+# What makes the paper's sprout feel the matrix is open. We leave out the volume
+# elasticity of matrix and fluid. The review tested one reading of it (γ = 0.5 on the
+# uncovered sites, with the initial totals as targets, 16 runs per condition). Recruitment
+# fell to 6 to 11 cells and the mean cell area to about 115 sites, but there was no peak
+# at ρ = 0.3 to 0.4 and no slowdown on 90° fibers. That reading does not explain the
+# paper's result, and other readings are open. These runs are not in the record.
 #
 # Our sprout also recruits about 48 cells where the paper has 15 to 20. The paper does not
 # define when a cell has left the vessel, and this rule sets the number. Of two readings,
-# one gives far too many cells and the other almost none. We did not tune a rule between
-# them. The cell length passes too, but our cells are interlocked where the paper's are
-# compact, so that row says little. Every row is in the [audit](@ref audit-bauer).
+# one gives far too many cells and the other almost none. The one that we use looks at the
+# center of the cell only, and new cells come while an older one still touches the wall.
+# That is a likely cause of the high number. We did not tune a rule between the two.
+#
+# The cell length passes too, but our cells are interlocked where the paper's are compact,
+# so that row says little. Every row is in the [audit](@ref audit-bauer).
 #
 # ## Explore and measure
 #
@@ -488,12 +504,18 @@ fig
 # the rules that a screen of 56 runs chose. The protocol was committed before the first run.
 #
 # It was amended once, and both tiers ran again. In the first tiers our rule for "the cell
-# has left the vessel" measured from the center of the wall column and not from its face.
-# The starting cell counted as detached while it touched the wall, and each run recruited a
-# cell in its first minute. The seeds, targets and tolerances stayed the same. A tip cell
-# that is lost at the far face now keeps its last distance, and three stricter rows were
-# added: V6c, V7c and V14b. These changes were made with the first results known. The first
-# results are kept in `data/05/superseded-2026-12-29/`, and are not evidence for the model.
+# has left the vessel" measured from the center of the wall column and not from its face, so
+# that a resting start counted as detached. The amendment corrects the distance, but it does
+# not stop the early recruitment: a resting start is now attached by 0.03 sites only (9.00
+# against 9.03), and the first copies move its center farther than that. In all 24 starts
+# that we checked at ρ = 0.4 the vessel sends a cell in the first minute, while 6 to 9 sites
+# of the tip cell are still next to the wall.
+#
+# The seeds, targets and tolerances stayed the same. A tip cell that is lost at the far face
+# now keeps its last distance, and three stricter rows were added: V6c, V7c and V14b. These
+# changes were made with the first results known. The first tiers passed 11 of 35 rows, and
+# the amended ones pass 10 of 38. The first tables, and the maps of one run, are kept in
+# `data/05/superseded-2026-12-29/`, and are not evidence for the model.
 #
 # ### Verdicts
 
@@ -525,9 +547,10 @@ end #hide
 # feels the gradient, and when a cell has left the vessel. Twelve combinations ran 4 times
 # each, for 14 h at ρ = 0.4. The rule was fixed before: the combination with the fewest
 # misses of eight targets becomes the model, and a tie goes to the first in the list. The
-# choice was such a tie: second- and third-order contacts both miss 4. No parameter value
-# was screened. The rows V1 to V4 are therefore not independent of this choice. The other
-# rows were not used in it.
+# choice was such a tie: second- and third-order contacts both miss 4. The tie is fragile:
+# third order misses the cells at 2 h with a mean of 4.25 against the limit of 4.0, over 4
+# runs. No parameter value was screened. The rows V1 to V4 are therefore not
+# independent of this choice. The other rows were not used in it.
 
 let rows = read_tsv("screen.tsv") #hide
     names = split(readline(joinpath(RECORD, "screen.tsv")), '\t') #hide
@@ -550,24 +573,25 @@ end #hide
 #
 # | Item | Ours | Paper | Evidence and status | Author question |
 # |---|---|---|---|---|
-# | V6 to V12, matrix effects (**FAIL**) | at most a weak effect of the direction, none of density or pattern | the main result of the paper | a site of matrix is 10 energy units cheaper than fluid, and one step up the gradient gains about 190. The paper's stronger effect needs something that we do not have; see the text above | drafted, not sent |
-# | V3, V11 number of cells (**FAIL**) | about 48 by 14 h | 15 to 20 | the rule for "detached" sets it, and the paper does not define it. With the rule "no contact" 0 to 1 cells come | drafted, not sent |
+# | V6 to V12, matrix effects (**FAIL**) | at most a weak effect of the direction, none of density or pattern | the main result of the paper | a contact with matrix is 10 cheaper than one with fluid, and one copy changes up to 8 contacts, so at most about 80; one step up the gradient lowers the energy of the copy by about 190. What the paper has beyond that is open; see the text above | drafted, not sent |
+# | V3, V11 number of cells (**FAIL**) | about 48 by 14 h | 15 to 20 | the rule for "detached" sets it, and the paper does not define it. Our rule sends cells while an older one is still at the wall (see "A cell has left the vessel"), a likely cause. With the rule "no contact" 0 to 1 cells come | drafted, not sent |
 # | V5, V1b arrival and speed at 10 h (**FAIL**) | far face at 9.6 h | 15.6 h | new cells come too often and push | with the above |
-# | Shape of the cells (not a target) | interlocked, with ragged borders | compact (Figs. 3 and 7) | seen on the maps after the runs. The runs of the first record with third-order contacts, the candidate that tied, show compact cells; the rule of the screen has no target for the shape | with the question on neighbors |
+# | Shape of the cells (not a target) | interlocked, with ragged borders | compact (Figs. 3 and 7) | seen on the maps after the runs. With third-order contacts, the candidate that tied, the cells are compact on the one map that is kept (`superseded-2026-12-29/baseline.cells`, from a run before the amendment); the rule of the screen has no target for the shape | with the question on neighbors |
 # | V4 cell length (**PASS**, weak) | the larger side of the box around a cell | "15 to 40 μm" (Table 2) | an interlocked cell has a large box | |
 # | V1c, V10c, V18 (**PASS**, weak) | | | at 14 h every sprout has reached the far face, which caps the mean speed at 11.1 μm/h. An equal value there says little | |
 # | V13, V14 (**PASS**, weak) | | | the sprout crosses ρ = 0.975 and has branches without degradation too (V9, V14b) | |
 # | V12b (**PASS**, weak) | 5 % slower | "slightly" slower | smaller than the scatter of the runs (t = 0.7) | |
 # | Lost tip cells | in 202 of 460 runs the tip cell disappears after the sprout has reached the far face | not reported | at the closed face a cell can lose its sites one by one; a lost tip keeps its last distance in the speeds | |
+# | Leading cell | in 54 of 130 density runs another cell is ahead of the tip by more than one site at 7.8 h | in Fig. 7C the tip is not the front-most cell either | speeds follow the tip, the arrival (V5) follows any cell | drafted, not sent |
 # | V15 half speed (**FAIL**) | χ = 4.8 × 10⁵ | 8 to 9 × 10⁵ | the rise is as steep as the paper's, but starts earlier | |
 # | V16b (**FAIL**) | at `J_em` = 200 the sprout is slower at 5 h (8.7 against 13.8 μm/h), but moves | immobile | the reading at 14 h is 133 μm | |
 # | Size of a site | 0.5538 μm, 300 × 192 sites | not stated | five independent readings of the figures agree | drafted, not sent |
 # | Matrix below the cells | a site variable that a cell covers and uncovers | "cells move on top of the 2D ECM" (p. 5), and Fig. 7B shows it | the matrix and the fluid have no volume terms, as "the total mass is conserved" (p. 13) | drafted, not sent |
 # | `J_fm` | left out by default (`fluid_matrix`) | 85, "insensitive" (Table 1) | with it a cell gains energy by covering a fiber edge | drafted, not sent |
-# | Contact neighbors | second order | not stated | the screen; a tie with third order | drafted, not sent |
+# | Contact neighbors | second order | not stated | the screen; a tie with third order, decided by the order of the list. Third order misses the cells at 2 h by 4.25 against 4.0, over 4 runs | drafted, not sent |
 # | Copy attempts | from a random unlike neighbor of the 8 | not stated | the text of the group's 2007 paper | drafted, not sent |
 # | Chemotaxis when a cell loses a site to the stroma | counts | not stated | the screen. Without it the misses are 5 of 8 | drafted, not sent |
-# | A cell has left the vessel | the center is more than a cell radius from the wall | "detaches from the parent vessel wall" (p. 4) | the screen | drafted, not sent |
+# | A cell has left the vessel | the center is more than a cell radius from the wall. This is not a literal detachment: in 4 runs of 4 h all 55 new cells came while an older cell was still next to the wall, on 24 sites in the median, and the first one comes in the first minute | "detaches from the parent vessel wall" (p. 4) | the screen. A likely direct cause of about 48 recruited cells against 15 to 20. A test pins the behavior; these 4 runs are not in the record | drafted, not sent |
 # | A new cell | starts as one site at the wall and grows to 256 | not stated | the lattice has one frozen cell per wall site, without contact energy | drafted, not sent |
 # | Proliferating cells | stalk cells that have touched the tip | "located behind the sprout tip" (p. 5) | they do not divide within 14 h, in the paper or here | drafted, not sent |
 # | Uptake | `β` per cell, shared by its sites | per cell, per hour (Table 1) | spec reading of Fig. 1C | drafted, not sent |
@@ -605,8 +629,10 @@ let p = TOML.parsefile(joinpath(RECORD, "provenance.toml")) #hide
         "Commit `$(first(p["commit"], 9))` (" * #hide
             (p["dirty"] ? "tree with changes" : "clean tree") * #hide
             "), Julia $(p["julia"]), $(p["cpu"]), CPU. $(p["algorithm"]). " * #hide
-            "Field solver: $(p["field_solver"]). $(n("full")) runs, and " * #hide
-            "$(n("screen")) runs of the screen; `provenance.toml` " * #hide
+            "Field solver: $(p["field_solver"]). $(n("full")) runs in " * #hide
+            "$(round(Int, p["timing"]["wall_seconds"] / 60)) min with " * #hide
+            "$(p["timing"]["processes"]) processes, and $(n("screen")) runs of the " * #hide
+            "screen; `provenance.toml` " * #hide
             "lists the seed of each run and the SHA-256 of each file." #hide
     ) #hide
 end #hide

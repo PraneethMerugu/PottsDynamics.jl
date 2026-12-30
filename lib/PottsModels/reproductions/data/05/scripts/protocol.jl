@@ -35,6 +35,12 @@
 #   lost tip now keeps its last distance. The rows V6c, V7c and V14b were added. No row was
 #   removed or loosened. These changes were chosen with the first results known.
 
+# Correction of 2026-12-29, after both tiers, without a new run: the amendment does not stop
+# the recruitment in the first MCS. A start that rests is now attached, but by 0.03 sites
+# only (9.00 against 9.03), and the first copies move its center farther than that. In 24 of
+# 24 starts at ρ = 0.4 the vessel sends a cell in MCS 1, while 6 to 9 sites of the tip cell
+# are next to the wall. `:center` is therefore not a literal detachment, in either tier.
+
 const HOUR = 60                             # MCS: 1 MCS = 1 min (p. 5)
 const PIXEL = 0.5538                        # μm per site
 const RHOS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.975)
@@ -98,9 +104,9 @@ const ARMS = [
 
 function jobs(tier)
     tier in (:screen, :full) || error("the tier is screen or full, got $tier")
-    arms, first_seed, n = tier === :screen ? (SCREEN, 9000, 4) : (ARMS, 0, 10)
+    arms, tier_offset, n = tier === :screen ? (SCREEN, 9000, 4) : (ARMS, 0, 10)
     return [
-        Job(arm, r, first_seed + 100a + r, mcs, matrix, Pair{Symbol, Any}[p...], s)
+        Job(arm, r, tier_offset + 100a + r, mcs, matrix, Pair{Symbol, Any}[p...], s)
             for (a, (arm, mcs, matrix, p, s)) in enumerate(arms) for r in 1:n
     ]
 end

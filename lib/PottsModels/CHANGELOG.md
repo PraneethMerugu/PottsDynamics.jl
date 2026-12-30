@@ -40,8 +40,8 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   centroid's motion and is driven along it (#216, #391).
 - `Bauer2009`, sprouting angiogenesis on a fibrous matrix (Bauer, Jackson & Jiang 2009), with
   `bauer2009_state`, `bauer2009_dims`, `bauer2009_fibers`, `bauer2009_cords`,
-  `bauer2009_observables` (experimental) and its reproduction page. Provisional: 10 of 38 checks pass,
-  and the matrix does not steer the sprout as in the paper.
+  `bauer2009_observables` (experimental) and its reproduction page. Provisional: 10 of 38
+  checks pass, and the matrix does not steer the sprout as in the paper.
 - `StarrussMyxobacteria`, the segmented-rod model of gliding myxobacteria of Starruß et al.
   (2007), with `starruss_state`, `starruss_rod_state`, `starruss_dims`, and its reproduction
   page. Provisional: 2 of 10 single-rod checks pass, and the cluster runs are a pilot (#113).
