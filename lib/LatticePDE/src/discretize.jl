@@ -708,7 +708,10 @@ in `c`; algebraic `K ~ expr` become kernels `aux:K`. Masked conditions declare a
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-function symbolic_discretize(
+function symbolic_discretize(sys::PDESystem, disc::LatticeDiscretization; kw...)
+    return symbolic_build(() -> _symbolic_discretize(sys, disc; kw...))
+end
+function _symbolic_discretize(
         sys::PDESystem, disc::LatticeDiscretization{N};
         update::U = nothing, leaf::L = nothing
     ) where {N, U, L}

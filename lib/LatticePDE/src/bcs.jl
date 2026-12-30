@@ -109,6 +109,9 @@ condition whose left side is not a field read, and a whole-array condition.
     experimental name.
 """
 function parse_bcs(bcs, fields, ivs, ends)
+    return symbolic_build(() -> _parse_bcs(bcs, fields, ivs, ends))
+end
+function _parse_bcs(bcs, fields, ivs, ends)
     out = BC[]
     for eq in bcs
         lhs, rhs = unwrap(eq.lhs), unwrap(eq.rhs)

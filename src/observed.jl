@@ -101,20 +101,25 @@ function _algebraic_cell(x)
 end
 
 # One lock for every model's observed-function cache: ensemble threads (`EnsembleThreads`)
-# read observed quantities concurrently (A-55).
+# read observed quantities concurrently (A-55). A function is built under the lock of all
+# symbolic work (`cached_build`), so a read of a built one never waits for a build.
 const _OBSERVED_LOCK = ReentrantLock()
 
 """A host function `(u, p, t) -> value` for the quantity or expression `x`."""
 function _observed_function(info::PottsModelInfo, x)
-    return lock(() -> _observed_function_unlocked(info, x), _OBSERVED_LOCK)
-end
-
-function _observed_function_unlocked(info::PottsModelInfo, x)
-    return get!(info.cache, _unwrap(x)) do
+    return _observed_cached(info, _unwrap(x)) do
         c = info.csys
         T = info.T
         _with_model_scope(() -> _observed_build(info, c, T, x), c)
     end
+end
+
+# the entry `key` of the model's cache of host functions, built once
+function _observed_cached(build::F, info::PottsModelInfo, key) where {F}
+    return cached_build(
+        build, () -> get(info.cache, key, nothing), v -> (info.cache[key] = v),
+        _OBSERVED_LOCK
+    )
 end
 
 # Observed values per cell or per site: the generated function of one element, mapped here.
@@ -724,10 +729,7 @@ function field_inputs(prob::CorePotts.PottsProblem, pdesys::ModelingToolkitBase.
 end
 
 function _exported(info::PottsModelInfo)
-    return lock(
-        () -> get!(() -> _exported_inputs(info.csys), info.cache, :field_inputs),
-        _OBSERVED_LOCK
-    )
+    return _observed_cached(() -> _exported_inputs(info.csys), info, :field_inputs)
 end
 # the inputs of the PDESystem `f`, `(key, how, what, eltype)` as `_exported_inputs` gives
 # them: a coupled PDESystem's (by its name; each a CPM expression filled at a site), else
@@ -783,17 +785,15 @@ function _field_inputs_at(info::PottsModelInfo, u, p, t, ins)
     out = Dict{Symbol, Array}()
     for (key, how, ex, E) in ins
         v = if how === :fill
-            f = lock(_OBSERVED_LOCK) do
-                get!(info.cache, (:field_input, ex)) do
-                    code = _with_model_scope(
-                        () -> _lower_site(
-                            ex,
-                            _site_env(info.T, :i, getfield(c, :gather_names); mcs = :t)
-                        ),
-                        c
-                    )
-                    _SiteValues(_rgf(:((st, p, ctx, t, i) -> $code)))
-                end
+            f = _observed_cached(info, (:field_input, ex)) do
+                code = _with_model_scope(
+                    () -> _lower_site(
+                        ex,
+                        _site_env(info.T, :i, getfield(c, :gather_names); mcs = :t)
+                    ),
+                    c
+                )
+                _SiteValues(_rgf(:((st, p, ctx, t, i) -> $code)))
             end
             f(u, p, info.ctx, t)
         elseif how === :domain

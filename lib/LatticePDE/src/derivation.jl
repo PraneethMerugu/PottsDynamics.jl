@@ -28,6 +28,9 @@ values.
     experimental name.
 """
 function derivation(base::AbstractVector, computed::AbstractVector)
+    return symbolic_build(() -> _derivation(base, computed))
+end
+function _derivation(base::AbstractVector, computed::AbstractVector)
     names = Symbol[Symbol(first(c)) for c in computed]
     defs = Dict{Symbol, Any}(Symbol(first(c)) => last(c) for c in computed)
     function reads(e)

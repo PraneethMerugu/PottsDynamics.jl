@@ -491,10 +491,13 @@ function _initialize!(
         cs = Any[o for o in conds if info(o.lhs).options.scope === scope]
         s === nothing && isempty(cs) && continue
         scope === :cell && ncell == 0 && continue
-        _initialize_scope!(
-            c, scope, s, cs, opd, builtins,
-            scope === :cell ? ncell : 1, cell, model, pvals, init
-        )
+        # (MTK compiles an `InitializationProblem`, also at each `remake(prob; u0 = op)`)
+        symbolic_build() do
+            _initialize_scope!(
+                c, scope, s, cs, opd, builtins,
+                scope === :cell ? ncell : 1, cell, model, pvals, init
+            )
+        end
     end
     return nothing
 end

@@ -36,10 +36,9 @@ const OPERATOR_BUILDS = Threads.Atomic{Int}(0)
 const _OPERATOR_LOCK = ReentrantLock()
 
 function Problems.build_operator(d::DeferredOperator, spec::Problems.GroupSpec)
-    return lock(_OPERATOR_LOCK) do
-        d.built === nothing || return d.built
+    return cached_build(() -> d.built, v -> (d.built = v), _OPERATOR_LOCK) do
         Threads.atomic_add!(OPERATOR_BUILDS, 1)
-        d.built = _build_operator(d.cf, d.sys, d.disc)
+        _build_operator(d.cf, d.sys, d.disc)
     end
 end
 
