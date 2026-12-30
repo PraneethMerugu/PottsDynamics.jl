@@ -12,6 +12,7 @@ notes = [
     "Not registered in advance. The arms were fixed before the runs, the comparisons after them.",
     "A run on a device is not reproducible bit for bit: compare means.",
     "The seeds give the starts, so a start occurs once in every arm.",
+    "After the runs, only the header comment of scripts/run.jl changed: it gave wrong advice on threads. Its code is that of the commits below.",
 ]
 
 [[part]]

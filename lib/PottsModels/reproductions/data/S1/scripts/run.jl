@@ -7,8 +7,10 @@
 #
 # BACKEND is `rocm` (CheckerboardCPM in Float32, all runs of an arm in one
 # `EnsembleBatched`) or `cpu` (SequentialCPM on boundary sites, one thread per run). Run k
-# has the start and the seed k in every arm. The model is compiled once, before the threads
-# start: `mtkcompile` of one system on several threads at once is not safe.
+# has the start and the seed k in every arm. Every problem is built serially, before the
+# threads start: building problems on several threads at once can give wrong code without an
+# error, because `Symbolics.derivative` is not thread-safe. A system that is compiled once
+# does not avoid this, since `PottsProblem` generates code too.
 using PottsDynamics, PottsModels
 
 # arm => (dynamics, Ω, s_E)

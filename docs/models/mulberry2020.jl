@@ -66,13 +66,20 @@ fig
 #
 # **Few molecules, more noise.** Cells do not follow rate equations exactly: molecules are
 # made and lost one at a time. `dynamics = :ssa` simulates the same ten reactions as such
-# jumps, exactly, in every cell. The number `Ω` of molecules per unit sets the noise.
-# This twin is ours, not the paper's.
+# jumps in every cell. The simulation is exact between two readings of the neighbors, which
+# are 100 MCS apart. The number `Ω` of molecules per unit sets the noise. This twin is ours,
+# not the paper's.
 #
 # The figure has 16 runs of each kind on the lattice of the files, for their full
 # 200 000 MCS. The *layer order* is the probability that a random core cell is closer to
 # the center than a random other cell: 0.5 is a mixture and 1 a core inside a shell. The
-# bands are 95 % intervals of the mean.
+# core is the `B` cells. The circuit with one genotype has none, and there the core is the
+# cells with a cadherin level of at least 5. The bands are 95 % intervals of the mean.
+#
+# We corrected the layer measure after the first runs and reran three arms: the jumps with
+# three layers, and the jumps with one genotype at `Ω = 0.1`. The last one also had a run
+# that stopped early, because a cell had more neighbors than the model allowed. The figure
+# has the reruns.
 
 # <<figure>>
 
@@ -82,16 +89,39 @@ fig
 # genotype). Sorting is slow and differs between runs: 6 of 16 two-layer runs and 3 of 16
 # three-layer runs reach 0.9.
 #
-# **One molecule per unit is close to the rate equations.** The jumps change the final order
-# by −0.02 ± 0.12, +0.09 ± 0.14 and +0.02 ± 0.06 (95 % intervals). With 16 runs, a
-# difference of about 0.1 would go unseen.
+# **No detectable change at one molecule per unit.** The jumps change the final order by
+# −0.02 ± 0.11 (two layers), +0.09 ± 0.11 (three layers) and +0.02 ± 0.07 (one genotype).
+# These are 95 % intervals of the mean difference between runs with the same start. They do
+# not show that the two are equal: a difference of about 0.1 would go unseen.
 #
-# **A tenth of the molecules disturbs the core.** With `Ω = 0.1` a cell has about one
-# cadherin molecule. The share of the core cells in one connected group falls in every
-# circuit: from 0.86 to 0.70, from 0.75 to 0.53 and from 0.59 to 0.47. The order falls with
-# two layers (−0.15 ± 0.12) and with one genotype (−0.05 ± 0.05), and we see no change with
-# three layers (+0.03 ± 0.12). One molecule then counts as ten units of cadherin, so the
-# contact energy of two cells can become negative: the noise also changes the adhesion.
+# **A tenth of the molecules changes more than the noise.** At `Ω = 0.1`, the change against
+# the rate equations is:
+#
+# | Circuit | Layer order | Core cells in one group |
+# |:--|:--|:--|
+# | two layers | −0.15 ± 0.15 | −0.16 ± 0.17 |
+# | three layers | +0.03 ± 0.10 | −0.22 ± 0.12 |
+# | one genotype | −0.05 ± 0.05 | −0.12 ± 0.13 |
+#
+# Only the core of the three-layer circuit is clearly less connected. The other drops are
+# marginal or absent. With one genotype, noise in the cadherin also changes which cells
+# count as core.
+#
+# This arm does not test noise alone, because it also weakens the mean adhesion. Two `B`
+# cells touch with the energy `16 − 1.6 min(E, E′)` per unit length, and the smaller of two
+# noisy levels is on average below their mean. *Computed*, for two independent cells with
+# Poisson numbers of molecules and a mean level of 9.2, as in the three-layer circuit:
+#
+# | | Mean of `min(E, E′)` | Mean contact energy | Contacts with a negative energy |
+# |:--|:--|:--|:--|
+# | rate equations | 9.2 | 1.3 | 0 % |
+# | jumps, `Ω = 1` | 7.5 | 4.0 | 10 % |
+# | jumps, `Ω = 0.1` | 4.2 | 9.3 | 5.5 % |
+#
+# At `Ω = 0.1` one molecule is ten units of cadherin, so the mean of the minimum falls by
+# about half. *Inferred*, not measured: this weaker adhesion probably contributes to the
+# drops. These runs cannot separate it from the effect of the noise itself. That would
+# need a run with rate equations and an adhesion that is weaker by the same amount.
 #
 # We chose these comparisons after the first runs, so read them as observations and not as
 # tests. The record is

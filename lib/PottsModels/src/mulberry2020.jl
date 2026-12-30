@@ -122,7 +122,8 @@ M2053. One MCS is 0.001 time units of the equations.
   parameters per kind below. Throws an `ArgumentError` for any other value.
 - `dynamics = :ode`: `:ode` integrates the equations. `:ssa` simulates the same reactions
   one by one, as jumps between whole numbers of molecules (structural). Throws an
-  `ArgumentError` for any other value. The jump process is not in the paper's files.
+  `ArgumentError` for any other value. The jumps are exact between two readings of the
+  neighbors. The jump process is not in the paper's files.
 - `lattice = (300, 300)`: the lattice size (structural).
 - `mcs_duration = 0.001`, `signal_every = 100`: the time of one MCS, and the MCS between
   two readings of the neighbors (structural). Their product is the time step of the
@@ -228,8 +229,8 @@ end
 
 Return the start of [`Mulberry2020`](@ref): one-site cells at random places in a disk with
 a third of the lattice's shorter side as its radius, as in the Morpheus files. The cells
-grow to their target volume in the first MCS. A few cells next to another one can disappear
-then. The second form takes the cells `σ` and their kinds instead.
+grow to their target volume in about 20 MCS. A few cells next to another one can disappear
+in the first MCS. The second form takes the cells `σ` and their kinds instead.
 
 The cells start with the levels of the files: a ligand level of 3000 in `A`, and a receptor
 level of 1000 in `B`. With `:single_genotype`, `A` has both.
