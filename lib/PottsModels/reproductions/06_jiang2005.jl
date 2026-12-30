@@ -56,7 +56,8 @@ fig #hide
 # With the printed parameters the ball has a growing rim and a resting inside, and no dead
 # core. With 3.4 times the lactate, the center dies on day 16 and the core grows from there.
 # Our ball is also smaller than the paper's: 600 μm wide on day 18, where the paper's Fig. 4
-# shows about 815 μm.
+# shows about 815 μm. The panels count the days from the first cell. In the text a day is
+# the paper's day, which is 0.7 less.
 #
 # ## Run this in 10 seconds
 #
@@ -387,7 +388,9 @@ fig #hide
 #
 # The left panel has the thickness of the living rim against the diameter. The line at 145
 # μm is the paper's plateau (Fig. 7). The right panel has the share of the viable cells in
-# the G1 and S phases, with the paper's late values as lines (Fig. 6).
+# the G1 and S phases, with the paper's late values as dashed lines (Fig. 6). Our cells
+# divide in step, so the shares swing with the cycle, and the panel shows the mean over one
+# cycle.
 
 fig = Figure(size = (900, 330)) #hide
 ax = Axis(fig[1, 1]; xlabel = "diameter (μm)", ylabel = "viable rim (μm)") #hide
@@ -399,10 +402,12 @@ end #hide
 hlines!(ax, [145]; color = :black, linestyle = :dash, label = "paper") #hide
 axislegend(ax; position = :lt, unique = true, framevisible = false) #hide
 ax2 = Axis(fig[1, 2]; xlabel = "time (days)", ylabel = "share of the viable cells (%)") #hide
+cycle_mean(y) = [mean(y[i:(i + 3)]) for i in 1:(length(y) - 3)] #hide
 each_run((:printed,)) do day, q, color, label #hide
-    n = num.(q, "viable") #hide
-    lines!(ax2, day, 100 .* num.(q, "G1") ./ n; color = "#2166ac", label = "G1") #hide
-    lines!(ax2, day, 100 .* num.(q, "S") ./ n; color = "#e08214", label = "S") #hide
+    for (phase, c) in (("G1", "#2166ac"), ("S", "#e08214")) #hide
+        share = 100 .* num.(q, phase) ./ num.(q, "viable") #hide
+        lines!(ax2, cycle_mean(day), cycle_mean(share); color = c, label = phase) #hide
+    end #hide
 end #hide
 hlines!(ax2, [78]; color = "#2166ac", linestyle = :dash) #hide
 hlines!(ax2, [18]; color = "#e08214", linestyle = :dash) #hide
@@ -412,7 +417,8 @@ fig #hide
 # With the printed parameters the whole ball stays alive, so its rim is its radius. With
 # more lactate the first cell dies at a diameter of 518 μm. This agreement with the paper's
 # 555 μm is no evidence, because the factor 3.4 was computed from that number. The rim is
-# then about 178 μm wide, just inside the tolerance of 110 to 180 μm.
+# then about 178 μm wide on average, just inside the tolerance of 110 to 180 μm, and it is
+# still getting thinner when the runs end.
 #
 # Too many of our cells rest in the S phase. At the end of a printed run 99 % of the resting
 # cells were stopped by a volume check and 1 % by the protein network. The paper cites
