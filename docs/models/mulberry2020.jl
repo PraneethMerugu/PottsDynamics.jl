@@ -7,12 +7,14 @@
 #
 # **Paper:** Mulberry and Edelstein-Keshet, "Self-organized multicellular structures from
 # simple cell signaling: a computational model", *Phys. Biol.* **17**, 066003 (2020),
-# doi:[10.1088/1478-3975/abb2dc](https://doi.org/10.1088/1478-3975/abb2dc).
-# **Constructor:** `Mulberry2020`. **Checked against the paper:** not yet. The model follows
-# the authors' Morpheus files [M2051](https://identifiers.org/morpheus/M2051),
+# doi:[10.1088/1478-3975/abb2dc](https://doi.org/10.1088/1478-3975/abb2dc). **Constructor:**
+# `Mulberry2020`. **Checked against the paper:** its equations and parameters agree with the
+# model, and 16 runs per circuit stand beside its core counts (below). This is not a full
+# reproduction. The clock and the starting levels are those of the authors' Morpheus files
+# [M2051](https://identifiers.org/morpheus/M2051),
 # [M2052](https://identifiers.org/morpheus/M2052) and
-# [M2053](https://identifiers.org/morpheus/M2053), and the tests compare it with their
-# equations.
+# [M2053](https://identifiers.org/morpheus/M2053). We did not compare the kinetics with a
+# Morpheus run.
 #
 # ## Quickstart
 #
@@ -56,7 +58,7 @@ fig
 # | Contacts per unit length | `ShapeSurface scaling="norm"` | `contacts(; per_length = true) => …` |
 # | Cadherin adhesion | `HomophilicAdhesion strength="-1.6"` | `HomophilicAdhesion(cad; strength = 1.6)` |
 # | Cell area | `VolumeConstraint` | `cells(A, B) => λ * (volume - V_0)^2` |
-# | 1 MCS is 0.001 time units | `MCSDuration` | `mcs_duration = 0.001` |
+# | 1 MCS is 0.001 h | `MCSDuration` | `mcs_duration = 0.001` |
 # | The neighbors are read every 0.1 | `time-step` | `@after_mcs Every(signal_every)` |
 #
 # The sign of the adhesion differs: Morpheus adds `strength × min(E, E′)` to the energy, and
@@ -127,6 +129,73 @@ fig
 # We chose these comparisons after the first runs, so read them as observations and not as
 # tests. The record is
 # [`reproductions/data/S1`](https://github.com/PraneethMerugu/PottsDynamics.jl/tree/main/lib/PottsModels/reproductions/data/S1).
+#
+# ## Beside the paper's numbers
+#
+# **Two clocks.** The paper's text has 1000 MCS per time step of the equations and 10 000
+# MCS per hour (Sections 2.2 and A.5). The deposited files have 1000 MCS per hour. The model
+# follows the files, and so does the record: its 200 000 MCS are the 200 h of the paper's
+# figures.
+#
+# The paper's figures fit the files' clock. Fig. 5 shows the two-layer mixture without
+# cadherin. There the shape depends on the number of MCS only, so 8 short runs of ours
+# (`early.tsv` in the record) can tell the two clocks apart. The *roundness* is 1 for a
+# disk:
+#
+# | Time in Fig. 5 | The figure | The model, at 1000 MCS per hour | The model, at 10 000 MCS per hour |
+# |:--|:--|:--|:--|
+# | 1 h | 0.80 | 0.63 to 0.79 | 0.92 to 0.99 |
+# | 4 h | 0.93 | 0.82 to 0.96 | 0.99 to 1.00 |
+# | 15 h | 0.99 | 0.96 to 0.99 | not run |
+#
+# We measured the figure's values on its picture, and it shows one run. The sorting times in
+# the next table point the same way: the paper has a core of more than 30 cells after about
+# 100 h, and our runs after 110 000 MCS. At the clock of the text, 100 h would be 1 000 000
+# MCS. *Inferred*: the figures were made at 1000 MCS per hour, and the rate in the text is a
+# slip. We have not asked the authors. For the clock of the text, use
+# `Mulberry2020(; mcs_duration = 1e-4, signal_every = 1000)`.
+#
+# **The cores.** The paper calls a cell part of a core if it shares an interface with it,
+# and counts the largest core over 10 runs (Figs. 3 and 7). We count the largest group of
+# `B` cells that touch, at nearest-neighbor sites, in the 16 runs with rate equations. The
+# paper says *activated* `B` cells for two layers. We count all of them, because the record
+# does not have the level of each cell. The paper's cores of all 40 cells also contain cells
+# that have lost their cadherin.
+#
+# | At 200 h, unless a time is given | Paper, 10 runs | Record, 16 runs |
+# |:--|:--|:--|
+# | Two layers: one core with every `B` cell | 7 (35 to 93 %) | 8 (25 to 75 %) |
+# | Two layers: median time to a core of more than 30 | about 100 h | 110 h (60 to 160 h) |
+# | Two layers: largest core, median (range) | 40 (23 to 40) | 37.5 (16 to 40) |
+# | Three layers: one core with every `B` cell | 5 (19 to 81 %) | 4 (7 to 52 %) |
+# | Three layers: median time to a core of 15 or more | about 150 h | not reached in 200 h (above 120 h) |
+# | Three layers: largest core, median (range) | 17.5 (12 to 18) | 13 (6 to 18) |
+# | Three layers: runs with three or more cores | 0 (0 to 31 %) | at least 1 (0.2 to 30 %) |
+# | One genotype: cells with cadherin below 1 | about 34 % | at most 50 % |
+# | One genotype: cells with cadherin above 8 | about 6 % | at most 27 % |
+#
+# The percentages after the counts are exact 95 % intervals. The times in parentheses are 95
+# % bootstrap intervals, and the record has a state only every 20 h. The paper's core sizes
+# and shares are read from its Figs. 3, 7 and 12. The last two rows are only bounds, since
+# the record counts the cells below 5/3 and from 5 up. We count a run as one core when it
+# joins every `B` cell that is left: in 2 of the 8 runs a `B` cell disappeared at the start (by
+# MCS 20 000).
+#
+# We chose these comparisons after the runs. 10 and 16 runs decide little: they show no
+# clear difference in the counts of single cores, and they do not show agreement. In the
+# record, the cores of the three-layer circuit are smaller than the paper's. The record used
+# `CheckerboardCPM`, and Morpheus changes one site at a time, which can also change the
+# speed.
+#
+# **Without adhesion** the paper sees no layers: the two- and three-layer circuits stay
+# mixed (Figs. 5 and 9), and one genotype makes a checkerboard (Fig. 14). The record has no
+# layers either: the orders at the end are 0.50, 0.49 and 0.53. It does not have a measure
+# of a checkerboard.
+#
+# **Not compared,** because it needs new runs or data that the record does not have: the
+# cadherin levels of Fig. 12 at its own limits, the single cells of Figs. 11 and 15, other
+# numbers of cells (Figs. 4, 8 and 13), other starting levels, blocked Notch signaling (Fig.
+# 9), chemotaxis (Fig. 16) and 3D (Fig. 17).
 #
 # ## Explore
 #

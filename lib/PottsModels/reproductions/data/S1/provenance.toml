@@ -23,6 +23,8 @@ notes = [
 "ensembles.tsv" = "c6e44866800a3ff47eaedded62509d7445ea0f56448f7f92e46ab1bd43a89514"
 "scripts/run.jl" = "8f185022eda54416a5c09e2bd1e142163090ae2f41d220330a21be7d8b2e8876"
 "src/mulberry2020.jl" = "545e45e41dba5d30012bf11481a783fbd17d5c8e12abe7daf2deb544be9c24f3"
+"early.tsv" = "93dcd0f747c38247d13402be7c9edaa3c58947f727a17ab21c401b4fde39d7c0"
+"scripts/early.jl" = "1437ccfa757ea095d05ae63179b195d7c855056f9910c50d5ca2e7e6566ed76a"
 
 [[part]]
 commit = "0a76b9ed3bb6f2b7a8cc4f8b5645ba2e8af4dbef"
@@ -39,3 +41,16 @@ arms = [
 [[part]]
 commit = "b14c3852f4e40db59f4cdf8abfac97494d58a633"
 arms = ["three_layer_ssa", "three_layer_ssa_noisy", "single_genotype_ssa_noisy"]
+
+# Added when the paper was compared with the files, to tell which clock its Fig. 5 has. A
+# separate experiment on the CPU: it is not in ensembles.tsv. The rows came from an earlier form
+# of the script, with the same runs and a second arm that is not used. The committed script
+# gives the rows up to MCS 4000 again, text for text; the later rows were not run twice.
+[early]
+date = "2026-12-30"
+commit = "18238dc4c"
+script = "scripts/early.jl"
+device = "CPU, Float64, SequentialCPM(; skip_interior = true), EnsembleThreads"
+threads = 4
+seeds = "1 to 8"
+paper_figure_5 = "roundness 0.80, 0.93, 0.99 and 1.00 at 1, 4, 15 and 200 h: the second moment of the largest connected set of pixels darker than white, on the page drawn at 400 dpi"

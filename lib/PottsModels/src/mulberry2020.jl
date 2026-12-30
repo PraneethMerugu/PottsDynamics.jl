@@ -93,19 +93,21 @@ Build the model of self-organized cell layers of Mulberry and Edelstein-Keshet (
 cells signal to the cells that they touch, the signal turns on a cadherin, and cells with
 more cadherin adhere more strongly and move to the center.
 
-The equations and the parameters are those of the authors' Morpheus files M2051, M2052 and
-M2053. One MCS is 0.001 time units of the equations.
+The equations and the parameters are those of the paper (eqs. 1 to 6, Tables 1 and 2) and of
+the authors' Morpheus files M2051, M2052 and M2053. The two differ in the clock. The model
+follows the files, where one MCS is 0.001 hours. The paper's text has 10 000 MCS per hour,
+which is `mcs_duration = 1e-4, signal_every = 1000`.
 
 - **Signaling.** Each cell has a ligand `L`, a receptor `R`, the cleaved receptor `I` and
-  cadherin `E`. With `h = I² / (I_0² + I²)` and `⟨·⟩` the mean over the neighbors that
-  carry the partner molecule:
+  cadherin `E`. With `h = I² / (I_0² + I²)` and `⟨·⟩` the mean over the neighbors, where
+  a neighbor without the partner molecule counts as 0:
   - `dL/dt = l_0 + l_I h − K_c L R − K_t L ⟨R⟩ − γ L`
   - `dR/dt = r_0 (1 + h) − K_c L R − K_t R ⟨L⟩ − γ R`
   - `dI/dt = K_t R ⟨L⟩ − γ_I I`
   - `dE/dt = h − γ E`
 - **Neighbors.** The mean counts every neighbor once and the medium as one more neighbor
-  with the value 0. It is read again after every `signal_every` MCS, and it is held in
-  between.
+  with the value 0, as the files do in Morpheus. Eq. 1 of the paper counts cells only. The
+  mean is read again after every `signal_every` MCS, and it is held in between.
 - **Energies.** `λ (volume − V_0)²`, and per unit of contact length
   `J − s_E min(cad, cad′)`, with `cad = share E`.
 
@@ -123,9 +125,9 @@ M2053. One MCS is 0.001 time units of the equations.
 - `dynamics = :ode`: `:ode` integrates the equations. `:ssa` simulates the same reactions
   one by one, as jumps between whole numbers of molecules (structural). Throws an
   `ArgumentError` for any other value. The jumps are exact between two readings of the
-  neighbors. The jump process is not in the paper's files.
+  neighbors. The jump process is ours: neither the paper nor its files have it.
 - `lattice = (300, 300)`: the lattice size (structural).
-- `mcs_duration = 0.001`, `signal_every = 100`: the time of one MCS, and the MCS between
+- `mcs_duration = 0.001`, `signal_every = 100`: the hours in one MCS, and the MCS between
   two readings of the neighbors (structural). Their product is the time step of the
   equations in the Morpheus files, 0.1.
 - `Ω = 1.0`: the number of molecules in one unit of the equations. It has no effect with
@@ -158,7 +160,7 @@ mulberry2020_observables(sol.u[end]).layer_order
 ```
 
 # References
-- Mulberry & Edelstein-Keshet, Phys. Biol. 17, 066003 (2020).
+- Mulberry & Edelstein-Keshet, Phys. Biol. 17, 066003 (2020), doi:10.1088/1478-3975/abb2dc.
 
 See also [`mulberry2020_state`](@ref), [`mulberry2020_observables`](@ref).
 """

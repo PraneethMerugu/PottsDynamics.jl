@@ -8652,10 +8652,19 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Verification.** Adversarially reviewed: `CHANGES REQUIRED` on the first record (uniform copy draw), then `APPROVE WITH NITS` on `b54597e19`; the reviewer recomputed every verdict from `series.tsv` and reran `cells.jl` to a byte-identical `cells.tsv`. That script builds in threads (#419), and the rerun shows that it is not affected. Not run: CUDA, Metal, Julia 1.12, days 22 to 30, a spheroid of this size with `SequentialCPM`.
 
 
-### D-456 Showcase S1: `Mulberry2020` from the Morpheus files, with an exact jump twin (2026-12-30; applies D-451, D-435, D-439, D-392, D-379)
+### D-456 Showcase S1: `Mulberry2020` from the paper and its Morpheus files, with an exact jump twin (2026-12-30; applies D-451, D-435, D-439, D-392, D-379)
 
-- **Source.** The paper's text was not available (the filed PDF is another article). The model follows M2051,
-  M2052 and M2053. Status: checked against the XML, not against the paper.
+- **Source.** The paper (Phys. Biol. 17, 066003, doi:10.1088/1478-3975/abb2dc) and M2051, M2052 and M2053. The model
+  was built from the files; the paper came after the record, and its eqs. 1 to 6 and Tables 1 and 2 agree with the
+  model, except for the clock and the medium (below). `E0 = 2` in M2052 is declared and in no equation; the paper has 1.
+  The starting levels (3000 and 1000) are in the files only; Fig. 11 shows them for one genotype.
+- **Clock: paper against files.** The paper has 1000 MCS per ODE step and 10 000 per hour (Sections 2.2, A.5). The files
+  have 1000 MCS per hour (100 per ODE step). The default is the files' clock.
+  The figures fit it: without adhesion the shape depends on the MCS only, and the aggregate of Fig. 5 has a roundness of
+  0.80 at 1 h and 0.93 at 4 h (measured on the picture, one run). Ours (`data/S1/early.tsv`, 8 runs) has 0.63 to 0.79 at
+  1000 MCS, 0.82 to 0.96 at 4000, 0.92 to 0.99 at 10 000 and 0.99 to 1.00 at 40 000. That the text has a slip is inferred.
+- **Medium.** Eq. 1 averages over cells. The model counts the medium as one neighbor with the value 0, as Morpheus does
+  with the files.
 - **One network.** The three circuits are parameter tables of one component (ligand, receptor, cleaved receptor,
   cadherin). One reaction list gives the `System` (`Rosenbrock23`) and the `JumpSystem` (`SSA`).
 - **Conventions.** `strength = -1.6` ports as `s_E = +1.6`; 1 MCS = 0.001; neighbors read every 100 MCS; the
@@ -8663,10 +8672,15 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Record.** `reproductions/data/S1`: 12 arms of 16 runs of 200 000 MCS on ROCm (`EnsembleBatched`). Adhesion
   makes the order; one molecule per unit shows no detectable change from the rate equations. Ω = 0.1 also halves
   the mean adhesion, so it is not a test of noise alone.
-- **Open.** Obtain the paper and compare its text and figures; compare the kinetics with a Morpheus run; the race
+- **Beside the paper** (chosen after the runs; ODE arms, files' clock, 16 runs against 10; exact 95 % intervals). One core
+  with every `B` cell at 200 h: two layers 8/16 (25 to 75 %) against 7/10 (35 to 93 %), three layers 4/16 (7 to 52 %)
+  against 5/10 (19 to 81 %). Median time to more than 30 cells: 110 h (60 to 160 h) against about 100 h. To 15 or more of
+  18 cells: not reached by 10 of 16 runs in 200 h, against about 150 h. These numbers decide little and are not a claim of
+  agreement. The record counts all `B` cells; the paper says activated ones for two layers.
+- **Open.** Compare the kinetics with a Morpheus run; an arm at the clock of the paper's text; the race
   in concurrent problem builds (#419; the record was built serially); an ODE arm with adhesion weakened to match
   Ω = 0.1, to separate noise from mean adhesion.
-- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` (text) on `451ffdf0c`, then `APPROVE` on `b3bc434c2`; the reviewer recomputed the table and the paired intervals from the committed runs. ROCm: device item 40/40 (0 `double`, 0 runtime calls) at `451ffdf0c`; only docstrings of the model changed since. Not run: CUDA, Metal, Julia 1.12, a comparison with Morpheus output.
+- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` (text) on `451ffdf0c`, then `APPROVE` on `b3bc434c2`; the reviewer recomputed the table and the paired intervals from the committed runs. ROCm: device item 40/40 (0 `double`, 0 runtime calls) at `451ffdf0c`; only docstrings of the model changed since. Not run: CUDA, Metal, Julia 1.12, a comparison with Morpheus output. The comparison with the paper came after that review and has its own review.
 
 
 ### D-457 One lock around all symbolic work of PottsDynamics and LatticePDE (2026-12-30; #419)

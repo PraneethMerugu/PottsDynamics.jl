@@ -73,7 +73,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `Mulberry2020`, the model of self-organized cell layers of Mulberry and Edelstein-Keshet
   (2020), with the circuits of the authors' three Morpheus files, as rate equations or as
   jumps between whole numbers of molecules, `mulberry2020_state` and the experimental
-  `mulberry2020_observables`. Checked against the Morpheus files, not against the paper.
+  `mulberry2020_observables`. The equations and the parameters agree with the paper and
+  with the files. The clock is that of the files, 1000 MCS per hour; the paper's text has
+  10 000.
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0
