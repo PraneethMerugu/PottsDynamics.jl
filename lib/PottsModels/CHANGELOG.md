@@ -50,7 +50,7 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `Bauer2009`, sprouting angiogenesis on a fibrous matrix (Bauer, Jackson & Jiang 2009), with
   `bauer2009_state`, `bauer2009_dims`, `bauer2009_fibers`, `bauer2009_cords`,
   `bauer2009_observables` (experimental) and its reproduction page. Provisional: 10 of 38
-  checks pass, and the matrix does not steer the sprout as in the paper.
+  checks pass, and the matrix does not steer the sprout as in the paper (#420).
 - `StarrussMyxobacteria`, the segmented-rod model of gliding myxobacteria of Starruß et al.
   (2007), with `starruss_state`, `starruss_rod_state`, `starruss_dims`, and its reproduction
   page. Provisional: 2 of 10 single-rod checks pass, and the cluster runs are a pilot (#113).
@@ -65,11 +65,11 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   `jiang_dims`, `jiang_state` and its reproduction page. Provisional: with the printed
   parameters 8 of 25 checks pass, no necrotic core forms at 0.08 mM oxygen and 5.5 mM
   glucose, and volume checks, not proteins, stop the cells.
-- `SeifertVesicle` (experimental), the two-dimensional vesicle with a bending energy of Seifert (1991), free
-  or on a sticky wall, with `seifert_dims`, `seifert_state`, `seifert_reduced_area`, the exact
-  shapes and spectra `seifert_shape` and `seifert_fluctuations`, and the experimental
-  measurements `seifert_observables`, `seifert_contour`, `seifert_contact_curvature` and
-  `seifert_spectrum`.
+- `SeifertVesicle` (experimental), the two-dimensional vesicle with a bending energy of
+  Seifert (1991), free or on a sticky wall, with `seifert_dims`, `seifert_state`,
+  `seifert_reduced_area`, the exact shapes and spectra `seifert_shape` and
+  `seifert_fluctuations`, and the experimental measurements `seifert_observables`,
+  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum`.
 - `Mulberry2020`, the model of self-organized cell layers of Mulberry and Edelstein-Keshet
   (2020), with the circuits of the authors' three Morpheus files, as rate equations or as
   jumps between whole numbers of molecules, `mulberry2020_state` and the experimental

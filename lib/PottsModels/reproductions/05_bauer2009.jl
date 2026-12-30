@@ -12,7 +12,7 @@
 # > shipped as [`Bauer2009`](@ref) ·
 # > 10 of 38 checks pass, 28 fail and 4 are parked; the matrix has at most a weak effect on
 # > our sprout
-# > ([audit](@ref audit-bauer))
+# > ([audit](@ref audit-bauer2009))
 #
 # ## The sprout at paper scale
 #
@@ -329,7 +329,7 @@ fig
 # ## Visual validation against the paper
 #
 # The targets, their tolerances and the seeds were committed before the first registered
-# run, and amended once ([audit](@ref audit-bauer)). Each condition has 10 runs, each on its
+# run, and amended once ([audit](@ref audit-bauer2009)). Each condition has 10 runs, each on its
 # own matrix. Bars show the standard deviation of the runs.
 #
 # ### Speed over time and over matrix density
@@ -457,7 +457,7 @@ gallery( #hide
 # That is a likely cause of the high number. We did not tune a rule between the two.
 #
 # The cell length passes too, but our cells are interlocked where the paper's are compact,
-# so that row says little. Every row is in the [audit](@ref audit-bauer).
+# so that row says little. Every row is in the [audit](@ref audit-bauer2009).
 #
 # ## Explore and measure
 #
@@ -492,7 +492,7 @@ fig
 # PottsModels.bauer2009_observables
 # ```
 #
-# ## [Verification, provenance and parameter audit](@id audit-bauer)
+# ## [Verification, provenance and parameter audit](@id audit-bauer2009)
 #
 # ```@raw html
 # <details><summary>Deviations table, every verdict, the screen, parameter sources, seeds and provenance (click to open)</summary>
@@ -503,8 +503,8 @@ fig
 # Every number on this page comes from
 # `lib/PottsModels/reproductions/data/05/record-2026-12-29/`: 46 conditions of 10 runs, with
 # the rules that a screen of 56 runs chose. The protocol was committed before the first run.
-# After the runs, one helper function in the source of the model was written out in place. The
-# formula is the same, and the commit that ran is given below.
+# After the runs, one helper function in the source of the model was written out in place.
+# The formula is the same, and the commit that ran is given below.
 #
 # It was amended once, and both tiers ran again. In the first tiers our rule for "the cell
 # has left the vessel" measured from the center of the wall column and not from its face, so
