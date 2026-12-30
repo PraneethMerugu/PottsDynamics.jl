@@ -437,6 +437,12 @@ function device_lifecycle_published(T)
                 sys, [fortuna_state(10, sys); :R => 10.0; :φ_l => 0.05], (0, 8); T
             )
         end,
+        :StarrussMyxobacteria =>
+            function ()
+            sys = StarrussMyxobacteria(; name = :st, lattice = (48, 48))
+            op = starruss_state(sys; rods = 5, segments = 5, seed = 1)
+            return PottsProblem(sys, op, (0, 8); T)
+        end,
         :ShearedFoam =>
             () -> PottsProblem(
             ShearedFoam(; name = :f, lattice = (32, 32)),                 # D-238 amendment
@@ -444,6 +450,18 @@ function device_lifecycle_published(T)
                 sheared_foam_state(; lattice = (32, 32)); :ytop => 32.0; :ymid => 16.5;
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
+        ),
+        :Bauer2007 =>
+            () -> PottsProblem(
+            Bauer2007(; name = :b, lattice = (60, 48)),
+            bauer2007_state(; lattice = (60, 48)), (0, 8); T, capacity = 32,
+            field_solver = BackwardEuler()
+        ),
+        :JafariTumorAngiogenesis =>
+            () -> PottsProblem(
+            JafariTumorAngiogenesis(; name = :j, lattice = (80, 80), D_n = 25.0),
+            jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
+            capacity = 256, field_solver = ExplicitEuler()
         ),
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
@@ -710,10 +728,12 @@ end
                 @test l0 == l1
                 # control: the counters are live here
                 @test ckd[2] >= 1 && ckd[3] >= 4
-                # D-365: the probe's wait and its 4-byte read (no published model has
-                # clusters)
-                @test all(==(PROBE), deltas)
-                all(==(PROBE), deltas) ||
+                # D-365: the probe's wait and its 4-byte read. No published model has
+                # compartments, but `@convert_sites` in Bauer2007 finds its `from` cell with
+                # `sibling`, which keeps their columns: the 4-byte re-root flag is read too
+                quiet = n === :Bauer2007 ? PROBE .* (1, 2, 2) : PROBE
+                @test all(==(quiet), deltas)
+                all(==(quiet), deltas) ||
                     @info "device lifecycle quiet lifecycle MCS" n deltas
             end
             # the division fixture: the MCS before and after its event MCS are quiet too

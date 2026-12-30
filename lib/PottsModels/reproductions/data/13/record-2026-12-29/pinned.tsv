@@ -1,0 +1,7 @@
+pin	s	drift	folds	good	pass
+frozen	12	0.0	3	3	false
+frozen	16	0.0	5	5	true
+tether	12	1.6539	4	4	true
+tether	16	2.0292	5	5	true
+passive	12	236.15	0	0	false
+passive	16	237.95	0	0	false

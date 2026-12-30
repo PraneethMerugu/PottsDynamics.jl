@@ -23,12 +23,12 @@ Scientific fidelity, publication policy, and current status of the 12 PottsDynam
 | 04 | **Jiang 1999 (Foam)** | Shipped provisional (`D-190`, `D-210`, `D-236`) | F1 shear gate / non-F1 deviations logged (`D-230`) |
 | 05 | **Bauer 2009** | Not started (`P6.9`) | `W2.1` (`G1b`), `W2.2` (`G1c`), `G2` if §8b picks per-cell uptake |
 | 06 | **Jiang 2005** | Not started (`P6.11`) | `W2.1` (`G1b` `@retire => ref`) |
-| 07 | **Bauer 2007** | Not started (`P6.8`) | `W2.3` (`G11b` `RandomSide`/`CanonicalSide`), `G2` if per-cell uptake |
+| 07 | **Bauer 2007** | Shipped provisional (`P6.8`, `D-449`): `sweep-2026-12-29` (216 registered runs), 6/29 PASS, 23 FAIL, 2 PARKED; no parameter tuned (`D-155`) | Author questions (13) open on `μ`/`J` scale and adhesion neighborhood |
 | 08 | **FBCA 08a/08b** | Deferred until after the paper (`D-387`, #202, 2026-12-09) | Dynamic-FBA library in its own repo + PottsDynamics package extension (#202); `W3.2` (`G8`) is merged |
 | 09 | **Graner–Glazier 1992** | Shipped (`D-072`, `D-166`, `D-239`) | Osborne/Chaste retired; late coarsening recorded deviation (`D-151`) |
 | 10 | **Akeeb 2026** | Shipped (`D-143`, `D-163`, `D-191`, `D-241`) | Closed (`μ = 24`, CC3D 4.3.1 vs ≥ 4.7.0 connectivity note) |
-| 11 | **Jafari Nivlouei 2021** (`11a`) | Not started (`P6.10`, `D-346`) | Model build (uses `G1a` + count trackers; no `G6` needed) |
+| 11 | **Jafari Nivlouei 2021** (`11a`) | Shipped provisional (`P6.10`, `D-346`, `D-448`): `pilot-2026-12-29`, 13/26 PASS, 13 FAIL, 14 PARKED | FULL 56-run sweep (`run_full.sh`) open pending `D_n` ruling |
 | 12 | **Zajac 2000/2003** | Not started (`P6.7`) | `W5.3d` `interfaces(k, k)` (#173, unblocked; mean contact point as the provisional default, `D-386`), `G6` `neighbors`/`contact`; `RL3` per-pair store done (`D-383`) |
-| 13 | **Starruß 2007** | Mechanisms merged (`D-329`, `D-330`); angle terms run on `SequentialCPM` and lockless `CheckerboardCPM`, CPU + GPU (`D-363`, `D-370`) | Model build (no `SequentialCPM`-only release, `D-332`) |
+| 13 | **Starruß 2007** | Built, provisional (`P6.6`, #113): single-rod record 2026-12-29, 2 of 10 checks pass; runs on `SequentialCPM` and `CheckerboardCPM` (`D-332`) | FULL cluster runs (S-S3) and the ξ scan; `benchmark/kinetics/rods.jl` before a GPU sweep; ask whether θ in Eq. 9 has length 1 |
 | 14 | **Fortuna 2020 (14a) / Thomas 2022 (14b) / Dal-Castel 2025 (14c)** | `14a`/`14b` merged (`D-327`, `D-331`); `14c` not started | `14c` (`P6.7b`, needs callback/`G1d` `@terminate`); `W6.1` `14a`/`14b` FULL runs + page wait until Waves 0–5 finish (`D-353`, ~5–6.5 days on `full14`) |
 | 15 | **OpenVT Monolayer** | Models + analysis only (`D-148`–`D-150`, `D-372`) | Submission package, `OPENVT_PACKAGE_BULK`, reproduction page and `data/15` removed (`D-372`); `test/openvt_algorithms_tests.jl` compares `CheckerboardCPM` with `SequentialCPM` (Welch, `Analysis.welch_test_table`) |
