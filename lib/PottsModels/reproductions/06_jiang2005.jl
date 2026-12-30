@@ -537,14 +537,29 @@ fig #hide
 #
 # **The rows are registered, but not blind.** This is the second record. The first one drew
 # the copies from all neighbors, where the paper draws from unlike neighbors only (p. 3886).
-# It is in `superseded/`, and it passed 8 of 23 printed rows. When the second protocol was
-# committed we knew all of its results, and in words some results of a reviewer's own runs
-# with the unlike draw. The head of `protocol.jl` lists them. The targets and tolerances are
+# It is in `superseded/`, and it passed 8 of 23 printed rows. The README there says how its
+# scripts and model source differ from the current ones. When the second protocol was
+# committed we knew all results of the first record, and in words some results of a
+# reviewer's own runs. The head of `protocol.jl` lists them. The targets and tolerances are
 # the old ones. T13 and T14, on the resting cells, are new.
+#
+# **Correction.** `protocol.jl` misreports two of the reviewer's results. The run with `ε =
+# 0.5` and the test of a volume check against the birth volume both drew the copies from all
+# neighbors, and not from unlike neighbors. The protocol is part of the record and was not
+# edited.
 #
 # `T_m`, `γ` and `ε` were chosen again for the unlike draw, by two rules on single cells and
 # on colonies of 64³ sites. The rules were committed before their first run, and no spheroid
-# was used. `scripts/cells.jl` has the rules and `cells.tsv` the results.
+# was used. `scripts/cells.jl` has the rules and `cells.tsv` the results. After the first
+# run the script was corrected: it had wrong time labels, and ran the colonies at `T_m =
+# 10`, `γ = 3` only. The rules did not change.
+#
+# **The chosen values lie on edges of the tested grids.** `T_m = 5` is the lowest of 5, 10,
+# 20 and 40, `γ = 1` is the lowest of 1, 2 and 3, and `ε = 0.3` is the highest of the five
+# values. The pair also depends on the spacing of the grid, because the rule takes the
+# nearest pair to `T_m = 10`, `γ = 3` that meets it. In a reviewer's own code `T_m = 7.5`,
+# `γ = 1`, which is not on our grid, also meets the rule (3.12 MCS) and is nearer. So the
+# rules give usable values and not unique ones.
 #
 # ### Verdicts
 
@@ -608,10 +623,10 @@ end #hide
 # | Necrosis thresholds | any one of three, as means over the cell | not stated | the simplest reading | on our open question list |
 # | Below the threshold | a protein is on with probability ``\ell`` | "probability that a protein will be turned on or off" | one of three readings | on our open question list |
 # | `α`, `θ` | 10, 0.5 | not stated | at `θ` = ½ the two readings "``\ell`` above the threshold" and "``F - I`` above it" are the same | on our open question list |
-# | `ε`, the volume tolerance | 0.3, also for the division | "not grown proportional to the time" (p. 3887); no tolerance is given | the smallest of 0, 0.05, 0.1, 0.2 and 0.3 at which each of 12 founders had 8 cells or more after 24 MCS on 64³ sites | on our open question list |
-# | `T_m` | 5 | not stated | with `γ = 1`, a free cell doubles in 3.7 MCS on average (2 to 7) | on our open question list |
-# | `γ` | 1 | "between 1 and 3" (p. 3889) | "typically double their volume in four Monte Carlo steps" (p. 3887): of 12 pairs of `T_m` and `γ` only this one is within 3 to 5 MCS | on our open question list |
-# | Reference of the volume check | `V₀` = 32 sites, for every cell | "increase its volume proportional to the time" (p. 3887), so from the volume at birth | a daughter that is born small can fail although it grew in proportion. A reviewer found that a check against the birth volume leaves fewer cells at rest early on; no run of the record tests it | on our open question list |
+# | `ε`, the volume tolerance | 0.3, also for the division | "not grown proportional to the time" (p. 3887); no tolerance is given | the smallest of 0, 0.05, 0.1, 0.2 and 0.3 at which each of 12 founders had 8 cells or more after 24 MCS on 64³ sites; it is the highest value tested | on our open question list |
+# | `T_m` | 5 | not stated | with `γ = 1`, a free cell doubles in 3.7 MCS on average (2 to 7); 5 is the lowest value tested | on our open question list |
+# | `γ` | 1 | "between 1 and 3" (p. 3889) | "typically double their volume in four Monte Carlo steps" (p. 3887): of 12 pairs of `T_m` and `γ` only this one is within 3 to 5 MCS. A finer grid can give another pair | on our open question list |
+# | Reference of the volume check | `V₀` = 32 sites, for every cell | "increase its volume proportional to the time" (p. 3887), so from the volume at birth | a daughter that is born small can fail although it grew in proportion. A reviewer found, with copies drawn from all neighbors, that a check against the birth volume leaves fewer cells at rest early on. The same reviewer later ran a small colony without fields with the unlike draw and our values, in their own code: 36 cells rest at MCS 40, against 140 with our check. No run of the record tests it | on our open question list |
 # | `γ_N` | 1000 | "large" | the core is rigid | on our open question list |
 # | Two resting cells | contact energy 28 | not stated | as two proliferating cells | on our open question list |
 # | Copies | the new ID is that of an unlike neighbor | the same (p. 3886) | an earlier version of this model drew from all neighbors; its record is in `superseded/` | not an author question |

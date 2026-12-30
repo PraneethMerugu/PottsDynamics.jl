@@ -66,8 +66,9 @@ deviations = [
     "Cell cycle: 46 % of the viable cells in G1 and 30 % in S against 78 % and 18 %. 43 % of the resting cells are in G1, against more than 85 % (T14).",
     "Rich medium (T9): 5 of 6 rows fail; the medium hardly changes our growth.",
     "The factor 3.4 of the sensitivity arms was set from the paper's onset diameter of 555 µm, so the onset row is FITTED and not counted. It lies outside the range of 1.8 to 3.2 that specification §8b A3 expected: that estimate holds the mean uptake at 0.37 of its maximum, and onset.jl solves for the uptake profile.",
-    "The rows are registered but not blind: the first record, with copies drawn from all neighbors, and a reviewer's results with the unlike draw were known. The first record is superseded (data/06/superseded).",
-    "Provisional defaults: T_m = 5, γ = 1, γ_N = 1000, ε = 0.3, α = 10, θ = 0.5, first-order neighborhoods, sites of 4.4 µm, Rb → E2F as drawn, any one of three conditions kills a resting cell, and volume checks against a fixed 32 sites and not the volume at birth.",
+    "Copies: the new cell ID is drawn from the unlike neighbors only, as in the paper (p. 3886). The first record drew from all neighbors and is superseded (data/06/superseded).",
+    "The rows are registered but not blind: the first record and some results of a reviewer's own runs were known.",
+    "Provisional defaults: T_m = 5, γ = 1, γ_N = 1000, ε = 0.3, α = 10, θ = 0.5, first-order neighborhoods, sites of 4.4 µm, Rb → E2F as drawn, any one of three conditions kills a resting cell, and volume checks against a fixed 32 sites and not the volume at birth. T_m, γ and ε lie on edges of the tested grids, and the pair of T_m and γ depends on the spacing of the grid.",
     "Parked: T2 and T4 (saturation, after day 22), T10, T11 and T12.",
 ]
 

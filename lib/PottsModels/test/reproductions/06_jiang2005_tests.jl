@@ -24,12 +24,16 @@ end
     @test prov["started"] < prov["finished"]
     @test sort(collect(keys(prov["job_wall_s"]))) == sort(key.(jobs()))
     tables = filter(f -> endswith(f, ".tsv") || endswith(f, ".plane"), readdir(RECORD))
-    @test Set(tables) == Set(keys(prov["sha256"]))
-    for (file, hash) in prov["sha256"]
-        @test filehash(joinpath(RECORD, file)) == hash
+    scripts = "scripts/" .* collect(keys(prov["scripts_sha256"]))
+    # the row of the model source is its hash at the commit of the runs: later edits of the
+    # model may differ from it, and the page must then say how
+    @test Set([tables; scripts; "src/jiang.jl"]) == Set(keys(prov["sha256"]))
+    for file in tables
+        @test filehash(joinpath(RECORD, file)) == prov["sha256"][file]
     end
     for (file, hash) in prov["scripts_sha256"]
         @test filehash(joinpath(DATA, "scripts", file)) == hash
+        @test prov["sha256"]["scripts/$file"] == hash
     end
     # every MCS of every job is in the series, and the quantities follow from it
     lines = split.(readlines(joinpath(RECORD, "series.tsv")), '\t')
