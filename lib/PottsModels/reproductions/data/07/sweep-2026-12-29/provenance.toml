@@ -1,0 +1,75 @@
+algorithm = "SequentialCPM(), Float64"
+commit = "33bf197beeefefff43373d3e84d876e67ccd7bc5"
+cpu = "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S"
+date = "2026-12-29"
+dirty = false
+field_solver = "BackwardEuler(; linsolve = LatticePCG(; maxiters = 200)); ExplicitEuler(substeps = 1) in the `steep` arm"
+julia = "1.13.4"
+manifest_sha256 = "75dffb0c9cde289239edd342dba2aa44ca0588afb96608ad18a8938f838ef6f2"
+runs = 216
+tier = "registered sweep"
+winner = "order2_gain"
+
+[seeds]
+collective = [1901, 1902, 1903, 1904, 1905, 1906]
+drained = [1701, 1702, 1703]
+fibers = [201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212]
+five_buds = [1201, 1202, 1203, 1204, 1205, 1206, 1207, 1208, 1209, 1210, 1211, 1212]
+full = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112]
+mu_x10 = [1401, 1402, 1403, 1404, 1405, 1406]
+no_chemotaxis = [1501, 1502, 1503, 1504, 1505, 1506, 1507, 1508, 1509, 1510, 1511, 1512]
+no_degradation = [901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912]
+no_vegf = [1601, 1602, 1603]
+none = [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412]
+order1_gain_full = [2051, 2052, 2053]
+order1_gain_none = [2061, 2062, 2063]
+order2_gain_full = [2031, 2032, 2033]
+order2_gain_none = [2041, 2042, 2043]
+order2_gain_or_loss_full = [2091, 2092, 2093]
+order2_gain_or_loss_none = [2101, 2102, 2103]
+order3_gain_full = [2071, 2072, 2073]
+order3_gain_none = [2081, 2082, 2083]
+prolif_48 = [601, 602, 603, 604, 605, 606, 607, 608, 609, 610, 611, 612]
+prolif_and_migrate = [801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812]
+prolif_base = [701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 711, 712]
+prolif_tip = [501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512]
+shallow = [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012]
+steep = [1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1109, 1110, 1111, 1112]
+strict_copies = [1801, 1802, 1803, 1804, 1805, 1806]
+stromas = [1301, 1302, 1303, 1304, 1305, 1306, 1307, 1308, 1309, 1310, 1311, 1312]
+tissue = [301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312]
+
+[sha256]
+"fibers_s201.cells" = "ddba8f13d22d6d5122aa430ebfc7cf474a546214063568e3580cb501f2c228a5"
+"five_buds_s1201.cells" = "b9f79b5a8a447c1fa32fdae48d74a220b73a0c20264285c5ab7645ed29dbb45f"
+"full_s101.cells" = "d27f005a22a1939b607f5057158d1c305341d7eb6946fa96ed1272aab09c8ca9"
+"none_s401.cells" = "a527b4f1b010b1ddb708786139810f9a0b181321685c9f70b0a78dcac895e25b"
+"runs.tsv" = "74809970b1d0fb955c17608041103fbe4243adf96498d6b9c931b34c9258b92a"
+"screens.tsv" = "b7d00b5816243a2cb712c08a29fe293e3300df7cfbae4e9427ab477fee839e62"
+"scripts/analyze.jl" = "9d0c2d48c85d7057831d10400139cceda1fbb12e182d9be03c2b83b9f38b4823"
+"scripts/protocol.jl" = "6acf4550d4761da1a201aa55431662e01ab43fec2e0a0067d015d05830dacdcc"
+"scripts/run.jl" = "8cf5c34db244a92f961549cc310d12fc7c7fa1308b6d3b8d68bb4e575f5f949c"
+"series.tsv" = "0370f8eebabe1dca3191178c4f210bbf2262dfc5b346d3c9554fa0dd9e04a374"
+"shallow_s1001.cells" = "d91ce407d32a7c54ea1c3a52deee5bf510a47a2c686b19e1732493472751c4dd"
+"src/bauer2007.jl" = "002b86bb0c9a71bc951a119d6618cb9455e1069bf76da57f52128940371d39d2"
+"steep_s1101.cells" = "ec02443bfbfb462e0a1bffa7a3fa3c8e3bfcab864577cd15a1af92c9ca2565c1"
+"tissue_s301.cells" = "6b9c3c9359ffc02e9272094104d973d6bb1d1da0a0a61c94839d31a919ab8f8b"
+"verdicts.tsv" = "0aec61742fa8d333c93c34ef212bb5b11df8e798af65068591826d9468ab815f"
+
+# Added by hand after the runs, from their logs (D-146): `analyze.jl` does not record it.
+# Times are local. Independent jobs ran side by side, one per thread, on a machine in shared use.
+[execution.screens]
+command = "julia -t 8 run.jl --stage screens"
+processes = 1
+threads = 8
+start = 2026-12-29T15:09:15
+finish = 2026-12-29T15:15:12
+wall_time = "5 min 58 s, with precompilation"
+
+[execution.sweep]
+command = "julia -t 4 run.jl --stage sweep --part k/5, for k = 1 to 5 at the same time"
+processes = 5
+threads = 4
+start = 2026-12-29T15:15:24
+finish = 2026-12-29T15:32:03
+wall_time = "16 min 39 s"

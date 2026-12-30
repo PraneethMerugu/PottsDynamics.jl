@@ -40,9 +40,9 @@ files = ["guardrails_tests.jl"]
 [one_thread]
 tags = ["one_thread"]
 
-# the device testsets of the acceptance files and of the algorithms integration test, on
-# the device
+# the device testsets of the acceptance files, of the algorithms integration test and of
+# the segmented rods, on the device
 [gpu]
 dirs = ["acceptance"]
-files = ["openvt_algorithms_tests.jl"]
+files = ["openvt_algorithms_tests.jl", "starruss_tests.jl"]
 device = true

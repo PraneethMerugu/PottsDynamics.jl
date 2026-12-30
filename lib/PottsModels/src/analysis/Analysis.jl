@@ -42,6 +42,13 @@ profiles after a simulation, never inside a Monte Carlo step.
   [`directed_furth_fit`](@ref), [`chemotactic_efficiency`](@ref),
   [`velocity_autocorrelation`](@ref), [`displacement_autocorrelation`](@ref) and
   [`displacement_histogram`](@ref).
+- Self-propelled rods (Starruß et al. 2007): [`rod_segments`](@ref),
+  [`rod_centroids`](@ref), [`rod_shape`](@ref) (length and bending),
+  [`rod_directions`](@ref) (Eq 9), the clusters [`aligned_clusters`](@ref) (Eqs 11 and 12)
+  with [`largest_cluster_fraction`](@ref) (Ψ) and [`cluster_size_distribution`](@ref),
+  [`orientational_order`](@ref), [`rod_motion`](@ref), [`track_speed`](@ref),
+  [`motion_efficiency`](@ref), [`relaxation_fit`](@ref), [`steepest_rise`](@ref) and
+  [`split_segments`](@ref).
 
 Indices are 1-based throughout; cell numbers are the values of σ (0 is the medium).
 """
@@ -50,7 +57,7 @@ module Analysis
 using FFTW: R2HC, r2r
 using LinearAlgebra: qr
 using PottsDynamics: Closed, Lattice, NeighborOrder, Periodic, PottsSolution, VonNeumann,
-    contact_graph, contact_neighbors, division_log, relation
+    contact_graph, contact_neighbors, division_log, embed, menger_curvature, relation
 
 export find_peaks, peak_prominences, peak_widths, merge_peaks, column_tops,
     trapezoid_integral, cell_graph, reachable,
@@ -72,6 +79,9 @@ export skeletonize, skeleton_graph, skeleton_counts
 export spanning_cluster, percolates, pair_graph
 export sprout_length, width_profile, sprout_thickness
 export lineage, clone_sizes
+export rod_segments, rod_centroids, rod_shape, rod_directions, aligned_clusters,
+    largest_cluster_fraction, cluster_size_distribution, orientational_order, rod_motion,
+    track_speed, motion_efficiency, relaxation_fit, split_segments, steepest_rise
 
 include("peaks.jl")
 include("profiles.jl")
@@ -88,5 +98,6 @@ include("skeleton.jl")
 include("clusters.jl")
 include("sprouts.jl")
 include("lineage.jl")
+include("starruss.jl")
 
 end
