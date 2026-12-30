@@ -73,9 +73,9 @@ end
 @testitem "concurrent builds generate the code of a serial build" setup = [
     ConcurrentBuildsSetup,
 ] tags = [:multithreaded] begin
-    using .ConcurrentBuildsSetup
+    using PottsDynamics, Test
     using .ConcurrentBuildsSetup: RacedODEs, labels, stiff, code, operator, wrong,
-        four_threads, raced_field
+        four_threads
     four_threads()
     n = (; tasks = 4, rounds = 40)
     csys = mtkcompile(RacedODEs(; name = :raced))
@@ -96,8 +96,8 @@ end
         n...
     ) == 0
     @test wrong(() -> print_of(remake(prob; ode_solver = stiff())), built; n...) == 0
-    # LatticePDE: the operator of an implicit field
-    @test wrong(operator, operator(); n...) == 0
+    # LatticePDE: the operator of an implicit field (a fast build that is seldom wrong)
+    @test wrong(operator, operator(); tasks = 4, rounds = 400) == 0
     # a wrong write that stayed in a shared expression would show in a later serial build
     @test code(csys) == serial
 end
@@ -109,14 +109,14 @@ using PottsDynamics: LatticePDE
 @potts_model LockedValues begin
     @kinds medium A
     @parameters begin
-        a = 2.0
-        b = 2a                       # computed: one compiled derivation
+        r₁ = 2.0
+        r₂ = 2r₁                       # computed: one compiled derivation
     end
     @variables begin
-        w(cell) = b * rand()         # drawn: one compiled host function
+        w(cell) = r₂ * rand()         # drawn: one compiled host function
         v(cell) = 1.0
     end
-    @equations D(v) ~ b - a * v
+    @equations D(v) ~ r₂ - r₁ * v
     @lattice Lattice((12, 12))
     @energy cells => (volume - 9.0)^2
     @sweep Metropolis(; temperature = 1.0)
@@ -159,9 +159,10 @@ end
 @testitem "the lock of symbolic work: who takes it" setup = [
     ConcurrentBuildsSetup, SymbolicLockSetup,
 ] tags = [:multithreaded] begin
+    using PottsDynamics, Test
     using .ConcurrentBuildsSetup: RacedODEs, labels, stiff, raced_field, disc, four_threads
     using .SymbolicLockSetup: LockedValues, Fielded, fielded_op, waits, ends
-    using PottsDynamics: LatticePDE, observe
+    using PottsDynamics: LatticePDE, observe, B
     using PottsDynamics.LatticePDE: symbolic_discretize, lower_group, resolve_bound,
         derivation, stability_bound, parse_bcs
     using PottsDynamics.LatticeFields: Problems
@@ -185,7 +186,7 @@ end
             "remake(u0) with initialization equations" =>
                 () -> remake(fielded; u0 = fielded_op()),
             # an expression that was not read before
-            "observe" => () -> observe(prob, volume + (n[] += 1)),
+            "observe" => () -> observe(prob, B.volume + (n[] += 1)),
         ]
         @test waits(f)
     end
@@ -212,19 +213,19 @@ end
     integ = init(values, SequentialCPM(); save_everystep = false)
     built = Problems.build_operator(deferred.operator, deferred)
     @testset "no build, no wait: $name" for (name, f) in [
-            "remake(p), computed parameters" => () -> remake(values; p = [:a => 3.0]),
+            "remake(p), computed parameters" => () -> remake(values; p = [:r₁ => 3.0]),
             "remake(seed), drawn defaults" => () -> remake(values; seed = 4),
             "remake(u0 = operating point)" => () -> remake(values; u0 = op),
             "remake(u0 = state)" => () -> remake(values; u0 = values.u0),
             "remake(tspan)" => () -> remake(values; tspan = (0, 3)),
             "remake(p) with fields" => () -> remake(fielded; p = [:T => 12.0]),
-            "observe, built before" => () -> observe(prob, volume + 0.5),
+            "observe, built before" => () -> observe(prob, B.volume + 0.5),
             "step!" => () -> step!(integ),
             "solve" => () -> solve(values, SequentialCPM()),
             "solve with fields" => () -> solve(fielded, SequentialCPM()),
             "ensemble of values" => () -> solve(
                 EnsembleProblem(
-                    values; prob_func = (p, ctx) -> remake(p; p = [:a => 1.0 + ctx.sim_id])
+                    values; prob_func = (p, ctx) -> remake(p; p = [:r₁ => 1.0 + ctx.sim_id])
                 ), SequentialCPM(), EnsembleThreads(); trajectories = 8
             ),
             "an operator built before" =>
@@ -241,6 +242,7 @@ end
 @testitem "ensembles whose prob_func builds problems end" setup = [
     ConcurrentBuildsSetup, SymbolicLockSetup,
 ] tags = [:multithreaded] begin
+    using PottsDynamics, Test
     using .ConcurrentBuildsSetup: four_threads
     using .SymbolicLockSetup: Fielded, fielded_op
     using PottsDynamics.SciMLBase: EnsembleProblem, EnsembleThreads
