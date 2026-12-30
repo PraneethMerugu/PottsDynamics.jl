@@ -162,11 +162,11 @@ fig
 # February 2020; the files do not set `noflux-cell-medium`). For a cell with `n` neighbors
 # at the rim, the mean falls by the factor `n/(n + 1)`: by 19 to 21 % on average in one run
 # of each circuit (`medium.tsv`). Cells away from the medium keep their mean. With two and
-# three layers this is small: at fixed neighbors, the steady cadherin of a rim cell would
-# rise by at most 0.3 of 10 without the medium. With one genotype it can decide the state of
-# a cell, because the circuit is bistable. For 22 of 32 rim cells at MCS 40 000, the steady
-# cadherin would rise by more than 1, and by up to 9. These are cells with fixed neighbors,
-# not a tissue: we did not run the model with the mean of eq. 1.
+# three layers this is small in these runs: at fixed neighbors, the steady cadherin of a rim
+# cell would rise by at most 0.3 of 10 without the medium. With one genotype it can decide
+# the state of a cell, because the circuit is bistable. For 22 of 32 rim cells at MCS
+# 40 000, the steady cadherin would rise by more than 1, and by up to 9. These are cells
+# with fixed neighbors, not a tissue: we did not run the model with the mean of eq. 1.
 #
 # **The cores.** The paper calls a cell part of a core if it shares an interface with it,
 # and counts the largest core over 10 runs (Figs. 3 and 7). We count the largest group of

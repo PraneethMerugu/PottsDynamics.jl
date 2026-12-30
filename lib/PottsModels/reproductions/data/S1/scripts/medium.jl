@@ -1,12 +1,14 @@
-# What the medium does to the mean over the neighbors. Eq. 1 of the paper averages over cells.
-# Morpheus and the model count the medium as one more neighbor with the value 0. Writes
-# ../medium.tsv to OUT, from one run of each circuit, and prints one cell with held neighbors.
+# What the medium does to the mean over the neighbors. Eq. 1 of the paper averages over
+# cells. Morpheus and the model count the medium as one more neighbor with the value 0.
+# Writes ../medium.tsv to OUT, from one run of each circuit, and prints one cell with held
+# neighbors.
 #
 #   julia -t 3 --project=lib/PottsModels/test medium.jl OUT
 #
-# Columns: the cells that touch the medium (`rim`), their mean number of neighbor cells, the mean
-# fall of their neighbor mean, and what their steady cadherin gains with cells only. For the
-# last, each rim cell keeps its neighbor means and starts from its levels in the run.
+# Columns: the living cells, those that touch the medium (`rim`), the mean number of
+# neighbor cells of these, the mean fall of their neighbor mean, and what their steady
+# cadherin gains with cells only. For the last, each rim cell keeps its neighbor means and
+# starts from its levels in the run.
 using PottsDynamics, PottsModels
 include(joinpath(pkgdir(PottsModels), "test", "shared", "mulberry2020.jl"))
 
@@ -38,7 +40,7 @@ function measure(circuit, u, mcs)
     end
     r(x) = round(x; digits = 3)
     return (
-        circuit, mcs, length(near), length(rim), r(sum(n) / length(n)),
+        circuit, mcs, count(!isempty, near), length(rim), r(sum(n) / length(n)),
         r(sum(1 ./ (n .+ 1)) / length(n)), r(minimum(gain)), r(maximum(gain)),
         count(>(1), abs.(gain)),
     )
@@ -58,9 +60,8 @@ function main(out)
     end
     table = reduce(vcat, fetch.(tasks))
     open(out, "w") do io
-        println(
-            io, "circuit\tmcs\tcells\trim\tneighbors\tfall\tgain_min\tgain_max\tgain_above_1"
-        )
+        names = "circuit mcs cells rim neighbors fall gain_min gain_max gain_above_1"
+        println(io, replace(names, ' ' => '\t'))
         foreach(row -> println(io, join(row, '\t')), table)
     end
     # one cell of the one-genotype circuit from the files' start, with 4 neighbors
