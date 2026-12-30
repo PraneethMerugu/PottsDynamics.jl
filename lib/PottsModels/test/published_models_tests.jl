@@ -125,6 +125,12 @@ end
                 jafari_state(; lattice = (80, 80), center = (51, 40)),
                 (; capacity = 256, field_solver = ExplicitEuler()),
             ),
+            (
+                "Mulberry 2020",
+                Mulberry2020(; name = :mulberry, lattice = (60, 60), mcs_duration = 1.0),
+                mulberry2020_state(; lattice = (60, 60), senders = 5, receivers = 4),
+                (; ode_solver = PottsDynamics.Rosenbrock23()),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

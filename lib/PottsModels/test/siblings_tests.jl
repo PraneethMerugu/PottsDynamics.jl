@@ -300,6 +300,7 @@ const SIBLING_FILES = Dict(
     :Bauer2007 => "bauer2007_sibling_tests.jl",
     :JafariTumorAngiogenesis => "jafari_sibling_tests.jl",
     :StarrussMyxobacteria => "starruss_sibling_tests.jl",
+    :Mulberry2020 => "mulberry2020_sibling_tests.jl",
 )
 # published model => (sibling label, check); every check builds, self-checks and runs
 const SIBLINGS = Dict(

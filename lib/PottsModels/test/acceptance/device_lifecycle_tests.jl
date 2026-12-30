@@ -463,6 +463,12 @@ function device_lifecycle_published(T)
             jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
             capacity = 256, field_solver = ExplicitEuler()
         ),
+        :Mulberry2020 =>
+            () -> PottsProblem(
+            Mulberry2020(; name = :mu, lattice = (60, 60)),
+            mulberry2020_state(; lattice = (60, 60), senders = 5, receivers = 4), (0, 8); T,
+            ode_solver = PottsDynamics.Rosenbrock23()
+        ),
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(

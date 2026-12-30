@@ -10,13 +10,13 @@ module PottsModels
 
 using PottsDynamics: PottsDynamics, @potts_model, Closed, DiscreteCallback, Hex, Hexagonal,
     Lattice, Metropolis, Moore, NeighborOrder, Periodic, RandomPlane, UnlikeNeighbor,
-    VonNeumann, cluster, kind, major_length, ownership, terminate!
+    VonNeumann, cluster, kind, major_length, ownership, points, terminate!
 using PottsDynamics.Layouts: Border, Center, Chains, Circle, Eden, Fibers, Fill, Group,
     InsertUntil, Interior, Objects, Point, RandomPoints, Rod, Scattered, Sphere, Splits,
     Tiling, Voronoi, layout, overlay
 # for the compile workload (end of this file)
 using PottsDynamics: BackwardEuler, CheckerboardCPM, ExplicitEuler, PottsProblem,
-    SequentialCPM, init, mtkcompile, step!
+    Rosenbrock23, SequentialCPM, init, mtkcompile, step!
 using DelimitedFiles: readdlm
 using Printf: @sprintf
 using PrecompileTools: PrecompileTools
@@ -25,7 +25,7 @@ using SciMLBase: ReturnCode
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
     ShearedFoam, FortunaMigration, PersistentMotion, StarrussMyxobacteria,
-    JafariTumorAngiogenesis, Bauer2007
+    JafariTumorAngiogenesis, Bauer2007, Mulberry2020
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
@@ -33,7 +33,8 @@ export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout
     merks2008_sprout_layout, merks2008_denovo_layout, sheared_foam_state, fortuna_dims,
     fortuna_state, starruss_dims, starruss_state, starruss_rod_state,
     jafari_dims, jafari_state, jafari_phenotype,
-    bauer2007_dims, bauer2007_state, bauer2007_observables
+    bauer2007_dims, bauer2007_state, bauer2007_observables,
+    mulberry2020_state, mulberry2020_observables
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -56,6 +57,7 @@ include("persistent_motion.jl")
 include("starruss.jl")
 include("jafari.jl")
 include("bauer2007.jl")
+include("mulberry2020.jl")
 
 include("benchmarks/openvt_analysis.jl")
 
@@ -155,6 +157,13 @@ function _precompile_workload()
         jafari_state(; lattice = (80, 80), center = (51, 40)); capacity = 256,
         field_solver = ExplicitEuler()
     )
+    for dynamics in (:ode, :ssa)
+        _first_mcs(
+            mtkcompile(Mulberry2020(; name = :mu, lattice = (48, 48), dynamics)),
+            mulberry2020_state(; lattice = (48, 48), senders = 3, receivers = 2);
+            ode_solver = Rosenbrock23()
+        )
+    end
     return nothing
 end
 PrecompileTools.@setup_workload begin
