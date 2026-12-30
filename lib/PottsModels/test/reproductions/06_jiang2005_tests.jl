@@ -44,10 +44,17 @@ end
         @test M[:, 1] == 0:(j.days * MCS_PER_DAY)
         j => quantities(NamedTuple{names}(Tuple(eachcol(M))))
     end
-    runs = [
-        join((j.arm, j.rep, k, v), '\t') for (j, q) in Q for (k, v) in q
-    ]
-    @test runs == readlines(joinpath(RECORD, "runs.tsv"))[2:end]
+    # the names are equal, and the numbers agree to rounding: the last digits of a sum or a
+    # logarithm depend on the CPU
+    runs = split.(readlines(joinpath(RECORD, "runs.tsv"))[2:end], '\t')
+    @test [string.((j.arm, j.rep, k)) for (j, q) in Q for (k, _) in q] ==
+        [Tuple(r[1:3]) for r in runs]
+    @test all(
+        isapprox.(
+            [v for (_, q) in Q for (_, v) in q], [parse(Float64, r[4]) for r in runs];
+            rtol = 1.0e-12, nans = true
+        )
+    )
     verdicts = readlines(joinpath(RECORD, "verdicts.tsv"))
     @test verdicts[1] == HEADER
     @test verdicts[2:end] == verdict_rows([j => Dict(q) for (j, q) in Q])
