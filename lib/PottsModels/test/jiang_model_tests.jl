@@ -200,7 +200,7 @@ end
         σ[CartesianIndices((13:16, 13:16, 13:16))[1:v]] .= 1
         op = [ownership => σ, kind => [:proliferating], :stage => Float64(stage)]
         calm = [k => x for (k, x) in CALM if k !== :ε]
-        return settle(blocked([op; calm; :θ => -1.0e3; p]; capacity = 8))
+        return settle(blocked([op; calm; :ε => 0.3; :θ => -1.0e3; p]; capacity = 8))
     end
     arrest(sol) = sol.u[end].cell.arrest[1]
     # (1 − 0.3) · 32 · (1 + stage/16) is 30.8 at the end of G1, 39.2 of S and 44.8 of G2/M

@@ -198,7 +198,8 @@ See also [`jiang_state`](@ref), [`jiang_dims`](@ref).
             spacing, spacing, spacing,
         )
     )
-    @neighborhoods proposal = NeighborOrder(order)
+    # "the value of one of its unlike neighbors' ID" (p. 3886)
+    @neighborhoods proposal = UnlikeNeighbor(NeighborOrder(order))
     @fields oxygen, glucose, lactate, growth, inhibitor = JiangFields.chemistry(
         lattice, spacing
     ) (
