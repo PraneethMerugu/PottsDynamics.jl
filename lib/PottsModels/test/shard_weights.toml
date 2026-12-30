@@ -5,6 +5,9 @@
 # Refresh the table with tools/shard_weights.jl, or from the shard-weights artifact of a
 # ci-cpu.yml run, when a shard drifts more than about 25 % from the mean.
 # 123 files, 4581.0 s
+# The jafari files were added by hand (2026-12-29, one local run with 4 threads); the
+# device file has no item without a device.
+# The bauer2007 rows are estimates from one cold local run, until the next refresh.
 [seconds]
 "acceptance/abstract_system_tests.jl" = 25.8
 "acceptance/acceptance_law_fingerprint_tests.jl" = 16.1
@@ -59,6 +62,7 @@
 "acceptance/integral_pre_tests.jl" = 24.3
 "acceptance/integral_readers_tests.jl" = 30.6
 "acceptance/integral_refresh_tests.jl" = 72.7
+"acceptance/jafari_device_tests.jl" = 0.0
 "acceptance/killing_copy_energy_tests.jl" = 10.2
 "acceptance/kind_classes_tests.jl" = 82.0
 "acceptance/launch_fusion_tests.jl" = 57.5
@@ -104,12 +108,16 @@
 "analysis_morphology_tests.jl" = 26.8
 "analysis_tests.jl" = 5.8
 "callback_set_heap_tests.jl" = 7.2
+"bauer2007_sibling_tests.jl" = 98.0
+"bauer2007_tests.jl" = 420.0
 "foam_model_source_tests.jl" = 3.7
 "fortuna_field_tests.jl" = 51.6
 "fortuna_model_tests.jl" = 161.2
 "fortuna_polarization_tests.jl" = 5.0
 "fortuna_sibling_tests.jl" = 9.8
 "guardrails_tests.jl" = 23.9
+"jafari_model_tests.jl" = 81.5
+"jafari_sibling_tests.jl" = 29.7
 "mechanisms_tests.jl" = 67.2
 "neighbor_write_sibling_tests.jl" = 12.2
 "openvt_algorithms_tests.jl" = 28.0
@@ -123,8 +131,10 @@
 "reproductions/01_merks_tests.jl" = 48.3
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
+"reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8
+"reproductions/11a_jafari_tests.jl" = 5.4
 "reproductions/14_fortuna_polarization_protocol_tests.jl" = 20.7
 "reproductions/14_fortuna_protocol_tests.jl" = 24.1
 "siblings_tests.jl" = 49.8

@@ -4,7 +4,7 @@
 function selfcheck(prob; n = 200)
     sol = solve(remake(prob; tspan = (0, 3)), SequentialCPM(; proposal = Moore(1)))
     lat = prob.lattice
-    ctx = (; lattice = lat, contact = prob.contact, prob.relations...)
+    ctx = PottsDynamics._host_ctx(prob)       # with the flood scratch that `pieces` reads
     moore = CorePotts.relation(Moore(1), lat)
     worst = 0.0
     for u in sol.u, i in 1:n
@@ -17,6 +17,7 @@ function selfcheck(prob; n = 200)
         prop = CorePotts.Proposal(t, s, x, 1, u.ownership[t], u.ownership[s])
         a = deepcopy(u)
         a.ownership[t] = prop.new
+        prob.f.delta_H(u, prob.p, prop, ctx)      # `commit!` stores the pieces that it finds
         prob.f.commit!(a, prob.p, prop, ctx)
         worst = max(
             worst,
