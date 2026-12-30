@@ -69,7 +69,7 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   Seifert (1991), free or on a sticky wall, with `seifert_dims`, `seifert_state`,
   `seifert_reduced_area`, the exact shapes and spectra `seifert_shape` and
   `seifert_fluctuations`, and the experimental measurements `seifert_observables`,
-  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum`.
+  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum` (#421).
 - `Mulberry2020`, the model of self-organized cell layers of Mulberry and Edelstein-Keshet
   (2020), with the circuits of the authors' three Morpheus files, as rate equations or as
   jumps between whole numbers of molecules, `mulberry2020_state` and the experimental
