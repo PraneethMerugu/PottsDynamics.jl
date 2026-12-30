@@ -12,8 +12,9 @@
 # Fetch origin first: with a stale origin/main, commits of main count as the branch's own.
 # Run it before a squash as well as after: a squash drops the history that it reads.
 #
-# Known limits. A web address with a /home/ part is reported as a local path; reword it, because
-# an exception could hide a real path. Mail and IP addresses inside binary files, and commit
+# Known limits. A web address with a /home/ part is reported as a local path, and a four-part
+# number (a version or a section) as an IP address; reword it, because an exception could hide
+# a real one. Mail and IP addresses inside binary files, and commit
 # author fields, are not checked.
 #
 # POTTS_PREFLIGHT_JULIA replaces the Julia launcher (test-preflight.sh uses a stub).
@@ -142,6 +143,14 @@ ever_committed() {
     [ "$(git rev-parse --is-shallow-repository)" = false ] || return 0
     [ -n "$(git --literal-pathspecs log --full-history -1 --format=%h HEAD -- "$@")" ]
 }
+# the content hashes of every file that HEAD's history has under a directory, under any name
+contents() {
+    git rev-list --full-history --objects HEAD -- "$1" | cut -d' ' -f1 |
+        git cat-file --batch-check='%(objecttype) %(objectname)' | sed -n 's/^blob //p' | sort -u |
+        while IFS= read -r o; do git cat-file blob "$o" | sha256sum | cut -d' ' -f1; done
+}
+# the lines of stdin below a directory, relative to it
+below() { D="$1/" awk 'index($0, ENVIRON["D"]) == 1 { print substr($0, length(ENVIRON["D"]) + 1) }'; }
 all_records=$({ g ls-tree -r --name-only HEAD -- "$data"; g ls-tree -r --name-only "$base" -- "$data"; } |
     sed -n 's|/provenance\.toml$||p' | sort -u)
 # data/<NN>, which has the scripts/ of a record; a superseded record can be one level deeper
@@ -172,6 +181,14 @@ while IFS= read -r r; do
     [ -z "$unread" ] || echo "NOTE record $short: not read, use [sha256]: $unread"
     now=$(hashes HEAD "$p")
     before=$(hashes "$base" "$p")
+    listed=$(cut -f1 <<< "$now")
+    no_row() { grep -vxE 'provenance\.toml|README\.md|SHA256SUMS' | grep -vxF -- "$listed"; }
+    unhashed=$(g ls-tree -r --name-only HEAD -- "$r/" | below "$r" | no_row)
+    if [ $published = 1 ]; then
+        edited=$(below "$r" <<< "$changed" | no_row)
+        [ -z "$edited" ] || { echo "CHECK record $short: published files without a [sha256] row changed:"; indent <<< "$edited"; }
+        unhashed=$(grep -vxF -- "$edited" <<< "$unhashed")
+    fi
     if [ -z "$now" ] && [ -z "$before" ]; then
         if [ $published = 1 ]; then
             echo "NOTE record $short: older record without a [sha256] table, not checked"
@@ -180,32 +197,37 @@ while IFS= read -r r; do
         fi
         continue
     fi
-    listed=$(cut -f1 <<< "$now")
     while IFS=$'\t' read -r name _; do
         [ -z "$name" ] || grep -qxF -- "$name" <<< "$listed" ||
             fail "record $short: $name was removed from the [sha256] table"
     done <<< "$before"
     [ -z "$before" ] || [ "$before" = "$now" ] ||
         echo "CHECK record $short: the [sha256] table changed since the base"
-    unhashed=$(g ls-tree -r --name-only HEAD -- "$r/" | cut -c$((${#r} + 2))- |
-        grep -vxE 'provenance\.toml|README\.md|SHA256SUMS' | grep -vxF -- "$listed")
     [ -z "$unhashed" ] || { $gap "record $short: committed files without a [sha256] row:"; indent <<< "$unhashed"; }
     grep -q '^src/' <<< "$listed" || $gap "record $short: no [sha256] row for the model source (src/...)"
     left_out=$(omitted "$p")
     while IFS= read -r name; do
         [ -z "$name" ] || grep -qxF -- "$name" <<< "$listed" ||
             fail "record $short: $name is in not_committed but has no [sha256] row"
+        [[ $name != src/* ]] || fail "record $short: $name is a model source and cannot be in not_committed"
     done <<< "$left_out"
+    [ -z "$left_out" ] || history=$(contents "$(model_dir "$r")")
     n_out=0
     while IFS=$'\t' read -r name want; do
         [ -n "$name" ] || continue
         [ "$name" != BAD ] || { fail "record $short: unreadable [sha256] row"; continue; }
         file=
-        places=("$r/$name" "$(model_dir "$r")/$name" "lib/PottsModels/$name")
+        # only scripts and sources are outside the record: a table that moved is a missing table
+        places=("$r/$name")
+        case $name in
+            scripts/*) places+=("$(model_dir "$r")/$name") ;;
+            src/* | reproductions/*/scripts/*) places+=("lib/PottsModels/$name") ;;
+        esac
         for f in "${places[@]}"; do
             in_head "$f" && { file=$f; break; }
         done
-        if [ -z "$file" ] && grep -qxF -- "$name" <<< "$left_out" && ! ever_committed "${places[@]}"; then
+        if [ -z "$file" ] && grep -qxF -- "$name" <<< "$left_out" && [[ $name != src/* ]] &&
+            ! ever_committed "${places[@]}" && ! grep -qxF -- "$want" <<< "$history"; then
             n_out=$((n_out + 1))
         elif [ -z "$file" ]; then
             fail "record $short: hashed file $name is not in the commit"
@@ -218,6 +240,23 @@ while IFS= read -r r; do
     done <<< "$now"
     [ $n_out = 0 ] || echo "CHECK record $short: $n_out hashed files declared not_committed; the page must say so"
 done <<< "$records"
+
+# a record that the branch added and then removed (one of the base fails above)
+while IFS= read -r p; do
+    [ -n "$p" ] && ! in_head "$p" && ! git cat-file -e "$base:$p" 2>/dev/null || continue
+    r=$(dirname "$p")
+    if [ -n "$(g ls-tree -r --name-only HEAD -- "$r/")" ]; then
+        echo "CHECK ${r#"$data"/}: the branch deleted its provenance.toml and kept other files, which are not checked"
+    else
+        echo "NOTE ${r#"$data"/}: record added and removed in the branch"
+    fi
+done < <(g log --full-history -m --no-renames --diff-filter=A --format= --name-only "$base"..HEAD -- "$data" |
+    grep '/provenance\.toml$' | sort -u)
+while IFS= read -r d; do
+    up=$d
+    while [ "$up" != "$data" ] && ! in_head "$up/provenance.toml"; do up=$(dirname "$up"); done
+    [ "$up" != "$data" ] || echo "NOTE ${d#"$data"/}: tables without a provenance.toml, not checked"
+done < <(g diff --no-renames --name-only --diff-filter=d "$base" HEAD -- "$data/**/*.tsv" "$data/**/*.csv" | sed 's|/[^/]*$||' | sort -u)
 
 # --- Runic, on the files that CI checks
 mapfile -t jl < <(g diff --no-renames --name-only --diff-filter=d "$base" HEAD -- '*.jl' ":!$data/**" ':!docs/references/**')

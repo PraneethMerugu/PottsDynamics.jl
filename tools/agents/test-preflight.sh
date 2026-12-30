@@ -156,8 +156,10 @@ fresh; echo 'model() = 3' > lib/PottsModels/src/model.jl; commit
 expect "source changed after the runs" 0 "CHECK record 90/record-1: src/model.jl"
 fresh; echo note > "$rec/README.md"; commit
 expect "touched record, hashes match" 0 "preflight OK"
-fresh; echo y >> "$data/80/old/runs.tsv"; commit
+fresh; echo y > "$data/80/old/README.md"; commit
 expect "older record without a table" 0 "NOTE record 80/old"
+fresh; echo y >> "$data/80/old/runs.tsv"; commit
+expect "older record without a table, table changed" 0 "CHECK record 80/old: published files without a [sha256] row changed"
 fresh; mkdir -p "$data/91/new"; echo 'commit = "a"' > "$data/91/new/provenance.toml"; commit
 expect "new record without a table" 1 "no [sha256] table"
 
@@ -183,6 +185,10 @@ fresh; git switch -q main; echo x > "$rec/extra.tsv"; sed -i '/^"src/d' "$rec/pr
 git switch -q work; git merge -q main -m merge; echo note > "$rec/README.md"; commit
 expect "published record, table without a row" 0 "NOTE record 90/record-1: committed files without"
 expect "published record, no model source row" 0 "NOTE record 90/record-1: no [sha256] row for the model source"
+echo y > "$rec/extra.tsv"; commit
+expect "published record, table without a row changed" 0 "CHECK record 90/record-1: published files without a [sha256] row changed"
+new_record; row "$(cut -d/ -f3- <<< "$data/90/scripts/run.jl")" "$data/90/scripts/run.jl"; commit
+expect "script named from lib/PottsModels" 0 "preflight OK"
 new_record superseded/old; mkdir "$data/91/scripts"; echo s > "$data/91/scripts/run.jl"
 row scripts/run.jl "$data/91/scripts/run.jl"; commit
 expect "superseded record, one level deeper" 0 "preflight OK"
@@ -203,6 +209,27 @@ omit; commit; git switch -qc side HEAD~1; mkdir -p "$new"; echo a > "$new/a.cell
 expect "declared, but committed on a merged side branch" 1 "hashed file a.cells is not in the commit"
 fresh; git rm -q "$rec/runs.tsv"; sed -i '1i not_committed = ["runs.tsv"]' "$rec/provenance.toml"; commit
 expect "table of the base deleted, then declared" 1 "hashed file runs.tsv is not in the commit"
+omit; echo a > "$new/a.cells"; commit; git mv "$new" "$data/91/superseded"; rm "$data/91/superseded/a.cells"; commit
+expect "record renamed, file dropped, declared" 1 "hashed file a.cells is not in the commit"
+omit; echo other > "$new/a.cells"; commit; git rm -q "$new/a.cells"; commit
+expect "declared, but committed with other content" 1 "hashed file a.cells is not in the commit"
+omit; echo a > "$new/x.cells"; commit; git rm -q "$new/x.cells"; commit
+expect "file dropped, row renamed, declared" 1 "hashed file a.cells is not in the commit"
+omit; sed -i 's/^"src\/model.jl"/"src\/ghost.jl"/; s/"b.cells",$/"b.cells", "src\/ghost.jl",/' "$new/provenance.toml"; commit
+expect "model source that does not exist, declared" 1 "src/ghost.jl is a model source and cannot be in not_committed"
+expect "model source that does not exist, missing" 1 "hashed file src/ghost.jl is not in the commit"
+new_record; mv "$new/runs.tsv" "$data/91/runs.tsv"; echo 9 >> "$data/91/runs.tsv"; commit
+expect "table moved up and edited" 1 "hashed file runs.tsv is not in the commit"
+new_record; mkdir "$data/91/sub"; echo 9 > "$data/91/sub/a.tsv"; row sub/a.tsv "$new/runs.tsv"; commit
+expect "table in a folder moved up and edited" 1 "hashed file sub/a.tsv is not in the commit"
+
+# --- no provenance.toml
+fresh; mkdir -p "$data/92/figure"; echo 1 > "$data/92/figure/a.tsv"; commit
+expect "tables without a provenance.toml" 0 "NOTE 92/figure: tables without a provenance.toml"
+new_record; commit; git rm -q "$new/provenance.toml"; echo 9 > "$new/runs.tsv"; commit
+expect "provenance.toml of the branch deleted" 0 "CHECK 91/new: the branch deleted its provenance.toml"
+new_record; commit; git rm -rq "$new"; commit
+expect "record of the branch removed" 0 "NOTE 91/new: record added and removed in the branch"
 omit; commit; git rev-parse main > .git/shallow
 expect "declared, shallow history" 1 "hashed file a.cells is not in the commit"
 

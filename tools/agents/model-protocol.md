@@ -63,8 +63,10 @@ Rulings:       <maintainer decisions for this item, with source>
 1. The authors' code exists and reproduces the paper's figures: the default follows the code.
    Each difference from the text goes in the deviations table. Add a keyword where the text
    states a clean alternative.
-2. A normative community specification wins over code (OpenVT, `D-219`).
-3. No author code: the paper as printed, checked with a standalone oracle. An unstated value
+2. The code exists, but this is not shown: use the code for what the paper leaves open, with
+   that label. Where paper and code differ on a deciding rule, the maintainer rules.
+3. A normative community specification wins over code (OpenVT, `D-219`).
+4. No author code: the paper as printed, checked with a standalone oracle. An unstated value
    gets a labeled default.
 
 Reading code does not show that it reproduces a figure. Say "from the released code; not shown
@@ -141,8 +143,8 @@ N  ^packages: |committed shard weights
 
 The `[sha256]` table of a record's `provenance.toml` lists every committed file of the record
 (not `provenance.toml`, `README.md` or `SHA256SUMS`), its scripts and the model source. A name
-is relative to the record, to `data/<NN>/` (`scripts/run.jl`) or to `lib/PottsModels/`
-(`src/<model>.jl`). No other hash table is read.
+is relative to the record, except `scripts/...`, which can be in `data/<NN>/`, and
+`src/<model>.jl`, which is in `lib/PottsModels/`. No other hash table is read.
 
 A file that is left out on purpose, for example for its size, keeps its row and is declared
 above the first table, by its exact name:
@@ -151,8 +153,9 @@ above the first table, by its exact name:
 not_committed = ["cords_A.cells", "cords_A.kinds"]
 ```
 
-It is then a `CHECK` and not a `FAIL`, but only if the file was never committed. Run the
-preflight before a squash too, because the squash removes that history.
+It is then a `CHECK` and not a `FAIL`, but only if neither the file nor its content was
+ever committed under `data/<NN>/`. A model source cannot be declared. Run the preflight before
+a squash too, because the squash removes that history.
 
 ## GPU
 
