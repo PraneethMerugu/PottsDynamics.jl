@@ -1,0 +1,68 @@
+# The ensembles of docs/models/mulberry2020.jl: 12 arms of 16 runs of 200 000 MCS.
+item = "Showcase S1, Mulberry and Edelstein-Keshet (2020)"
+date = "2026-12-30"
+script = "scripts/run.jl"
+device = "ROCm (gfx1151), Float32, CheckerboardCPM, EnsembleBatched"
+julia = "1.13.4"
+threads = 4
+seeds = "1 to 16 in every arm"
+manifest_sha256 = "80f01daedc283007cf6b3c2a43cb0136cc1a9de40d421cb4ab5fc2811cfcecd1"
+ensembles_sha256 = "c6e44866800a3ff47eaedded62509d7445ea0f56448f7f92e46ab1bd43a89514"
+notes = [
+    "Not registered in advance. The arms were fixed before the runs, the comparisons after them.",
+    "A run on a device is not reproducible bit for bit: compare means.",
+    "The seeds give the starts, so a start occurs once in every arm.",
+    "After the runs, only the header comment of scripts/run.jl changed: it gave wrong advice on threads. Its code is that of the commits below.",
+]
+
+# Added after the runs. The source row is the file at the commit of the second part; the first
+# part ran an earlier source (see below). The script row is the committed file. The script that
+# ran, in both parts, differs from it by the header comment only and has the hash
+# cf826a108a0e460dd15d619f6b55ed0f1035155c2ac9ea533f33cc38358a9420.
+[sha256]
+"ensembles.tsv" = "c6e44866800a3ff47eaedded62509d7445ea0f56448f7f92e46ab1bd43a89514"
+"scripts/run.jl" = "8f185022eda54416a5c09e2bd1e142163090ae2f41d220330a21be7d8b2e8876"
+"src/mulberry2020.jl" = "545e45e41dba5d30012bf11481a783fbd17d5c8e12abe7daf2deb544be9c24f3"
+"early.tsv" = "93dcd0f747c38247d13402be7c9edaa3c58947f727a17ab21c401b4fde39d7c0"
+"scripts/early.jl" = "1437ccfa757ea095d05ae63179b195d7c855056f9910c50d5ca2e7e6566ed76a"
+"medium.tsv" = "d3a0516c99f8d2b1d958092ecc6d0f50bfb30b0f70d63f54e9cd2972b9f61063"
+"scripts/medium.jl" = "4394128ecfc698a1fe12a4cb2ae248a2b8cb9571fb49dfa35aeeab8e330286e3"
+
+[[part]]
+commit = "0a76b9ed3bb6f2b7a8cc4f8b5645ba2e8af4dbef"
+arms = [
+    "two_layer_ode", "two_layer_ssa", "two_layer_ssa_noisy", "two_layer_no_adhesion",
+    "three_layer_ode", "three_layer_no_adhesion", "single_genotype_ode",
+    "single_genotype_ssa", "single_genotype_no_adhesion",
+]
+
+# These arms ran a second time, and the first runs are not in the table. In the three-layer
+# arms the measure counted A cells with much cadherin as core cells. In the third arm one run
+# of 16 stopped at MCS 140 000, because a cell had more than 32 neighbors. The changes do not
+# affect the arms of the first part.
+[[part]]
+commit = "b14c3852f4e40db59f4cdf8abfac97494d58a633"
+arms = ["three_layer_ssa", "three_layer_ssa_noisy", "single_genotype_ssa_noisy"]
+
+# Added when the paper was compared with the files, to tell which clock its Fig. 5 has. A
+# separate experiment on the CPU: it is not in ensembles.tsv. The rows came from an earlier form
+# of the script, with the same runs and a second arm that is not used. The committed script
+# gives the rows up to MCS 4000 again, text for text; the later rows were not run twice.
+[early]
+date = "2026-12-30"
+commit = "18238dc4c"
+script = "scripts/early.jl"
+device = "CPU, Float64, SequentialCPM(; skip_interior = true), EnsembleThreads"
+threads = 4
+seeds = "1 to 8"
+paper_figure_5 = "roundness 0.80, 0.93, 0.99 and 1.00 at 1, 4, 15 and 200 h: the second moment of the largest connected set of pixels darker than white, on the page drawn at 400 dpi"
+
+# What the medium does to the mean over the neighbors, against eq. 1 of the paper. Not in
+# ensembles.tsv. After the run, one helper function of the script got another name.
+[medium]
+date = "2026-12-30"
+commit = "a2003a65a"
+script = "scripts/medium.jl"
+device = "CPU, Float64, SequentialCPM(; skip_interior = true)"
+threads = 3
+seeds = "1 in every circuit"

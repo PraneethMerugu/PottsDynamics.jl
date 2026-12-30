@@ -129,7 +129,7 @@ rebuilt from σ when read, not a KeyedReduce. The `weights`/`default` keywords o
 not built. Morpheus's `NeighborhoodReporter` includes the medium unless `noflux-cell-medium`
 is set, so its default ports to `neighbors(id; medium = true)` (ruling of 2026-12-09). The
 lines above use the default `neighbors(id)`, so they port reporters with
-`noflux-cell-medium` set.
+`noflux-cell-medium` set. (Read in `neighborhood_reporter.cpp` at Morpheus commit `6e0445fe`, 2020-02-24.)
 
 ### 2. Contact and surface energies per unit boundary length (ShapeSurface `scaling="norm"`, neighborhood `optimal`)
 

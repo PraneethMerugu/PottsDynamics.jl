@@ -365,6 +365,26 @@ end
     @test SeifertOnDevice.N_ITEMS >= 1
 end
 
+# The Mulberry (2020) layers: neighbor means and batches with the rate equations and with the
+# jumps (its item runs only where a device backend is loaded: here)
+@testitem "Mulberry layers: the acceptance file on the device" setup = [GpuSetup] tags = [
+    :potts, :gpu, :device,
+] begin
+    module MulberryOnDevice
+    include(joinpath(@__DIR__, "shared", "pottsmodels_test_file.jl"))
+    const N_ITEMS = PottsModelsTestFile.run_file(
+        @__MODULE__,
+        joinpath(
+            @__DIR__, "..", "lib", "PottsModels", "test",
+            "acceptance", "mulberry2020_device_tests.jl"
+        );
+        tags = [:device]
+    )
+    end
+    # the filter selected at least one item: a typo cannot make this item vacuous
+    @test MulberryOnDevice.N_ITEMS >= 1
+end
+
 # D-157, ROCm: no `double` in any kernel this suite compiled (each kernel is checked when
 # it is built; shared/device_ir_scan.jl). It is an item of its own, tagged `:device_scan`:
 # it reports the verdicts after every other device item, in the process that compiled
