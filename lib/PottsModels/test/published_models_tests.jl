@@ -132,6 +132,14 @@ end
                 jafari_state(; lattice = (80, 80), center = (51, 40)),
                 (; capacity = 256, field_solver = ExplicitEuler()),
             ),
+            (
+                "Seifert vesicle on a wall",
+                SeifertVesicle(; name = :vesicle, lattice = (48, 48), W = 2.0, T = 4.5),
+                seifert_state(
+                    SeifertVesicle(; name = :vesicle, lattice = (48, 48));
+                    area = 300, wall = 8
+                ),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

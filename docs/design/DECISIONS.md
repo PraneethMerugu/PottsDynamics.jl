@@ -8617,6 +8617,26 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Verification.** Adversarially reviewed: `CHANGES REQUIRED` on `772dabc41` (3 must-fixes, 5 should-fixes), then `APPROVE WITH NITS` on `2dba1fac8`.
 
 
+### D-454 Showcase S3 (Seifert 1991): `SeifertVesicle`, exact shapes and compact page (applies D-379, D-441, D-445) (2026-12-30)
+
+- **Model.** `SeifertVesicle` and `seifert_dims`, `seifert_state`, `seifert_reduced_area`, `seifert_shape`,
+  `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`, `seifert_spectrum`,
+  `seifert_fluctuations`. Zero engine changes. A showcase, not a reproduction: the numbers are in
+  `reproductions/data/S3/figure3-2026-12-30`, made by `scripts/figure3.jl`; not pre-registered.
+- **Units.** `Bending` is `B∮C²`, the paper `(κ/2)∮C²`: `κ = 2B` and the contact law is `C = √(W/B)`.
+- **Protocol.** 3000 MCS at `T = 4.5`, then `T = 0.8` to 2, above the manual's `B/T ≤ 15`; equilibration is
+  shown by the agreement of two starts for the free shapes.
+- **Result.** Waist/lobe 0.67 ± 0.09 (SD over 24 runs: 12 seeds, two starts each) at `ν = 0.52` (exact 0.661); waist/L 0.082 (exact 0.0775;
+  `B = 0` control 0.195). Contact curvature
+  within 7 % for `√(W/B) ≥ 0.14`, 12–25 % high below. Spectral exponent (24 seeds, mean ± SD)
+  -2.22 ± 0.20 at `B = 0` (theory -2.03) and -3.27 ± 0.10 at `B = 60` (theory -3.65): both differ from the theory by
+  more than the standard error, cause not isolated.
+- **Experimental.** `SeifertVesicle`, `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`
+  and `seifert_spectrum` (`D-397`).
+- **Limits.** Weak adhesion and long contacts, lattice-raised modes 4 and 8, both spectral exponents off the theory.
+- **Verification.** Adversarially reviewed: `APPROVE WITH NITS` on `d38d072eb` and on `2361faf93`; the last commit (24 spectrum seeds) answers those nits, and the coordinator recomputed both exponents from the committed runs. The script builds problems inside threads (#419); a rerun with every build under one lock gave byte-identical files. ROCm: the device item passes through the root `GPU` group (19/19). Not run: CUDA, Metal, Julia 1.12.
+
+
 ### D-457 One lock around all symbolic work of PottsDynamics and LatticePDE (2026-12-30; #419)
 
 - **Defect.** `Symbolics.derivative` of a product writes into the argument vector of the expression and restores it. Equal expressions are one object in the process, so tasks that build at the same time can read each other's intermediate product. The generated code is then wrong, with no error.
@@ -8632,7 +8652,8 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - Without the fix (`74a1965fa`), 4 tasks: `generated_code` of one compiled system 1,098 of 7,520 builds wrong, of new systems 2,269 of 4,960, `PottsProblem` 2,489 of 4,160, `remake(prob; ode_solver)` 3,771 of 6,400, the operator of an implicit field 57 of 9,280. The test item failed in 5 of 5 fresh processes (4 or 5 of its 8 checks each; the item as in `7f427575b`, on the sources of `74a1965fa`).
   - With the lock (`4db5a91bd`), 4 tasks, the same paths: 0 of 4,160, 0 of 2,400, 0 of 2,080, 0 of 2,240 and 0 of 6,240. Constructors beside builds (not protected), measured on the sources of `4db5a91bd`: 0 of 13,840 wrong.
   - At `7f427575b`: the three lock items 40/40 (4 threads); PottsDynamics QA 694/694 and 3/3; LatticePDE 152,404/152,404.
-  - `Multithreaded` in full, on the sources of `4db5a91bd` (`src` and `lib` as in `7f427575b`) with an uncommitted state of the test file: 2,828 passed, 0 failed, 2 errors. Both errors were a missing name in the new lock item, corrected in `7f427575b`; the full group was not run again.
+  - `Multithreaded` in full, on the sources of `4db5a91bd` (`src` and `lib` as in `7f427575b`) with an uncommitted state of the test file: 2,828 passed, 0 failed, 2 errors. Both errors were a missing name in the new lock item, corrected in `7f427575b`.
   - At `b446ca2f4` (only `problems.md` differs from `7f427575b`): PottsDynamics_symbolic 17,188/17,188 and 21/21; PottsDynamics_fields, items matching `discretiz|group|couple|report|implicit`, 491/491; the lock items 40/40; PottsDynamics_core, items matching `packages:|random defaults|precompile|convert|remake|observ`, 1,923 passed, 3 marked broken, 0 failed.
   - At `cd9d75b8c` (only comments and `problems.md` differ from `7f427575b`): Runic clean on the changed files; the docs build exits 0.
-  - Not run: ROCm, CUDA, Metal, Julia 1.12, `PottsModels`, the rest of PottsDynamics_core and PottsDynamics_fields, an A/B.
+  - At `01f5ba707` (with `main` at `e8677715a`): the full `Multithreaded` group 2,830/2,830; ROCm: `LatticePDE_gpu` 207/207 and the root items on fields, ensembles with fields and ODE steps 443/443.
+  - Not run: the other ROCm items, CUDA, Metal, Julia 1.12, an A/B.

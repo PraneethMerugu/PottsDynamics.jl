@@ -238,7 +238,8 @@ end
 
 # Trajectories that build whole problems, and solve an implicit field, end and give the
 # fields of a serial run. The item does not test the order of the locks: it also passes with
-# the opposite order, since each of its cache builds already holds the lock of symbolic work.
+# the opposite order, since each of its cache builds already holds the lock of symbolic
+# work.
 @testitem "ensembles whose prob_func builds problems end" setup = [
     ConcurrentBuildsSetup, SymbolicLockSetup,
 ] tags = [:multithreaded] begin

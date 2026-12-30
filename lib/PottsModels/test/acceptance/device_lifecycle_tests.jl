@@ -475,6 +475,11 @@ function device_lifecycle_published(T)
             jafari_state(; lattice = (80, 80), center = (51, 40)), (0, 8); T,
             capacity = 256, field_solver = ExplicitEuler()
         ),
+        :SeifertVesicle =>
+            function ()
+            sys = SeifertVesicle(; name = :v, lattice = (48, 48), W = 2.0)
+            return PottsProblem(sys, seifert_state(sys; area = 300, wall = 8), (0, 8); T)
+        end,
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(
