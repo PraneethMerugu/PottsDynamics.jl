@@ -36,6 +36,12 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   `MerksVasculogenesis`, `Merks2006`, `Merks2008`, `ShearedFoam`, `AkeebInvasion`,
   `FortunaMigration`, `OpenVTGrowingMonolayer`, `OpenVTReferenceMonolayer` and `OpenVTChain`.
 - `PottsModels.Analysis`, the analysis functions of the reproductions.
+- `DalCastelChemotaxis`, `dalcastel_dims` and `dalcastel_state`: the crawling cell in a
+  chemical gradient of Dal-Castel et al. (2025), with a reproduction page and a pilot
+  record. `PottsModels.Analysis` has its measures (experimental): `velocity_components`,
+  `heading_histogram`, `directed_furth_mean_squared_displacement`, `directed_furth_fit`,
+  `chemotactic_efficiency`, `velocity_autocorrelation`, `displacement_autocorrelation` and
+  `displacement_histogram` (#116).
 - `PersistentMotion`, a base model for `@extend`: each cell keeps a running mean of its
   centroid's motion and is driven along it (#216, #391).
 - `Bauer2007`, the model of sprouting angiogenesis of Bauer, Jackson and Jiang (2007), with
