@@ -195,6 +195,25 @@ end
         @test moved > 1000
         @test all(u -> isempty(split_ids(ownership(u), (true, true))), sol.u)
     end
+    # Each copy takes the value of its source site: with a value of its own on every site, no
+    # other site of the cell passes
+    σ = op[1].second
+    labels = [σ[I] == 1 ? 1 + 0.001 * k : 0.0 for (k, I) in enumerate(CartesianIndices(σ))]
+    prob = problem(with_entries(op, :active => labels), 1)
+    ctx = PottsDynamics._host_ctx(prob)
+    gained = lost = 0
+    for t in CartesianIndices(σ), d in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        s = t + CartesianIndex(d)
+        checkbounds(Bool, σ, s) && σ[s] != σ[t] || continue
+        i, j = LinearIndices(σ)[t], LinearIndices(σ)[s]
+        u = deepcopy(prob.u0)
+        u.ownership[i] = σ[s]
+        x = CorePotts.coordinates(prob.lattice, i)
+        prob.f.commit!(u, prob.p, CorePotts.Proposal(i, j, x, 1, σ[t], σ[s]), ctx)
+        @test u.site.active[i] == labels[s]              # 0 when the medium takes the site
+        σ[t] == 0 ? (gained += 1) : (lost += 1)
+    end
+    @test gained == lost > 100
     # One MCS against an independent field step. The energy does not read `a`, so a run
     # without reactions and diffusion makes the same copies and shows the field after them.
     frozen = (:k₀ => 0.0, :γ => 0.0, :δ => 0.0, :D_a => 0.0)
@@ -210,8 +229,9 @@ end
         entry(name) = first(p.second for p in o if isequal(first(p), name))
         before, old = entry(ownership), entry(:active)
         @test σ == ownership(bare.u[end]) != before
-        # a gained site has a value of the cell, and a lost one 0
+        # the copies of one MCS only move values, and leave 0 behind
         @test all(in(Set(old[before .== 1])), copied[σ .== 1])
+        @test all(iszero, copied[σ .== 0])
         plain, b = plain_steps(copied, σ, M)
         @test full[:active][end] ≈ plain rtol = 1.0e-10
         @test only(full[:inactive][end]) ≈ b rtol = 1.0e-10
@@ -276,4 +296,20 @@ end
     @test sort([num(r, "phi") for r in at(2.12)]) ≈ [0, 0.108] atol = 0.001
     @test all(r -> num(r, "phi") == 0, [at(2.05); at(2.1)])
     @test all(r -> num(r, "phi") == 1, [at(2.75); at(2.8)])
+    # the finer lattice
+    fine = filter(r -> r["case"] == "finer lattice" && num(r, "time") == 600, runs)
+    shift(name) = maximum(
+        abs(num(r, name) - num(only(filter(x -> x["start"] == r["start"], at(t))), name))
+            for t in alive for r in fine if num(r, "total") == t
+    )
+    @test shift("phi") ≈ 0.0082 atol = 1.0e-4
+    @test shift("b") ≈ 0.0012 atol = 1.0e-4
+    # the direction of the active region of the moving cells after 600 s
+    last_moving = filter(runs) do r
+        r["panel"] == "moving" && r["case"] == "pool" && num(r, "time") == 600
+    end
+    turns = [abs(num(r, "angle")) for r in last_moving]
+    @test length(turns) == 12 && argmax(turns) == 1       # the page shows seed 1
+    @test maximum(turns) ≈ 50.8 atol = 0.1
+    @test sum(sort(turns)[6:7]) / 2 ≈ 6.8 atol = 0.1
 end

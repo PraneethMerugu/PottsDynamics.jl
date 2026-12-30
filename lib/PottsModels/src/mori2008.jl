@@ -233,7 +233,7 @@ function _bisect(f::F, lo, hi) where {F}
 end
 # Eq 11: ∫ f da = 0 between the two stable values. Both ends of the bracket are bistable.
 function _mori_critical()
-    return _bisect(1.7, 2.0) do b
+    return _bisect(1.75, 2.0) do b
         low, _, high = _mori_rest(b)
         _mori_potential(high, b) - _mori_potential(low, b)
     end

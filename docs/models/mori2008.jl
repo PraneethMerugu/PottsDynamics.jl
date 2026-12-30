@@ -121,8 +121,9 @@ end
 axislegend(ax; position = :lt)
 fig
 
-# The scan at `h = 0.25` μm, from the record below. Both starts end in the same state, and
-# the state after 300 s is that after 600 s:
+# The scan at `h = 0.25` μm after 600 s, from the record below. Both starts end in the same
+# state. φ is the same after 300 s, and `b` too to 0.00001, but for 0.0001 at a total of
+# 2.70:
 #
 # | ``C/L`` | φ, model | Eq. 12 | arc | arc and width | `b`, model | `b`, arc |
 # |--:|--:|--:|--:|--:|--:|--:|
@@ -130,18 +131,25 @@ fig
 # | 2.20 | 0.219 | 0.234 | 0.210 | 0.227 | 1.8154 | 1.8151 |
 # | 2.268 | 0.304 | 0.305 | 0.287 | 0.307 | 1.8103 | 1.8104 |
 # | 2.35 | 0.401 | 0.390 | 0.380 | 0.400 | 1.8053 | 1.8062 |
-# | 2.45 | 0.516 | 0.494 | 0.494 | 0.515 | 1.8016 | 1.8019 |
+# | 2.45 | 0.516 | 0.494 | 0.493 | 0.515 | 1.8015 | 1.8019 |
 # | 2.55 | 0.636 | 0.598 | 0.611 | 0.632 | 1.7967 | 1.7974 |
 # | 2.65 | 0.753 | 0.702 | 0.736 | 0.758 | 1.7920 | 1.7916 |
-# | 2.70 | 0.834 | 0.754 | 0.808 | 0.832 | 1.7857 | 1.7868 |
+# | 2.70 | 0.835 | 0.754 | 0.808 | 0.832 | 1.7856 | 1.7868 |
 #
 # - **Eq. 12** has an error that changes with the total: the model lies 0.03 below it at 2.15,
 #   on it at 2.268, and 0.08 above it at 2.70. In Eq. 12 `b` is one constant, and here it
 #   falls from 1.824 to 1.786.
 # - **The arc explains that trend.** It predicts the shift of `b` to 0.0012 from 2.20 on
 #   (0.004 at 2.15). Its φ is still too low, by 0.001 to 0.026.
-# - **The width accounts for most of the rest.** The error of φ is then 0.009 or less from
-#   2.20 on, and −0.016 at 2.15.
+# - **The width.** From 2.268 on, the width accounts for most of the rest, and φ is within
+#   0.005. At 2.20 it only changes the sign of the error, and at 2.15 the arc alone is
+#   closer.
+#
+# On a grid of 0.125 μm φ changes by up to 0.008 and `b` by up to 0.0012 (2.15 to 2.70). So
+# agreement below about 0.01 in φ, or 0.001 in `b`, is not meaningful.
+#
+# Both corrections are of first order in the front width over the cell radius, so the arc
+# alone is incomplete.
 #
 # We knew the results of a standalone solver of the same equations before we wrote these
 # predictions, and we added the width because the arc left an offset. So this is an
@@ -171,7 +179,13 @@ fig
 #
 # The last row is the positive control: there the lattice does hold the front. The runs of
 # this page use the first row. At a spacing of 0.5 μm φ differs by up to 0.018 from the
-# values in the table above, and half the time step changes no digit of it.
+# values in the table of the scan, and half the time step changes no digit of it.
+#
+# This test has a limit. It excludes only a lattice that holds a front against more than
+# 0.018 in `b`, the distance from 1.82 to ``b_c``, which is about 0.019 in φ. The scan is
+# stronger evidence. At the totals 2.35 and 2.45 the final φ lies between those of the two
+# starts, 0.36 and 0.61, so the fronts come from opposite sides. They reach the same `b`
+# within ``10^{-7}``.
 #
 # ### The printed diffusivity and Fig. 2
 #
@@ -182,9 +196,10 @@ fig
 # different length of the cell would have the same effect.
 #
 # `MoriWavePinning(; D_a = 0.01)` runs that case. The front is then 0.79 μm wide and closer
-# to the sharp limit: φ differs from Eq. 12 by at most 0.032, from 2.20 to 2.80. The front
-# has only 3.2 sites here. At a total of 2.45 the two starts end 0.002 apart, which we
-# attribute to the lattice.
+# to the sharp limit: φ differs from Eq. 12 by at most 0.032, from 2.20 to 2.80. At 2.15 the
+# front that starts at −1 μm is lost, and the other one stays. The front has only 3.2 sites
+# here. At a total of 2.45 the two starts end 0.002 apart, which we attribute to the
+# lattice.
 
 # ## A cell that moves
 #
@@ -217,12 +232,14 @@ lines!(
 axislegend(ax)
 fig
 
-# The active region keeps its size while the edge of the cell moves, but not its direction:
-# in this run the front turns around the cell. Nothing in the model holds its direction, and
-# we did not measure how fast it turns. The total of both forms is constant to rounding,
-# because `inactive` is defined from it. Three sets of 12 runs, with the same seeds and so
-# the same copies, each run averaged from 330 to 600 s (mean ± standard deviation between
-# runs):
+# The active region keeps its size while the edge of the cell moves. Its direction can
+# drift: in this run it turns by about 50° in 600 s, the largest turn of the 12 seeds
+# (median 7°). No rule of the model sets the direction. We did not test whether the lattice
+# does.
+#
+# The total of both forms is constant to rounding, because `inactive` is defined from it.
+# Three sets of 12 runs, with the same seeds and so the same copies, each run averaged from
+# 330 to 600 s (mean ± standard deviation between runs):
 #
 # | Run | φ, front from 1 μm (n = 6) | φ, from −1 μm (n = 6) | `b` (n = 12) |
 # |:--|--:|--:|--:|

@@ -24,7 +24,9 @@ end
         sys, op, (0, 60); T = Float32, field_solver = MORI_SOLVER, seed = 1
     )
     totals = (2.05, 2.2, 2.45, 2.65)
-    trajectory(q, i) = remake(q; u0 = [:amount => [totals[i] * n]])
+    # a state map replaces the whole start, so it repeats the ownership, kinds and field
+    start(total) = with_entries(op[1:4], :amount => [total * n])
+    trajectory(q, i) = remake(q; u0 = start(totals[i]))
     batch = EnsembleProblem(prob; prob_func = (q, ctx) -> trajectory(q, ctx.sim_id))
     ens = solve(
         batch, alg, EnsembleBatched(); backend, trajectories = 4, save_everystep = false

@@ -23,13 +23,28 @@ const REPLICATES = 1:12
 const THRESHOLD = mori_front(2.2683312).threshold
 const COLUMNS = (
     :panel, :case, :total, :D_a, :spacing, :start, :substeps, :replicate, :time, :phi, :b,
-    :volume, :sum_error, :sharp, :arc, :wide, :b_arc,
+    :volume, :sum_error, :angle, :sharp, :arc, :wide, :b_arc,
 )
 
 "The operating point `op` with the entries of `new` in place of its own."
 function with_entries(op, new...)
     names = first.(new)
     return [filter(p -> !any(n -> isequal(n, first(p)), names), op); new...]
+end
+
+"The mean position of the sites of `on`, in sites."
+center(on) = ntuple(d -> mean(I[d] for I in findall(on)), 2)
+
+"""
+The direction from the center of the cell to that of its active region, in degrees from the
+first axis: 0 at the start. `NaN` without a front.
+"""
+function direction(σ, a)
+    cell = σ .== 1
+    active = cell .& (a .> THRESHOLD)
+    0 < count(active) < count(cell) || return NaN
+    dx, dy = center(active) .- center(cell)
+    return round(atand(dy, dx); digits = 2) + 0.0
 end
 
 "The measures of a saved state. `sum_error` is the relative error of the total of both forms."
@@ -39,7 +54,7 @@ function measure(sol, k, M)
     n, b = length(inside), only(sol[:inactive][k])
     return (;
         phi = count(>(THRESHOLD), inside) / n, b, volume = n,
-        sum_error = (sum(inside) + n * b) / M - 1,
+        sum_error = (sum(inside) + n * b) / M - 1, angle = direction(σ, a),
     )
 end
 
@@ -89,8 +104,8 @@ function plans()
     times = [5, 10, 20, 60, 120, 300]
     add(; panel = "time", case = "pool", times)
     add(; panel = "time", case = "b held at 2.0", times, conserved = false)
-    # (b) the position over the total: two starts, two spacings, half the time step, and the
-    # smaller diffusivity
+    # (b) the position over the total: two starts, three spacings, half the time step, and
+    # the smaller diffusivity
     totals = (2.05, 2.1, 2.12, 2.15, 2.2, 2.2683312, 2.35, 2.45, 2.55, 2.65, 2.7, 2.75, 2.8)
     for total in totals, start in (-1.0, 1.0)
         for spacing in (0.25, 0.5)
@@ -99,6 +114,11 @@ function plans()
         add(;
             panel = "total", case = "half the time step", times = [300, 600], total, start,
             substeps = 200
+        )
+        # 0.025 s per substep, for the stability of the finer lattice
+        add(;
+            panel = "total", case = "finer lattice", times = [300, 600], total, start,
+            spacing = 0.125, substeps = 200
         )
         add(;
             panel = "total", case = "D_a = 0.01", times = [1500, 3000], total, start,
