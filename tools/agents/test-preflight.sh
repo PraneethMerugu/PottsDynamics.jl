@@ -82,6 +82,9 @@ fresh; expect "clean model branch, coordinator" 0 "preflight OK" --coordinator
 fresh; echo x > untracked; expect "worktree not clean" 1 "worktree not clean"
 fresh; echo 'trailing ' > notes.md; commit; expect "trailing whitespace" 1 "git diff --check"
 
+fresh; printf 'a\tb\n1\t\n' > t.tsv; commit; expect "allowed: empty last column of a TSV" 0 "preflight OK"
+fresh; printf '<<<<<<< x\n' > t.tsv; commit; expect "conflict marker in a TSV" 1 "t.tsv:1:"
+
 # --- privacy. The planted text is put together here, so that this file has no leak itself.
 at=@
 leak() {    # leak <name> <text>: added in one commit and removed in the next
@@ -93,6 +96,8 @@ leak "home path" "/ho""me/someone/run"
 leak "user name" "by $(id -un) today"
 leak "host name" "on $(hostname)"
 for tld in com de uk fr ch nl io ac.uk; do leak "address, .$tld" "someone${at}uni-x.$tld"; done
+leak "IP address" "host 100.64"".1.2."
+leak "IP address in a URL" "http://10.1"".2.3:80/x"
 fresh; secret="someone${at}uni-x.de"; git commit -q --allow-empty -m "ask $secret"
 expect "address in a commit message" 1 "(commit message)"
 fresh; secret="/ho""me/someone/x"; printf '\0\1%s\0' "$secret" > fig.bin; commit; expect "path in a binary file" 1 "fig.bin"
@@ -102,8 +107,8 @@ git switch -qc side; echo a > side.md; commit; git switch -q work; echo b > w.md
 git merge -q --no-commit side; secret="/ho""me/someone/x"; echo "$secret" >> w.md; commit "merge"
 expect "leak made in a merge commit" 1 "w.md"
 fresh; git commit -q --allow-empty -m "x" -m "Co-Authored-By: A <noreply${at}anthropic.com>"
-echo 'Base.@assert x; uses: actions/checkout@v7' > notes.md; commit
-expect "allowed: attribution line, macros, action versions" 0 "preflight OK"
+echo 'Base.@assert x; uses: actions/checkout@v7; 127.0.0.1:80; 1.2.3; 1.2.3.4.5' > notes.md; commit
+expect "allowed: attribution line, macros, versions, loopback" 0 "preflight OK"
 
 # --- protected paths
 fresh; git mv src/engine.jl lib/PottsModels/src/engine.jl; commit
@@ -114,6 +119,8 @@ for f in ext/A.jl lib/CorePotts/a.jl lib/LatticeFields/a.jl lib/LatticePDE/a.jl 
     fresh; mkdir -p "$(dirname "$f")"; echo x >> "$f"; commit
     expect "protected: $f" 1 "       $f"
 done
+
+fresh; echo x > 'src/q"uote.jl'; commit; expect "path that Git quotes" 1 "a changed path has a quote"
 
 # --- coordinator
 fresh; printf '\n## D-002 Second\n' >> docs/design/DECISIONS.md; commit
@@ -153,6 +160,51 @@ fresh; echo y >> "$data/80/old/runs.tsv"; commit
 expect "older record without a table" 0 "NOTE record 80/old"
 fresh; mkdir -p "$data/91/new"; echo 'commit = "a"' > "$data/91/new/provenance.toml"; commit
 expect "new record without a table" 1 "no [sha256] table"
+
+# a new record in data/91, complete: row <name> <file> adds a hash
+row() { echo "\"$1\" = \"$(sum "$2")\"" >> "$new/provenance.toml"; }
+new_record() {
+    fresh; new="$data/91/${1:-new}"; mkdir -p "$new"
+    echo 1 > "$new/runs.tsv"; echo PASS > "$new/verdicts.tsv"; echo r > "$new/README.md"
+    printf 'commit = "a"\n%s\n[sha256]\n' "${2:-}" > "$new/provenance.toml"
+    row runs.tsv "$new/runs.tsv"; row verdicts.tsv "$new/verdicts.tsv"; row src/model.jl lib/PottsModels/src/model.jl
+}
+new_record; commit; expect "new record, complete" 0 "preflight OK"
+new_record "with space"; commit; expect "new record, space in its name" 0 "preflight OK"
+new_record "with space"; echo 2 > "$new/runs.tsv"; commit
+expect "space in its name, table changed" 1 "91/with space: runs.tsv does not match"
+new_record; sed -i '/^"verdicts/d' "$new/provenance.toml"; commit
+expect "new record, table without a row" 1 "       verdicts.tsv"
+new_record; sed -i '/^"src/d' "$new/provenance.toml"; commit
+expect "new record, no model source row" 1 "no [sha256] row for the model source"
+new_record; printf '\n[scripts_sha256]\n"run.jl" = "x"\n' >> "$new/provenance.toml"; commit
+expect "a sha256 table that is not read" 0 "NOTE record 91/new: not read, use [sha256]: [scripts_sha256]"
+fresh; git switch -q main; echo x > "$rec/extra.tsv"; sed -i '/^"src/d' "$rec/provenance.toml"; commit
+git switch -q work; git merge -q main -m merge; echo note > "$rec/README.md"; commit
+expect "published record, table without a row" 0 "NOTE record 90/record-1: committed files without"
+expect "published record, no model source row" 0 "NOTE record 90/record-1: no [sha256] row for the model source"
+new_record superseded/old; mkdir "$data/91/scripts"; echo s > "$data/91/scripts/run.jl"
+row scripts/run.jl "$data/91/scripts/run.jl"; commit
+expect "superseded record, one level deeper" 0 "preflight OK"
+
+# --- not_committed
+declared=$'not_committed = [\n  "a.cells", # large\n  "b.cells",\n]'
+omit() { new_record new "$declared"; echo a > a; echo b > b; row a.cells a; row b.cells b; rm a b; }
+omit; commit; expect "declared files, never committed" 0 "CHECK record 91/new: 2 hashed files declared not_committed"
+omit; sed -i '/"b.cells",/d' "$new/provenance.toml"; commit
+expect "one missing file is not declared" 1 "hashed file b.cells is not in the commit"
+omit; sed -i 's/"a.cells", # large/"*.cells",/' "$new/provenance.toml"; commit
+expect "a glob declares nothing" 1 "hashed file a.cells is not in the commit"
+omit; sed -i '/^"a.cells" =/d' "$new/provenance.toml"; commit
+expect "declared without a hash row" 1 "a.cells is in not_committed but has no [sha256] row"
+omit; echo a > "$new/a.cells"; commit; git rm -q "$new/a.cells"; commit
+expect "declared, but added and deleted in the branch" 1 "hashed file a.cells is not in the commit"
+omit; commit; git switch -qc side HEAD~1; mkdir -p "$new"; echo a > "$new/a.cells"; commit; git switch -q work; git merge -q -s ours side -m merge
+expect "declared, but committed on a merged side branch" 1 "hashed file a.cells is not in the commit"
+fresh; git rm -q "$rec/runs.tsv"; sed -i '1i not_committed = ["runs.tsv"]' "$rec/provenance.toml"; commit
+expect "table of the base deleted, then declared" 1 "hashed file runs.tsv is not in the commit"
+omit; commit; git rev-parse main > .git/shallow
+expect "declared, shallow history" 1 "hashed file a.cells is not in the commit"
 
 # --- Runic
 fresh; POTTS_PREFLIGHT_JULIA=$tmp/runic-bad expect "Runic finds a problem" 1 "Runic did not pass"

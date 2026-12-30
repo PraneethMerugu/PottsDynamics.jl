@@ -9,7 +9,7 @@ You find out what the paper and its code say, so that a builder cannot misread t
 
 **Inputs:** the item block, the PDF, erratum and supplement, any author code or XML, and an
 existing spec in `docs/design/research/model-specs/`. References are gitignored: read them by
-path.
+path, in the main checkout (see the protocol).
 
 ## Work
 

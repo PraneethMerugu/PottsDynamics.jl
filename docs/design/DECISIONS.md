@@ -3794,6 +3794,8 @@ Amended by D-415 (2026-12-25 in PR #371): seven bands replace the five-part page
   - Reproduction 01 is now 37 of 37.
   - Re-frozen: `reproductions/01_merks.jl` cf9a6b8b, `reproductions/01_merks_page.jl` fe3be096, and page `01_merks.jl` c11c5b92.
 
+Amended by D-XXX (2026-12-30): under D-451, code wins over the paper when the authors' code exists and reproduces the figures, with each difference disclosed. A normative community specification (OpenVT, D-219) still wins over code, and with no author code the paper is followed as printed.
+
 ## D-201 Shell-based quantities reject a periodic axis of length 1 (2026-10-09; coordinator, from the P6.3j and P6.9a reviews)
 
 - **The problem.** On a periodic axis of length 1, the shell's ±1 offsets wrap back onto the target site. Local and Global connectivity then count the target as its own neighbour, which lets copies through that split a cell. The same wrap gives wrong values for `pieces`, `largest_piece` and `euler`.
@@ -5911,6 +5913,8 @@ D-067 (2026-09-30) made the code's two-direction chemotaxis the default for 14a.
 - **Record.** Both changes are rows of the model page's differences table and items of the docstring's list. No FULL record existed, so nothing is re-run.
 
 Amended by D-328: the start's outer ball has radius R (the whole cell volume), not the cytoplasm target plus 216; the probe data above are for the earlier sizing.
+
+Amended by D-XXX (2026-12-30): the paper-over-code rule that this entry applies is replaced by D-451. The defaults here stay until `W6.1`, where D-451 is applied to `FortunaMigration`.
 
 ## D-328 Fortuna: the start's outer ball has radius R (2026-11-21; user ruling; amends D-327, item Start)
 
@@ -8590,3 +8594,18 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Approved defaults (verified in authors' released code & CompuCell3D 4.2.3 `ChemotaxisPlugin.cpp`):** (a) per-site nucleation gate (`gate = :per_site`; literal `:per_mcs` moves cells down the gradient), (b) `J_cyto–lam = 10` (omitted from the paper text; `10` in authors' code), (c) bidirectional protrusion push (CC3D 4.2.3 default `"merks"` mode, `D-067`), (d) published manuscript over arXiv v1 (`10⁶` MCS, F-actin on base layer only).
 - **Pilot result (`pilot-2026-12-29`, `2 × 10⁴` MCS, 12 replicates):** **41 of 54** checks PASS, **8 FAIL**, **5 unresolved**; all 16 drift speeds within 25% of paper (GPU checkerboard averages `0.91×` paper vs `1.02×` sequential, disclosed on page and docstring). FULL `10⁶`-MCS tier script committed, not run (~14–17 GPU hours).
 - **Verification.** Adversarially audited by `e531d533` (`APPROVE WITH NITS` on `32ec9b205`; confirmed all 3 defaults against authors' repo & CC3D 4.2.3 source). CPU: `463/463` + `64/64` guardrails; ROCm `gfx1151`: `227/227` `0 double` scan + `106/106` device IR (previous `@test_broken` in `test/device_ir_tests.jl` now clean `@test` after `D-450` / `#412`). Not run: FULL `10⁶`-MCS tier, CUDA, Metal, Julia 1.12.
+
+### D-XXX Model work uses five agent roles, a rule ledger and a short review before the sweep; scope of D-451 (2026-12-30; maintainer-approved; amends D-200, D-327 and AUTONOMY §7.1–§7.2; clarifies D-451; keeps D-219)
+
+- **Roles.** `model-researcher`, `showcase-builder`, `showcase-reviewer`, `reproduction-builder` and `reproduction-reviewer` in `.claude/agents/`. Shared rules, the check table with its item counts and the coordinator checklist are in `tools/agents/model-protocol.md`. `potts-implementer` and `potts-reviewer` stay for engine work.
+- **No freeze for model items.** A researcher ledger with one rule per row, written before the code by someone other than the builder, replaces the frozen acceptance tests. A changed tolerance, target, seed count or run length still needs an entry here. Engine items keep AUTONOMY §7.2 and §7.3 as they are.
+- **Pass A.** Each archival reproduction gets a short review before its registered sweep: rule ledger, copy proposal, units, protocol, `qa` with JET. The full stochastic oracle is required there only when the sweep is longer than about 15 min of GPU time or 2 CPU thread-hours; for a shorter sweep a reviewer can recommend it. Reason: the source of Models 05, 06 and 07 was edited after their runs, for 06 and 07 because of a JET failure, and the Model 06 record was replaced because of a copy-proposal rule that was visible in the code before any run.
+- **Showcases.** The spec stays in `/tmp`. The script, seeds and summary table of each published panel are committed.
+- **Source rule, scope of `D-451`.**
+  - `D-451` amends the standing rule of `D-200` ("we trust the paper over codebases"): when the authors' code exists and reproduces the figures, defaults follow the code and each difference is disclosed.
+  - `D-219` stands: for OpenVT, the manuscript is the normative specification and wins over code.
+  - `D-327` stands for now: `FortunaMigration` (14a) keeps its paper defaults until `W6.1`, where the source rule of `D-451` is applied to it.
+  - With no author code, the paper is followed as printed, with a standalone oracle.
+- **No silent tuning.** No parameter is chosen with a registered target in view. A declared calibration is allowed, and its target does not count as a PASS.
+- **Preflight.** `tools/agents/model-preflight.sh` checks protected paths (renames included; also `.claude/agents/` and `docs/agent-memory/`), privacy in every commit of the branch, record hashes and Runic. Every committed file of a new record and the model source need a `[sha256]` row; a file left out on purpose keeps its row and is declared in `not_committed`. `--coordinator` allows the coordinator's files and requires `DECISIONS.md` to lose no line. `tools/agents/test-preflight.sh` is its self-test.
+- **GPU.** One token, no slot script. A direct ROCm run waits for `Runner.Worker` and for at most one other KFD client.

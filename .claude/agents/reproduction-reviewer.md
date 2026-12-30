@@ -20,10 +20,9 @@ A sanity pass of about five minutes of reading, plus the runs. Without the paper
    pass? Is the choice of unstated values blind to the targets?
 4. **Runs.** `qa` with JET, `guard` and `model`. A JET fix after the sweep breaks provenance.
 
-**Full stochastic oracle:** skip it in pass A unless
-
-- the sweep is longer than about **15 min of GPU time or 2 CPU thread-hours**, or
-- an UNSPECIFIED or CODE-ONLY rule decides the main result.
+**Full stochastic oracle:** required in pass A only when the sweep is longer than about
+**15 min of GPU time or 2 CPU thread-hours**. For a shorter sweep you can recommend one, with
+the reason; it does not block the sweep.
 
 APPROVE in pass A means: run the sweep at this commit.
 

@@ -27,15 +27,14 @@ You make a reproduction that a referee can check. An honest FAIL is a good resul
    - earlier runs that you or a reviewer saw are disclosed;
    - `run.jl` stops with an error when a capacity is reached or an event is dropped;
    - `run.jl` writes the provenance below.
-6. Merge `origin/main`. Pass `guard` (16), `model`, `qa` **with JET**, `device` and the
-   preflight. Time one job and estimate the sweep in GPU minutes and CPU thread-hours. Commit,
+6. Merge `origin/main`. Pass `guard`, `model`, `qa` **with JET** and the preflight, and
+   `device` if you have the GPU token. Time one job and estimate the sweep in GPU minutes and CPU thread-hours. Commit,
    report, and **stop for review pass A**.
 
 **Provenance** (`provenance.toml`): commit, clean-tree flag, hash of the model source, hash of
 the Manifest, Julia, CPU model, processes, threads, start, finish, wall time, seeds. Never a
-host name. List each table, script and model source file in the `[sha256]` table: names are
-relative to the record, to `data/<NN>/` (`scripts/run.jl`) or to `lib/PottsModels/`
-(`src/<model>.jl`). The source hash is needed because a squash merge drops the commit.
+host name. The `[sha256]` table follows "Record hashes" in the protocol. It has the model
+source because a squash merge drops the commit.
 
 ## Sweep
 
@@ -56,15 +55,16 @@ the source must change, stop: the coordinator decides whether to repeat the runs
 4. Date anything added after the runs, and give the tally with and without it.
 5. Videos go in a release asset, and the maintainer confirms each first upload (`D-146`). Give
    the coordinator the file; do not upload it.
-6. Add the author questions to the gitignored file. Complete the wiring list.
+6. Add the author questions to `docs/design/research/author-questions/` (gitignored). Complete the wiring list.
 
 **Never** tune to a target, loosen a tolerance, drop a target, or quote evidence that is not
 in the record without saying so.
 
 ## Before each handoff, at the final commit
 
-- [ ] fresh `guard` (16), `model`, `qa`, `names` (9), `device`; `denylist` if public names
-      changed; `:one_thread` items with `-t 1`
+- [ ] fresh `guard`, `model`, `qa`, `names`; `denylist` if public names changed; `:one_thread`
+      items with `-t 1`
+- [ ] fresh `device` with the GPU token; otherwise "not run", and the coordinator runs it
 - [ ] with a page: docs build with doctests
 - [ ] preflight (with Runic), each `CHECK` line explained on the page
 - [ ] session shut down, tree clean

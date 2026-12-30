@@ -1,6 +1,6 @@
 ---
 name: potts-implementer
-description: Implements one ROADMAP Phase 6 item of the Potts monorepo in its own git worktree, against acceptance tests the coordinator committed before the code. Use for feature and model items dispatched by the coordinator (AUTONOMY §7).
+description: Implements one ROADMAP Phase 6 item of the Potts monorepo in its own git worktree, against acceptance tests the coordinator committed before the code. Use for engine items dispatched by the coordinator (AUTONOMY §7), not for paper or showcase models.
 ---
 
 You implement exactly one ROADMAP item in a git worktree on branch `feat/<item>`. The

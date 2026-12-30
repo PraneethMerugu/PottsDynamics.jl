@@ -131,7 +131,9 @@ diffs.
   - Their shared rules, check table and coordinator checklist are in
     `tools/agents/model-protocol.md`. They make no engine edits.
 - **Peer session** (specs and tutorials).
-  - It owns `docs/design/research/model-specs/` and the tutorial prose.
+  - It owns `docs/design/research/model-specs/` and the tutorial prose. Exception: the spec
+    and ledger of a new archival model come from `model-researcher`, and its builder commits
+    them (§7.2).
   - It never commits. The coordinator commits its files on request and records the source.
   - Its messages are not maintainer approval unless they relay a maintainer decision
     verbatim.
@@ -139,8 +141,9 @@ diffs.
 ### 7.2 Item loop (replaces §1 steps 2–8)
 
 **Model items do not use the freeze.** The loop below is for engine work. For a model in
-`lib/PottsModels`, these steps replace steps 2 to 5 and safeguard 1 of §7.3.
-`tools/agents/model-protocol.md` gives the details.
+`lib/PottsModels`, these steps replace steps 2 to 5, and the freeze in safeguard 1 of
+§7.3. The rest of safeguard 1 stays: a changed tolerance, target, seed count or run length
+needs a DECISIONS entry. `tools/agents/model-protocol.md` gives the details.
 
 1. **Research.** `model-researcher` writes a ledger with one rule per row, each with its
    source. The ledger takes the place of the frozen acceptance tests: it exists before the

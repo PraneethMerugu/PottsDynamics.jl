@@ -38,19 +38,21 @@ Rulings:       <maintainer decisions for this item, with source>
 
 - **No engine edits:** `src/`, `ext/`, `lib/CorePotts/`, `lib/LatticeFields/`,
   `lib/LatticePDE/`. The same holds for `test/runner/`, `test/shared/`, `.github/`, `tools/`,
-  `.claude/agents/`, every `Project.toml`, `test_groups.toml`, `kaimon.toml` and Manifest. If one must change,
-  ask the coordinator.
-- **Coordinator files:** `DECISIONS*`, `AGENTS.md`, `CLAUDE.md`, `docs/agent-memory/`. Write `D-XXX`
-  for a new decision; the coordinator stamps the number.
+  `.claude/agents/`, every `Project.toml`, `test_groups.toml`, `kaimon.toml` and Manifest. If
+  one must change, ask the coordinator.
+- **Coordinator files:** `DECISIONS*`, `AGENTS.md`, `CLAUDE.md`, `docs/agent-memory/`. Write
+  `D-XXX` for a new decision; the coordinator stamps the number.
 - **Do not start agents** with any tool: `Agent`, `Workflow`, Paseo, mesh or Kaimon
   `agent_*`. Ask the coordinator.
 - **No `Pkg.add`, `Pkg.update` or `Pkg.resolve`.** They change the shared Manifest, which Git
   does not show.
 - **No push, PR, release upload or author contact.** Do not amend a commit that a reviewer
   has seen.
-- **Privacy.** No host name, user name, local path or mail address in a tracked file or a
-  commit message, in any commit: the repository is public, and a later fix leaves the leak in
-  the history. Never commit `docs/references/` or `author-questions/`.
+- **Privacy.** No host name, user name, local path, mail address or IP address in a tracked
+  file or a commit message, in any commit: the repository is public, and a later fix leaves
+  the leak in the history. Never commit `docs/references/` or `author-questions/`.
+- **References.** `docs/references/` is gitignored, so a new worktree does not have it. Read it
+  in the main checkout, the first line of `git worktree list`.
 - **Processes.** No `kill`. No `pkill` and no `pgrep -f`: with `-f` they match their own
   command line. `pgrep -x` is allowed.
 - **A/B window.** While `flock -ns ~/potts-queue/ab.lock true` fails: no `ex` and no sweep.
@@ -66,9 +68,8 @@ Rulings:       <maintainer decisions for this item, with source>
    gets a labeled default.
 
 Reading code does not show that it reproduces a figure. Say "from the released code; not shown
-to reproduce the figures" until a run or the authors show it. When a CODE-ONLY rule decides
-the main result and the code can run, the coordinator orders one run of it. When it cannot
-run, the maintainer rules.
+to reproduce the figures" until a run or the authors show it. The coordinator can order one
+run of the code.
 
 **No silent tuning.** No parameter is chosen with a registered target in view. A declared
 calibration is allowed, and its target does not count as a PASS.
@@ -103,7 +104,7 @@ Sweeps, docs builds, Runic and standalone oracles are direct runs:
 | `guard` | `lib/PottsModels` | `core` | G below | **16** |
 | `model` | `lib/PottsModels` | `core` | `^<NN> <Model>` | every `@testitem` in the model's files |
 | `qa` | `lib/PottsModels` | `qa` | none | **2** |
-| `device` | `lib/PottsModels` | `gpu` | `^<NN> <Model>` | every `:device` item in the model's files |
+| `device` | `lib/PottsModels` | `gpu` | `^<NN> <Model>` | every `@testitem` of the model in `test/acceptance/`; its host items run there too |
 | `names` | root | `PottsDynamics_core` | N below | **9** |
 | `denylist` | root | `PottsDynamics_qa` | `no model-named public names` | **1** |
 
@@ -132,9 +133,26 @@ N  ^packages: |committed shard weights
 
 - **Preflight:** `tools/agents/model-preflight.sh <wt>` checks protected paths, privacy in
   every commit, record hashes, whitespace and Runic, at the committed HEAD. Explain each
-  `CHECK` line on the page. Run it before the first commit leaves your hands and at each
-  handoff.
-- **Docs:** `julia-scoped.sh --project=docs docs/make.jl`.
+  `CHECK` line on the page. Run it at each handoff, after `git fetch origin`. Its header lists
+  its limits and the known false positive.
+- **Docs:** `timeout -s KILL 7200 ~/potts-queue/julia-scoped.sh --project=docs docs/make.jl`.
+
+## Record hashes
+
+The `[sha256]` table of a record's `provenance.toml` lists every committed file of the record
+(not `provenance.toml`, `README.md` or `SHA256SUMS`), its scripts and the model source. A name
+is relative to the record, to `data/<NN>/` (`scripts/run.jl`) or to `lib/PottsModels/`
+(`src/<model>.jl`). No other hash table is read.
+
+A file that is left out on purpose, for example for its size, keeps its row and is declared
+above the first table, by its exact name:
+
+```toml
+not_committed = ["cords_A.cells", "cords_A.kinds"]
+```
+
+It is then a `CHECK` and not a `FAIL`, but only if the file was never committed. Run the
+preflight before a squash too, because the squash removes that history.
 
 ## GPU
 
@@ -233,10 +251,12 @@ a few registered seeds before you keep it.
 - [ ] review approved, no open Must-Fix
 - [ ] `origin/main` merged; model branches merge one after another
 - [ ] `D-XXX` stamped in every file that has it
-- [ ] `tools/agents/model-preflight.sh --coordinator <wt>`; squash first if it reports a leak
-- [ ] `guard` (16), `names` (9), `model`, `qa` and `device` pass. If the merge changed engine
+- [ ] `tools/agents/model-preflight.sh --coordinator <wt>`, before and after any squash; squash
+      if it reports a leak. Each remaining protected path is approved and named in the PR
+- [ ] `guard`, `names`, `model`, `qa` and `device` pass. If the merge changed engine
       files, repeat a few registered seeds
 - [ ] no A/B is running
 
-A later commit repeats the checks. After the merge: `kaimon-register.sh remove <wt>`, then
-remove the worktree.
+A later commit repeats the checks. After the merge: `kaimon-register.sh remove <wt>`. Copy
+`docs/design/research/author-questions/` into the main checkout, without overwriting a file
+there: `git worktree remove` deletes ignored files silently. Then remove the worktree.

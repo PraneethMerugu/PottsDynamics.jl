@@ -46,7 +46,7 @@ settings you tried.
 
 ## Before handoff, at the final commit
 
-- [ ] fresh `guard` (16), `model`, `qa`, `names` (9); `denylist` if public names changed
+- [ ] fresh `guard`, `model`, `qa`, `names`; `denylist` if public names changed
 - [ ] fresh `device` with the GPU token; otherwise "not run", and the coordinator runs it
 - [ ] docs build, preflight (with Runic)
 - [ ] session shut down, tree clean
