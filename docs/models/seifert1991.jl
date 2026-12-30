@@ -87,9 +87,9 @@ fig
 
 # The exact shape is flat on top at ``\nu = 0.82``. Between 0.82 and 0.75 the waist is at
 # most 2.4 % thinner than the lobes, so the vesicle looks like an ellipse. At ``\nu = 0.52``
-# the ratio is 0.67 ± 0.09 (mean ± standard deviation between runs, `n = 24`), single runs lie
-# between 0.56 and 0.89, and the exact shape has 0.66. Without a bending
-# energy the contour is rough and has no fixed shape.
+# the ratio is 0.67 ± 0.09, the mean ± standard deviation over 24 runs (12 seeds, two starts
+# each). Single runs lie between 0.56 and 0.89, and the exact shape has 0.66. Without a
+# bending energy the contour is rough and has no fixed shape.
 #
 # ## A vesicle on a wall
 #
@@ -164,11 +164,20 @@ end
 axislegend(ax; position = :lb)
 fig
 
-# The lines have no fitted parameter. Without bending the slope is close to −2. With it the
-# spectrum is much steeper: the exponent is −3.3 over the modes 5 to 14 without 8 and 12
-# (`n = 4`), where the theory has −3.65. The range
-# between the tension and the lattice is too short for a pure ``q^{-4}``. The square lattice
-# also raises the mode 8, by half (and the mode 4 more, which is not shown).
+# The lines have no fitted parameter. The exponents over the modes 5 to 14, without 8 and 12,
+# are (mean ± standard deviation over 24 runs, one for each of 24 seeds, the same seeds for
+# both values of `B`):
+#
+# | `B` | Exponent, model | Standard error | Exponent, theory |
+# |--:|--:|--:|--:|
+# | 0 | −2.22 ± 0.20 | 0.04 | −2.03 |
+# | 60 | −3.27 ± 0.10 | 0.02 | −3.65 |
+#
+# Bending makes the spectrum much steeper, but neither exponent agrees with the theory: the
+# differences are 4.6 and 19 standard errors. Without bending every mode lies above the
+# theory, by 15 to 55 %. With it the modes 13 and 14 lie 30 and 36 % above. The mode 8, left out
+# of the fit with the other multiples of 4, is 1.5 times the theory at `B = 60`. We have not
+# isolated a cause of these differences. The theory itself has no pure ``q^{-4}`` in this range.
 #
 # ## Limits of the comparison
 #
@@ -188,8 +197,7 @@ fig
 #   standard deviation between its places on the lattice is about `0.1 B`. Averaged over 256 places of a disk
 #   between the sites, it differs from ``2\pi B / R`` by 0.2 % at ``R = 15``, 1.8 % at 20 and 5 % at
 #   30.
-# - Above ``q`` of about 0.3 the contour fluctuates more than the theory says. A wave is then
-#   shorter than about 20 sites, and the bending energy has a reach of 6.
+# - The fluctuation spectra are steeper (`B = 0`) and less steep (`B = 60`) than the theory.
 #
 # <<download>>
 #

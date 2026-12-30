@@ -6,7 +6,7 @@
 #
 # It prints the tables. `--out DIR` also writes them to `DIR/runs.tsv` (one row per run) and
 # `DIR/summary.tsv`. `../figure3-2026-12-30/` is the record of the manuscript. The run
-# takes about 12 minutes of CPU time. The model page docs/models/seifert1991.jl shows the
+# takes about 14 minutes of CPU time. The model page docs/models/seifert1991.jl shows the
 # same protocol.
 #
 # Protocol: CPU, `SequentialCPM(; skip_interior = true)`, Float64. Replicate `r` has the seed
@@ -118,6 +118,10 @@ function loglog_slope(k, P)
     return sum((x .- mean(x)) .* (y .- mean(y))) / sum(abs2, x .- mean(x))
 end
 
+# The replicates of the spectra, the same for both values of B. The list was fixed before the
+# run: it extends an earlier list, 1:4, whose slope at B = 0 a review found to be favorable.
+const SPECTRUM_REPLICATES = 1:24
+
 # Fluctuations of a round vesicle: R = 45, line tension 1, T = 2. The exponent is that of the
 # modes 5 to 14 without 8 and 12: the square lattice raises the modes 4 and 8.
 function spectra()
@@ -140,8 +144,10 @@ function spectra()
     end
     for B in (60.0, 0.0)
         case = "B=$(round(Int, B))"
-        found = fetch.([Threads.@spawn run($B, $r) for r in 1:4])
-        foreach((r, x) -> record!("spectrum", case, "disk", r, x), 1:4, found)
+        found = fetch.([Threads.@spawn run($B, $r) for r in SPECTRUM_REPLICATES])
+        foreach(
+            (r, x) -> record!("spectrum", case, "disk", r, x), SPECTRUM_REPLICATES, found
+        )
         theory = [seifert_fluctuations(k; radius = R, B, T, tension) for k in modes]
         exact!("spectrum", case, named(theory))
     end
@@ -170,15 +176,15 @@ function disk_energies()
     return nothing
 end
 
-digits4(x) = string(round(x; sigdigits = 4))
+digits10(x) = string(round(x; sigdigits = 10))
 function summary_rows()
     keys = unique((r.panel, r.case, r.quantity) for r in ROWS)
     return map(keys) do key
         v = [r.value for r in ROWS if (r.panel, r.case, r.quantity) == key]
         e = EXACT[key]
         return [
-            key..., string(length(v)), digits4.((mean(v), std(v), extrema(v)..., e))...,
-            digits4(mean(v) / e),
+            key..., string(length(v)), digits10.((mean(v), std(v), extrema(v)..., e))...,
+            digits10(mean(v) / e),
         ]
     end
 end
@@ -188,7 +194,7 @@ const SUMMARY_HEAD = [
 const RUN_HEAD = ["panel", "case", "quantity", "start", "replicate", "value"]
 function run_rows()
     return map(ROWS) do r
-        [r.panel, r.case, r.quantity, r.start, string(r.replicate), digits4(r.value)]
+        [r.panel, r.case, r.quantity, r.start, string(r.replicate), digits10(r.value)]
     end
 end
 

@@ -204,13 +204,25 @@ end
     P = fetch.(tasks)
     bending, tense = mean(P[1, :]), mean(P[2, :])
     theory(B) = [seifert_fluctuations(k; radius = R, B, T, tension) for k in modes]
-    # no fitted parameter; the bending spectrum lies above the theory at large q
-    @test all(r -> 0.5 < r < 2.0, tense ./ theory(0.0))
-    @test all(r -> 0.4 < r < 2.2, bending ./ theory(60.0))
-    # the exponents: close to 2 without bending, much steeper with it (theory 3.65)
-    @test loglog_slope(modes, tense) ≈ -2 atol = 0.4
-    @test loglog_slope(modes, theory(60.0)) ≈ -3.65 atol = 0.05
-    @test loglog_slope(modes, bending) ≈ -3.4 atol = 0.4
+    # No fitted parameter. The limits come from groups of 4 of the 24 seeds of the record of
+    # Figure 3. B = 0: slope -2.25, standard deviation 0.10, and mode ratios from 0.97 to 2.6.
+    # B = 60: -3.29, 0.05, and 0.69 to 1.6. The slope limits are 5 standard deviations wide.
+    fits(P; slope, atol, ratio, B) = (
+        isapprox(loglog_slope(modes, P), slope; atol),
+        all(r -> ratio[1] < r < ratio[2], P ./ theory(B)),
+    )
+    limits = (;
+        tense = (; slope = -2.25, atol = 0.52, ratio = (0.6, 4.0), B = 0.0),
+        bending = (; slope = -3.29, atol = 0.25, ratio = (0.4, 2.5), B = 60.0),
+    )
+    @test fits(tense; limits.tense...) == (true, true)
+    @test fits(bending; limits.bending...) == (true, true)
+    # control: each limit rejects the spectrum of the other modulus
+    @test fits(bending; limits.tense...) == (false, false)
+    @test fits(tense; limits.bending...) == (false, false)
+    # the theory is not met: -2.03 and -3.65 on these modes
+    @test loglog_slope(modes, theory(0.0)) ≈ -2.03 atol = 0.01
+    @test loglog_slope(modes, theory(60.0)) ≈ -3.65 atol = 0.01
 end
 
 @testitem "SeifertVesicle: both algorithms, no allocations" setup = [SeifertSetup] tags = [
@@ -250,11 +262,15 @@ end
     for (k, r) in rows
         v = [num(x, "value") for x in runs if key(x) == k]
         @test length(v) == parse(Int, r["n"])
-        @test mean(v) ≈ num(r, "mean") rtol = 1.0e-3
-        @test std(v) ≈ num(r, "sd") rtol = 1.0e-2
+        @test mean(v) ≈ num(r, "mean") rtol = 1.0e-7
+        @test std(v) ≈ num(r, "sd") rtol = 1.0e-7
     end
     waist = rows[("shape", "nu=0.52 B=60 T=0.8", "waist_over_lobe")]
     @test (waist["n"], round(num(waist, "mean"); digits = 2)) == ("24", 0.67)
     @test round(num(waist, "sd"); digits = 2) == 0.09
-    @test round(num(rows[("spectrum", "B=60", "exponent")], "mean"); digits = 1) == -3.3
+    for (B, quoted) in ((0, (-2.22, 0.2, -2.03)), (60, (-3.27, 0.1, -3.65)))
+        r = rows[("spectrum", "B=$B", "exponent")]
+        @test r["n"] == "24"
+        @test round.(num.((r,), ("mean", "sd", "exact")); digits = 2) == quoted
+    end
 end
