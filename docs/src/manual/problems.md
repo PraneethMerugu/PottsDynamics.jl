@@ -193,6 +193,10 @@ rest = solve(ens, SequentialCPM(); trajectories = 3, save_everystep = false)
   made with `save_end = false` or `save_idxs`, and a run that failed.
 - **On a GPU**, `EnsembleBatched()` continues trajectories from checkpoints at the same MCS. For
   different MCS, use `EnsembleThreads()`.
+- **Build once, then `remake`.** Build the problem before the ensemble and change its values in
+  `prob_func`. A `prob_func` that builds problems, or that calls `remake` with a new solver, gives
+  correct results, but only one thread builds at a time. PottsDynamics cannot protect these builds
+  from Symbolics or ModelingToolkit calls of your own on other threads: make those calls first.
 
 To scan a parameter from one checkpoint, give the checkpoint to the problem and change the parameter
 in `prob_func`. All runs then continue with the same random stream:

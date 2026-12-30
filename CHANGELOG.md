@@ -285,6 +285,11 @@ least one minor release. Names marked experimental are exempt.
 - In `@schedule repeat(n, …)`, a sweep temperature that reads an integral now sees the pass
   before (#412).
 - `sibling(…)` leaves no `throw_inexacterror` exit in device code (#412).
+- Problems built on several threads at once no longer get wrong code. `Symbolics.derivative` is
+  not safe on several threads, so a build could lose an entry of the Jacobian of
+  `Rosenbrock23` or take a wrong factor into an equation, with no error. Compilation and code
+  generation (`mtkcompile`, `PottsProblem`, `generated_code`, `remake` with a new solver, and
+  LatticePDE's `discretize`) now run on one thread at a time (#419).
 
 ### Known issues
 
