@@ -76,15 +76,16 @@ end
         @test maximum(a[end].l) > 0 && maximum(a[end].inh) > 0
         # the cell average of O₂ through the coarse read (`after_mcs` runs after the MCS's
         # field windows)
-        o1 = a[2].o
-        hand = [
-            sum(
-                o1[((Tuple(I) .- 1) .÷ 4 .+ 1)...]
-                    for I in CartesianIndices(σ) if σ[I] == n
-            ) / count(==(n), σ)
-                for n in 1:length(kinds)
-        ]
-        @test a[2].ocell ≈ hand rtol = 1.0e-13
+        for u in a
+            hand = [
+                sum(
+                    u.o[((Tuple(I) .- 1) .÷ 4 .+ 1)...]
+                        for I in CartesianIndices(σ) if σ[I] == n
+                ) / count(==(n), σ)
+                    for n in 1:length(kinds)
+            ]
+            @test u.ocell ≈ hand rtol = 1.0e-13
+        end
     end
 end
 
