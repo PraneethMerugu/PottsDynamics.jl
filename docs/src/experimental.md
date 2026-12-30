@@ -250,6 +250,7 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | `PottsModels.Analysis.velocity_components` | Return the mean velocity components along and across the polarization. |
 | `PottsModels.Analysis.yield_strain` | Return the strain at which the first T1 avalanches occur (Jiang et al. 1999). |
 | `PottsModels.bauer2007_observables` | Return the sprout measures of one state of `PottsModels.Bauer2007` at time `mcs`. |
+| `PottsModels.bauer2009_observables` | Return the measures of Bauer et al. (2009) for one state `u` of `Bauer2009`. |
 | `PottsModels.edge_guard` | Return a callback that guards a run on a finite lattice that stands for an unbounded domain. |
 | `PottsModels.jafari_phenotype` | Return the phenotype of a cell of `JafariTumorAngiogenesis` from its four receptor inputs. |
 | `PottsModels.openvt_chain` | Return an initial chain of `PottsModels.OpenVTChain`, placed as in the benchmark's Morpheus models. |

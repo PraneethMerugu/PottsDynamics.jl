@@ -568,7 +568,7 @@ end
         B = host_batch(probs, alg)
         CorePotts._batch_solve!(B)
         for (q, b) in zip(probs, B.integs)
-            solo = init(q, alg; save_start = false, save_everystep = false)
+            solo = host_solo(q, alg; save_start = false, save_everystep = false)
             foreach(_ -> step!(solo), 1:9)
             @test b.state.ownership == solo.state.ownership
             @test b.state.site.N == solo.state.site.N

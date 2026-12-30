@@ -535,7 +535,7 @@ end
         CorePotts._batch_solve!(B)
         ends = [J.events_state(b.state) for b in B.integs]
         for (q, b, e) in zip(probs, B.integs, ends)
-            solo = init(q, alg; save_start = false, save_everystep = false)
+            solo = host_solo(q, alg; save_start = false, save_everystep = false)
             foreach(_ -> step!(solo), 1:15)
             @test b.t == 15 && e == J.events_state(solo.state)
         end
@@ -547,7 +547,8 @@ end
         probs = [remake(prob; replica = r) for r in 0:5]
         B = host_batch(probs, alg; run = (; verbose = false))
         CorePotts._batch_solve!(B)
-        solo = [solve(q, alg; verbose = false, save_everystep = false) for q in probs]
+        quiet = (; verbose = false, save_everystep = false)
+        solo = [solve!(host_solo(q, alg; quiet...)) for q in probs]
         @test [b.retcode for b in B.integs] == [s.retcode for s in solo]
         @test 0 < count(J.failed, solo) < 6
         for (b, s) in zip(B.integs, solo)

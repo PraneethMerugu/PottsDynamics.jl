@@ -352,6 +352,7 @@ const SIBLING_FILES = Dict(
     :FortunaMigration => "fortuna_sibling_tests.jl",
     :PersistentMotion => "persistent_motion_tests.jl",
     :Bauer2007 => "bauer2007_sibling_tests.jl",
+    :Bauer2009 => "bauer2009_sibling_tests.jl",
     :JafariTumorAngiogenesis => "jafari_sibling_tests.jl",
     :StarrussMyxobacteria => "starruss_sibling_tests.jl",
 )

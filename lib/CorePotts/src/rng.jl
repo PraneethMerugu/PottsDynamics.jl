@@ -120,11 +120,13 @@ const STREAM_SEQUENTIAL_TARGET = stream_id("CorePotts.sequential_target")
 const STREAM_COLOR_ORDER = stream_id("CorePotts.color_order")
 # block scheme: direction, acceptance, site
 const STREAM_BLOCK = stream_id("CorePotts.block")
+# block order of a CPU phase: a bit per axis (`_drawn_walk`)
+const STREAM_BLOCK_ORDER = stream_id("CorePotts.block_order")
 # skip, target, direction, acceptance
 const STREAM_BOUNDARY_SITE = stream_id("CorePotts.boundary_site")
 const RESERVED_STREAMS = (
     STREAM_PROPOSAL, STREAM_SEQUENTIAL_TARGET, STREAM_COLOR_ORDER, STREAM_BLOCK,
-    STREAM_BOUNDARY_SITE,
+    STREAM_BLOCK_ORDER, STREAM_BOUNDARY_SITE,
 )
 
 """

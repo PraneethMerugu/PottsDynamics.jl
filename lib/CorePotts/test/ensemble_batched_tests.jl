@@ -325,7 +325,7 @@ end
                 remake(prob; replica = prob.replica + UInt32(r), p = p(r)) for r in 1:R
             ]
             solos = map(probs) do q
-                s = init(q, alg; save_start = false, save_everystep = false)
+                s = host_solo(q, alg; save_start = false, save_everystep = false)
                 foreach(_ -> step!(s), 1:N)
                 s
             end

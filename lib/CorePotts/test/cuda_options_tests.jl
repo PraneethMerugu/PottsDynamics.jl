@@ -32,6 +32,8 @@ const EXEMPT_KERNELS = Dict(
     :recenter_kernel! => "16 bytes of stack with and without it",
     :_groupsize_probe! => "one store: no call, no stack",
     :handoff_kernel! => "empty",
+    :walk_kernel! => "the CPU's phase only (`_phase_kernels`)",
+    :walk_serial_kernel! => "the CPU's serial pass only (`_phase_kernels`)",
 )
 # every `@kernel` of CorePotts: KernelAbstractions names its device function `gpu_<name>`
 function kernel_names()

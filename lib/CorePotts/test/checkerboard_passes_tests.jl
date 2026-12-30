@@ -625,6 +625,7 @@ end
         @testset "$name" for (name, f, p, u, bitwise, tracked) in models
             prob = PottsProblem(f, u, lat, (0, 8), p; seed = 3)
             ref = init(prob, CheckerboardCPM(); save_start = false)
+            CorePotts._linear_walk!(ref.cache)      # the fused MCS's block order
             fz = init(prob, CheckerboardCPM(); save_start = false)
             c = fz.cache
             nb = CorePotts.nblocks(c.layout)
@@ -731,5 +732,147 @@ end
             @test CorePotts._serial_pass(xc.serial, fx)
             @test_throws ArgumentError CorePotts._fuse_mcs!(xc, nb)
         end
+    end
+end
+
+# The block order of a CPU phase: a fixed order lets the blocks at one end of a cell act on
+# its volume first in every phase, and a cell out of equilibrium then drifts.
+@testitem "checkerboard: the block order of a CPU phase" setup = [
+    CP_checkerboard_passes,
+] tags = [:corepotts, :checkerboard_passes] begin
+    CP = CorePotts
+    @testset "a walk visits every block once, and each order is equally likely" begin
+        for dims in ((64,), (40, 24), (31, 17), (8, 40), (24, 16, 40), (4, 4, 9), (3, 2, 2))
+            N = length(dims)
+            l = CP.BlockLayout(dims, 1, CP.default_parts(N))
+            nb, n = CP.nblocks(l), 4000
+            order(w) = [CP.block_index(l, CP.walk_coords(l, w, i)) for i in 1:nb]
+            @test order(CP._linear_walk(l)) == 1:nb
+            count_of = Dict{NTuple{N, Bool}, Int}()
+            for q in 1:n
+                w = CP._drawn_walk(l, RNGKey(5), q % 7, q)
+                count_of[w.flip] = get(count_of, w.flip, 0) + 1
+                q <= 64 || continue
+                # backwards along the flipped axes
+                grid = reshape(1:nb, l.nblocks)
+                axis(d) = w.flip[d] ? (l.nblocks[d]:-1:1) : (1:l.nblocks[d])
+                @test order(w) == vec(grid[ntuple(axis, N)...])
+            end
+            @test length(count_of) == 2^N
+            m, sd = n / 2^N, sqrt(n / 2^N * (1 - 1 / 2^N))
+            @test all(c -> abs(c - m) < 5 * sd, values(count_of))
+        end
+    end
+
+    @testset "the divisions of a walk are exact" begin
+        top = 2^31 - 1
+        for n in [1:300; 2 .^ (9:30); 2 .^ (9:30) .+ 1; 2 .^ (9:31) .- 1; 46_341; 1_000_003]
+            m, s = CP._reciprocal(n)
+            k = top ÷ n
+            # the ends of the range, and both sides of multiples of n
+            rs = [0:300; (top - 300):top]
+            for q in [1:min(k, 50); max(k - 50, 1):k]
+                push!(rs, n * q - 1, n * q)
+            end
+            @test all(r -> (UInt64(r) * m) >> s == r ÷ n, rs)
+        end
+    end
+
+    @testset "the attempts do not depend on the order" begin
+        # no volume term: no copy reads what another block of its phase writes, so any order
+        # of the blocks gives the same run, on any number of threads. 50 × 47 has
+        # sub-regions of two widths on both axes. Half of the copies go through the serial
+        # pass, or none.
+        half = CP.ConnectivityHooks(; defer = (st, p, prop, ctx) -> isodd(prop.target))
+        for dims in ((48, 48), (50, 47)), connectivity in (nothing, half)
+            σ, kinds = blocks(dims, 5)
+            f = CPMFunction(gg_delta_H; temperature = gg_temperature, connectivity)
+            prob = PottsProblem(
+                f, initial_state(σ, kinds), Lattice(dims), (0, 5), gg_params(); seed = 4
+            )
+            function run(p, lin)
+                integ = init(remake(prob; p), CheckerboardCPM())
+                lin && CP._linear_walk!(integ.cache)
+                foreach(_ -> step!(integ), 1:5)
+                u = integ.state
+                @test u.cell.volume == [count(==(c), u.ownership) for c in eachindex(kinds)]
+                connectivity === nothing || @test all(iszero, integ.cache.serial.filled)
+                return copy(u.ownership)
+            end
+            free = merge(gg_params(), (; λ = 0.0))
+            @test run(free, false) == run(free, true) != σ
+            # with the volume term the order matters; the same seed on one thread repeats it
+            drawn = run(gg_params(), false)
+            @test drawn != run(gg_params(), true)
+            Threads.nthreads() == 1 && @test drawn == run(gg_params(), false)
+        end
+    end
+
+    @testset "a growing cell does not drift: $name" for (name, connectivity) in (
+            ("in the phases", nothing),
+            # every copy decided in the serial pass
+            (
+                "in the serial pass",
+                CP.ConnectivityHooks(; defer = (st, p, prop, ctx) -> true),
+            ),
+        )
+        # Four cells in a row along z grow by 10 sites per MCS under a stiff volume
+        # constraint, so in each phase the first blocks take the growth. In linear order
+        # they are those at low z, and the cells moved about 0.2 sites to -z in 100 MCS.
+        # The cells of a run share the draws of its phases, so the run is the unit of
+        # replication, and the standard error is over runs.
+        L, side, m, runs = 24, 10, 4, 40
+        dims, o = (L, L, L * m), (L - side) ÷ 2
+        σ = zeros(Int32, dims)
+        for c in 1:m
+            r = (o + 1):(o + side)
+            σ[r, r, r .+ L * (c - 1)] .= c
+        end
+        grow(st, p, prop, ctx) =
+            contact_delta(st.ownership, ctx, prop, (a, b) -> p.J) + volume_delta(
+            st.cell.volume, prop, (v, c) -> p.λ * (v - p.V0 - p.growth * ctx.mcs)^2
+        )
+        f = CPMFunction(grow; temperature = gg_temperature, connectivity)
+        p = (; J = 10.0f0, λ = 10.0f0, V0 = Float32(side^3), growth = 10.0f0, T = 50.0f0)
+        prob = PottsProblem(f, initial_state(σ, ones(Int32, m)), Lattice(dims), (0, 100), p)
+        # each cell's centroid, from the circular mean on the periodic axes
+        function centers(σ)
+            z = zeros(ComplexF64, 3, m)
+            for I in CartesianIndices(σ)
+                σ[I] == 0 && continue
+                for d in 1:3
+                    z[d, σ[I]] += cis(2π * I[d] / dims[d])
+                end
+            end
+            return angle.(z) .* dims ./ 2π
+        end
+        c0 = centers(σ)
+        function displacement(seed, linear)
+            integ = init(
+                remake(prob; seed), CheckerboardCPM();
+                save_start = false, save_everystep = false
+            )
+            linear && CP._linear_walk!(integ.cache)
+            foreach(_ -> step!(integ), 1:100)
+            @test sum(integ.state.cell.volume) / m ≈ 1990 rtol = 0.02
+            Δ = centers(integ.state.ownership) .- c0
+            return vec(mean(Δ .- dims .* round.(Δ ./ dims); dims = 2))
+        end
+        # the mean displacement over the runs, in standard errors, per axis
+        function drift(linear)
+            d = reduce(hcat, [displacement(seed, linear) for seed in 1:runs])
+            return vec(mean(d; dims = 2) ./ (std(d; dims = 2) ./ sqrt(runs)))
+        end
+        # with several threads a run does not repeat: 4 standard errors on three axes fail
+        # by chance about once in 1000 times
+        z = drift(false)
+        @info "drift of a growing cell $name, in standard errors" z
+        @test all(<(4), abs.(z))
+        # The test sees the drift of the linear order: in the serial pass always, and in the
+        # phases while few threads share the workgroups, which many run at once
+        connectivity === nothing && Threads.nthreads() > 4 && continue
+        zl = drift(true)
+        @info "the same in linear block order" zl
+        @test zl[3] < -4
     end
 end
