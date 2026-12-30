@@ -21,15 +21,15 @@ using PottsDynamics, PottsModels, CairoMakie
 
 @named vesicle = SeifertVesicle()
 algorithm = SequentialCPM(; skip_interior = true)
-function relax(sys, start; T, steps, seed = 1, every = 250)
-    prob = PottsProblem(sys, [start; :T => 4.5], (0, 3000); seed)
+function relax(sys, start; T, steps, replicate = 1, every = 250)
+    prob = PottsProblem(sys, [start; :T => 4.5], (0, 3000); seed = replicate)
     warm = solve(prob, algorithm; save_everystep = false).u[end]
-    cold = remake(prob; u0 = warm, p = [:T => T], tspan = (0, steps))
+    cold = remake(prob; u0 = warm, p = [:T => T], tspan = (0, steps), seed = 100 + replicate)
     return solve(cold, algorithm; saveat = (steps ÷ 2):every:steps, save_start = false)
 end
-function free(ν, B; seed = 1)
+function free(ν, B; replicate = 1)
     start = [seifert_state(vesicle; ν); :B => B]
-    return relax(vesicle, start; T = 0.8, steps = 40_000, seed)
+    return relax(vesicle, start; T = 0.8, steps = 40_000, replicate)
 end
 cases = [(0.95, 60.0), (0.78, 60.0), (0.52, 60.0), (0.52, 0.0)]
 runs = [free(ν, B) for (ν, B) in cases]
@@ -44,6 +44,9 @@ for (j, (sol, (ν, B))) in enumerate(zip(runs, cases))
     )
 end
 fig
+
+# Each panel is the last state of one run, not a mean. The waist moves slowly, so single runs
+# at ``\nu = 0.52`` differ: see the means [below](#Free-shapes).
 
 # ## The model at a glance
 #
@@ -65,7 +68,7 @@ fig
 #
 # `seifert_shape` solves the paper's shape equations. The waist is the thickness in the
 # middle, and the lobe the largest thickness. Each point is the average over the second half
-# of one run, with four seeds for each case:
+# of one run, with four runs for each case:
 
 average(f, sol) = sum(u -> f(seifert_observables(ownership(u))), sol.u) / length(sol.u)
 νs = 0.46:0.02:0.96
@@ -74,7 +77,7 @@ fig = Figure(size = (560, 300))
 ax = Axis(fig[1, 1]; xlabel = "reduced area ν", ylabel = "waist / lobe")
 lines!(ax, νs, exact; label = "Seifert (1991)")
 for (sol, (ν, B)) in zip(runs, cases)
-    several = [seed == 1 ? sol : free(ν, B; seed) for seed in 1:4]
+    several = [r == 1 ? sol : free(ν, B; replicate = r) for r in 1:4]
     ratios = [average(o -> o.ratio, s) for s in several]
     style = B > 0 ? (; color = :black) : (; color = :orangered, marker = :xcross)
     scatter!(ax, fill(ν, 4), ratios; style..., label = "B = $(round(Int, B))")
@@ -82,10 +85,10 @@ end
 axislegend(ax; position = :rb, unique = true)
 fig
 
-# The exact shape is flat on top at ``\nu = 0.82``. Between 0.82 and about 0.75 the waist is
-# at most 4 % thinner than the lobes, so the vesicle looks like an ellipse. At ``\nu = 0.52``
-# the runs differ, since the waist moves slowly: over 24 runs the ratio is 0.67 with a
-# standard deviation of 0.09, and the exact shape has 0.66. Without a bending
+# The exact shape is flat on top at ``\nu = 0.82``. Between 0.82 and 0.75 the waist is at
+# most 2.4 % thinner than the lobes, so the vesicle looks like an ellipse. At ``\nu = 0.52``
+# the ratio is 0.67 ± 0.09 (mean ± standard deviation between runs, `n = 24`), single runs lie
+# between 0.56 and 0.89, and the exact shape has 0.66. Without a bending
 # energy the contour is rough and has no fixed shape.
 #
 # ## A vesicle on a wall
@@ -162,20 +165,29 @@ axislegend(ax; position = :lb)
 fig
 
 # The lines have no fitted parameter. Without bending the slope is close to −2. With it the
-# spectrum is much steeper: −3.3 over these modes, where the theory has −3.65. The range
+# spectrum is much steeper: the exponent is −3.3 over the modes 5 to 14 without 8 and 12
+# (`n = 4`), where the theory has −3.65. The range
 # between the tension and the lattice is too short for a pure ``q^{-4}``. The square lattice
-# also raises the modes that are multiples of 4.
+# also raises the mode 8, by half (and the mode 4 more, which is not shown).
 #
 # ## Limits of the comparison
+#
+# The means on this page come from more runs than it shows. The script `figure3.jl` in
+# `lib/PottsModels/reproductions/data/S3/scripts` makes them, and `figure3-2026-12-30` beside
+# it holds every run.
 #
 # - The paper minimizes the energy. The runs have a temperature, and the shapes match only
 #   when the persistence length ``2B/T`` is much larger than the vesicle. At `T = 4.5` the
 #   waist of the vesicle of ``\nu = 0.52`` is about 40 % too thick.
 # - Weak adhesion bends the contour too much: the contact curvature is 12 % above the exact
-#   one at ``\sqrt{W/B} = 0.1`` and 25 % above at 0.07. The contact is 5 to 10 sites too long. The
-#   contact energy reaches two sites, so it is not a pure contact potential.
-# - The bending energy is exact in the mean over the places and directions of a contour on the
-#   lattice. For one painted shape it can be far off.
+#   one at ``\sqrt{W/B} = 0.1`` and 25 % above at 0.07. The contact is 5 to 10 sites too long.
+#   Possible causes, not isolated: the contact energy reaches two sites, so it is not a pure
+#   contact potential, and the bending weights of reach 6 have a small tension that depends on
+#   the direction of the contour.
+# - The bending energy of one painted shape can be far off: for a disk of radius 15 to 30 the
+#   standard deviation between its places on the lattice is about `0.1 B`. Averaged over 256 places of a disk
+#   between the sites, it differs from ``2\pi B / R`` by 0.2 % at ``R = 15``, 1.8 % at 20 and 5 % at
+#   30.
 # - Above ``q`` of about 0.3 the contour fluctuates more than the theory says. A wave is then
 #   shorter than about 20 sites, and the bending energy has a reach of 6.
 #

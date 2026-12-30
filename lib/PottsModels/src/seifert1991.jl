@@ -25,7 +25,7 @@ enclosed area with a bending energy, free or adhering to a flat wall.
   `11 / 11.31` of the pairs, so its contact energy is `0.972 W` per site.
 - **Topology.** The rule `Simple()` keeps the vesicle in one piece without holes.
 - **Observables**, one value per site: `nx` and `ny`, the unit outward normal of the cell
-  that owns the site (`boundary_normal`), zero off the boundary.
+  that owns the site (the experimental `boundary_normal`), zero off the boundary.
 
 Choices of this model, not of the paper:
 - the paper minimizes the energy. The model samples it at the temperature `T`, so its shapes
@@ -61,6 +61,11 @@ warm = solve(PottsProblem(vesicle, [start; :T => 4.5], (0, 5000); seed = 1), Seq
 - Seifert, Phys. Rev. A 43, 6803 (1991).
 
 See also [`seifert_state`](@ref), [`seifert_shape`](@ref), [`seifert_observables`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
 """
 @potts_model SeifertVesicle begin
     @structural_parameters lattice = (100, 100)
@@ -367,6 +372,11 @@ julia> seifert_observables(σ).ratio
 ```
 
 See also [`seifert_shape`](@ref), which returns the same measures of the exact shape.
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
 """
 function seifert_observables(σ::AbstractMatrix; cell::Integer = 1, wall::Integer = 0)
     sites = Tuple.(findall(==(cell), σ))
@@ -408,6 +418,11 @@ points = seifert_contour(ownership(sol.u[end]), sol[vesicle.nx][end], sol[vesicl
 ```
 
 See also [`seifert_contact_curvature`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
 """
 function seifert_contour(
         σ::AbstractMatrix, nx::AbstractMatrix, ny::AbstractMatrix; cell::Integer = 1
@@ -449,6 +464,11 @@ The estimate is of finite resolution. Apply the function to the `contour` of
 ```julia
 curvature = seifert_contact_curvature(contours; base = 8.5)
 ```
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
 """
 function seifert_contact_curvature(contours; base::Real, window = (0.6, 5.0))
     lo, hi = window
@@ -508,6 +528,11 @@ P = seifert_spectrum([ownership(u) for u in sol.u], 2:12; radius = 30)
 ```
 
 See also [`seifert_fluctuations`](@ref).
+
+!!! warning "Experimental"
+    This name is experimental: it can change or be removed in any 0.x release, without
+    deprecation. The Experimental API page of the PottsDynamics docs lists every
+    experimental name.
 """
 function seifert_spectrum(states, modes; radius::Real, cell::Integer = 1)
     isempty(states) && throw(ArgumentError("seifert_spectrum: `states` is empty"))

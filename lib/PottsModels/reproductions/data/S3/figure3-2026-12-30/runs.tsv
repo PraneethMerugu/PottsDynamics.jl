@@ -1,0 +1,1265 @@
+panel	case	quantity	start	replicate	value
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.99
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	1	0.3406
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.2857
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.9902
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	2	0.3524
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.2701
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.988
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	3	0.3513
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.2718
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.9916
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	4	0.3471
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.2831
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.9923
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	5	0.3548
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.2749
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.9912
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	6	0.3497
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.2855
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.991
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	7	0.345
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.2798
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.99
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	8	0.3504
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.2751
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.9903
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	9	0.3494
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.2792
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.9891
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	10	0.3492
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.2776
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.9927
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	11	0.3582
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.2711
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.9892
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	12	0.3561
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.2658
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.9896
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	1	0.3546
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.266
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.9897
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	2	0.3594
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.2645
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.9893
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	3	0.362
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.2649
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.9909
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	4	0.365
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.2611
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.9909
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	5	0.3514
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.2745
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.9924
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	6	0.3487
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.2832
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.9927
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	7	0.3439
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.2867
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.9899
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	8	0.3548
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.2674
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.9903
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	9	0.3507
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.2708
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.9904
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	10	0.3465
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.2766
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.9907
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	11	0.3558
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.2687
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.992
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	12	0.3442
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.2895
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.9749
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	1	0.41
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.1738
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.9747
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	2	0.4118
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.1749
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.9689
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	3	0.4025
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.1766
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.9665
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	4	0.404
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.1885
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.9524
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	5	0.3969
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.1893
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.9256
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	6	0.3972
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.1751
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.9719
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	7	0.4099
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.1724
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.9621
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	8	0.4042
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.1838
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.9722
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	9	0.4078
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.1743
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.9669
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	10	0.4074
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.1725
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.9645
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	11	0.4122
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.1723
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.9728
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	12	0.4072
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.173
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.9705
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	1	0.4059
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.1732
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.9752
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	2	0.4108
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.1724
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.9613
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	3	0.4058
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.1736
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.9627
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	4	0.405
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.1853
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.9583
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	5	0.4068
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.1725
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.9679
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	6	0.407
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.1733
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.966
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	7	0.4109
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.1721
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.9491
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	8	0.4026
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.1719
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.9725
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	9	0.4041
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.1874
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.9732
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	10	0.4118
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.1747
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.9656
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	11	0.4071
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.1722
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.9533
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	12	0.4024
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.1727
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.6984
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	1	0.4277
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.08355
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.636
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	2	0.4237
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.07861
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.6111
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	3	0.4212
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.0763
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.66
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	4	0.4261
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.07954
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.6124
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	5	0.4216
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.07573
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.7255
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	6	0.4185
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.09133
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.6701
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	7	0.426
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.08219
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.768
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	8	0.434
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.08853
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.568
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	9	0.4178
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.07224
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.5936
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	10	0.4202
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.07412
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.8195
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	11	0.4374
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.09117
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.6067
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	12	0.4238
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.07554
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.8277
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	1	0.4381
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.09166
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.6729
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	2	0.4286
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.08082
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.6986
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	3	0.4273
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.08352
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.6907
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	4	0.4238
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.08524
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.6247
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	5	0.421
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.07758
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.5819
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	6	0.423
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.0731
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.694
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	7	0.4284
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.08337
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.8861
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	8	0.4422
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.09466
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.7029
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	9	0.4251
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.0831
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.7061
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	10	0.4268
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.08535
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.5724
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	11	0.4171
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.0736
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.5619
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	12	0.4215
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.07096
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	1	0.9654
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	1	0.2827
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	1	0.2026
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	2	0.9656
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	2	0.3253
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	2	0.2033
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	3	0.9622
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	3	0.4159
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	3	0.2048
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	4	0.9657
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	4	0.2863
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	4	0.2005
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	5	0.9646
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	5	0.3174
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	5	0.2021
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	6	0.9596
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	6	0.2843
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	6	0.2007
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	7	0.962
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	7	0.2828
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	7	0.2026
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	8	0.9643
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	8	0.2884
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	8	0.2006
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	9	0.8864
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	9	0.631
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	9	0.1945
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	10	0.9607
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	10	0.2822
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	10	0.2014
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	11	0.8949
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	11	0.5753
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	11	0.1893
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	12	0.9116
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	12	0.4373
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	12	0.1945
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	1	0.9657
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	1	0.2858
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	1	0.1994
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	2	0.9622
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	2	0.283
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	2	0.203
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	3	0.8588
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	3	0.5558
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	3	0.1874
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	4	0.7568
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	4	0.4636
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	4	0.1585
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	5	0.964
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	5	0.2906
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	5	0.2012
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	6	0.9621
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	6	0.2869
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	6	0.2
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	7	0.9594
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	7	0.286
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	7	0.1984
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	8	0.8343
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	8	0.428
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	8	0.1756
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	9	0.7773
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	9	0.5015
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	9	0.158
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	10	0.9626
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	10	0.2867
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	10	0.1991
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	11	0.9664
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	11	0.2846
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	11	0.2024
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	12	0.9569
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	12	0.3052
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	12	0.1984
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	1	0.8422
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	1	0.4652
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	1	0.1134
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	2	0.8208
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	2	0.4654
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	2	0.1056
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	3	0.8266
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	3	0.4142
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	3	0.1101
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	4	0.6056
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	4	0.5756
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	4	0.09652
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	5	0.8111
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	5	0.391
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	5	0.1127
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	6	0.8243
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	6	0.4019
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	6	0.1122
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	7	0.8688
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	7	0.493
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	7	0.1228
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	8	0.8324
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	8	0.4098
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	8	0.1109
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	9	0.8239
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	9	0.3963
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	9	0.1122
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	10	0.8355
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	10	0.4004
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	10	0.1077
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	11	0.8233
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	11	0.3981
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	11	0.1078
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	12	0.8144
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	12	0.3877
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	12	0.1164
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	1	0.8256
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	1	0.5279
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	1	0.1084
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	2	0.8178
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	2	0.3909
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	2	0.1132
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	3	0.7907
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	3	0.4118
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	3	0.1081
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	4	0.8468
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	4	0.4048
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	4	0.1076
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	5	0.8234
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	5	0.3967
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	5	0.1134
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	6	0.8653
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	6	0.4055
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	6	0.11
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	7	0.8263
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	7	0.403
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	7	0.1073
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	8	0.8332
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	8	0.3955
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	8	0.1124
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	9	0.8299
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	9	0.5051
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	9	0.1105
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	10	0.823
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	10	0.4027
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	10	0.1059
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	11	0.616
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	11	0.6464
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	11	0.08098
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	12	0.8295
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	12	0.525
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	12	0.109
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	1	0.09047
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	1	48.98
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	2	0.09714
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	2	49.8
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	3	0.09951
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	3	49.7
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	4	0.09947
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	4	49.09
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	1	0.1188
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	1	51.03
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	2	0.114
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	2	50.44
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	3	0.1151
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	3	50.06
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	4	0.1081
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	4	50.29
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	1	0.1476
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	1	53.04
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	2	0.1285
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	2	52.77
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	3	0.1423
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	3	52.51
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	4	0.1521
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	4	52.4
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	1	0.1574
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	1	54.01
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	2	0.1573
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	2	53.96
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	3	0.1616
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	3	53.69
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	4	0.1602
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	4	53.88
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	1	0.1751
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	1	55.39
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	2	0.1796
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	2	55.05
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	3	0.1836
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	3	55.26
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	4	0.1842
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	4	54.94
+spectrum	B=60	exponent	disk	1	-3.331
+spectrum	B=60	P4	disk	1	0.002318
+spectrum	B=60	P5	disk	1	0.0003515
+spectrum	B=60	P6	disk	1	0.0004261
+spectrum	B=60	P7	disk	1	0.0001695
+spectrum	B=60	P8	disk	1	0.0001271
+spectrum	B=60	P9	disk	1	6.684e-5
+spectrum	B=60	P10	disk	1	5.565e-5
+spectrum	B=60	P11	disk	1	3.513e-5
+spectrum	B=60	P12	disk	1	2.699e-5
+spectrum	B=60	P13	disk	1	1.863e-5
+spectrum	B=60	P14	disk	1	1.678e-5
+spectrum	B=60	exponent	disk	2	-3.183
+spectrum	B=60	P4	disk	2	0.002507
+spectrum	B=60	P5	disk	2	0.0003764
+spectrum	B=60	P6	disk	2	0.0002478
+spectrum	B=60	P7	disk	2	0.0001398
+spectrum	B=60	P8	disk	2	0.0001375
+spectrum	B=60	P9	disk	2	6.524e-5
+spectrum	B=60	P10	disk	2	5.031e-5
+spectrum	B=60	P11	disk	2	3.411e-5
+spectrum	B=60	P12	disk	2	2.558e-5
+spectrum	B=60	P13	disk	2	1.932e-5
+spectrum	B=60	P14	disk	2	1.436e-5
+spectrum	B=60	exponent	disk	3	-3.266
+spectrum	B=60	P4	disk	3	0.003302
+spectrum	B=60	P5	disk	3	0.0004661
+spectrum	B=60	P6	disk	3	0.0002387
+spectrum	B=60	P7	disk	3	0.0001429
+spectrum	B=60	P8	disk	3	0.0001582
+spectrum	B=60	P9	disk	3	6.778e-5
+spectrum	B=60	P10	disk	3	4.59e-5
+spectrum	B=60	P11	disk	3	3.427e-5
+spectrum	B=60	P12	disk	3	2.734e-5
+spectrum	B=60	P13	disk	3	1.985e-5
+spectrum	B=60	P14	disk	3	1.543e-5
+spectrum	B=60	exponent	disk	4	-3.323
+spectrum	B=60	P4	disk	4	0.002992
+spectrum	B=60	P5	disk	4	0.0004767
+spectrum	B=60	P6	disk	4	0.0002883
+spectrum	B=60	P7	disk	4	0.0001552
+spectrum	B=60	P8	disk	4	0.0001531
+spectrum	B=60	P9	disk	4	6.638e-5
+spectrum	B=60	P10	disk	4	5.167e-5
+spectrum	B=60	P11	disk	4	3.852e-5
+spectrum	B=60	P12	disk	4	2.783e-5
+spectrum	B=60	P13	disk	4	2.025e-5
+spectrum	B=60	P14	disk	4	1.559e-5
+spectrum	B=0	exponent	disk	1	-1.989
+spectrum	B=0	P4	disk	1	0.001288
+spectrum	B=0	P5	disk	1	0.001194
+spectrum	B=0	P6	disk	1	0.0007994
+spectrum	B=0	P7	disk	1	0.0006834
+spectrum	B=0	P8	disk	1	0.0004783
+spectrum	B=0	P9	disk	1	0.0004116
+spectrum	B=0	P10	disk	1	0.0003522
+spectrum	B=0	P11	disk	1	0.0002626
+spectrum	B=0	P12	disk	1	0.0002324
+spectrum	B=0	P13	disk	1	0.0001744
+spectrum	B=0	P14	disk	1	0.0001501
+spectrum	B=0	exponent	disk	2	-2.228
+spectrum	B=0	P4	disk	2	0.001846
+spectrum	B=0	P5	disk	2	0.001505
+spectrum	B=0	P6	disk	2	0.001245
+spectrum	B=0	P7	disk	2	0.0006195
+spectrum	B=0	P8	disk	2	0.0005108
+spectrum	B=0	P9	disk	2	0.0004669
+spectrum	B=0	P10	disk	2	0.0003274
+spectrum	B=0	P11	disk	2	0.0002528
+spectrum	B=0	P12	disk	2	0.0002225
+spectrum	B=0	P13	disk	2	0.0001884
+spectrum	B=0	P14	disk	2	0.0001632
+spectrum	B=0	exponent	disk	3	-1.996
+spectrum	B=0	P4	disk	3	0.002023
+spectrum	B=0	P5	disk	3	0.001382
+spectrum	B=0	P6	disk	3	0.0007561
+spectrum	B=0	P7	disk	3	0.0006234
+spectrum	B=0	P8	disk	3	0.0004541
+spectrum	B=0	P9	disk	3	0.0004047
+spectrum	B=0	P10	disk	3	0.0003444
+spectrum	B=0	P11	disk	3	0.000263
+spectrum	B=0	P12	disk	3	0.0002102
+spectrum	B=0	P13	disk	3	0.0001893
+spectrum	B=0	P14	disk	3	0.0001514
+spectrum	B=0	exponent	disk	4	-2.097
+spectrum	B=0	P4	disk	4	0.002009
+spectrum	B=0	P5	disk	4	0.001382
+spectrum	B=0	P6	disk	4	0.001013
+spectrum	B=0	P7	disk	4	0.0006694
+spectrum	B=0	P8	disk	4	0.0004573
+spectrum	B=0	P9	disk	4	0.0004039
+spectrum	B=0	P10	disk	4	0.0003039
+spectrum	B=0	P11	disk	4	0.0002729
+spectrum	B=0	P12	disk	4	0.0002409
+spectrum	B=0	P13	disk	4	0.0001769
+spectrum	B=0	P14	disk	4	0.0001756
+disk	R=15.0	bending_energy	place	1	34.33
+disk	R=15.0	bending_energy	place	2	34.65
+disk	R=15.0	bending_energy	place	3	34.65
+disk	R=15.0	bending_energy	place	4	30.98
+disk	R=15.0	bending_energy	place	5	24.61
+disk	R=15.0	bending_energy	place	6	17.86
+disk	R=15.0	bending_energy	place	7	17.86
+disk	R=15.0	bending_energy	place	8	20.85
+disk	R=15.0	bending_energy	place	9	16.38
+disk	R=15.0	bending_energy	place	10	20.85
+disk	R=15.0	bending_energy	place	11	17.86
+disk	R=15.0	bending_energy	place	12	17.86
+disk	R=15.0	bending_energy	place	13	24.61
+disk	R=15.0	bending_energy	place	14	30.98
+disk	R=15.0	bending_energy	place	15	34.65
+disk	R=15.0	bending_energy	place	16	34.65
+disk	R=15.0	bending_energy	place	17	34.65
+disk	R=15.0	bending_energy	place	18	42.12
+disk	R=15.0	bending_energy	place	19	40.2
+disk	R=15.0	bending_energy	place	20	31.48
+disk	R=15.0	bending_energy	place	21	34.58
+disk	R=15.0	bending_energy	place	22	26.14
+disk	R=15.0	bending_energy	place	23	23.11
+disk	R=15.0	bending_energy	place	24	24.74
+disk	R=15.0	bending_energy	place	25	23.38
+disk	R=15.0	bending_energy	place	26	24.74
+disk	R=15.0	bending_energy	place	27	23.11
+disk	R=15.0	bending_energy	place	28	26.14
+disk	R=15.0	bending_energy	place	29	34.58
+disk	R=15.0	bending_energy	place	30	31.48
+disk	R=15.0	bending_energy	place	31	40.2
+disk	R=15.0	bending_energy	place	32	42.12
+disk	R=15.0	bending_energy	place	33	34.65
+disk	R=15.0	bending_energy	place	34	40.2
+disk	R=15.0	bending_energy	place	35	39.2
+disk	R=15.0	bending_energy	place	36	32.37
+disk	R=15.0	bending_energy	place	37	30.85
+disk	R=15.0	bending_energy	place	38	28.82
+disk	R=15.0	bending_energy	place	39	22.0
+disk	R=15.0	bending_energy	place	40	22.19
+disk	R=15.0	bending_energy	place	41	21.58
+disk	R=15.0	bending_energy	place	42	22.19
+disk	R=15.0	bending_energy	place	43	22.0
+disk	R=15.0	bending_energy	place	44	28.82
+disk	R=15.0	bending_energy	place	45	30.85
+disk	R=15.0	bending_energy	place	46	32.37
+disk	R=15.0	bending_energy	place	47	39.2
+disk	R=15.0	bending_energy	place	48	40.2
+disk	R=15.0	bending_energy	place	49	30.98
+disk	R=15.0	bending_energy	place	50	31.48
+disk	R=15.0	bending_energy	place	51	32.37
+disk	R=15.0	bending_energy	place	52	32.6
+disk	R=15.0	bending_energy	place	53	29.65
+disk	R=15.0	bending_energy	place	54	22.57
+disk	R=15.0	bending_energy	place	55	24.94
+disk	R=15.0	bending_energy	place	56	22.19
+disk	R=15.0	bending_energy	place	57	22.8
+disk	R=15.0	bending_energy	place	58	22.19
+disk	R=15.0	bending_energy	place	59	24.94
+disk	R=15.0	bending_energy	place	60	22.57
+disk	R=15.0	bending_energy	place	61	29.65
+disk	R=15.0	bending_energy	place	62	32.6
+disk	R=15.0	bending_energy	place	63	32.37
+disk	R=15.0	bending_energy	place	64	31.48
+disk	R=15.0	bending_energy	place	65	24.61
+disk	R=15.0	bending_energy	place	66	34.58
+disk	R=15.0	bending_energy	place	67	30.85
+disk	R=15.0	bending_energy	place	68	29.65
+disk	R=15.0	bending_energy	place	69	26.27
+disk	R=15.0	bending_energy	place	70	18.81
+disk	R=15.0	bending_energy	place	71	18.16
+disk	R=15.0	bending_energy	place	72	17.58
+disk	R=15.0	bending_energy	place	73	16.06
+disk	R=15.0	bending_energy	place	74	17.58
+disk	R=15.0	bending_energy	place	75	18.16
+disk	R=15.0	bending_energy	place	76	18.81
+disk	R=15.0	bending_energy	place	77	26.27
+disk	R=15.0	bending_energy	place	78	29.65
+disk	R=15.0	bending_energy	place	79	30.85
+disk	R=15.0	bending_energy	place	80	34.58
+disk	R=15.0	bending_energy	place	81	17.86
+disk	R=15.0	bending_energy	place	82	26.14
+disk	R=15.0	bending_energy	place	83	28.82
+disk	R=15.0	bending_energy	place	84	22.57
+disk	R=15.0	bending_energy	place	85	18.81
+disk	R=15.0	bending_energy	place	86	18.81
+disk	R=15.0	bending_energy	place	87	18.81
+disk	R=15.0	bending_energy	place	88	18.23
+disk	R=15.0	bending_energy	place	89	19.1
+disk	R=15.0	bending_energy	place	90	18.23
+disk	R=15.0	bending_energy	place	91	18.81
+disk	R=15.0	bending_energy	place	92	18.81
+disk	R=15.0	bending_energy	place	93	18.81
+disk	R=15.0	bending_energy	place	94	22.57
+disk	R=15.0	bending_energy	place	95	28.82
+disk	R=15.0	bending_energy	place	96	26.14
+disk	R=15.0	bending_energy	place	97	17.86
+disk	R=15.0	bending_energy	place	98	23.11
+disk	R=15.0	bending_energy	place	99	22.0
+disk	R=15.0	bending_energy	place	100	24.94
+disk	R=15.0	bending_energy	place	101	18.16
+disk	R=15.0	bending_energy	place	102	18.81
+disk	R=15.0	bending_energy	place	103	17.59
+disk	R=15.0	bending_energy	place	104	19.85
+disk	R=15.0	bending_energy	place	105	25.71
+disk	R=15.0	bending_energy	place	106	19.85
+disk	R=15.0	bending_energy	place	107	17.59
+disk	R=15.0	bending_energy	place	108	18.81
+disk	R=15.0	bending_energy	place	109	18.16
+disk	R=15.0	bending_energy	place	110	24.94
+disk	R=15.0	bending_energy	place	111	22.0
+disk	R=15.0	bending_energy	place	112	23.11
+disk	R=15.0	bending_energy	place	113	20.85
+disk	R=15.0	bending_energy	place	114	24.74
+disk	R=15.0	bending_energy	place	115	22.19
+disk	R=15.0	bending_energy	place	116	22.19
+disk	R=15.0	bending_energy	place	117	17.58
+disk	R=15.0	bending_energy	place	118	18.23
+disk	R=15.0	bending_energy	place	119	19.85
+disk	R=15.0	bending_energy	place	120	24.21
+disk	R=15.0	bending_energy	place	121	24.02
+disk	R=15.0	bending_energy	place	122	24.21
+disk	R=15.0	bending_energy	place	123	19.85
+disk	R=15.0	bending_energy	place	124	18.23
+disk	R=15.0	bending_energy	place	125	17.58
+disk	R=15.0	bending_energy	place	126	22.19
+disk	R=15.0	bending_energy	place	127	22.19
+disk	R=15.0	bending_energy	place	128	24.74
+disk	R=15.0	bending_energy	place	129	16.38
+disk	R=15.0	bending_energy	place	130	23.38
+disk	R=15.0	bending_energy	place	131	21.58
+disk	R=15.0	bending_energy	place	132	22.8
+disk	R=15.0	bending_energy	place	133	16.06
+disk	R=15.0	bending_energy	place	134	19.1
+disk	R=15.0	bending_energy	place	135	25.71
+disk	R=15.0	bending_energy	place	136	24.02
+disk	R=15.0	bending_energy	place	137	18.85
+disk	R=15.0	bending_energy	place	138	24.02
+disk	R=15.0	bending_energy	place	139	25.71
+disk	R=15.0	bending_energy	place	140	19.1
+disk	R=15.0	bending_energy	place	141	16.06
+disk	R=15.0	bending_energy	place	142	22.8
+disk	R=15.0	bending_energy	place	143	21.58
+disk	R=15.0	bending_energy	place	144	23.38
+disk	R=15.0	bending_energy	place	145	20.85
+disk	R=15.0	bending_energy	place	146	24.74
+disk	R=15.0	bending_energy	place	147	22.19
+disk	R=15.0	bending_energy	place	148	22.19
+disk	R=15.0	bending_energy	place	149	17.58
+disk	R=15.0	bending_energy	place	150	18.23
+disk	R=15.0	bending_energy	place	151	19.85
+disk	R=15.0	bending_energy	place	152	24.21
+disk	R=15.0	bending_energy	place	153	24.02
+disk	R=15.0	bending_energy	place	154	24.21
+disk	R=15.0	bending_energy	place	155	19.85
+disk	R=15.0	bending_energy	place	156	18.23
+disk	R=15.0	bending_energy	place	157	17.58
+disk	R=15.0	bending_energy	place	158	22.19
+disk	R=15.0	bending_energy	place	159	22.19
+disk	R=15.0	bending_energy	place	160	24.74
+disk	R=15.0	bending_energy	place	161	17.86
+disk	R=15.0	bending_energy	place	162	23.11
+disk	R=15.0	bending_energy	place	163	22.0
+disk	R=15.0	bending_energy	place	164	24.94
+disk	R=15.0	bending_energy	place	165	18.16
+disk	R=15.0	bending_energy	place	166	18.81
+disk	R=15.0	bending_energy	place	167	17.59
+disk	R=15.0	bending_energy	place	168	19.85
+disk	R=15.0	bending_energy	place	169	25.71
+disk	R=15.0	bending_energy	place	170	19.85
+disk	R=15.0	bending_energy	place	171	17.59
+disk	R=15.0	bending_energy	place	172	18.81
+disk	R=15.0	bending_energy	place	173	18.16
+disk	R=15.0	bending_energy	place	174	24.94
+disk	R=15.0	bending_energy	place	175	22.0
+disk	R=15.0	bending_energy	place	176	23.11
+disk	R=15.0	bending_energy	place	177	17.86
+disk	R=15.0	bending_energy	place	178	26.14
+disk	R=15.0	bending_energy	place	179	28.82
+disk	R=15.0	bending_energy	place	180	22.57
+disk	R=15.0	bending_energy	place	181	18.81
+disk	R=15.0	bending_energy	place	182	18.81
+disk	R=15.0	bending_energy	place	183	18.81
+disk	R=15.0	bending_energy	place	184	18.23
+disk	R=15.0	bending_energy	place	185	19.1
+disk	R=15.0	bending_energy	place	186	18.23
+disk	R=15.0	bending_energy	place	187	18.81
+disk	R=15.0	bending_energy	place	188	18.81
+disk	R=15.0	bending_energy	place	189	18.81
+disk	R=15.0	bending_energy	place	190	22.57
+disk	R=15.0	bending_energy	place	191	28.82
+disk	R=15.0	bending_energy	place	192	26.14
+disk	R=15.0	bending_energy	place	193	24.61
+disk	R=15.0	bending_energy	place	194	34.58
+disk	R=15.0	bending_energy	place	195	30.85
+disk	R=15.0	bending_energy	place	196	29.65
+disk	R=15.0	bending_energy	place	197	26.27
+disk	R=15.0	bending_energy	place	198	18.81
+disk	R=15.0	bending_energy	place	199	18.16
+disk	R=15.0	bending_energy	place	200	17.58
+disk	R=15.0	bending_energy	place	201	16.06
+disk	R=15.0	bending_energy	place	202	17.58
+disk	R=15.0	bending_energy	place	203	18.16
+disk	R=15.0	bending_energy	place	204	18.81
+disk	R=15.0	bending_energy	place	205	26.27
+disk	R=15.0	bending_energy	place	206	29.65
+disk	R=15.0	bending_energy	place	207	30.85
+disk	R=15.0	bending_energy	place	208	34.58
+disk	R=15.0	bending_energy	place	209	30.98
+disk	R=15.0	bending_energy	place	210	31.48
+disk	R=15.0	bending_energy	place	211	32.37
+disk	R=15.0	bending_energy	place	212	32.6
+disk	R=15.0	bending_energy	place	213	29.65
+disk	R=15.0	bending_energy	place	214	22.57
+disk	R=15.0	bending_energy	place	215	24.94
+disk	R=15.0	bending_energy	place	216	22.19
+disk	R=15.0	bending_energy	place	217	22.8
+disk	R=15.0	bending_energy	place	218	22.19
+disk	R=15.0	bending_energy	place	219	24.94
+disk	R=15.0	bending_energy	place	220	22.57
+disk	R=15.0	bending_energy	place	221	29.65
+disk	R=15.0	bending_energy	place	222	32.6
+disk	R=15.0	bending_energy	place	223	32.37
+disk	R=15.0	bending_energy	place	224	31.48
+disk	R=15.0	bending_energy	place	225	34.65
+disk	R=15.0	bending_energy	place	226	40.2
+disk	R=15.0	bending_energy	place	227	39.2
+disk	R=15.0	bending_energy	place	228	32.37
+disk	R=15.0	bending_energy	place	229	30.85
+disk	R=15.0	bending_energy	place	230	28.82
+disk	R=15.0	bending_energy	place	231	22.0
+disk	R=15.0	bending_energy	place	232	22.19
+disk	R=15.0	bending_energy	place	233	21.58
+disk	R=15.0	bending_energy	place	234	22.19
+disk	R=15.0	bending_energy	place	235	22.0
+disk	R=15.0	bending_energy	place	236	28.82
+disk	R=15.0	bending_energy	place	237	30.85
+disk	R=15.0	bending_energy	place	238	32.37
+disk	R=15.0	bending_energy	place	239	39.2
+disk	R=15.0	bending_energy	place	240	40.2
+disk	R=15.0	bending_energy	place	241	34.65
+disk	R=15.0	bending_energy	place	242	42.12
+disk	R=15.0	bending_energy	place	243	40.2
+disk	R=15.0	bending_energy	place	244	31.48
+disk	R=15.0	bending_energy	place	245	34.58
+disk	R=15.0	bending_energy	place	246	26.14
+disk	R=15.0	bending_energy	place	247	23.11
+disk	R=15.0	bending_energy	place	248	24.74
+disk	R=15.0	bending_energy	place	249	23.38
+disk	R=15.0	bending_energy	place	250	24.74
+disk	R=15.0	bending_energy	place	251	23.11
+disk	R=15.0	bending_energy	place	252	26.14
+disk	R=15.0	bending_energy	place	253	34.58
+disk	R=15.0	bending_energy	place	254	31.48
+disk	R=15.0	bending_energy	place	255	40.2
+disk	R=15.0	bending_energy	place	256	42.12
+disk	R=20.0	bending_energy	place	1	31.08
+disk	R=20.0	bending_energy	place	2	32.24
+disk	R=20.0	bending_energy	place	3	24.61
+disk	R=20.0	bending_energy	place	4	22.02
+disk	R=20.0	bending_energy	place	5	16.43
+disk	R=20.0	bending_energy	place	6	9.768
+disk	R=20.0	bending_energy	place	7	9.519
+disk	R=20.0	bending_energy	place	8	9.579
+disk	R=20.0	bending_energy	place	9	11.19
+disk	R=20.0	bending_energy	place	10	9.579
+disk	R=20.0	bending_energy	place	11	9.519
+disk	R=20.0	bending_energy	place	12	9.768
+disk	R=20.0	bending_energy	place	13	16.43
+disk	R=20.0	bending_energy	place	14	22.02
+disk	R=20.0	bending_energy	place	15	24.61
+disk	R=20.0	bending_energy	place	16	32.24
+disk	R=20.0	bending_energy	place	17	32.24
+disk	R=20.0	bending_energy	place	18	36.47
+disk	R=20.0	bending_energy	place	19	31.01
+disk	R=20.0	bending_energy	place	20	28.09
+disk	R=20.0	bending_energy	place	21	22.85
+disk	R=20.0	bending_energy	place	22	24.4
+disk	R=20.0	bending_energy	place	23	21.15
+disk	R=20.0	bending_energy	place	24	14.52
+disk	R=20.0	bending_energy	place	25	14.52
+disk	R=20.0	bending_energy	place	26	14.52
+disk	R=20.0	bending_energy	place	27	21.15
+disk	R=20.0	bending_energy	place	28	24.4
+disk	R=20.0	bending_energy	place	29	22.85
+disk	R=20.0	bending_energy	place	30	28.09
+disk	R=20.0	bending_energy	place	31	31.01
+disk	R=20.0	bending_energy	place	32	36.47
+disk	R=20.0	bending_energy	place	33	24.61
+disk	R=20.0	bending_energy	place	34	31.01
+disk	R=20.0	bending_energy	place	35	19.52
+disk	R=20.0	bending_energy	place	36	19.55
+disk	R=20.0	bending_energy	place	37	19.55
+disk	R=20.0	bending_energy	place	38	24.73
+disk	R=20.0	bending_energy	place	39	21.79
+disk	R=20.0	bending_energy	place	40	19.77
+disk	R=20.0	bending_energy	place	41	21.06
+disk	R=20.0	bending_energy	place	42	19.77
+disk	R=20.0	bending_energy	place	43	21.79
+disk	R=20.0	bending_energy	place	44	24.73
+disk	R=20.0	bending_energy	place	45	19.55
+disk	R=20.0	bending_energy	place	46	19.55
+disk	R=20.0	bending_energy	place	47	19.52
+disk	R=20.0	bending_energy	place	48	31.01
+disk	R=20.0	bending_energy	place	49	22.02
+disk	R=20.0	bending_energy	place	50	28.09
+disk	R=20.0	bending_energy	place	51	19.55
+disk	R=20.0	bending_energy	place	52	17.7
+disk	R=20.0	bending_energy	place	53	18.27
+disk	R=20.0	bending_energy	place	54	12.67
+disk	R=20.0	bending_energy	place	55	17.08
+disk	R=20.0	bending_energy	place	56	16.21
+disk	R=20.0	bending_energy	place	57	11.53
+disk	R=20.0	bending_energy	place	58	16.21
+disk	R=20.0	bending_energy	place	59	17.08
+disk	R=20.0	bending_energy	place	60	12.67
+disk	R=20.0	bending_energy	place	61	18.27
+disk	R=20.0	bending_energy	place	62	17.7
+disk	R=20.0	bending_energy	place	63	19.55
+disk	R=20.0	bending_energy	place	64	28.09
+disk	R=20.0	bending_energy	place	65	16.43
+disk	R=20.0	bending_energy	place	66	22.85
+disk	R=20.0	bending_energy	place	67	19.55
+disk	R=20.0	bending_energy	place	68	18.27
+disk	R=20.0	bending_energy	place	69	12.38
+disk	R=20.0	bending_energy	place	70	10.51
+disk	R=20.0	bending_energy	place	71	15.27
+disk	R=20.0	bending_energy	place	72	17.35
+disk	R=20.0	bending_energy	place	73	19.72
+disk	R=20.0	bending_energy	place	74	17.35
+disk	R=20.0	bending_energy	place	75	15.27
+disk	R=20.0	bending_energy	place	76	10.51
+disk	R=20.0	bending_energy	place	77	12.38
+disk	R=20.0	bending_energy	place	78	18.27
+disk	R=20.0	bending_energy	place	79	19.55
+disk	R=20.0	bending_energy	place	80	22.85
+disk	R=20.0	bending_energy	place	81	9.768
+disk	R=20.0	bending_energy	place	82	24.4
+disk	R=20.0	bending_energy	place	83	24.73
+disk	R=20.0	bending_energy	place	84	12.67
+disk	R=20.0	bending_energy	place	85	10.51
+disk	R=20.0	bending_energy	place	86	8.631
+disk	R=20.0	bending_energy	place	87	9.954
+disk	R=20.0	bending_energy	place	88	19.4
+disk	R=20.0	bending_energy	place	89	20.79
+disk	R=20.0	bending_energy	place	90	19.4
+disk	R=20.0	bending_energy	place	91	9.954
+disk	R=20.0	bending_energy	place	92	8.631
+disk	R=20.0	bending_energy	place	93	10.51
+disk	R=20.0	bending_energy	place	94	12.67
+disk	R=20.0	bending_energy	place	95	24.73
+disk	R=20.0	bending_energy	place	96	24.4
+disk	R=20.0	bending_energy	place	97	9.519
+disk	R=20.0	bending_energy	place	98	21.15
+disk	R=20.0	bending_energy	place	99	21.79
+disk	R=20.0	bending_energy	place	100	17.08
+disk	R=20.0	bending_energy	place	101	15.27
+disk	R=20.0	bending_energy	place	102	9.954
+disk	R=20.0	bending_energy	place	103	13.4
+disk	R=20.0	bending_energy	place	104	15.29
+disk	R=20.0	bending_energy	place	105	16.3
+disk	R=20.0	bending_energy	place	106	15.29
+disk	R=20.0	bending_energy	place	107	13.4
+disk	R=20.0	bending_energy	place	108	9.954
+disk	R=20.0	bending_energy	place	109	15.27
+disk	R=20.0	bending_energy	place	110	17.08
+disk	R=20.0	bending_energy	place	111	21.79
+disk	R=20.0	bending_energy	place	112	21.15
+disk	R=20.0	bending_energy	place	113	9.579
+disk	R=20.0	bending_energy	place	114	14.52
+disk	R=20.0	bending_energy	place	115	19.77
+disk	R=20.0	bending_energy	place	116	16.21
+disk	R=20.0	bending_energy	place	117	17.35
+disk	R=20.0	bending_energy	place	118	19.4
+disk	R=20.0	bending_energy	place	119	15.29
+disk	R=20.0	bending_energy	place	120	21.92
+disk	R=20.0	bending_energy	place	121	10.8
+disk	R=20.0	bending_energy	place	122	21.92
+disk	R=20.0	bending_energy	place	123	15.29
+disk	R=20.0	bending_energy	place	124	19.4
+disk	R=20.0	bending_energy	place	125	17.35
+disk	R=20.0	bending_energy	place	126	16.21
+disk	R=20.0	bending_energy	place	127	19.77
+disk	R=20.0	bending_energy	place	128	14.52
+disk	R=20.0	bending_energy	place	129	11.19
+disk	R=20.0	bending_energy	place	130	14.52
+disk	R=20.0	bending_energy	place	131	21.06
+disk	R=20.0	bending_energy	place	132	11.53
+disk	R=20.0	bending_energy	place	133	19.72
+disk	R=20.0	bending_energy	place	134	20.79
+disk	R=20.0	bending_energy	place	135	16.3
+disk	R=20.0	bending_energy	place	136	10.8
+disk	R=20.0	bending_energy	place	137	14.46
+disk	R=20.0	bending_energy	place	138	10.8
+disk	R=20.0	bending_energy	place	139	16.3
+disk	R=20.0	bending_energy	place	140	20.79
+disk	R=20.0	bending_energy	place	141	19.72
+disk	R=20.0	bending_energy	place	142	11.53
+disk	R=20.0	bending_energy	place	143	21.06
+disk	R=20.0	bending_energy	place	144	14.52
+disk	R=20.0	bending_energy	place	145	9.579
+disk	R=20.0	bending_energy	place	146	14.52
+disk	R=20.0	bending_energy	place	147	19.77
+disk	R=20.0	bending_energy	place	148	16.21
+disk	R=20.0	bending_energy	place	149	17.35
+disk	R=20.0	bending_energy	place	150	19.4
+disk	R=20.0	bending_energy	place	151	15.29
+disk	R=20.0	bending_energy	place	152	21.92
+disk	R=20.0	bending_energy	place	153	10.8
+disk	R=20.0	bending_energy	place	154	21.92
+disk	R=20.0	bending_energy	place	155	15.29
+disk	R=20.0	bending_energy	place	156	19.4
+disk	R=20.0	bending_energy	place	157	17.35
+disk	R=20.0	bending_energy	place	158	16.21
+disk	R=20.0	bending_energy	place	159	19.77
+disk	R=20.0	bending_energy	place	160	14.52
+disk	R=20.0	bending_energy	place	161	9.519
+disk	R=20.0	bending_energy	place	162	21.15
+disk	R=20.0	bending_energy	place	163	21.79
+disk	R=20.0	bending_energy	place	164	17.08
+disk	R=20.0	bending_energy	place	165	15.27
+disk	R=20.0	bending_energy	place	166	9.954
+disk	R=20.0	bending_energy	place	167	13.4
+disk	R=20.0	bending_energy	place	168	15.29
+disk	R=20.0	bending_energy	place	169	16.3
+disk	R=20.0	bending_energy	place	170	15.29
+disk	R=20.0	bending_energy	place	171	13.4
+disk	R=20.0	bending_energy	place	172	9.954
+disk	R=20.0	bending_energy	place	173	15.27
+disk	R=20.0	bending_energy	place	174	17.08
+disk	R=20.0	bending_energy	place	175	21.79
+disk	R=20.0	bending_energy	place	176	21.15
+disk	R=20.0	bending_energy	place	177	9.768
+disk	R=20.0	bending_energy	place	178	24.4
+disk	R=20.0	bending_energy	place	179	24.73
+disk	R=20.0	bending_energy	place	180	12.67
+disk	R=20.0	bending_energy	place	181	10.51
+disk	R=20.0	bending_energy	place	182	8.631
+disk	R=20.0	bending_energy	place	183	9.954
+disk	R=20.0	bending_energy	place	184	19.4
+disk	R=20.0	bending_energy	place	185	20.79
+disk	R=20.0	bending_energy	place	186	19.4
+disk	R=20.0	bending_energy	place	187	9.954
+disk	R=20.0	bending_energy	place	188	8.631
+disk	R=20.0	bending_energy	place	189	10.51
+disk	R=20.0	bending_energy	place	190	12.67
+disk	R=20.0	bending_energy	place	191	24.73
+disk	R=20.0	bending_energy	place	192	24.4
+disk	R=20.0	bending_energy	place	193	16.43
+disk	R=20.0	bending_energy	place	194	22.85
+disk	R=20.0	bending_energy	place	195	19.55
+disk	R=20.0	bending_energy	place	196	18.27
+disk	R=20.0	bending_energy	place	197	12.38
+disk	R=20.0	bending_energy	place	198	10.51
+disk	R=20.0	bending_energy	place	199	15.27
+disk	R=20.0	bending_energy	place	200	17.35
+disk	R=20.0	bending_energy	place	201	19.72
+disk	R=20.0	bending_energy	place	202	17.35
+disk	R=20.0	bending_energy	place	203	15.27
+disk	R=20.0	bending_energy	place	204	10.51
+disk	R=20.0	bending_energy	place	205	12.38
+disk	R=20.0	bending_energy	place	206	18.27
+disk	R=20.0	bending_energy	place	207	19.55
+disk	R=20.0	bending_energy	place	208	22.85
+disk	R=20.0	bending_energy	place	209	22.02
+disk	R=20.0	bending_energy	place	210	28.09
+disk	R=20.0	bending_energy	place	211	19.55
+disk	R=20.0	bending_energy	place	212	17.7
+disk	R=20.0	bending_energy	place	213	18.27
+disk	R=20.0	bending_energy	place	214	12.67
+disk	R=20.0	bending_energy	place	215	17.08
+disk	R=20.0	bending_energy	place	216	16.21
+disk	R=20.0	bending_energy	place	217	11.53
+disk	R=20.0	bending_energy	place	218	16.21
+disk	R=20.0	bending_energy	place	219	17.08
+disk	R=20.0	bending_energy	place	220	12.67
+disk	R=20.0	bending_energy	place	221	18.27
+disk	R=20.0	bending_energy	place	222	17.7
+disk	R=20.0	bending_energy	place	223	19.55
+disk	R=20.0	bending_energy	place	224	28.09
+disk	R=20.0	bending_energy	place	225	24.61
+disk	R=20.0	bending_energy	place	226	31.01
+disk	R=20.0	bending_energy	place	227	19.52
+disk	R=20.0	bending_energy	place	228	19.55
+disk	R=20.0	bending_energy	place	229	19.55
+disk	R=20.0	bending_energy	place	230	24.73
+disk	R=20.0	bending_energy	place	231	21.79
+disk	R=20.0	bending_energy	place	232	19.77
+disk	R=20.0	bending_energy	place	233	21.06
+disk	R=20.0	bending_energy	place	234	19.77
+disk	R=20.0	bending_energy	place	235	21.79
+disk	R=20.0	bending_energy	place	236	24.73
+disk	R=20.0	bending_energy	place	237	19.55
+disk	R=20.0	bending_energy	place	238	19.55
+disk	R=20.0	bending_energy	place	239	19.52
+disk	R=20.0	bending_energy	place	240	31.01
+disk	R=20.0	bending_energy	place	241	32.24
+disk	R=20.0	bending_energy	place	242	36.47
+disk	R=20.0	bending_energy	place	243	31.01
+disk	R=20.0	bending_energy	place	244	28.09
+disk	R=20.0	bending_energy	place	245	22.85
+disk	R=20.0	bending_energy	place	246	24.4
+disk	R=20.0	bending_energy	place	247	21.15
+disk	R=20.0	bending_energy	place	248	14.52
+disk	R=20.0	bending_energy	place	249	14.52
+disk	R=20.0	bending_energy	place	250	14.52
+disk	R=20.0	bending_energy	place	251	21.15
+disk	R=20.0	bending_energy	place	252	24.4
+disk	R=20.0	bending_energy	place	253	22.85
+disk	R=20.0	bending_energy	place	254	28.09
+disk	R=20.0	bending_energy	place	255	31.01
+disk	R=20.0	bending_energy	place	256	36.47
+disk	R=30.0	bending_energy	place	1	36.71
+disk	R=30.0	bending_energy	place	2	12.64
+disk	R=30.0	bending_energy	place	3	12.78
+disk	R=30.0	bending_energy	place	4	8.956
+disk	R=30.0	bending_energy	place	5	10.61
+disk	R=30.0	bending_energy	place	6	11.88
+disk	R=30.0	bending_energy	place	7	13.84
+disk	R=30.0	bending_energy	place	8	4.618
+disk	R=30.0	bending_energy	place	9	7.592
+disk	R=30.0	bending_energy	place	10	4.618
+disk	R=30.0	bending_energy	place	11	13.84
+disk	R=30.0	bending_energy	place	12	11.88
+disk	R=30.0	bending_energy	place	13	10.61
+disk	R=30.0	bending_energy	place	14	8.956
+disk	R=30.0	bending_energy	place	15	12.78
+disk	R=30.0	bending_energy	place	16	12.64
+disk	R=30.0	bending_energy	place	17	12.64
+disk	R=30.0	bending_energy	place	18	20.95
+disk	R=30.0	bending_energy	place	19	21.88
+disk	R=30.0	bending_energy	place	20	19.28
+disk	R=30.0	bending_energy	place	21	20.07
+disk	R=30.0	bending_energy	place	22	17.37
+disk	R=30.0	bending_energy	place	23	16.73
+disk	R=30.0	bending_energy	place	24	18.71
+disk	R=30.0	bending_energy	place	25	13.24
+disk	R=30.0	bending_energy	place	26	18.71
+disk	R=30.0	bending_energy	place	27	16.73
+disk	R=30.0	bending_energy	place	28	17.37
+disk	R=30.0	bending_energy	place	29	20.07
+disk	R=30.0	bending_energy	place	30	19.28
+disk	R=30.0	bending_energy	place	31	21.88
+disk	R=30.0	bending_energy	place	32	20.95
+disk	R=30.0	bending_energy	place	33	12.78
+disk	R=30.0	bending_energy	place	34	21.88
+disk	R=30.0	bending_energy	place	35	26.05
+disk	R=30.0	bending_energy	place	36	18.37
+disk	R=30.0	bending_energy	place	37	17.67
+disk	R=30.0	bending_energy	place	38	4.385
+disk	R=30.0	bending_energy	place	39	6.782
+disk	R=30.0	bending_energy	place	40	11.71
+disk	R=30.0	bending_energy	place	41	15.66
+disk	R=30.0	bending_energy	place	42	11.71
+disk	R=30.0	bending_energy	place	43	6.782
+disk	R=30.0	bending_energy	place	44	4.385
+disk	R=30.0	bending_energy	place	45	17.67
+disk	R=30.0	bending_energy	place	46	18.37
+disk	R=30.0	bending_energy	place	47	26.05
+disk	R=30.0	bending_energy	place	48	21.88
+disk	R=30.0	bending_energy	place	49	8.956
+disk	R=30.0	bending_energy	place	50	19.28
+disk	R=30.0	bending_energy	place	51	18.37
+disk	R=30.0	bending_energy	place	52	13.37
+disk	R=30.0	bending_energy	place	53	9.439
+disk	R=30.0	bending_energy	place	54	6.948
+disk	R=30.0	bending_energy	place	55	6.666
+disk	R=30.0	bending_energy	place	56	9.211
+disk	R=30.0	bending_energy	place	57	13.27
+disk	R=30.0	bending_energy	place	58	9.211
+disk	R=30.0	bending_energy	place	59	6.666
+disk	R=30.0	bending_energy	place	60	6.948
+disk	R=30.0	bending_energy	place	61	9.439
+disk	R=30.0	bending_energy	place	62	13.37
+disk	R=30.0	bending_energy	place	63	18.37
+disk	R=30.0	bending_energy	place	64	19.28
+disk	R=30.0	bending_energy	place	65	10.61
+disk	R=30.0	bending_energy	place	66	20.07
+disk	R=30.0	bending_energy	place	67	17.67
+disk	R=30.0	bending_energy	place	68	9.439
+disk	R=30.0	bending_energy	place	69	6.182
+disk	R=30.0	bending_energy	place	70	6.795
+disk	R=30.0	bending_energy	place	71	11.9
+disk	R=30.0	bending_energy	place	72	12.56
+disk	R=30.0	bending_energy	place	73	9.301
+disk	R=30.0	bending_energy	place	74	12.56
+disk	R=30.0	bending_energy	place	75	11.9
+disk	R=30.0	bending_energy	place	76	6.795
+disk	R=30.0	bending_energy	place	77	6.182
+disk	R=30.0	bending_energy	place	78	9.439
+disk	R=30.0	bending_energy	place	79	17.67
+disk	R=30.0	bending_energy	place	80	20.07
+disk	R=30.0	bending_energy	place	81	11.88
+disk	R=30.0	bending_energy	place	82	17.37
+disk	R=30.0	bending_energy	place	83	4.385
+disk	R=30.0	bending_energy	place	84	6.948
+disk	R=30.0	bending_energy	place	85	6.795
+disk	R=30.0	bending_energy	place	86	14.1
+disk	R=30.0	bending_energy	place	87	9.041
+disk	R=30.0	bending_energy	place	88	7.891
+disk	R=30.0	bending_energy	place	89	7.738
+disk	R=30.0	bending_energy	place	90	7.891
+disk	R=30.0	bending_energy	place	91	9.041
+disk	R=30.0	bending_energy	place	92	14.1
+disk	R=30.0	bending_energy	place	93	6.795
+disk	R=30.0	bending_energy	place	94	6.948
+disk	R=30.0	bending_energy	place	95	4.385
+disk	R=30.0	bending_energy	place	96	17.37
+disk	R=30.0	bending_energy	place	97	13.84
+disk	R=30.0	bending_energy	place	98	16.73
+disk	R=30.0	bending_energy	place	99	6.782
+disk	R=30.0	bending_energy	place	100	6.666
+disk	R=30.0	bending_energy	place	101	11.9
+disk	R=30.0	bending_energy	place	102	9.041
+disk	R=30.0	bending_energy	place	103	5.531
+disk	R=30.0	bending_energy	place	104	4.427
+disk	R=30.0	bending_energy	place	105	4.853
+disk	R=30.0	bending_energy	place	106	4.427
+disk	R=30.0	bending_energy	place	107	5.531
+disk	R=30.0	bending_energy	place	108	9.041
+disk	R=30.0	bending_energy	place	109	11.9
+disk	R=30.0	bending_energy	place	110	6.666
+disk	R=30.0	bending_energy	place	111	6.782
+disk	R=30.0	bending_energy	place	112	16.73
+disk	R=30.0	bending_energy	place	113	4.618
+disk	R=30.0	bending_energy	place	114	18.71
+disk	R=30.0	bending_energy	place	115	11.71
+disk	R=30.0	bending_energy	place	116	9.211
+disk	R=30.0	bending_energy	place	117	12.56
+disk	R=30.0	bending_energy	place	118	7.891
+disk	R=30.0	bending_energy	place	119	4.427
+disk	R=30.0	bending_energy	place	120	4.366
+disk	R=30.0	bending_energy	place	121	4.366
+disk	R=30.0	bending_energy	place	122	4.366
+disk	R=30.0	bending_energy	place	123	4.427
+disk	R=30.0	bending_energy	place	124	7.891
+disk	R=30.0	bending_energy	place	125	12.56
+disk	R=30.0	bending_energy	place	126	9.211
+disk	R=30.0	bending_energy	place	127	11.71
+disk	R=30.0	bending_energy	place	128	18.71
+disk	R=30.0	bending_energy	place	129	7.592
+disk	R=30.0	bending_energy	place	130	13.24
+disk	R=30.0	bending_energy	place	131	15.66
+disk	R=30.0	bending_energy	place	132	13.27
+disk	R=30.0	bending_energy	place	133	9.301
+disk	R=30.0	bending_energy	place	134	7.738
+disk	R=30.0	bending_energy	place	135	4.853
+disk	R=30.0	bending_energy	place	136	4.366
+disk	R=30.0	bending_energy	place	137	3.081
+disk	R=30.0	bending_energy	place	138	4.366
+disk	R=30.0	bending_energy	place	139	4.853
+disk	R=30.0	bending_energy	place	140	7.738
+disk	R=30.0	bending_energy	place	141	9.301
+disk	R=30.0	bending_energy	place	142	13.27
+disk	R=30.0	bending_energy	place	143	15.66
+disk	R=30.0	bending_energy	place	144	13.24
+disk	R=30.0	bending_energy	place	145	4.618
+disk	R=30.0	bending_energy	place	146	18.71
+disk	R=30.0	bending_energy	place	147	11.71
+disk	R=30.0	bending_energy	place	148	9.211
+disk	R=30.0	bending_energy	place	149	12.56
+disk	R=30.0	bending_energy	place	150	7.891
+disk	R=30.0	bending_energy	place	151	4.427
+disk	R=30.0	bending_energy	place	152	4.366
+disk	R=30.0	bending_energy	place	153	4.366
+disk	R=30.0	bending_energy	place	154	4.366
+disk	R=30.0	bending_energy	place	155	4.427
+disk	R=30.0	bending_energy	place	156	7.891
+disk	R=30.0	bending_energy	place	157	12.56
+disk	R=30.0	bending_energy	place	158	9.211
+disk	R=30.0	bending_energy	place	159	11.71
+disk	R=30.0	bending_energy	place	160	18.71
+disk	R=30.0	bending_energy	place	161	13.84
+disk	R=30.0	bending_energy	place	162	16.73
+disk	R=30.0	bending_energy	place	163	6.782
+disk	R=30.0	bending_energy	place	164	6.666
+disk	R=30.0	bending_energy	place	165	11.9
+disk	R=30.0	bending_energy	place	166	9.041
+disk	R=30.0	bending_energy	place	167	5.531
+disk	R=30.0	bending_energy	place	168	4.427
+disk	R=30.0	bending_energy	place	169	4.853
+disk	R=30.0	bending_energy	place	170	4.427
+disk	R=30.0	bending_energy	place	171	5.531
+disk	R=30.0	bending_energy	place	172	9.041
+disk	R=30.0	bending_energy	place	173	11.9
+disk	R=30.0	bending_energy	place	174	6.666
+disk	R=30.0	bending_energy	place	175	6.782
+disk	R=30.0	bending_energy	place	176	16.73
+disk	R=30.0	bending_energy	place	177	11.88
+disk	R=30.0	bending_energy	place	178	17.37
+disk	R=30.0	bending_energy	place	179	4.385
+disk	R=30.0	bending_energy	place	180	6.948
+disk	R=30.0	bending_energy	place	181	6.795
+disk	R=30.0	bending_energy	place	182	14.1
+disk	R=30.0	bending_energy	place	183	9.041
+disk	R=30.0	bending_energy	place	184	7.891
+disk	R=30.0	bending_energy	place	185	7.738
+disk	R=30.0	bending_energy	place	186	7.891
+disk	R=30.0	bending_energy	place	187	9.041
+disk	R=30.0	bending_energy	place	188	14.1
+disk	R=30.0	bending_energy	place	189	6.795
+disk	R=30.0	bending_energy	place	190	6.948
+disk	R=30.0	bending_energy	place	191	4.385
+disk	R=30.0	bending_energy	place	192	17.37
+disk	R=30.0	bending_energy	place	193	10.61
+disk	R=30.0	bending_energy	place	194	20.07
+disk	R=30.0	bending_energy	place	195	17.67
+disk	R=30.0	bending_energy	place	196	9.439
+disk	R=30.0	bending_energy	place	197	6.182
+disk	R=30.0	bending_energy	place	198	6.795
+disk	R=30.0	bending_energy	place	199	11.9
+disk	R=30.0	bending_energy	place	200	12.56
+disk	R=30.0	bending_energy	place	201	9.301
+disk	R=30.0	bending_energy	place	202	12.56
+disk	R=30.0	bending_energy	place	203	11.9
+disk	R=30.0	bending_energy	place	204	6.795
+disk	R=30.0	bending_energy	place	205	6.182
+disk	R=30.0	bending_energy	place	206	9.439
+disk	R=30.0	bending_energy	place	207	17.67
+disk	R=30.0	bending_energy	place	208	20.07
+disk	R=30.0	bending_energy	place	209	8.956
+disk	R=30.0	bending_energy	place	210	19.28
+disk	R=30.0	bending_energy	place	211	18.37
+disk	R=30.0	bending_energy	place	212	13.37
+disk	R=30.0	bending_energy	place	213	9.439
+disk	R=30.0	bending_energy	place	214	6.948
+disk	R=30.0	bending_energy	place	215	6.666
+disk	R=30.0	bending_energy	place	216	9.211
+disk	R=30.0	bending_energy	place	217	13.27
+disk	R=30.0	bending_energy	place	218	9.211
+disk	R=30.0	bending_energy	place	219	6.666
+disk	R=30.0	bending_energy	place	220	6.948
+disk	R=30.0	bending_energy	place	221	9.439
+disk	R=30.0	bending_energy	place	222	13.37
+disk	R=30.0	bending_energy	place	223	18.37
+disk	R=30.0	bending_energy	place	224	19.28
+disk	R=30.0	bending_energy	place	225	12.78
+disk	R=30.0	bending_energy	place	226	21.88
+disk	R=30.0	bending_energy	place	227	26.05
+disk	R=30.0	bending_energy	place	228	18.37
+disk	R=30.0	bending_energy	place	229	17.67
+disk	R=30.0	bending_energy	place	230	4.385
+disk	R=30.0	bending_energy	place	231	6.782
+disk	R=30.0	bending_energy	place	232	11.71
+disk	R=30.0	bending_energy	place	233	15.66
+disk	R=30.0	bending_energy	place	234	11.71
+disk	R=30.0	bending_energy	place	235	6.782
+disk	R=30.0	bending_energy	place	236	4.385
+disk	R=30.0	bending_energy	place	237	17.67
+disk	R=30.0	bending_energy	place	238	18.37
+disk	R=30.0	bending_energy	place	239	26.05
+disk	R=30.0	bending_energy	place	240	21.88
+disk	R=30.0	bending_energy	place	241	12.64
+disk	R=30.0	bending_energy	place	242	20.95
+disk	R=30.0	bending_energy	place	243	21.88
+disk	R=30.0	bending_energy	place	244	19.28
+disk	R=30.0	bending_energy	place	245	20.07
+disk	R=30.0	bending_energy	place	246	17.37
+disk	R=30.0	bending_energy	place	247	16.73
+disk	R=30.0	bending_energy	place	248	18.71
+disk	R=30.0	bending_energy	place	249	13.24
+disk	R=30.0	bending_energy	place	250	18.71
+disk	R=30.0	bending_energy	place	251	16.73
+disk	R=30.0	bending_energy	place	252	17.37
+disk	R=30.0	bending_energy	place	253	20.07
+disk	R=30.0	bending_energy	place	254	19.28
+disk	R=30.0	bending_energy	place	255	21.88
+disk	R=30.0	bending_energy	place	256	20.95
