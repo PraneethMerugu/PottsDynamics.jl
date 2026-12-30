@@ -228,9 +228,11 @@ end
 
 Return the start of [`Mulberry2020`](@ref): one-site cells at random places in a disk with
 a third of the lattice's shorter side as its radius, as in the Morpheus files. The cells
-grow to their target volume in the first MCS. The second form takes the cells `σ` and their kinds
-instead. The cells start with the levels of the files: a ligand level of 3000 in `A`, and a
-receptor level of 1000 in `B`. With `:single_genotype`, `A` has both.
+grow to their target volume in the first MCS. A few cells next to another one can disappear
+then. The second form takes the cells `σ` and their kinds instead.
+
+The cells start with the levels of the files: a ligand level of 3000 in `A`, and a receptor
+level of 1000 in `B`. With `:single_genotype`, `A` has both.
 
 # Keywords
 - `circuit = :two_layer`: gives the numbers of cells, 60 `A` and 40 `B`. `:three_layer` has
@@ -321,8 +323,9 @@ Return the layer measures of one state of [`Mulberry2020`](@ref).
 
 Each cell is in one layer. The core has the `B` cells. Without `B` cells, as in the circuit
 `:single_genotype`, it has the `A` cells with a cadherin level of at least 5. The middle has
-the other `A` cells with at least 5/3, half of the level that a fully induced `A` cell of the
-three-layer circuit reaches. The remaining `A` cells are the outer layer. Distances are from the center of the largest aggregate.
+the other `A` cells with at least 5/3, half of the level that a fully induced `A` cell of
+the three-layer circuit reaches. The remaining `A` cells are the outer layer. Distances are
+from the center of the largest aggregate.
 
 - `layer_order`: the probability that a random core cell is closer to the center than a
   random other cell. It is 1 for a core inside a shell, 0.5 without order and 0 inside out.

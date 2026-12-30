@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Ten models from the literature, ready to run. Each page shows what the model is about, runs
+Eleven models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
@@ -174,6 +174,23 @@ A tumor outgrows its blood supply, and its starved core calls new vessels to it.
 ```
 
 Checked against the paper: provisional, short pilot runs only.
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Pictures and the ensemble are on the page</div>
+```
+**[Cells that sort into layers](@ref model-mulberry2020)** (Mulberry & Edelstein-Keshet 2020)
+
+Cells that touch turn on each other's adhesion, and a mixture sorts into a core and a shell.
+
+```julia
+@named m = Mulberry2020()
+```
+
+Checked against the paper: not yet, only against the authors' Morpheus files. [Script](scripts/mulberry2020.jl)
 ```@raw html
 </div>
 ```
