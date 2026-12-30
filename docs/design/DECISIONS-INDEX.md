@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-454`)
+# Decision Index (`D-001`–`D-457`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -122,3 +122,4 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 | `D-452` | **CPU checkerboard block order** (random direction per axis and phase via `CorePotts.block_order`; removes sideways drift; quiet CPU `ab.sh` passed at +1.9% / +4.2%; device kernels unchanged; follow-ups #415, #416) | **Active** (amends `D-370`). |
 | `D-453` | **05 Bauer 2009 sprouting on a fibrous matrix** (`Bauer2009`, `bauer2009_dims`, `bauer2009_state`, `bauer2009_fibers`, `bauer2009_cords`, `bauer2009_observables`; record `record-2026-12-29`, 460 runs, 10/38 PASS, 28 FAIL, 4 PARKED; the matrix hardly acts on the sprout, against the paper's main result; no rule tuned) | **Active / Shipped Provisional** (author questions open). |
 | `D-454` | **Showcase S3, Seifert 1991 vesicles** (`SeifertVesicle` and `seifert_*`; `κ = 2B`, contact law `√(W/B)`; discocyte waist and contact curvature near the exact shapes; both spectral exponents differ from the theory; data `S3/figure3-2026-12-30`) | **Active / Shipped, experimental**. |
+| `D-457` | **One lock around all symbolic work** (`LatticePDE.symbolic_build`, #419): builds on several threads could generate wrong code without an error, because `Symbolics.derivative` writes into shared expressions; lock order, cost and what is not protected |
