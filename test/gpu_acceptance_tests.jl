@@ -405,6 +405,21 @@ end
     @test MoriOnDevice.N_ITEMS >= 1
 end
 
+# A model with more than 32 cell variables: the lifecycle's walk over the cell columns is
+# device code past the length that Base's `map` specializes (test/many_cell_vars_tests.jl)
+@testitem "many cell variables: divide, remove, transition, create on the device" setup = [
+    GpuSetup, ManyCellVarsSetup,
+] tags = [
+    :potts, :gpu, :device,
+] begin
+    sol = solve(
+        mv_problem(; T = Float32), CheckerboardCPM();
+        backend = PottsDevices.device_backend(), save_everystep = true
+    )
+    @test eltype(sol.u[end].cell.a1) === Float32
+    mv_check(sol)
+end
+
 # D-157, ROCm: no `double` in any kernel this suite compiled (each kernel is checked when
 # it is built; shared/device_ir_scan.jl). It is an item of its own, tagged `:device_scan`:
 # it reports the verdicts after every other device item, in the process that compiled
