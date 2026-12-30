@@ -1,0 +1,1745 @@
+panel	case	quantity	start	replicate	value
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.9900204376
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	1	0.3405708611
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.2857041694
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.9901768043
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	2	0.3523847215
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.2700536276
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.988036306
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	3	0.3513337933
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.2717925767
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.9916306737
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	4	0.3471142867
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.2830699198
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.992308317
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	5	0.3547832865
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.2749261285
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.9911529168
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	6	0.3497153887
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.2854803443
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.9909971555
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	7	0.3449722599
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.2798158468
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.9899800386
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	8	0.3504168781
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.275115519
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.9902674003
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	9	0.349369145
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.279178806
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.9891051209
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	10	0.349200729
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.2776120301
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.9927327858
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	11	0.3582218287
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.2710694494
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.9891500322
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.35	12	0.356063925
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.2658353848
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.989607741
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	1	0.354641467
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.2660247753
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.9896827332
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	2	0.3594440339
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.2644579994
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.9893351323
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	3	0.3620313196
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.264871215
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.9909077958
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	4	0.3650464725
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.2611006225
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.9909155394
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	5	0.3513762665
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.2745129129
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.992424598
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	6	0.3487481506
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.2832076583
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.9927237507
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	7	0.3439299467
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.2867027738
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.9898644559
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	8	0.3547935281
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.2673677261
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.9903217899
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	9	0.3507359008
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.2708456243
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.9903980477
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	10	0.3465154438
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.2766134257
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.9907058573
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	11	0.3558273728
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.2686762422
+shape	nu=0.95 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.9919747562
+shape	nu=0.95 B=60 T=0.8	width_over_L	stretch=1.9	12	0.3442237428
+shape	nu=0.95 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.2894919793
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.9749276246
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	1	0.4099831558
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.1738257634
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.9747031058
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	2	0.411755581
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.1749022288
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.96887271
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	3	0.4025493229
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.1765871312
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.9665392324
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	4	0.4040329773
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.1884594527
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.9524451607
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	5	0.3968795981
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.1892863029
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.925551303
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	6	0.3971875947
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.1750738392
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.9719047807
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	7	0.4099077633
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.1724216781
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.9621490669
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	8	0.4041601613
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.1837947692
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.9721516337
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	9	0.4078380677
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.1743405947
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.9668749176
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	10	0.4073986366
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.1724684809
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.9644947541
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	11	0.4122203012
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.1722500676
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.9728372524
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.35	12	0.4072170295
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.173045716
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.9704957954
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	1	0.405870245
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.1732173264
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.9752407762
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	2	0.4108174294
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.1723904762
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.9613270765
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	3	0.4058048836
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.1735605473
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.9627231999
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	4	0.4049738315
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.1853392631
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.9582936423
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	5	0.4068036236
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.17245288
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.9679353903
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	6	0.4069544509
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.1733109321
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.9660410763
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	7	0.4109163941
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.1720784572
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.9491300939
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	8	0.4026260097
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.1719380487
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.9725238885
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	9	0.4040923973
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.1874141892
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.9732380175
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	10	0.4117862986
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.1747150174
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.9655893881
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	11	0.4070557059
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.1721564619
+shape	nu=0.78 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.9532696243
+shape	nu=0.78 B=60 T=0.8	width_over_L	stretch=1.9	12	0.4024322359
+shape	nu=0.78 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.1727180961
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	1	0.6984172716
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	1	0.4277261406
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	1	0.08354933405
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	2	0.6359564823
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	2	0.4237061009
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	2	0.0786069432
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	3	0.6111272711
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	3	0.4212367433
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	3	0.07630134334
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	4	0.6600364113
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	4	0.4261314757
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	4	0.07953682601
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	5	0.6124132884
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	5	0.4216378943
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	5	0.0757281279
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	6	0.7254971243
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	6	0.4184583849
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	6	0.09133232583
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	7	0.6701098938
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	7	0.4260348424
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	7	0.08218635513
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	8	0.7679966936
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	8	0.4340194557
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	8	0.08852993927
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	9	0.5680333186
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	9	0.4178257814
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	9	0.07223788282
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	10	0.593625986
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	10	0.4201554044
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	10	0.07412312469
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	11	0.8194504696
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	11	0.4374098192
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	11	0.09116673026
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.35	12	0.6066979961
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.35	12	0.4237711702
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.35	12	0.07553705609
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	1	0.8276900363
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	1	0.4381029335
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	1	0.09166351697
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	2	0.6728990748
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	2	0.4285725541
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	2	0.08082337621
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	3	0.6986455598
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	3	0.4273013194
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	3	0.08352385781
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	4	0.6906642575
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	4	0.4237994517
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	4	0.08524350411
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	5	0.62474174
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	5	0.4210160925
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	5	0.07757515541
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	6	0.5818651861
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	6	0.4229787755
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	6	0.07310407503
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	7	0.6939828617
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	7	0.4283761283
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	7	0.08337100036
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	8	0.8860840199
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	8	0.4422298204
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	8	0.09465697535
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	9	0.7029127346
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	9	0.4250816968
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	9	0.08310349982
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	10	0.7060666436
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	10	0.4268374776
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	10	0.08534540908
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	11	0.5724302027
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	11	0.417067594
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	11	0.07360086174
+shape	nu=0.52 B=60 T=0.8	waist_over_lobe	stretch=1.9	12	0.5619401276
+shape	nu=0.52 B=60 T=0.8	width_over_L	stretch=1.9	12	0.4215216447
+shape	nu=0.52 B=60 T=0.8	waist_over_L	stretch=1.9	12	0.07096407074
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	1	0.9654397894
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	1	0.2826680725
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	1	0.2025743344
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	2	0.9656046425
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	2	0.3253115491
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	2	0.2033386217
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	3	0.9622127932
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	3	0.415920063
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	3	0.2047780293
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	4	0.9657105085
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	4	0.2862979943
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	4	0.2004852826
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	5	0.9645795872
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	5	0.3173591004
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	5	0.2021412383
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	6	0.9596046965
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	6	0.2843101464
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	6	0.2006636163
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	7	0.9619894811
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	7	0.2828029246
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	7	0.202638025
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	8	0.9642702902
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	8	0.2883542304
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	8	0.2005617113
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	9	0.8863562985
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	9	0.631046462
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	9	0.1945238421
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	10	0.9607194065
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	10	0.2822212166
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	10	0.2013896892
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	11	0.8948718906
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	11	0.5752508501
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	11	0.1893266888
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.35	12	0.9116329279
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.35	12	0.4372744671
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.35	12	0.1944601515
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	1	0.9657202605
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	1	0.285832212
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	1	0.1994152805
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	2	0.9622396817
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	2	0.2829924158
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	2	0.2030329068
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	3	0.8587851692
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	3	0.5558102458
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	3	0.1874159707
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	4	0.7568497636
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	4	0.463647921
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	4	0.1585259128
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	5	0.9640124332
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	5	0.2906093193
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	5	0.2011731411
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	6	0.962056219
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	6	0.2869271862
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	6	0.1999502815
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	7	0.9594243197
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	7	0.2859596684
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	7	0.1983834927
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	8	0.8343328107
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	8	0.4279655888
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	8	0.1756459471
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	9	0.7773418741
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	9	0.5015223402
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	9	0.1579654355
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	10	0.9626011764
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	10	0.2866682792
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	10	0.1990713512
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	11	0.9664232067
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	11	0.2846269158
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	11	0.2023960007
+shape	nu=0.52 B=0 T=0.8	waist_over_lobe	stretch=1.9	12	0.9568714258
+shape	nu=0.52 B=0 T=0.8	width_over_L	stretch=1.9	12	0.3051799668
+shape	nu=0.52 B=0 T=0.8	waist_over_L	stretch=1.9	12	0.1984089689
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	1	0.8422385388
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	1	0.4651776667
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	1	0.1134202272
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	2	0.8208050956
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	2	0.4653934825
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	2	0.1056499736
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	3	0.8266109745
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	3	0.4141709342
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	3	0.1100955777
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	4	0.6055773344
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	4	0.5756240824
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	4	0.09651674098
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	5	0.8110730781
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	5	0.3909912515
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	5	0.1126686781
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	6	0.8242838315
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	6	0.4019362526
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	6	0.1122228439
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	7	0.8688275637
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	7	0.4930212697
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	7	0.1227700079
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	8	0.8324385758
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	8	0.409807701
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	8	0.1109108174
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	9	0.8239231934
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	9	0.396272507
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	9	0.1122228439
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	10	0.8355085667
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	10	0.4004304134
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	10	0.1076625966
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	11	0.8232979081
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	11	0.3981114268
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	11	0.1078409303
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.35	12	0.8144099903
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.35	12	0.3877142668
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.35	12	0.1164264237
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	1	0.8255765884
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	1	0.5279489407
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	1	0.1084014076
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	2	0.8178333363
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	2	0.3909454963
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	2	0.1132418935
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	3	0.7907033147
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	3	0.4118095966
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	3	0.1081339071
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	4	0.8467583592
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	4	0.4047681086
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	4	0.1076243823
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	5	0.8233677292
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	5	0.3967053876
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	5	0.1133565366
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	6	0.865272168
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	6	0.4055254581
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	6	0.1099554584
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	7	0.8263225124
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	7	0.4029939568
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	7	0.1073186674
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	8	0.8331614533
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	8	0.3954960667
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	8	0.1123502251
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	9	0.8299096644
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	9	0.5050876817
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	9	0.1104777213
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	10	0.8229532256
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	10	0.4027141701
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	10	0.1058919979
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	11	0.6160318648
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	11	0.6463952942
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	11	0.08097623366
+shape	nu=0.52 B=60 T=4.5	waist_over_lobe	stretch=1.9	12	0.8295321839
+shape	nu=0.52 B=60 T=4.5	width_over_L	stretch=1.9	12	0.5250482713
+shape	nu=0.52 B=60 T=4.5	waist_over_L	stretch=1.9	12	0.1090000993
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	1	0.09046889757
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	1	48.98019802
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	2	0.09714325461
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	2	49.8019802
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	3	0.09950531041
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	3	49.7029703
+contact	sqrt(W/B)=0.07	curvature	stretch=1.35	4	0.09947320442
+contact	sqrt(W/B)=0.07	contact_length	stretch=1.35	4	49.08910891
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	1	0.1188032758
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	1	51.02970297
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	2	0.1139516311
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	2	50.43564356
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	3	0.1150617315
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	3	50.05940594
+contact	sqrt(W/B)=0.1	curvature	stretch=1.35	4	0.1080780165
+contact	sqrt(W/B)=0.1	contact_length	stretch=1.35	4	50.28712871
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	1	0.1475743811
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	1	53.03960396
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	2	0.1285388659
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	2	52.77227723
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	3	0.1422675645
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	3	52.51485149
+contact	sqrt(W/B)=0.14	curvature	stretch=1.35	4	0.1520623081
+contact	sqrt(W/B)=0.14	contact_length	stretch=1.35	4	52.3960396
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	1	0.1573830096
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	1	54.00990099
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	2	0.1572925315
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	2	53.96039604
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	3	0.1615824847
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	3	53.69306931
+contact	sqrt(W/B)=0.17	curvature	stretch=1.35	4	0.1601871925
+contact	sqrt(W/B)=0.17	contact_length	stretch=1.35	4	53.88118812
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	1	0.1750953331
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	1	55.38613861
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	2	0.1796162753
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	2	55.04950495
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	3	0.183561139
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	3	55.25742574
+contact	sqrt(W/B)=0.2	curvature	stretch=1.35	4	0.1842114928
+contact	sqrt(W/B)=0.2	contact_length	stretch=1.35	4	54.94059406
+spectrum	B=60	exponent	disk	1	-3.331282913
+spectrum	B=60	P4	disk	1	0.002317798703
+spectrum	B=60	P5	disk	1	0.0003514635817
+spectrum	B=60	P6	disk	1	0.0004260766205
+spectrum	B=60	P7	disk	1	0.0001695428021
+spectrum	B=60	P8	disk	1	0.0001270995909
+spectrum	B=60	P9	disk	1	6.684169216e-5
+spectrum	B=60	P10	disk	1	5.564534629e-5
+spectrum	B=60	P11	disk	1	3.512938739e-5
+spectrum	B=60	P12	disk	1	2.698675567e-5
+spectrum	B=60	P13	disk	1	1.86279752e-5
+spectrum	B=60	P14	disk	1	1.678203176e-5
+spectrum	B=60	exponent	disk	2	-3.183260717
+spectrum	B=60	P4	disk	2	0.002507214695
+spectrum	B=60	P5	disk	2	0.0003763789335
+spectrum	B=60	P6	disk	2	0.0002478099809
+spectrum	B=60	P7	disk	2	0.0001397565022
+spectrum	B=60	P8	disk	2	0.0001375363051
+spectrum	B=60	P9	disk	2	6.524147127e-5
+spectrum	B=60	P10	disk	2	5.031211973e-5
+spectrum	B=60	P11	disk	2	3.410942213e-5
+spectrum	B=60	P12	disk	2	2.557535978e-5
+spectrum	B=60	P13	disk	2	1.931996912e-5
+spectrum	B=60	P14	disk	2	1.4364215e-5
+spectrum	B=60	exponent	disk	3	-3.26618304
+spectrum	B=60	P4	disk	3	0.003302169391
+spectrum	B=60	P5	disk	3	0.0004660727908
+spectrum	B=60	P6	disk	3	0.0002386586446
+spectrum	B=60	P7	disk	3	0.000142876664
+spectrum	B=60	P8	disk	3	0.0001581809602
+spectrum	B=60	P9	disk	3	6.777631869e-5
+spectrum	B=60	P10	disk	3	4.590033005e-5
+spectrum	B=60	P11	disk	3	3.426551221e-5
+spectrum	B=60	P12	disk	3	2.734020778e-5
+spectrum	B=60	P13	disk	3	1.985050127e-5
+spectrum	B=60	P14	disk	3	1.543321086e-5
+spectrum	B=60	exponent	disk	4	-3.323264619
+spectrum	B=60	P4	disk	4	0.0029919305
+spectrum	B=60	P5	disk	4	0.0004767460274
+spectrum	B=60	P6	disk	4	0.0002882721202
+spectrum	B=60	P7	disk	4	0.000155185203
+spectrum	B=60	P8	disk	4	0.0001530922589
+spectrum	B=60	P9	disk	4	6.638425841e-5
+spectrum	B=60	P10	disk	4	5.166749657e-5
+spectrum	B=60	P11	disk	4	3.852183786e-5
+spectrum	B=60	P12	disk	4	2.782773438e-5
+spectrum	B=60	P13	disk	4	2.024782983e-5
+spectrum	B=60	P14	disk	4	1.55854128e-5
+spectrum	B=60	exponent	disk	5	-3.25715219
+spectrum	B=60	P4	disk	5	0.002471541386
+spectrum	B=60	P5	disk	5	0.0004002624801
+spectrum	B=60	P6	disk	5	0.0003092955031
+spectrum	B=60	P7	disk	5	0.0001349165436
+spectrum	B=60	P8	disk	5	0.0001275066039
+spectrum	B=60	P9	disk	5	6.520414674e-5
+spectrum	B=60	P10	disk	5	5.42961678e-5
+spectrum	B=60	P11	disk	5	3.333928055e-5
+spectrum	B=60	P12	disk	5	2.565581691e-5
+spectrum	B=60	P13	disk	5	1.878721348e-5
+spectrum	B=60	P14	disk	5	1.599361161e-5
+spectrum	B=60	exponent	disk	6	-3.189722188
+spectrum	B=60	P4	disk	6	0.002676996945
+spectrum	B=60	P5	disk	6	0.0004541686583
+spectrum	B=60	P6	disk	6	0.0002080751547
+spectrum	B=60	P7	disk	6	0.0001456232728
+spectrum	B=60	P8	disk	6	0.0001464660164
+spectrum	B=60	P9	disk	6	6.571274148e-5
+spectrum	B=60	P10	disk	6	4.759830153e-5
+spectrum	B=60	P11	disk	6	3.550382393e-5
+spectrum	B=60	P12	disk	6	2.609113343e-5
+spectrum	B=60	P13	disk	6	2.07026375e-5
+spectrum	B=60	P14	disk	6	1.48189784e-5
+spectrum	B=60	exponent	disk	7	-3.215351684
+spectrum	B=60	P4	disk	7	0.00318275904
+spectrum	B=60	P5	disk	7	0.0004193537224
+spectrum	B=60	P6	disk	7	0.0002892345813
+spectrum	B=60	P7	disk	7	0.0001380970143
+spectrum	B=60	P8	disk	7	0.0001666383619
+spectrum	B=60	P9	disk	7	6.622664282e-5
+spectrum	B=60	P10	disk	7	5.248640245e-5
+spectrum	B=60	P11	disk	7	3.260394652e-5
+spectrum	B=60	P12	disk	7	2.709368161e-5
+spectrum	B=60	P13	disk	7	2.075391426e-5
+spectrum	B=60	P14	disk	7	1.65738971e-5
+spectrum	B=60	exponent	disk	8	-3.317559708
+spectrum	B=60	P4	disk	8	0.002288505045
+spectrum	B=60	P5	disk	8	0.0003827600563
+spectrum	B=60	P6	disk	8	0.0003846351083
+spectrum	B=60	P7	disk	8	0.0001563508271
+spectrum	B=60	P8	disk	8	0.0001256699766
+spectrum	B=60	P9	disk	8	6.878053008e-5
+spectrum	B=60	P10	disk	8	5.631102826e-5
+spectrum	B=60	P11	disk	8	3.695618549e-5
+spectrum	B=60	P12	disk	8	2.860499221e-5
+spectrum	B=60	P13	disk	8	2.001028554e-5
+spectrum	B=60	P14	disk	8	1.546516587e-5
+spectrum	B=60	exponent	disk	9	-3.241741721
+spectrum	B=60	P4	disk	9	0.002697737978
+spectrum	B=60	P5	disk	9	0.0003577090926
+spectrum	B=60	P6	disk	9	0.0003449802982
+spectrum	B=60	P7	disk	9	0.0001574749007
+spectrum	B=60	P8	disk	9	0.0001325298498
+spectrum	B=60	P9	disk	9	6.760033583e-5
+spectrum	B=60	P10	disk	9	5.511942863e-5
+spectrum	B=60	P11	disk	9	3.602386566e-5
+spectrum	B=60	P12	disk	9	2.724134342e-5
+spectrum	B=60	P13	disk	9	1.977683007e-5
+spectrum	B=60	P14	disk	9	1.566178575e-5
+spectrum	B=60	exponent	disk	10	-3.501791006
+spectrum	B=60	P4	disk	10	0.003505145783
+spectrum	B=60	P5	disk	10	0.0004805036298
+spectrum	B=60	P6	disk	10	0.0004317276329
+spectrum	B=60	P7	disk	10	0.0001726380241
+spectrum	B=60	P8	disk	10	0.0001408195458
+spectrum	B=60	P9	disk	10	7.674065888e-5
+spectrum	B=60	P10	disk	10	5.2459447e-5
+spectrum	B=60	P11	disk	10	3.652888948e-5
+spectrum	B=60	P12	disk	10	2.889411077e-5
+spectrum	B=60	P13	disk	10	2.034392514e-5
+spectrum	B=60	P14	disk	10	1.636037705e-5
+spectrum	B=60	exponent	disk	11	-3.413606912
+spectrum	B=60	P4	disk	11	0.003000307242
+spectrum	B=60	P5	disk	11	0.0005044241354
+spectrum	B=60	P6	disk	11	0.000298448417
+spectrum	B=60	P7	disk	11	0.0001688063237
+spectrum	B=60	P8	disk	11	0.0001560678357
+spectrum	B=60	P9	disk	11	7.415207359e-5
+spectrum	B=60	P10	disk	11	4.670802026e-5
+spectrum	B=60	P11	disk	11	3.737681081e-5
+spectrum	B=60	P12	disk	11	2.463655466e-5
+spectrum	B=60	P13	disk	11	2.09528462e-5
+spectrum	B=60	P14	disk	11	1.502921008e-5
+spectrum	B=60	exponent	disk	12	-3.267054699
+spectrum	B=60	P4	disk	12	0.002750525539
+spectrum	B=60	P5	disk	12	0.0003779193107
+spectrum	B=60	P6	disk	12	0.000319352013
+spectrum	B=60	P7	disk	12	0.0001785975584
+spectrum	B=60	P8	disk	12	0.0001082483408
+spectrum	B=60	P9	disk	12	6.672739639e-5
+spectrum	B=60	P10	disk	12	5.340948565e-5
+spectrum	B=60	P11	disk	12	3.763044007e-5
+spectrum	B=60	P12	disk	12	2.587968459e-5
+spectrum	B=60	P13	disk	12	2.015772786e-5
+spectrum	B=60	P14	disk	12	1.54615196e-5
+spectrum	B=60	exponent	disk	13	-3.425759205
+spectrum	B=60	P4	disk	13	0.0032944547
+spectrum	B=60	P5	disk	13	0.0004872685516
+spectrum	B=60	P6	disk	13	0.0003263903152
+spectrum	B=60	P7	disk	13	0.0001791449882
+spectrum	B=60	P8	disk	13	0.0001512231461
+spectrum	B=60	P9	disk	13	6.605557126e-5
+spectrum	B=60	P10	disk	13	5.278510286e-5
+spectrum	B=60	P11	disk	13	3.369886657e-5
+spectrum	B=60	P12	disk	13	2.738577349e-5
+spectrum	B=60	P13	disk	13	2.014648446e-5
+spectrum	B=60	P14	disk	13	1.647247387e-5
+spectrum	B=60	exponent	disk	14	-3.298817667
+spectrum	B=60	P4	disk	14	0.003190161029
+spectrum	B=60	P5	disk	14	0.0004511161628
+spectrum	B=60	P6	disk	14	0.0002858794081
+spectrum	B=60	P7	disk	14	0.0001521677825
+spectrum	B=60	P8	disk	14	0.0001544576912
+spectrum	B=60	P9	disk	14	6.090130014e-5
+spectrum	B=60	P10	disk	14	5.585616835e-5
+spectrum	B=60	P11	disk	14	3.366478856e-5
+spectrum	B=60	P12	disk	14	2.65397089e-5
+spectrum	B=60	P13	disk	14	1.982726411e-5
+spectrum	B=60	P14	disk	14	1.603538377e-5
+spectrum	B=60	exponent	disk	15	-3.25018994
+spectrum	B=60	P4	disk	15	0.002368524948
+spectrum	B=60	P5	disk	15	0.0003660969664
+spectrum	B=60	P6	disk	15	0.0004331717316
+spectrum	B=60	P7	disk	15	0.0001293521461
+spectrum	B=60	P8	disk	15	0.0001178732024
+spectrum	B=60	P9	disk	15	6.111041084e-5
+spectrum	B=60	P10	disk	15	5.861631966e-5
+spectrum	B=60	P11	disk	15	3.533790654e-5
+spectrum	B=60	P12	disk	15	2.640827433e-5
+spectrum	B=60	P13	disk	15	2.088042252e-5
+spectrum	B=60	P14	disk	15	1.654213306e-5
+spectrum	B=60	exponent	disk	16	-3.270167518
+spectrum	B=60	P4	disk	16	0.002861149335
+spectrum	B=60	P5	disk	16	0.0003313627252
+spectrum	B=60	P6	disk	16	0.000359223254
+spectrum	B=60	P7	disk	16	0.0001691005364
+spectrum	B=60	P8	disk	16	0.0001412812237
+spectrum	B=60	P9	disk	16	6.752895939e-5
+spectrum	B=60	P10	disk	16	5.547097009e-5
+spectrum	B=60	P11	disk	16	3.066061773e-5
+spectrum	B=60	P12	disk	16	2.569434341e-5
+spectrum	B=60	P13	disk	16	1.986351175e-5
+spectrum	B=60	P14	disk	16	1.54646e-5
+spectrum	B=60	exponent	disk	17	-3.228375869
+spectrum	B=60	P4	disk	17	0.002938206487
+spectrum	B=60	P5	disk	17	0.0003612218997
+spectrum	B=60	P6	disk	17	0.0003473204675
+spectrum	B=60	P7	disk	17	0.0001564364723
+spectrum	B=60	P8	disk	17	0.0001560469495
+spectrum	B=60	P9	disk	17	6.539572028e-5
+spectrum	B=60	P10	disk	17	5.458530471e-5
+spectrum	B=60	P11	disk	17	3.613286121e-5
+spectrum	B=60	P12	disk	17	2.810816062e-5
+spectrum	B=60	P13	disk	17	2.01110496e-5
+spectrum	B=60	P14	disk	17	1.614893395e-5
+spectrum	B=60	exponent	disk	18	-3.160733092
+spectrum	B=60	P4	disk	18	0.003385363302
+spectrum	B=60	P5	disk	18	0.0003580723263
+spectrum	B=60	P6	disk	18	0.0002802256822
+spectrum	B=60	P7	disk	18	0.0001638126276
+spectrum	B=60	P8	disk	18	0.0001441492739
+spectrum	B=60	P9	disk	18	6.80793597e-5
+spectrum	B=60	P10	disk	18	4.566850323e-5
+spectrum	B=60	P11	disk	18	3.702561749e-5
+spectrum	B=60	P12	disk	18	2.749998852e-5
+spectrum	B=60	P13	disk	18	2.065656125e-5
+spectrum	B=60	P14	disk	18	1.587480269e-5
+spectrum	B=60	exponent	disk	19	-3.08360498
+spectrum	B=60	P4	disk	19	0.003197228779
+spectrum	B=60	P5	disk	19	0.0003427950636
+spectrum	B=60	P6	disk	19	0.0002328261946
+spectrum	B=60	P7	disk	19	0.0001622788914
+spectrum	B=60	P8	disk	19	0.0001610798017
+spectrum	B=60	P9	disk	19	6.212942856e-5
+spectrum	B=60	P10	disk	19	5.111668681e-5
+spectrum	B=60	P11	disk	19	3.685917842e-5
+spectrum	B=60	P12	disk	19	2.586611323e-5
+spectrum	B=60	P13	disk	19	1.897186692e-5
+spectrum	B=60	P14	disk	19	1.572360959e-5
+spectrum	B=60	exponent	disk	20	-3.302478681
+spectrum	B=60	P4	disk	20	0.002678349034
+spectrum	B=60	P5	disk	20	0.0003997943374
+spectrum	B=60	P6	disk	20	0.0003233955069
+spectrum	B=60	P7	disk	20	0.0001555429463
+spectrum	B=60	P8	disk	20	0.0001452671582
+spectrum	B=60	P9	disk	20	7.118030086e-5
+spectrum	B=60	P10	disk	20	5.401459159e-5
+spectrum	B=60	P11	disk	20	3.257431831e-5
+spectrum	B=60	P12	disk	20	2.667395566e-5
+spectrum	B=60	P13	disk	20	1.989857701e-5
+spectrum	B=60	P14	disk	20	1.561916274e-5
+spectrum	B=60	exponent	disk	21	-3.391893488
+spectrum	B=60	P4	disk	21	0.00305088967
+spectrum	B=60	P5	disk	21	0.0005094070803
+spectrum	B=60	P6	disk	21	0.000288880451
+spectrum	B=60	P7	disk	21	0.0001848126275
+spectrum	B=60	P8	disk	21	0.0001703522806
+spectrum	B=60	P9	disk	21	6.379880872e-5
+spectrum	B=60	P10	disk	21	4.810132522e-5
+spectrum	B=60	P11	disk	21	3.675621909e-5
+spectrum	B=60	P12	disk	21	2.733440332e-5
+spectrum	B=60	P13	disk	21	2.082993762e-5
+spectrum	B=60	P14	disk	21	1.638912294e-5
+spectrum	B=60	exponent	disk	22	-3.142931867
+spectrum	B=60	P4	disk	22	0.002549694687
+spectrum	B=60	P5	disk	22	0.0003621248462
+spectrum	B=60	P6	disk	22	0.0002068510245
+spectrum	B=60	P7	disk	22	0.0001812052015
+spectrum	B=60	P8	disk	22	0.0001547505284
+spectrum	B=60	P9	disk	22	6.456524533e-5
+spectrum	B=60	P10	disk	22	5.020221055e-5
+spectrum	B=60	P11	disk	22	3.48079625e-5
+spectrum	B=60	P12	disk	22	2.722557159e-5
+spectrum	B=60	P13	disk	22	1.851753444e-5
+spectrum	B=60	P14	disk	22	1.498651328e-5
+spectrum	B=60	exponent	disk	23	-3.178134443
+spectrum	B=60	P4	disk	23	0.002940988479
+spectrum	B=60	P5	disk	23	0.0003318216817
+spectrum	B=60	P6	disk	23	0.0003159847878
+spectrum	B=60	P7	disk	23	0.0001477946274
+spectrum	B=60	P8	disk	23	0.0001249390733
+spectrum	B=60	P9	disk	23	7.159340237e-5
+spectrum	B=60	P10	disk	23	4.92267742e-5
+spectrum	B=60	P11	disk	23	3.475209132e-5
+spectrum	B=60	P12	disk	23	2.613459781e-5
+spectrum	B=60	P13	disk	23	1.95063975e-5
+spectrum	B=60	P14	disk	23	1.547290011e-5
+spectrum	B=60	exponent	disk	24	-3.329087215
+spectrum	B=60	P4	disk	24	0.003375079085
+spectrum	B=60	P5	disk	24	0.0004996857949
+spectrum	B=60	P6	disk	24	0.0002818673166
+spectrum	B=60	P7	disk	24	0.0001572706142
+spectrum	B=60	P8	disk	24	0.0001414526858
+spectrum	B=60	P9	disk	24	7.314222578e-5
+spectrum	B=60	P10	disk	24	4.972392588e-5
+spectrum	B=60	P11	disk	24	3.742821838e-5
+spectrum	B=60	P12	disk	24	2.689932761e-5
+spectrum	B=60	P13	disk	24	2.138475392e-5
+spectrum	B=60	P14	disk	24	1.572483604e-5
+spectrum	B=0	exponent	disk	1	-1.988617244
+spectrum	B=0	P4	disk	1	0.001288426328
+spectrum	B=0	P5	disk	1	0.001194287899
+spectrum	B=0	P6	disk	1	0.0007993685254
+spectrum	B=0	P7	disk	1	0.0006833601612
+spectrum	B=0	P8	disk	1	0.0004783401811
+spectrum	B=0	P9	disk	1	0.0004115722371
+spectrum	B=0	P10	disk	1	0.0003522221016
+spectrum	B=0	P11	disk	1	0.0002625710578
+spectrum	B=0	P12	disk	1	0.0002323539869
+spectrum	B=0	P13	disk	1	0.0001743928908
+spectrum	B=0	P14	disk	1	0.0001500632277
+spectrum	B=0	exponent	disk	2	-2.228262486
+spectrum	B=0	P4	disk	2	0.001846368843
+spectrum	B=0	P5	disk	2	0.001504758377
+spectrum	B=0	P6	disk	2	0.001244772614
+spectrum	B=0	P7	disk	2	0.0006195238786
+spectrum	B=0	P8	disk	2	0.000510811417
+spectrum	B=0	P9	disk	2	0.0004669295102
+spectrum	B=0	P10	disk	2	0.000327437704
+spectrum	B=0	P11	disk	2	0.0002528152951
+spectrum	B=0	P12	disk	2	0.0002224981265
+spectrum	B=0	P13	disk	2	0.0001884473092
+spectrum	B=0	P14	disk	2	0.0001631986016
+spectrum	B=0	exponent	disk	3	-1.996199276
+spectrum	B=0	P4	disk	3	0.002022561551
+spectrum	B=0	P5	disk	3	0.001382020187
+spectrum	B=0	P6	disk	3	0.0007560812901
+spectrum	B=0	P7	disk	3	0.000623439872
+spectrum	B=0	P8	disk	3	0.0004541007604
+spectrum	B=0	P9	disk	3	0.0004047131808
+spectrum	B=0	P10	disk	3	0.0003443609133
+spectrum	B=0	P11	disk	3	0.0002629794739
+spectrum	B=0	P12	disk	3	0.0002102096453
+spectrum	B=0	P13	disk	3	0.0001892896454
+spectrum	B=0	P14	disk	3	0.0001514426441
+spectrum	B=0	exponent	disk	4	-2.097210568
+spectrum	B=0	P4	disk	4	0.002009168271
+spectrum	B=0	P5	disk	4	0.001382085386
+spectrum	B=0	P6	disk	4	0.001013498731
+spectrum	B=0	P7	disk	4	0.0006693944724
+spectrum	B=0	P8	disk	4	0.0004572508147
+spectrum	B=0	P9	disk	4	0.0004038914032
+spectrum	B=0	P10	disk	4	0.0003038980692
+spectrum	B=0	P11	disk	4	0.0002728702317
+spectrum	B=0	P12	disk	4	0.0002409285357
+spectrum	B=0	P13	disk	4	0.0001769099931
+spectrum	B=0	P14	disk	4	0.0001755975718
+spectrum	B=0	exponent	disk	5	-2.573559168
+spectrum	B=0	P4	disk	5	0.001756568791
+spectrum	B=0	P5	disk	5	0.002969682199
+spectrum	B=0	P6	disk	5	0.001158551216
+spectrum	B=0	P7	disk	5	0.0008978701224
+spectrum	B=0	P8	disk	5	0.0007420614278
+spectrum	B=0	P9	disk	5	0.0004690917476
+spectrum	B=0	P10	disk	5	0.000326428044
+spectrum	B=0	P11	disk	5	0.0002890634997
+spectrum	B=0	P12	disk	5	0.0002484168731
+spectrum	B=0	P13	disk	5	0.0002149135784
+spectrum	B=0	P14	disk	5	0.000178005847
+spectrum	B=0	exponent	disk	6	-1.957536248
+spectrum	B=0	P4	disk	6	0.002302433679
+spectrum	B=0	P5	disk	6	0.001178490731
+spectrum	B=0	P6	disk	6	0.0009040282492
+spectrum	B=0	P7	disk	6	0.0006063707877
+spectrum	B=0	P8	disk	6	0.0004777350112
+spectrum	B=0	P9	disk	6	0.0003882206895
+spectrum	B=0	P10	disk	6	0.0003147017149
+spectrum	B=0	P11	disk	6	0.0002473920683
+spectrum	B=0	P12	disk	6	0.0002103381852
+spectrum	B=0	P13	disk	6	0.0001902624189
+spectrum	B=0	P14	disk	6	0.0001622992762
+spectrum	B=0	exponent	disk	7	-2.300336698
+spectrum	B=0	P4	disk	7	0.001933687662
+spectrum	B=0	P5	disk	7	0.00204328197
+spectrum	B=0	P6	disk	7	0.0007667025409
+spectrum	B=0	P7	disk	7	0.0007908950569
+spectrum	B=0	P8	disk	7	0.0006108975131
+spectrum	B=0	P9	disk	7	0.0003539744567
+spectrum	B=0	P10	disk	7	0.0003162440584
+spectrum	B=0	P11	disk	7	0.0002445769532
+spectrum	B=0	P12	disk	7	0.0001986981709
+spectrum	B=0	P13	disk	7	0.0001877999279
+spectrum	B=0	P14	disk	7	0.0001604310418
+spectrum	B=0	exponent	disk	8	-2.078023284
+spectrum	B=0	P4	disk	8	0.002105536232
+spectrum	B=0	P5	disk	8	0.001270212213
+spectrum	B=0	P6	disk	8	0.0008129221051
+spectrum	B=0	P7	disk	8	0.0006605729733
+spectrum	B=0	P8	disk	8	0.0004761720001
+spectrum	B=0	P9	disk	8	0.0003654829701
+spectrum	B=0	P10	disk	8	0.0002971019475
+spectrum	B=0	P11	disk	8	0.0002611187289
+spectrum	B=0	P12	disk	8	0.0002076023008
+spectrum	B=0	P13	disk	8	0.0001732744533
+spectrum	B=0	P14	disk	8	0.0001420537834
+spectrum	B=0	exponent	disk	9	-2.462947892
+spectrum	B=0	P4	disk	9	0.002152261827
+spectrum	B=0	P5	disk	9	0.002882958564
+spectrum	B=0	P6	disk	9	0.001578385285
+spectrum	B=0	P7	disk	9	0.0008326434909
+spectrum	B=0	P8	disk	9	0.0005690185017
+spectrum	B=0	P9	disk	9	0.0005303660847
+spectrum	B=0	P10	disk	9	0.0004556060983
+spectrum	B=0	P11	disk	9	0.0003413742329
+spectrum	B=0	P12	disk	9	0.0003162962138
+spectrum	B=0	P13	disk	9	0.0002499231186
+spectrum	B=0	P14	disk	9	0.0002005595835
+spectrum	B=0	exponent	disk	10	-2.350328308
+spectrum	B=0	P4	disk	10	0.001748157903
+spectrum	B=0	P5	disk	10	0.002505801115
+spectrum	B=0	P6	disk	10	0.0009786370439
+spectrum	B=0	P7	disk	10	0.0008117643391
+spectrum	B=0	P8	disk	10	0.0005466842919
+spectrum	B=0	P9	disk	10	0.0004398005193
+spectrum	B=0	P10	disk	10	0.000392844251
+spectrum	B=0	P11	disk	10	0.0002908126683
+spectrum	B=0	P12	disk	10	0.0002446085728
+spectrum	B=0	P13	disk	10	0.0002172638183
+spectrum	B=0	P14	disk	10	0.0001777085519
+spectrum	B=0	exponent	disk	11	-2.335370687
+spectrum	B=0	P4	disk	11	0.002797915693
+spectrum	B=0	P5	disk	11	0.001704104034
+spectrum	B=0	P6	disk	11	0.000964845127
+spectrum	B=0	P7	disk	11	0.0007603598118
+spectrum	B=0	P8	disk	11	0.0005204156004
+spectrum	B=0	P9	disk	11	0.0003640904808
+spectrum	B=0	P10	disk	11	0.0003153248409
+spectrum	B=0	P11	disk	11	0.0002419908996
+spectrum	B=0	P12	disk	11	0.0002089216915
+spectrum	B=0	P13	disk	11	0.000173024271
+spectrum	B=0	P14	disk	11	0.0001524889302
+spectrum	B=0	exponent	disk	12	-2.105056565
+spectrum	B=0	P4	disk	12	0.002146528865
+spectrum	B=0	P5	disk	12	0.002130378227
+spectrum	B=0	P6	disk	12	0.0008073446285
+spectrum	B=0	P7	disk	12	0.0006041532117
+spectrum	B=0	P8	disk	12	0.0005689849393
+spectrum	B=0	P9	disk	12	0.0005678517194
+spectrum	B=0	P10	disk	12	0.0003903662835
+spectrum	B=0	P11	disk	12	0.000311635342
+spectrum	B=0	P12	disk	12	0.0002494870387
+spectrum	B=0	P13	disk	12	0.0001965707889
+spectrum	B=0	P14	disk	12	0.0001842662609
+spectrum	B=0	exponent	disk	13	-2.210795847
+spectrum	B=0	P4	disk	13	0.001946002026
+spectrum	B=0	P5	disk	13	0.001308496882
+spectrum	B=0	P6	disk	13	0.001069329703
+spectrum	B=0	P7	disk	13	0.0007394180786
+spectrum	B=0	P8	disk	13	0.0005223455522
+spectrum	B=0	P9	disk	13	0.0004149579728
+spectrum	B=0	P10	disk	13	0.0003189575128
+spectrum	B=0	P11	disk	13	0.0002595258153
+spectrum	B=0	P12	disk	13	0.0002208160182
+spectrum	B=0	P13	disk	13	0.000165866736
+spectrum	B=0	P14	disk	13	0.0001520552499
+spectrum	B=0	exponent	disk	14	-2.385280602
+spectrum	B=0	P4	disk	14	0.001911971304
+spectrum	B=0	P5	disk	14	0.002202275044
+spectrum	B=0	P6	disk	14	0.001162085683
+spectrum	B=0	P7	disk	14	0.0008072054774
+spectrum	B=0	P8	disk	14	0.0005683645783
+spectrum	B=0	P9	disk	14	0.0004605475522
+spectrum	B=0	P10	disk	14	0.0003319416878
+spectrum	B=0	P11	disk	14	0.0003030222873
+spectrum	B=0	P12	disk	14	0.0002182317561
+spectrum	B=0	P13	disk	14	0.0001976930804
+spectrum	B=0	P14	disk	14	0.0001798532648
+spectrum	B=0	exponent	disk	15	-2.358173111
+spectrum	B=0	P4	disk	15	0.001740178204
+spectrum	B=0	P5	disk	15	0.002644197437
+spectrum	B=0	P6	disk	15	0.0009827744324
+spectrum	B=0	P7	disk	15	0.0008203567736
+spectrum	B=0	P8	disk	15	0.0005852552863
+spectrum	B=0	P9	disk	15	0.0004428590496
+spectrum	B=0	P10	disk	15	0.0003571055146
+spectrum	B=0	P11	disk	15	0.0003168795677
+spectrum	B=0	P12	disk	15	0.0002527335864
+spectrum	B=0	P13	disk	15	0.0002176432282
+spectrum	B=0	P14	disk	15	0.0001854682611
+spectrum	B=0	exponent	disk	16	-2.142857314
+spectrum	B=0	P4	disk	16	0.00223409198
+spectrum	B=0	P5	disk	16	0.001650810945
+spectrum	B=0	P6	disk	16	0.0009477993944
+spectrum	B=0	P7	disk	16	0.0006749484602
+spectrum	B=0	P8	disk	16	0.0006547059765
+spectrum	B=0	P9	disk	16	0.0004025345301
+spectrum	B=0	P10	disk	16	0.0003277924938
+spectrum	B=0	P11	disk	16	0.0002701525409
+spectrum	B=0	P12	disk	16	0.0002101729989
+spectrum	B=0	P13	disk	16	0.0001911534751
+spectrum	B=0	P14	disk	16	0.0001745399142
+spectrum	B=0	exponent	disk	17	-2.215661536
+spectrum	B=0	P4	disk	17	0.001878157026
+spectrum	B=0	P5	disk	17	0.001513338658
+spectrum	B=0	P6	disk	17	0.001030393491
+spectrum	B=0	P7	disk	17	0.0008293670249
+spectrum	B=0	P8	disk	17	0.0005261207363
+spectrum	B=0	P9	disk	17	0.0004201565771
+spectrum	B=0	P10	disk	17	0.0003157365442
+spectrum	B=0	P11	disk	17	0.0002532031733
+spectrum	B=0	P12	disk	17	0.0002217141703
+spectrum	B=0	P13	disk	17	0.0001976155446
+spectrum	B=0	P14	disk	17	0.0001624269673
+spectrum	B=0	exponent	disk	18	-2.400011386
+spectrum	B=0	P4	disk	18	0.001352246605
+spectrum	B=0	P5	disk	18	0.002255486758
+spectrum	B=0	P6	disk	18	0.001089253197
+spectrum	B=0	P7	disk	18	0.0007577272923
+spectrum	B=0	P8	disk	18	0.0006645240345
+spectrum	B=0	P9	disk	18	0.0004769313275
+spectrum	B=0	P10	disk	18	0.000342008719
+spectrum	B=0	P11	disk	18	0.0002618053341
+spectrum	B=0	P12	disk	18	0.0002809157611
+spectrum	B=0	P13	disk	18	0.0002084961971
+spectrum	B=0	P14	disk	18	0.0001672091044
+spectrum	B=0	exponent	disk	19	-2.093952895
+spectrum	B=0	P4	disk	19	0.001966168179
+spectrum	B=0	P5	disk	19	0.001230565388
+spectrum	B=0	P6	disk	19	0.0008905436752
+spectrum	B=0	P7	disk	19	0.0007119041346
+spectrum	B=0	P8	disk	19	0.0004964081639
+spectrum	B=0	P9	disk	19	0.0003562686514
+spectrum	B=0	P10	disk	19	0.0002755922388
+spectrum	B=0	P11	disk	19	0.0002487694222
+spectrum	B=0	P12	disk	19	0.0002189593814
+spectrum	B=0	P13	disk	19	0.0001733194169
+spectrum	B=0	P14	disk	19	0.0001549340855
+spectrum	B=0	exponent	disk	20	-2.173840261
+spectrum	B=0	P4	disk	20	0.00179608989
+spectrum	B=0	P5	disk	20	0.001560639981
+spectrum	B=0	P6	disk	20	0.0008413870469
+spectrum	B=0	P7	disk	20	0.0006456677107
+spectrum	B=0	P8	disk	20	0.0005329446473
+spectrum	B=0	P9	disk	20	0.0003641065171
+spectrum	B=0	P10	disk	20	0.0003189546762
+spectrum	B=0	P11	disk	20	0.0002515877031
+spectrum	B=0	P12	disk	20	0.0002102064061
+spectrum	B=0	P13	disk	20	0.0001767791946
+spectrum	B=0	P14	disk	20	0.0001504392864
+spectrum	B=0	exponent	disk	21	-1.957774317
+spectrum	B=0	P4	disk	21	0.002636393589
+spectrum	B=0	P5	disk	21	0.001198896113
+spectrum	B=0	P6	disk	21	0.0008144367293
+spectrum	B=0	P7	disk	21	0.0006439643385
+spectrum	B=0	P8	disk	21	0.0004967942512
+spectrum	B=0	P9	disk	21	0.0004042909997
+spectrum	B=0	P10	disk	21	0.0003049182644
+spectrum	B=0	P11	disk	21	0.0002547158893
+spectrum	B=0	P12	disk	21	0.0002138027778
+spectrum	B=0	P13	disk	21	0.0001770408898
+spectrum	B=0	P14	disk	21	0.0001650168177
+spectrum	B=0	exponent	disk	22	-2.006916545
+spectrum	B=0	P4	disk	22	0.001567068922
+spectrum	B=0	P5	disk	22	0.001161618982
+spectrum	B=0	P6	disk	22	0.0008582601491
+spectrum	B=0	P7	disk	22	0.0006457876496
+spectrum	B=0	P8	disk	22	0.0005584704879
+spectrum	B=0	P9	disk	22	0.0003808271367
+spectrum	B=0	P10	disk	22	0.0003022387439
+spectrum	B=0	P11	disk	22	0.0002501678649
+spectrum	B=0	P12	disk	22	0.0002135660952
+spectrum	B=0	P13	disk	22	0.0001781858482
+spectrum	B=0	P14	disk	22	0.0001511026187
+spectrum	B=0	exponent	disk	23	-2.116854262
+spectrum	B=0	P4	disk	23	0.001986038643
+spectrum	B=0	P5	disk	23	0.001356125527
+spectrum	B=0	P6	disk	23	0.0009603362654
+spectrum	B=0	P7	disk	23	0.000681946452
+spectrum	B=0	P8	disk	23	0.0005658795826
+spectrum	B=0	P9	disk	23	0.0003660368088
+spectrum	B=0	P10	disk	23	0.0003072198908
+spectrum	B=0	P11	disk	23	0.0002670188866
+spectrum	B=0	P12	disk	23	0.0002088089879
+spectrum	B=0	P13	disk	23	0.0001699195012
+spectrum	B=0	P14	disk	23	0.0001660059588
+spectrum	B=0	exponent	disk	24	-2.72249044
+spectrum	B=0	P4	disk	24	0.001889420605
+spectrum	B=0	P5	disk	24	0.003592103103
+spectrum	B=0	P6	disk	24	0.001909715984
+spectrum	B=0	P7	disk	24	0.001409997828
+spectrum	B=0	P8	disk	24	0.0008174682357
+spectrum	B=0	P9	disk	24	0.0005898993149
+spectrum	B=0	P10	disk	24	0.0004037656034
+spectrum	B=0	P11	disk	24	0.0003082936005
+spectrum	B=0	P12	disk	24	0.0003134841599
+spectrum	B=0	P13	disk	24	0.0002663973995
+spectrum	B=0	P14	disk	24	0.0002425530153
+disk	R=15.0	bending_energy	place	1	34.32598695
+disk	R=15.0	bending_energy	place	2	34.65250656
+disk	R=15.0	bending_energy	place	3	34.65250656
+disk	R=15.0	bending_energy	place	4	30.97988237
+disk	R=15.0	bending_energy	place	5	24.61273011
+disk	R=15.0	bending_energy	place	6	17.85772573
+disk	R=15.0	bending_energy	place	7	17.85772573
+disk	R=15.0	bending_energy	place	8	20.85259002
+disk	R=15.0	bending_energy	place	9	16.38383847
+disk	R=15.0	bending_energy	place	10	20.85259002
+disk	R=15.0	bending_energy	place	11	17.85772573
+disk	R=15.0	bending_energy	place	12	17.85772573
+disk	R=15.0	bending_energy	place	13	24.61273011
+disk	R=15.0	bending_energy	place	14	30.97988237
+disk	R=15.0	bending_energy	place	15	34.65250656
+disk	R=15.0	bending_energy	place	16	34.65250656
+disk	R=15.0	bending_energy	place	17	34.65250656
+disk	R=15.0	bending_energy	place	18	42.12325037
+disk	R=15.0	bending_energy	place	19	40.20284235
+disk	R=15.0	bending_energy	place	20	31.47901006
+disk	R=15.0	bending_energy	place	21	34.58313413
+disk	R=15.0	bending_energy	place	22	26.14198577
+disk	R=15.0	bending_energy	place	23	23.11402587
+disk	R=15.0	bending_energy	place	24	24.73593375
+disk	R=15.0	bending_energy	place	25	23.37807382
+disk	R=15.0	bending_energy	place	26	24.73593375
+disk	R=15.0	bending_energy	place	27	23.11402587
+disk	R=15.0	bending_energy	place	28	26.14198577
+disk	R=15.0	bending_energy	place	29	34.58313413
+disk	R=15.0	bending_energy	place	30	31.47901006
+disk	R=15.0	bending_energy	place	31	40.20284235
+disk	R=15.0	bending_energy	place	32	42.12325037
+disk	R=15.0	bending_energy	place	33	34.65250656
+disk	R=15.0	bending_energy	place	34	40.20284235
+disk	R=15.0	bending_energy	place	35	39.20305006
+disk	R=15.0	bending_energy	place	36	32.37298602
+disk	R=15.0	bending_energy	place	37	30.84549392
+disk	R=15.0	bending_energy	place	38	28.81652148
+disk	R=15.0	bending_energy	place	39	21.99638134
+disk	R=15.0	bending_energy	place	40	22.18922144
+disk	R=15.0	bending_energy	place	41	21.57675354
+disk	R=15.0	bending_energy	place	42	22.18922144
+disk	R=15.0	bending_energy	place	43	21.99638134
+disk	R=15.0	bending_energy	place	44	28.81652148
+disk	R=15.0	bending_energy	place	45	30.84549392
+disk	R=15.0	bending_energy	place	46	32.37298602
+disk	R=15.0	bending_energy	place	47	39.20305006
+disk	R=15.0	bending_energy	place	48	40.20284235
+disk	R=15.0	bending_energy	place	49	30.97988237
+disk	R=15.0	bending_energy	place	50	31.47901006
+disk	R=15.0	bending_energy	place	51	32.37298602
+disk	R=15.0	bending_energy	place	52	32.59712186
+disk	R=15.0	bending_energy	place	53	29.65158965
+disk	R=15.0	bending_energy	place	54	22.57304158
+disk	R=15.0	bending_energy	place	55	24.93654946
+disk	R=15.0	bending_energy	place	56	22.18922144
+disk	R=15.0	bending_energy	place	57	22.80168934
+disk	R=15.0	bending_energy	place	58	22.18922144
+disk	R=15.0	bending_energy	place	59	24.93654946
+disk	R=15.0	bending_energy	place	60	22.57304158
+disk	R=15.0	bending_energy	place	61	29.65158965
+disk	R=15.0	bending_energy	place	62	32.59712186
+disk	R=15.0	bending_energy	place	63	32.37298602
+disk	R=15.0	bending_energy	place	64	31.47901006
+disk	R=15.0	bending_energy	place	65	24.61273011
+disk	R=15.0	bending_energy	place	66	34.58313413
+disk	R=15.0	bending_energy	place	67	30.84549392
+disk	R=15.0	bending_energy	place	68	29.65158965
+disk	R=15.0	bending_energy	place	69	26.27446588
+disk	R=15.0	bending_energy	place	70	18.81430563
+disk	R=15.0	bending_energy	place	71	18.16212919
+disk	R=15.0	bending_energy	place	72	17.57912133
+disk	R=15.0	bending_energy	place	73	16.05672911
+disk	R=15.0	bending_energy	place	74	17.57912133
+disk	R=15.0	bending_energy	place	75	18.16212919
+disk	R=15.0	bending_energy	place	76	18.81430563
+disk	R=15.0	bending_energy	place	77	26.27446588
+disk	R=15.0	bending_energy	place	78	29.65158965
+disk	R=15.0	bending_energy	place	79	30.84549392
+disk	R=15.0	bending_energy	place	80	34.58313413
+disk	R=15.0	bending_energy	place	81	17.85772573
+disk	R=15.0	bending_energy	place	82	26.14198577
+disk	R=15.0	bending_energy	place	83	28.81652148
+disk	R=15.0	bending_energy	place	84	22.57304158
+disk	R=15.0	bending_energy	place	85	18.81430563
+disk	R=15.0	bending_energy	place	86	18.81430563
+disk	R=15.0	bending_energy	place	87	18.81430563
+disk	R=15.0	bending_energy	place	88	18.23049355
+disk	R=15.0	bending_energy	place	89	19.10151355
+disk	R=15.0	bending_energy	place	90	18.23049355
+disk	R=15.0	bending_energy	place	91	18.81430563
+disk	R=15.0	bending_energy	place	92	18.81430563
+disk	R=15.0	bending_energy	place	93	18.81430563
+disk	R=15.0	bending_energy	place	94	22.57304158
+disk	R=15.0	bending_energy	place	95	28.81652148
+disk	R=15.0	bending_energy	place	96	26.14198577
+disk	R=15.0	bending_energy	place	97	17.85772573
+disk	R=15.0	bending_energy	place	98	23.11402587
+disk	R=15.0	bending_energy	place	99	21.99638134
+disk	R=15.0	bending_energy	place	100	24.93654946
+disk	R=15.0	bending_energy	place	101	18.16212919
+disk	R=15.0	bending_energy	place	102	18.81430563
+disk	R=15.0	bending_energy	place	103	17.58936983
+disk	R=15.0	bending_energy	place	104	19.84870568
+disk	R=15.0	bending_energy	place	105	25.70722573
+disk	R=15.0	bending_energy	place	106	19.84870568
+disk	R=15.0	bending_energy	place	107	17.58936983
+disk	R=15.0	bending_energy	place	108	18.81430563
+disk	R=15.0	bending_energy	place	109	18.16212919
+disk	R=15.0	bending_energy	place	110	24.93654946
+disk	R=15.0	bending_energy	place	111	21.99638134
+disk	R=15.0	bending_energy	place	112	23.11402587
+disk	R=15.0	bending_energy	place	113	20.85259002
+disk	R=15.0	bending_energy	place	114	24.73593375
+disk	R=15.0	bending_energy	place	115	22.18922144
+disk	R=15.0	bending_energy	place	116	22.18922144
+disk	R=15.0	bending_energy	place	117	17.57912133
+disk	R=15.0	bending_energy	place	118	18.23049355
+disk	R=15.0	bending_energy	place	119	19.84870568
+disk	R=15.0	bending_energy	place	120	24.21311751
+disk	R=15.0	bending_energy	place	121	24.02175374
+disk	R=15.0	bending_energy	place	122	24.21311751
+disk	R=15.0	bending_energy	place	123	19.84870568
+disk	R=15.0	bending_energy	place	124	18.23049355
+disk	R=15.0	bending_energy	place	125	17.57912133
+disk	R=15.0	bending_energy	place	126	22.18922144
+disk	R=15.0	bending_energy	place	127	22.18922144
+disk	R=15.0	bending_energy	place	128	24.73593375
+disk	R=15.0	bending_energy	place	129	16.38383847
+disk	R=15.0	bending_energy	place	130	23.37807382
+disk	R=15.0	bending_energy	place	131	21.57675354
+disk	R=15.0	bending_energy	place	132	22.80168934
+disk	R=15.0	bending_energy	place	133	16.05672911
+disk	R=15.0	bending_energy	place	134	19.10151355
+disk	R=15.0	bending_energy	place	135	25.70722573
+disk	R=15.0	bending_energy	place	136	24.02175374
+disk	R=15.0	bending_energy	place	137	18.84855308
+disk	R=15.0	bending_energy	place	138	24.02175374
+disk	R=15.0	bending_energy	place	139	25.70722573
+disk	R=15.0	bending_energy	place	140	19.10151355
+disk	R=15.0	bending_energy	place	141	16.05672911
+disk	R=15.0	bending_energy	place	142	22.80168934
+disk	R=15.0	bending_energy	place	143	21.57675354
+disk	R=15.0	bending_energy	place	144	23.37807382
+disk	R=15.0	bending_energy	place	145	20.85259002
+disk	R=15.0	bending_energy	place	146	24.73593375
+disk	R=15.0	bending_energy	place	147	22.18922144
+disk	R=15.0	bending_energy	place	148	22.18922144
+disk	R=15.0	bending_energy	place	149	17.57912133
+disk	R=15.0	bending_energy	place	150	18.23049355
+disk	R=15.0	bending_energy	place	151	19.84870568
+disk	R=15.0	bending_energy	place	152	24.21311751
+disk	R=15.0	bending_energy	place	153	24.02175374
+disk	R=15.0	bending_energy	place	154	24.21311751
+disk	R=15.0	bending_energy	place	155	19.84870568
+disk	R=15.0	bending_energy	place	156	18.23049355
+disk	R=15.0	bending_energy	place	157	17.57912133
+disk	R=15.0	bending_energy	place	158	22.18922144
+disk	R=15.0	bending_energy	place	159	22.18922144
+disk	R=15.0	bending_energy	place	160	24.73593375
+disk	R=15.0	bending_energy	place	161	17.85772573
+disk	R=15.0	bending_energy	place	162	23.11402587
+disk	R=15.0	bending_energy	place	163	21.99638134
+disk	R=15.0	bending_energy	place	164	24.93654946
+disk	R=15.0	bending_energy	place	165	18.16212919
+disk	R=15.0	bending_energy	place	166	18.81430563
+disk	R=15.0	bending_energy	place	167	17.58936983
+disk	R=15.0	bending_energy	place	168	19.84870568
+disk	R=15.0	bending_energy	place	169	25.70722573
+disk	R=15.0	bending_energy	place	170	19.84870568
+disk	R=15.0	bending_energy	place	171	17.58936983
+disk	R=15.0	bending_energy	place	172	18.81430563
+disk	R=15.0	bending_energy	place	173	18.16212919
+disk	R=15.0	bending_energy	place	174	24.93654946
+disk	R=15.0	bending_energy	place	175	21.99638134
+disk	R=15.0	bending_energy	place	176	23.11402587
+disk	R=15.0	bending_energy	place	177	17.85772573
+disk	R=15.0	bending_energy	place	178	26.14198577
+disk	R=15.0	bending_energy	place	179	28.81652148
+disk	R=15.0	bending_energy	place	180	22.57304158
+disk	R=15.0	bending_energy	place	181	18.81430563
+disk	R=15.0	bending_energy	place	182	18.81430563
+disk	R=15.0	bending_energy	place	183	18.81430563
+disk	R=15.0	bending_energy	place	184	18.23049355
+disk	R=15.0	bending_energy	place	185	19.10151355
+disk	R=15.0	bending_energy	place	186	18.23049355
+disk	R=15.0	bending_energy	place	187	18.81430563
+disk	R=15.0	bending_energy	place	188	18.81430563
+disk	R=15.0	bending_energy	place	189	18.81430563
+disk	R=15.0	bending_energy	place	190	22.57304158
+disk	R=15.0	bending_energy	place	191	28.81652148
+disk	R=15.0	bending_energy	place	192	26.14198577
+disk	R=15.0	bending_energy	place	193	24.61273011
+disk	R=15.0	bending_energy	place	194	34.58313413
+disk	R=15.0	bending_energy	place	195	30.84549392
+disk	R=15.0	bending_energy	place	196	29.65158965
+disk	R=15.0	bending_energy	place	197	26.27446588
+disk	R=15.0	bending_energy	place	198	18.81430563
+disk	R=15.0	bending_energy	place	199	18.16212919
+disk	R=15.0	bending_energy	place	200	17.57912133
+disk	R=15.0	bending_energy	place	201	16.05672911
+disk	R=15.0	bending_energy	place	202	17.57912133
+disk	R=15.0	bending_energy	place	203	18.16212919
+disk	R=15.0	bending_energy	place	204	18.81430563
+disk	R=15.0	bending_energy	place	205	26.27446588
+disk	R=15.0	bending_energy	place	206	29.65158965
+disk	R=15.0	bending_energy	place	207	30.84549392
+disk	R=15.0	bending_energy	place	208	34.58313413
+disk	R=15.0	bending_energy	place	209	30.97988237
+disk	R=15.0	bending_energy	place	210	31.47901006
+disk	R=15.0	bending_energy	place	211	32.37298602
+disk	R=15.0	bending_energy	place	212	32.59712186
+disk	R=15.0	bending_energy	place	213	29.65158965
+disk	R=15.0	bending_energy	place	214	22.57304158
+disk	R=15.0	bending_energy	place	215	24.93654946
+disk	R=15.0	bending_energy	place	216	22.18922144
+disk	R=15.0	bending_energy	place	217	22.80168934
+disk	R=15.0	bending_energy	place	218	22.18922144
+disk	R=15.0	bending_energy	place	219	24.93654946
+disk	R=15.0	bending_energy	place	220	22.57304158
+disk	R=15.0	bending_energy	place	221	29.65158965
+disk	R=15.0	bending_energy	place	222	32.59712186
+disk	R=15.0	bending_energy	place	223	32.37298602
+disk	R=15.0	bending_energy	place	224	31.47901006
+disk	R=15.0	bending_energy	place	225	34.65250656
+disk	R=15.0	bending_energy	place	226	40.20284235
+disk	R=15.0	bending_energy	place	227	39.20305006
+disk	R=15.0	bending_energy	place	228	32.37298602
+disk	R=15.0	bending_energy	place	229	30.84549392
+disk	R=15.0	bending_energy	place	230	28.81652148
+disk	R=15.0	bending_energy	place	231	21.99638134
+disk	R=15.0	bending_energy	place	232	22.18922144
+disk	R=15.0	bending_energy	place	233	21.57675354
+disk	R=15.0	bending_energy	place	234	22.18922144
+disk	R=15.0	bending_energy	place	235	21.99638134
+disk	R=15.0	bending_energy	place	236	28.81652148
+disk	R=15.0	bending_energy	place	237	30.84549392
+disk	R=15.0	bending_energy	place	238	32.37298602
+disk	R=15.0	bending_energy	place	239	39.20305006
+disk	R=15.0	bending_energy	place	240	40.20284235
+disk	R=15.0	bending_energy	place	241	34.65250656
+disk	R=15.0	bending_energy	place	242	42.12325037
+disk	R=15.0	bending_energy	place	243	40.20284235
+disk	R=15.0	bending_energy	place	244	31.47901006
+disk	R=15.0	bending_energy	place	245	34.58313413
+disk	R=15.0	bending_energy	place	246	26.14198577
+disk	R=15.0	bending_energy	place	247	23.11402587
+disk	R=15.0	bending_energy	place	248	24.73593375
+disk	R=15.0	bending_energy	place	249	23.37807382
+disk	R=15.0	bending_energy	place	250	24.73593375
+disk	R=15.0	bending_energy	place	251	23.11402587
+disk	R=15.0	bending_energy	place	252	26.14198577
+disk	R=15.0	bending_energy	place	253	34.58313413
+disk	R=15.0	bending_energy	place	254	31.47901006
+disk	R=15.0	bending_energy	place	255	40.20284235
+disk	R=15.0	bending_energy	place	256	42.12325037
+disk	R=20.0	bending_energy	place	1	31.08408585
+disk	R=20.0	bending_energy	place	2	32.23750167
+disk	R=20.0	bending_energy	place	3	24.60509364
+disk	R=20.0	bending_energy	place	4	22.0184933
+disk	R=20.0	bending_energy	place	5	16.43332098
+disk	R=20.0	bending_energy	place	6	9.768184237
+disk	R=20.0	bending_energy	place	7	9.519232772
+disk	R=20.0	bending_energy	place	8	9.579352699
+disk	R=20.0	bending_energy	place	9	11.1899687
+disk	R=20.0	bending_energy	place	10	9.579352699
+disk	R=20.0	bending_energy	place	11	9.519232772
+disk	R=20.0	bending_energy	place	12	9.768184237
+disk	R=20.0	bending_energy	place	13	16.43332098
+disk	R=20.0	bending_energy	place	14	22.0184933
+disk	R=20.0	bending_energy	place	15	24.60509364
+disk	R=20.0	bending_energy	place	16	32.23750167
+disk	R=20.0	bending_energy	place	17	32.23750167
+disk	R=20.0	bending_energy	place	18	36.47473767
+disk	R=20.0	bending_energy	place	19	31.00582134
+disk	R=20.0	bending_energy	place	20	28.08911283
+disk	R=20.0	bending_energy	place	21	22.85396844
+disk	R=20.0	bending_energy	place	22	24.39956836
+disk	R=20.0	bending_energy	place	23	21.14927251
+disk	R=20.0	bending_energy	place	24	14.52331631
+disk	R=20.0	bending_energy	place	25	14.52331631
+disk	R=20.0	bending_energy	place	26	14.52331631
+disk	R=20.0	bending_energy	place	27	21.14927251
+disk	R=20.0	bending_energy	place	28	24.39956836
+disk	R=20.0	bending_energy	place	29	22.85396844
+disk	R=20.0	bending_energy	place	30	28.08911283
+disk	R=20.0	bending_energy	place	31	31.00582134
+disk	R=20.0	bending_energy	place	32	36.47473767
+disk	R=20.0	bending_energy	place	33	24.60509364
+disk	R=20.0	bending_energy	place	34	31.00582134
+disk	R=20.0	bending_energy	place	35	19.5181489
+disk	R=20.0	bending_energy	place	36	19.54795662
+disk	R=20.0	bending_energy	place	37	19.5464923
+disk	R=20.0	bending_energy	place	38	24.73142831
+disk	R=20.0	bending_energy	place	39	21.78907631
+disk	R=20.0	bending_energy	place	40	19.77056829
+disk	R=20.0	bending_energy	place	41	21.06386846
+disk	R=20.0	bending_energy	place	42	19.77056829
+disk	R=20.0	bending_energy	place	43	21.78907631
+disk	R=20.0	bending_energy	place	44	24.73142831
+disk	R=20.0	bending_energy	place	45	19.5464923
+disk	R=20.0	bending_energy	place	46	19.54795662
+disk	R=20.0	bending_energy	place	47	19.5181489
+disk	R=20.0	bending_energy	place	48	31.00582134
+disk	R=20.0	bending_energy	place	49	22.0184933
+disk	R=20.0	bending_energy	place	50	28.08911283
+disk	R=20.0	bending_energy	place	51	19.54795662
+disk	R=20.0	bending_energy	place	52	17.70178076
+disk	R=20.0	bending_energy	place	53	18.26893643
+disk	R=20.0	bending_energy	place	54	12.6702043
+disk	R=20.0	bending_energy	place	55	17.07989227
+disk	R=20.0	bending_energy	place	56	16.20786455
+disk	R=20.0	bending_energy	place	57	11.52977228
+disk	R=20.0	bending_energy	place	58	16.20786455
+disk	R=20.0	bending_energy	place	59	17.07989227
+disk	R=20.0	bending_energy	place	60	12.6702043
+disk	R=20.0	bending_energy	place	61	18.26893643
+disk	R=20.0	bending_energy	place	62	17.70178076
+disk	R=20.0	bending_energy	place	63	19.54795662
+disk	R=20.0	bending_energy	place	64	28.08911283
+disk	R=20.0	bending_energy	place	65	16.43332098
+disk	R=20.0	bending_energy	place	66	22.85396844
+disk	R=20.0	bending_energy	place	67	19.5464923
+disk	R=20.0	bending_energy	place	68	18.26893643
+disk	R=20.0	bending_energy	place	69	12.38242071
+disk	R=20.0	bending_energy	place	70	10.50671261
+disk	R=20.0	bending_energy	place	71	15.27295645
+disk	R=20.0	bending_energy	place	72	17.35238861
+disk	R=20.0	bending_energy	place	73	19.72114094
+disk	R=20.0	bending_energy	place	74	17.35238861
+disk	R=20.0	bending_energy	place	75	15.27295645
+disk	R=20.0	bending_energy	place	76	10.50671261
+disk	R=20.0	bending_energy	place	77	12.38242071
+disk	R=20.0	bending_energy	place	78	18.26893643
+disk	R=20.0	bending_energy	place	79	19.5464923
+disk	R=20.0	bending_energy	place	80	22.85396844
+disk	R=20.0	bending_energy	place	81	9.768184237
+disk	R=20.0	bending_energy	place	82	24.39956836
+disk	R=20.0	bending_energy	place	83	24.73142831
+disk	R=20.0	bending_energy	place	84	12.6702043
+disk	R=20.0	bending_energy	place	85	10.50671261
+disk	R=20.0	bending_energy	place	86	8.631004505
+disk	R=20.0	bending_energy	place	87	9.954364635
+disk	R=20.0	bending_energy	place	88	19.39870074
+disk	R=20.0	bending_energy	place	89	20.78954883
+disk	R=20.0	bending_energy	place	90	19.39870074
+disk	R=20.0	bending_energy	place	91	9.954364635
+disk	R=20.0	bending_energy	place	92	8.631004505
+disk	R=20.0	bending_energy	place	93	10.50671261
+disk	R=20.0	bending_energy	place	94	12.6702043
+disk	R=20.0	bending_energy	place	95	24.73142831
+disk	R=20.0	bending_energy	place	96	24.39956836
+disk	R=20.0	bending_energy	place	97	9.519232772
+disk	R=20.0	bending_energy	place	98	21.14927251
+disk	R=20.0	bending_energy	place	99	21.78907631
+disk	R=20.0	bending_energy	place	100	17.07989227
+disk	R=20.0	bending_energy	place	101	15.27295645
+disk	R=20.0	bending_energy	place	102	9.954364635
+disk	R=20.0	bending_energy	place	103	13.39927666
+disk	R=20.0	bending_energy	place	104	15.29113658
+disk	R=20.0	bending_energy	place	105	16.30082868
+disk	R=20.0	bending_energy	place	106	15.29113658
+disk	R=20.0	bending_energy	place	107	13.39927666
+disk	R=20.0	bending_energy	place	108	9.954364635
+disk	R=20.0	bending_energy	place	109	15.27295645
+disk	R=20.0	bending_energy	place	110	17.07989227
+disk	R=20.0	bending_energy	place	111	21.78907631
+disk	R=20.0	bending_energy	place	112	21.14927251
+disk	R=20.0	bending_energy	place	113	9.579352699
+disk	R=20.0	bending_energy	place	114	14.52331631
+disk	R=20.0	bending_energy	place	115	19.77056829
+disk	R=20.0	bending_energy	place	116	16.20786455
+disk	R=20.0	bending_energy	place	117	17.35238861
+disk	R=20.0	bending_energy	place	118	19.39870074
+disk	R=20.0	bending_energy	place	119	15.29113658
+disk	R=20.0	bending_energy	place	120	21.92191623
+disk	R=20.0	bending_energy	place	121	10.80101229
+disk	R=20.0	bending_energy	place	122	21.92191623
+disk	R=20.0	bending_energy	place	123	15.29113658
+disk	R=20.0	bending_energy	place	124	19.39870074
+disk	R=20.0	bending_energy	place	125	17.35238861
+disk	R=20.0	bending_energy	place	126	16.20786455
+disk	R=20.0	bending_energy	place	127	19.77056829
+disk	R=20.0	bending_energy	place	128	14.52331631
+disk	R=20.0	bending_energy	place	129	11.1899687
+disk	R=20.0	bending_energy	place	130	14.52331631
+disk	R=20.0	bending_energy	place	131	21.06386846
+disk	R=20.0	bending_energy	place	132	11.52977228
+disk	R=20.0	bending_energy	place	133	19.72114094
+disk	R=20.0	bending_energy	place	134	20.78954883
+disk	R=20.0	bending_energy	place	135	16.30082868
+disk	R=20.0	bending_energy	place	136	10.80101229
+disk	R=20.0	bending_energy	place	137	14.46449228
+disk	R=20.0	bending_energy	place	138	10.80101229
+disk	R=20.0	bending_energy	place	139	16.30082868
+disk	R=20.0	bending_energy	place	140	20.78954883
+disk	R=20.0	bending_energy	place	141	19.72114094
+disk	R=20.0	bending_energy	place	142	11.52977228
+disk	R=20.0	bending_energy	place	143	21.06386846
+disk	R=20.0	bending_energy	place	144	14.52331631
+disk	R=20.0	bending_energy	place	145	9.579352699
+disk	R=20.0	bending_energy	place	146	14.52331631
+disk	R=20.0	bending_energy	place	147	19.77056829
+disk	R=20.0	bending_energy	place	148	16.20786455
+disk	R=20.0	bending_energy	place	149	17.35238861
+disk	R=20.0	bending_energy	place	150	19.39870074
+disk	R=20.0	bending_energy	place	151	15.29113658
+disk	R=20.0	bending_energy	place	152	21.92191623
+disk	R=20.0	bending_energy	place	153	10.80101229
+disk	R=20.0	bending_energy	place	154	21.92191623
+disk	R=20.0	bending_energy	place	155	15.29113658
+disk	R=20.0	bending_energy	place	156	19.39870074
+disk	R=20.0	bending_energy	place	157	17.35238861
+disk	R=20.0	bending_energy	place	158	16.20786455
+disk	R=20.0	bending_energy	place	159	19.77056829
+disk	R=20.0	bending_energy	place	160	14.52331631
+disk	R=20.0	bending_energy	place	161	9.519232772
+disk	R=20.0	bending_energy	place	162	21.14927251
+disk	R=20.0	bending_energy	place	163	21.78907631
+disk	R=20.0	bending_energy	place	164	17.07989227
+disk	R=20.0	bending_energy	place	165	15.27295645
+disk	R=20.0	bending_energy	place	166	9.954364635
+disk	R=20.0	bending_energy	place	167	13.39927666
+disk	R=20.0	bending_energy	place	168	15.29113658
+disk	R=20.0	bending_energy	place	169	16.30082868
+disk	R=20.0	bending_energy	place	170	15.29113658
+disk	R=20.0	bending_energy	place	171	13.39927666
+disk	R=20.0	bending_energy	place	172	9.954364635
+disk	R=20.0	bending_energy	place	173	15.27295645
+disk	R=20.0	bending_energy	place	174	17.07989227
+disk	R=20.0	bending_energy	place	175	21.78907631
+disk	R=20.0	bending_energy	place	176	21.14927251
+disk	R=20.0	bending_energy	place	177	9.768184237
+disk	R=20.0	bending_energy	place	178	24.39956836
+disk	R=20.0	bending_energy	place	179	24.73142831
+disk	R=20.0	bending_energy	place	180	12.6702043
+disk	R=20.0	bending_energy	place	181	10.50671261
+disk	R=20.0	bending_energy	place	182	8.631004505
+disk	R=20.0	bending_energy	place	183	9.954364635
+disk	R=20.0	bending_energy	place	184	19.39870074
+disk	R=20.0	bending_energy	place	185	20.78954883
+disk	R=20.0	bending_energy	place	186	19.39870074
+disk	R=20.0	bending_energy	place	187	9.954364635
+disk	R=20.0	bending_energy	place	188	8.631004505
+disk	R=20.0	bending_energy	place	189	10.50671261
+disk	R=20.0	bending_energy	place	190	12.6702043
+disk	R=20.0	bending_energy	place	191	24.73142831
+disk	R=20.0	bending_energy	place	192	24.39956836
+disk	R=20.0	bending_energy	place	193	16.43332098
+disk	R=20.0	bending_energy	place	194	22.85396844
+disk	R=20.0	bending_energy	place	195	19.5464923
+disk	R=20.0	bending_energy	place	196	18.26893643
+disk	R=20.0	bending_energy	place	197	12.38242071
+disk	R=20.0	bending_energy	place	198	10.50671261
+disk	R=20.0	bending_energy	place	199	15.27295645
+disk	R=20.0	bending_energy	place	200	17.35238861
+disk	R=20.0	bending_energy	place	201	19.72114094
+disk	R=20.0	bending_energy	place	202	17.35238861
+disk	R=20.0	bending_energy	place	203	15.27295645
+disk	R=20.0	bending_energy	place	204	10.50671261
+disk	R=20.0	bending_energy	place	205	12.38242071
+disk	R=20.0	bending_energy	place	206	18.26893643
+disk	R=20.0	bending_energy	place	207	19.5464923
+disk	R=20.0	bending_energy	place	208	22.85396844
+disk	R=20.0	bending_energy	place	209	22.0184933
+disk	R=20.0	bending_energy	place	210	28.08911283
+disk	R=20.0	bending_energy	place	211	19.54795662
+disk	R=20.0	bending_energy	place	212	17.70178076
+disk	R=20.0	bending_energy	place	213	18.26893643
+disk	R=20.0	bending_energy	place	214	12.6702043
+disk	R=20.0	bending_energy	place	215	17.07989227
+disk	R=20.0	bending_energy	place	216	16.20786455
+disk	R=20.0	bending_energy	place	217	11.52977228
+disk	R=20.0	bending_energy	place	218	16.20786455
+disk	R=20.0	bending_energy	place	219	17.07989227
+disk	R=20.0	bending_energy	place	220	12.6702043
+disk	R=20.0	bending_energy	place	221	18.26893643
+disk	R=20.0	bending_energy	place	222	17.70178076
+disk	R=20.0	bending_energy	place	223	19.54795662
+disk	R=20.0	bending_energy	place	224	28.08911283
+disk	R=20.0	bending_energy	place	225	24.60509364
+disk	R=20.0	bending_energy	place	226	31.00582134
+disk	R=20.0	bending_energy	place	227	19.5181489
+disk	R=20.0	bending_energy	place	228	19.54795662
+disk	R=20.0	bending_energy	place	229	19.5464923
+disk	R=20.0	bending_energy	place	230	24.73142831
+disk	R=20.0	bending_energy	place	231	21.78907631
+disk	R=20.0	bending_energy	place	232	19.77056829
+disk	R=20.0	bending_energy	place	233	21.06386846
+disk	R=20.0	bending_energy	place	234	19.77056829
+disk	R=20.0	bending_energy	place	235	21.78907631
+disk	R=20.0	bending_energy	place	236	24.73142831
+disk	R=20.0	bending_energy	place	237	19.5464923
+disk	R=20.0	bending_energy	place	238	19.54795662
+disk	R=20.0	bending_energy	place	239	19.5181489
+disk	R=20.0	bending_energy	place	240	31.00582134
+disk	R=20.0	bending_energy	place	241	32.23750167
+disk	R=20.0	bending_energy	place	242	36.47473767
+disk	R=20.0	bending_energy	place	243	31.00582134
+disk	R=20.0	bending_energy	place	244	28.08911283
+disk	R=20.0	bending_energy	place	245	22.85396844
+disk	R=20.0	bending_energy	place	246	24.39956836
+disk	R=20.0	bending_energy	place	247	21.14927251
+disk	R=20.0	bending_energy	place	248	14.52331631
+disk	R=20.0	bending_energy	place	249	14.52331631
+disk	R=20.0	bending_energy	place	250	14.52331631
+disk	R=20.0	bending_energy	place	251	21.14927251
+disk	R=20.0	bending_energy	place	252	24.39956836
+disk	R=20.0	bending_energy	place	253	22.85396844
+disk	R=20.0	bending_energy	place	254	28.08911283
+disk	R=20.0	bending_energy	place	255	31.00582134
+disk	R=20.0	bending_energy	place	256	36.47473767
+disk	R=30.0	bending_energy	place	1	36.70895532
+disk	R=30.0	bending_energy	place	2	12.64331527
+disk	R=30.0	bending_energy	place	3	12.77639519
+disk	R=30.0	bending_energy	place	4	8.956135176
+disk	R=30.0	bending_energy	place	5	10.60776707
+disk	R=30.0	bending_energy	place	6	11.88111115
+disk	R=30.0	bending_energy	place	7	13.84335089
+disk	R=30.0	bending_energy	place	8	4.618230276
+disk	R=30.0	bending_energy	place	9	7.591590397
+disk	R=30.0	bending_energy	place	10	4.618230276
+disk	R=30.0	bending_energy	place	11	13.84335089
+disk	R=30.0	bending_energy	place	12	11.88111115
+disk	R=30.0	bending_energy	place	13	10.60776707
+disk	R=30.0	bending_energy	place	14	8.956135176
+disk	R=30.0	bending_energy	place	15	12.77639519
+disk	R=30.0	bending_energy	place	16	12.64331527
+disk	R=30.0	bending_energy	place	17	12.64331527
+disk	R=30.0	bending_energy	place	18	20.94981104
+disk	R=30.0	bending_energy	place	19	21.8784426
+disk	R=30.0	bending_energy	place	20	19.27942252
+disk	R=30.0	bending_energy	place	21	20.0685787
+disk	R=30.0	bending_energy	place	22	17.36921472
+disk	R=30.0	bending_energy	place	23	16.73481038
+disk	R=30.0	bending_energy	place	24	18.71167811
+disk	R=30.0	bending_energy	place	25	13.23937794
+disk	R=30.0	bending_energy	place	26	18.71167811
+disk	R=30.0	bending_energy	place	27	16.73481038
+disk	R=30.0	bending_energy	place	28	17.36921472
+disk	R=30.0	bending_energy	place	29	20.0685787
+disk	R=30.0	bending_energy	place	30	19.27942252
+disk	R=30.0	bending_energy	place	31	21.8784426
+disk	R=30.0	bending_energy	place	32	20.94981104
+disk	R=30.0	bending_energy	place	33	12.77639519
+disk	R=30.0	bending_energy	place	34	21.8784426
+disk	R=30.0	bending_energy	place	35	26.04994275
+disk	R=30.0	bending_energy	place	36	18.37444246
+disk	R=30.0	bending_energy	place	37	17.67468654
+disk	R=30.0	bending_energy	place	38	4.384806119
+disk	R=30.0	bending_energy	place	39	6.781878322
+disk	R=30.0	bending_energy	place	40	11.70757815
+disk	R=30.0	bending_energy	place	41	15.6594184
+disk	R=30.0	bending_energy	place	42	11.70757815
+disk	R=30.0	bending_energy	place	43	6.781878322
+disk	R=30.0	bending_energy	place	44	4.384806119
+disk	R=30.0	bending_energy	place	45	17.67468654
+disk	R=30.0	bending_energy	place	46	18.37444246
+disk	R=30.0	bending_energy	place	47	26.04994275
+disk	R=30.0	bending_energy	place	48	21.8784426
+disk	R=30.0	bending_energy	place	49	8.956135176
+disk	R=30.0	bending_energy	place	50	19.27942252
+disk	R=30.0	bending_energy	place	51	18.37444246
+disk	R=30.0	bending_energy	place	52	13.37182246
+disk	R=30.0	bending_energy	place	53	9.439062327
+disk	R=30.0	bending_energy	place	54	6.947574355
+disk	R=30.0	bending_energy	place	55	6.665874124
+disk	R=30.0	bending_energy	place	56	9.210714474
+disk	R=30.0	bending_energy	place	57	13.27048257
+disk	R=30.0	bending_energy	place	58	9.210714474
+disk	R=30.0	bending_energy	place	59	6.665874124
+disk	R=30.0	bending_energy	place	60	6.947574355
+disk	R=30.0	bending_energy	place	61	9.439062327
+disk	R=30.0	bending_energy	place	62	13.37182246
+disk	R=30.0	bending_energy	place	63	18.37444246
+disk	R=30.0	bending_energy	place	64	19.27942252
+disk	R=30.0	bending_energy	place	65	10.60776707
+disk	R=30.0	bending_energy	place	66	20.0685787
+disk	R=30.0	bending_energy	place	67	17.67468654
+disk	R=30.0	bending_energy	place	68	9.439062327
+disk	R=30.0	bending_energy	place	69	6.182250269
+disk	R=30.0	bending_energy	place	70	6.794718169
+disk	R=30.0	bending_energy	place	71	11.89795844
+disk	R=30.0	bending_energy	place	72	12.55536653
+disk	R=30.0	bending_energy	place	73	9.301314354
+disk	R=30.0	bending_energy	place	74	12.55536653
+disk	R=30.0	bending_energy	place	75	11.89795844
+disk	R=30.0	bending_energy	place	76	6.794718169
+disk	R=30.0	bending_energy	place	77	6.182250269
+disk	R=30.0	bending_energy	place	78	9.439062327
+disk	R=30.0	bending_energy	place	79	17.67468654
+disk	R=30.0	bending_energy	place	80	20.0685787
+disk	R=30.0	bending_energy	place	81	11.88111115
+disk	R=30.0	bending_energy	place	82	17.36921472
+disk	R=30.0	bending_energy	place	83	4.384806119
+disk	R=30.0	bending_energy	place	84	6.947574355
+disk	R=30.0	bending_energy	place	85	6.794718169
+disk	R=30.0	bending_energy	place	86	14.10498619
+disk	R=30.0	bending_energy	place	87	9.0413104
+disk	R=30.0	bending_energy	place	88	7.891218737
+disk	R=30.0	bending_energy	place	89	7.738362551
+disk	R=30.0	bending_energy	place	90	7.891218737
+disk	R=30.0	bending_energy	place	91	9.0413104
+disk	R=30.0	bending_energy	place	92	14.10498619
+disk	R=30.0	bending_energy	place	93	6.794718169
+disk	R=30.0	bending_energy	place	94	6.947574355
+disk	R=30.0	bending_energy	place	95	4.384806119
+disk	R=30.0	bending_energy	place	96	17.36921472
+disk	R=30.0	bending_energy	place	97	13.84335089
+disk	R=30.0	bending_energy	place	98	16.73481038
+disk	R=30.0	bending_energy	place	99	6.781878322
+disk	R=30.0	bending_energy	place	100	6.665874124
+disk	R=30.0	bending_energy	place	101	11.89795844
+disk	R=30.0	bending_energy	place	102	9.0413104
+disk	R=30.0	bending_energy	place	103	5.530818477
+disk	R=30.0	bending_energy	place	104	4.426938593
+disk	R=30.0	bending_energy	place	105	4.852818623
+disk	R=30.0	bending_energy	place	106	4.426938593
+disk	R=30.0	bending_energy	place	107	5.530818477
+disk	R=30.0	bending_energy	place	108	9.0413104
+disk	R=30.0	bending_energy	place	109	11.89795844
+disk	R=30.0	bending_energy	place	110	6.665874124
+disk	R=30.0	bending_energy	place	111	6.781878322
+disk	R=30.0	bending_energy	place	112	16.73481038
+disk	R=30.0	bending_energy	place	113	4.618230276
+disk	R=30.0	bending_energy	place	114	18.71167811
+disk	R=30.0	bending_energy	place	115	11.70757815
+disk	R=30.0	bending_energy	place	116	9.210714474
+disk	R=30.0	bending_energy	place	117	12.55536653
+disk	R=30.0	bending_energy	place	118	7.891218737
+disk	R=30.0	bending_energy	place	119	4.426938593
+disk	R=30.0	bending_energy	place	120	4.366002604
+disk	R=30.0	bending_energy	place	121	4.366002604
+disk	R=30.0	bending_energy	place	122	4.366002604
+disk	R=30.0	bending_energy	place	123	4.426938593
+disk	R=30.0	bending_energy	place	124	7.891218737
+disk	R=30.0	bending_energy	place	125	12.55536653
+disk	R=30.0	bending_energy	place	126	9.210714474
+disk	R=30.0	bending_energy	place	127	11.70757815
+disk	R=30.0	bending_energy	place	128	18.71167811
+disk	R=30.0	bending_energy	place	129	7.591590397
+disk	R=30.0	bending_energy	place	130	13.23937794
+disk	R=30.0	bending_energy	place	131	15.6594184
+disk	R=30.0	bending_energy	place	132	13.27048257
+disk	R=30.0	bending_energy	place	133	9.301314354
+disk	R=30.0	bending_energy	place	134	7.738362551
+disk	R=30.0	bending_energy	place	135	4.852818623
+disk	R=30.0	bending_energy	place	136	4.366002604
+disk	R=30.0	bending_energy	place	137	3.080946878
+disk	R=30.0	bending_energy	place	138	4.366002604
+disk	R=30.0	bending_energy	place	139	4.852818623
+disk	R=30.0	bending_energy	place	140	7.738362551
+disk	R=30.0	bending_energy	place	141	9.301314354
+disk	R=30.0	bending_energy	place	142	13.27048257
+disk	R=30.0	bending_energy	place	143	15.6594184
+disk	R=30.0	bending_energy	place	144	13.23937794
+disk	R=30.0	bending_energy	place	145	4.618230276
+disk	R=30.0	bending_energy	place	146	18.71167811
+disk	R=30.0	bending_energy	place	147	11.70757815
+disk	R=30.0	bending_energy	place	148	9.210714474
+disk	R=30.0	bending_energy	place	149	12.55536653
+disk	R=30.0	bending_energy	place	150	7.891218737
+disk	R=30.0	bending_energy	place	151	4.426938593
+disk	R=30.0	bending_energy	place	152	4.366002604
+disk	R=30.0	bending_energy	place	153	4.366002604
+disk	R=30.0	bending_energy	place	154	4.366002604
+disk	R=30.0	bending_energy	place	155	4.426938593
+disk	R=30.0	bending_energy	place	156	7.891218737
+disk	R=30.0	bending_energy	place	157	12.55536653
+disk	R=30.0	bending_energy	place	158	9.210714474
+disk	R=30.0	bending_energy	place	159	11.70757815
+disk	R=30.0	bending_energy	place	160	18.71167811
+disk	R=30.0	bending_energy	place	161	13.84335089
+disk	R=30.0	bending_energy	place	162	16.73481038
+disk	R=30.0	bending_energy	place	163	6.781878322
+disk	R=30.0	bending_energy	place	164	6.665874124
+disk	R=30.0	bending_energy	place	165	11.89795844
+disk	R=30.0	bending_energy	place	166	9.0413104
+disk	R=30.0	bending_energy	place	167	5.530818477
+disk	R=30.0	bending_energy	place	168	4.426938593
+disk	R=30.0	bending_energy	place	169	4.852818623
+disk	R=30.0	bending_energy	place	170	4.426938593
+disk	R=30.0	bending_energy	place	171	5.530818477
+disk	R=30.0	bending_energy	place	172	9.0413104
+disk	R=30.0	bending_energy	place	173	11.89795844
+disk	R=30.0	bending_energy	place	174	6.665874124
+disk	R=30.0	bending_energy	place	175	6.781878322
+disk	R=30.0	bending_energy	place	176	16.73481038
+disk	R=30.0	bending_energy	place	177	11.88111115
+disk	R=30.0	bending_energy	place	178	17.36921472
+disk	R=30.0	bending_energy	place	179	4.384806119
+disk	R=30.0	bending_energy	place	180	6.947574355
+disk	R=30.0	bending_energy	place	181	6.794718169
+disk	R=30.0	bending_energy	place	182	14.10498619
+disk	R=30.0	bending_energy	place	183	9.0413104
+disk	R=30.0	bending_energy	place	184	7.891218737
+disk	R=30.0	bending_energy	place	185	7.738362551
+disk	R=30.0	bending_energy	place	186	7.891218737
+disk	R=30.0	bending_energy	place	187	9.0413104
+disk	R=30.0	bending_energy	place	188	14.10498619
+disk	R=30.0	bending_energy	place	189	6.794718169
+disk	R=30.0	bending_energy	place	190	6.947574355
+disk	R=30.0	bending_energy	place	191	4.384806119
+disk	R=30.0	bending_energy	place	192	17.36921472
+disk	R=30.0	bending_energy	place	193	10.60776707
+disk	R=30.0	bending_energy	place	194	20.0685787
+disk	R=30.0	bending_energy	place	195	17.67468654
+disk	R=30.0	bending_energy	place	196	9.439062327
+disk	R=30.0	bending_energy	place	197	6.182250269
+disk	R=30.0	bending_energy	place	198	6.794718169
+disk	R=30.0	bending_energy	place	199	11.89795844
+disk	R=30.0	bending_energy	place	200	12.55536653
+disk	R=30.0	bending_energy	place	201	9.301314354
+disk	R=30.0	bending_energy	place	202	12.55536653
+disk	R=30.0	bending_energy	place	203	11.89795844
+disk	R=30.0	bending_energy	place	204	6.794718169
+disk	R=30.0	bending_energy	place	205	6.182250269
+disk	R=30.0	bending_energy	place	206	9.439062327
+disk	R=30.0	bending_energy	place	207	17.67468654
+disk	R=30.0	bending_energy	place	208	20.0685787
+disk	R=30.0	bending_energy	place	209	8.956135176
+disk	R=30.0	bending_energy	place	210	19.27942252
+disk	R=30.0	bending_energy	place	211	18.37444246
+disk	R=30.0	bending_energy	place	212	13.37182246
+disk	R=30.0	bending_energy	place	213	9.439062327
+disk	R=30.0	bending_energy	place	214	6.947574355
+disk	R=30.0	bending_energy	place	215	6.665874124
+disk	R=30.0	bending_energy	place	216	9.210714474
+disk	R=30.0	bending_energy	place	217	13.27048257
+disk	R=30.0	bending_energy	place	218	9.210714474
+disk	R=30.0	bending_energy	place	219	6.665874124
+disk	R=30.0	bending_energy	place	220	6.947574355
+disk	R=30.0	bending_energy	place	221	9.439062327
+disk	R=30.0	bending_energy	place	222	13.37182246
+disk	R=30.0	bending_energy	place	223	18.37444246
+disk	R=30.0	bending_energy	place	224	19.27942252
+disk	R=30.0	bending_energy	place	225	12.77639519
+disk	R=30.0	bending_energy	place	226	21.8784426
+disk	R=30.0	bending_energy	place	227	26.04994275
+disk	R=30.0	bending_energy	place	228	18.37444246
+disk	R=30.0	bending_energy	place	229	17.67468654
+disk	R=30.0	bending_energy	place	230	4.384806119
+disk	R=30.0	bending_energy	place	231	6.781878322
+disk	R=30.0	bending_energy	place	232	11.70757815
+disk	R=30.0	bending_energy	place	233	15.6594184
+disk	R=30.0	bending_energy	place	234	11.70757815
+disk	R=30.0	bending_energy	place	235	6.781878322
+disk	R=30.0	bending_energy	place	236	4.384806119
+disk	R=30.0	bending_energy	place	237	17.67468654
+disk	R=30.0	bending_energy	place	238	18.37444246
+disk	R=30.0	bending_energy	place	239	26.04994275
+disk	R=30.0	bending_energy	place	240	21.8784426
+disk	R=30.0	bending_energy	place	241	12.64331527
+disk	R=30.0	bending_energy	place	242	20.94981104
+disk	R=30.0	bending_energy	place	243	21.8784426
+disk	R=30.0	bending_energy	place	244	19.27942252
+disk	R=30.0	bending_energy	place	245	20.0685787
+disk	R=30.0	bending_energy	place	246	17.36921472
+disk	R=30.0	bending_energy	place	247	16.73481038
+disk	R=30.0	bending_energy	place	248	18.71167811
+disk	R=30.0	bending_energy	place	249	13.23937794
+disk	R=30.0	bending_energy	place	250	18.71167811
+disk	R=30.0	bending_energy	place	251	16.73481038
+disk	R=30.0	bending_energy	place	252	17.36921472
+disk	R=30.0	bending_energy	place	253	20.0685787
+disk	R=30.0	bending_energy	place	254	19.27942252
+disk	R=30.0	bending_energy	place	255	21.8784426
+disk	R=30.0	bending_energy	place	256	20.94981104

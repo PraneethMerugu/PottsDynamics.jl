@@ -203,13 +203,14 @@ end
 # constant indices, not by a checked `fr.nb[k]`) and compartments (the cluster reads and
 # the contact loop without branches), in its per-phase form and fused into one launch per
 # MCS (`fused_mcs_kernel!`, the re-centering inlined), and neither has pass 1 of the
-# lifecycle walk of the growing monolayer, the reference monolayer (reverse pairs) and
-# Fortuna (third-cell lists and moment pairs, 3D). The fold of the walk (its moments
-# re-centered) and the re-centering between sweeps of the reference monolayer, Fortuna and
-# the Zajac term (its contact pair rows compacted by an unchecked division) have none, and
-# neither have the join and pass 2 of the conversion walk of Fortuna and of a conversion
-# whose probability reads `sibling` (`_cv_*` hooks: the flags, the write lists by atomics
-# and the scan of the slots).
+# lifecycle walk of the growing monolayer, the reference monolayer (reverse pairs), Fortuna
+# (third-cell lists and moment pairs, 3D) and DalCastel (the same cell, another conversion
+# rule). The fold of the walk (its moments re-centered) and the re-centering between sweeps
+# of the reference monolayer, Fortuna, DalCastel and the Zajac term (its contact pair rows
+# compacted by an unchecked division) have none, and neither have the join and pass 2 of
+# the conversion walk of Fortuna, DalCastel and a conversion whose probability reads
+# `sibling` (`_cv_*` hooks: the flags, the write lists by atomics and the scan of the
+# slots).
 @testitem "device IR: the sweep and the lifecycle walk have no throw exit" setup = [
     DeviceIR,
 ] tags = [
@@ -304,6 +305,7 @@ end
     wσ[15:25, 15:25] .= 1
     # 3D, a cluster of two cells: pass 1 lists third cells and folds moment pairs
     fs = FortunaMigration(; name = :f, lattice = fortuna_dims(6, 0.05))
+    dc = DalCastelChemotaxis(; name = :d, lattice = dalcastel_dims(6, 0.05))
     problems = [
         "GranerGlazier" => PottsProblem(
             GranerGlazier(; name = :gg), [ownership => gg[1], kind => gg[2]], (0, 10);
@@ -340,6 +342,9 @@ end
         "Fortuna" => PottsProblem(
             fs, [fortuna_state(6, fs); :R => 6.0; :φ_l => 0.05], (0, 10); T = Float32,
             field_solver = ExplicitEuler(substeps = 1)
+        ),
+        "DalCastel" => PottsProblem(
+            dc, dalcastel_state(6, 0.05, dc), (0, 10); T = Float32
         ),
         "Sibling" => PottsProblem(
             DevIrSibling(; name = :s),
@@ -392,14 +397,18 @@ end
                     @test isempty(throw_exits(m))
                 end
             end
-            if name in ("OpenVTGrowingMonolayer", "OpenVTReferenceMonolayer", "Fortuna")
+            pass1_models = (
+                "OpenVTGrowingMonolayer", "OpenVTReferenceMonolayer", "Fortuna",
+                "DalCastel",
+            )
+            if name in pass1_models
                 pass1 = filter(k -> occursin("gpu__walk_pass1!", first(k)), ir)
                 @test !isempty(pass1)
                 for (sig, m) in pass1
                     @test isempty(throw_exits(m))
                 end
             end
-            if name in ("OpenVTReferenceMonolayer", "Fortuna")
+            if name in ("OpenVTReferenceMonolayer", "Fortuna", "DalCastel")
                 fold = filter(k -> occursin("gpu__walk_fold!", first(k)), ir)
                 @test !isempty(fold)
                 for (sig, m) in fold
@@ -407,7 +416,8 @@ end
                 end
             end
             recentered = (
-                "OpenVTReferenceMonolayer", "Fortuna", "Zajac term", "Zajac term, closed",
+                "OpenVTReferenceMonolayer", "Fortuna", "DalCastel", "Zajac term",
+                "Zajac term, closed",
             )
             if name in recentered
                 # the moments re-centered and the contact pair rows compacted between
@@ -432,7 +442,7 @@ end
                     @test !occursin("inexacterror", m)
                 end
             end
-            if name in ("Fortuna", "Sibling")
+            if name in ("Fortuna", "DalCastel", "Sibling")
                 # the join of the add targets (it re-centers them)
                 joins = filter(k -> occursin("gpu__walk_join!", first(k)), ir)
                 @test !isempty(joins)

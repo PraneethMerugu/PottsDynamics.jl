@@ -140,6 +140,15 @@ these, compare the two algorithms on your own measurement.
 
 - **Fewer `parts` are faster and less close.** They put more copies in flight at once. Copies of the
   same cell then more often read its totals from before each other's commit.
+- **No side is favored on an evenly divided axis.** On the CPU, the blocks of a phase run
+  one after another on each thread, and the first ones act on a cell's totals before the
+  others. PottsDynamics draws the direction of this order along each axis for each phase,
+  so the order does not push a growing or crawling cell to one side.
+- **An unevenly divided axis can push a cell.** An axis whose length is not a multiple of
+  `parts · region` (usually 8 sites in 2D and 4 in 3D) has sub-regions of two widths. A
+  growing cell that lies across the border between them can drift along that axis, on the
+  CPU and on a GPU. If direction matters in your model, choose lengths that are multiples,
+  or use `SequentialCPM`.
 - **One thread repeats a run.** On one Julia thread, the same seed gives the same run on the same
   machine. With more threads, or on a GPU, the outcome depends on the timing of the work items.
 - **The energy account can be slightly off.** `stats.accepted_energy_change` is exact on the CPU with

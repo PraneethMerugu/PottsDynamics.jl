@@ -1,0 +1,47 @@
+target	paper	ours	tolerance	source	required	result
+V1a speed at 2 h (μm/h)	14.9	14.98 ± 2.259 (n = 10)	11.2 to 18.6	Fig. 1A		PASS
+V1b speed at 10 h (μm/h)	10.4	14.48 ± 2.328 (n = 10)	7.8 to 13.0	Table 2		FAIL
+V1c speed at 14 h (μm/h)	10.0	11.0 ± 0.2771 (n = 10)	7.5 to 12.5	Fig. 1A		PASS
+V2 thickness at 8 h (μm)	16.2	17.61 ± 1.066 (n = 10)	12.0 to 21.0	Table 2		PASS
+V3a cells at 2 h	3.0	8.6 ± 0.9661 (n = 10)	2.0 to 4.0	p. 6		FAIL
+V3b cells at 4 h	5.5	15.1 ± 1.101 (n = 10)	4.0 to 7.0	p. 6		FAIL
+V3c recruited by 14 h	17.5	48.4 ± 2.875 (n = 10)	12.0 to 23.0	p. 6		FAIL
+V4 cell length at 8 h (μm)	27.5	31.04 ± 1.774 (n = 10)	10.0 to 45.0	Table 2		PASS
+V5 arrival at the far face (h)	15.6	9.592 ± 0.2467 (n = 10)	12.0 to 20.0	p. 6		FAIL
+V8a thickness, ρ = 0.1 (μm)	8.0	21.03 ± 2.446 (n = 10)	0.0 to 10.0	p. 9		FAIL
+V8b thickness, ρ = 0.25 (μm)	12.5	21.03 ± 1.25 (n = 10)	8.75 to 16.25	p. 9		FAIL
+V8c thickness, ρ = 0.7 (μm)	22.5	21.85 ± 2.716 (n = 10)	15.75 to 29.25	p. 9		PASS
+V9 length, ρ = 0.975 (μm)	0.0	155.6 ± 0.1751 (n = 10)	-10.0 to 10.0	Fig. 3F		FAIL
+V11a recruited, cords A	15.0	45.3 ± 1.767 (n = 10)	9.0 to 21.0	Fig. 5A		FAIL
+V11b recruited, cords B	11.0	44.4 ± 2.675 (n = 10)	6.6 to 15.4	Fig. 5B		FAIL
+V11c recruited, cords C	3.0	43.4 ± 1.713 (n = 10)	1.8 to 4.2	Fig. 5C		FAIL
+V11d recruited, cords D	19.0	44.1 ± 3.315 (n = 10)	11.4 to 26.6	Fig. 5D		FAIL
+V11e recruited, cords E	19.0	43.0 ± 3.496 (n = 10)	11.4 to 26.6	Fig. 5E		FAIL
+V13 length, ρ = 0.975 with degradation (μm)	85.0	154.3 ± 4.028 (n = 10)	40.0 to Inf	Fig. 7A		PASS
+V1d speed falls from 2 h to 14 h	14.9 to 10.0	14.98, 13.94, 13.71, 14.22, 14.48, 12.72, 11.0	every step down	Fig. 1A		FAIL
+V6a density of the fastest sprout	0.35	0.15 (11.12 μm/h)	0.3 to 0.4	Fig. 2A		FAIL
+V6c density of the fastest sprout at 5 h	0.35	0.15 (15.98 μm/h)	0.3 to 0.4	Fig. 2A		FAIL
+V6b speed at ρ = 0.35 over ρ = 0.8	1.6	0.9996	> 1.3	Fig. 2A		FAIL
+V7a density with the most branches	0.2	0.05 (100.0 % of runs)	0.15 to 0.3	Fig. 2B		FAIL
+V7b runs with a branch at ρ ≥ 0.4	0	59 of 60	≤ 10 %	p. 9		FAIL
+V7c the peak of V7a is above every ρ ≥ 0.4	above	100.0 % against up to 100.0 %	a strict maximum	Fig. 2B		FAIL
+V10a 90° over 0°, ρ = 0.4	0.55	0.998: 10.11 against 10.13 μm/h	0.4 to 0.75, p < 0.05	Fig. 4		FAIL
+V10b 90° below 0°, ρ = 0.6	below	11.11 against 11.12 μm/h	ratio < 1, p < 0.05	Fig. 4		FAIL
+V10c no effect of the angle, ρ = 0.2	no strong effect	11.1 against 11.12 μm/h	p > 0.05	Fig. 4		PASS
+V11f order of the recruited cells	3, 11, 15, 19, 19	43.4, 44.4, 45.3, 44.1, 43.0	C < B < A < D and E	Fig. 5		FAIL
+V12a degradation, ρ = 0.7	+37 %	5.536 %	speed +20 % to +55 %	Fig. 6		FAIL
+V12b degradation, ρ = 0.2	slightly slower	-5.457 %	speed falls	Fig. 6		PASS
+V14 branches with degradation, ρ = 0.4	one example	10 of 10 runs	in ≥ 1 run	Fig. 7C		PASS
+V14b more runs with a branch than without	more	10 against 10 of 10 runs	more	Fig. 7C		FAIL
+V15 half of the full speed at χ	8e5 to 9e5	477200.0; speeds 0.01582, 0.2176, 7.528, 11.1, 11.0, 11.12	7e5 to 1e6	Fig. 8		FAIL
+V16a speed rises with kT	rises	11.12, 11.0, 11.1	0.25 < 2.5 < 11	p. 15		FAIL
+V16b no migration at J_em = 200	immobile	132.9 μm	advance < 10 μm	Table 3		FAIL
+V18 random clocks change nothing	no difference	11.12 against 11.0 μm/h, 49.4 against 48.4 cells	p > 0.05: speed, cells	p. 6		PASS
+control_no_chemotaxis: the tip advances at ≥ 7.5 μm/h	—	-0.03165 ± 0.02502 (n = 10)	≥ 7.5	Fig. 8	FAIL	FAIL
+control_no_vegf: the tip advances at ≥ 7.5 μm/h	—	-0.01582 ± 0.04643 (n = 10)	≥ 7.5	Fig. 8	FAIL	FAIL
+control_scrambled: the same ρ without fibers, speed (μm/h)	—	11.08 ± 0.1001 (n = 10) against 11.0 ± 0.2771 (n = 10)	none	—		reported
+control_no_recruitment: a single cell (Video S2), speed (μm/h)	—	8.6 ± 3.721 (n = 10) against 11.0 ± 0.2771 (n = 10)	none	—		reported
+V9 loops at ρ = 0.25 only	—	—	the paper shows one example; counts are in runs.tsv			PARKED
+V12 ratio at ρ = 0.975	—	—	Figs. 6 and 3F disagree on the run without degradation			PARKED
+V16 J_ee and γ_e	—	—	not run: descriptions of shapes, without a measure			PARKED
+V17 place of the largest VEGF gradient	—	—	the uptake is too small to move it			PARKED
