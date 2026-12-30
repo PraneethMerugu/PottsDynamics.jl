@@ -119,19 +119,48 @@ diffs.
 - **Implementers.** Agents with `isolation: "worktree"`, each on branch `feat/<item>` cut
   from the current `main`.
   - Two or three run at a time, on items whose write sets are disjoint (§7.4).
-  - They follow `.claude/agents/potts-implementer.md`.
+  - They follow `.claude/agents/potts-implementer.md`. This role is for engine work.
 - **Reviewer.** A fresh-context agent (`.claude/agents/potts-reviewer.md`) that sees only
   the diff, the item's ROADMAP entry and the design docs.
   - It is adversarial: it tries to break the change.
   - It must find the privileged paths, the tests that cannot fail, and the scope creep.
   - It returns APPROVE or a list of findings.
+- **Model agents.** Five roles for work in `lib/PottsModels`, in `.claude/agents/`:
+  `model-researcher`, `showcase-builder`, `showcase-reviewer`, `reproduction-builder` and
+  `reproduction-reviewer`.
+  - Their shared rules, check table and coordinator checklist are in
+    `tools/agents/model-protocol.md`. They make no engine edits.
 - **Peer session** (specs and tutorials).
-  - It owns `docs/design/research/model-specs/` and the tutorial prose.
+  - It owns `docs/design/research/model-specs/` and the tutorial prose. Exception: the spec
+    and ledger of a new archival model come from `model-researcher`, and its builder commits
+    them (§7.2).
   - It never commits. The coordinator commits its files on request and records the source.
   - Its messages are not maintainer approval unless they relay a maintainer decision
     verbatim.
 
 ### 7.2 Item loop (replaces §1 steps 2–8)
+
+**Model items do not use the freeze.** The loop below is for engine work. For a model in
+`lib/PottsModels`, these steps replace steps 2 to 5, and the freeze in safeguard 1 of
+§7.3. The rest of safeguard 1 stays: a changed tolerance, target, seed count or run length
+needs a DECISIONS entry. `tools/agents/model-protocol.md` gives the details.
+
+1. **Research.** `model-researcher` writes a ledger with one rule per row, each with its
+   source. The ledger takes the place of the frozen acceptance tests: it exists before the
+   code, and the builder did not write it.
+2. **Build.** The builder writes the model and its own tests, and ties each ledger row to a
+   code line and a test.
+3. **Review.** A showcase gets one review. An archival reproduction gets a short pass A before
+   its registered sweep (rules, copy proposal, units, protocol, `qa` with JET) and a pass B on
+   the record and the page. After pass A the model source, the protocol and the tolerances do
+   not change.
+4. **Push.** The coordinator runs the checklist of the protocol on the exact commit to push,
+   then merges as in step 6.
+
+An engine change that a model needs is a separate engine item with its own freeze. The other
+safeguards of §7.3 and the science questions of §7.5 apply to both.
+
+**Engine items:**
 
 ```
 coordinator, each iteration:
@@ -141,8 +170,8 @@ coordinator, each iteration:
      not start or propose a new feature without a maintainer ruling. Paper-model items
      (Phase 6) wait in the milestone "Paper models (toward 1.0)"
   2. FREEZE: create the worktree (`git worktree add ../PottsWorktrees/<item> -b feat/<item>
-     main`); write the item's acceptance tests from its ROADMAP "Accept" line and, for
-     a model, the spec's V-targets, under lib/PottsModels/test/acceptance/; they fail on
+     main`); write the item's acceptance tests from its ROADMAP "Accept" line,
+     under lib/PottsModels/test/acceptance/; they fail on
      the current tree for the right reason; commit ("freeze: <item>") as the branch's FIRST
      commit. Acceptance tests never land on `main` before their implementation, so
      `main` stays green; the reviewer checks

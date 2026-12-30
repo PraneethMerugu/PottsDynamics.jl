@@ -25,7 +25,8 @@ Execution, queue management, and Kaimon REPL usage on `rocm-pc`.
 
 ## 4. `AUTONOMY.md` §7 Factory Discipline
 
-- **Acceptance-first (`D-048`, `D-275`):** Coordinator commits acceptance tests first (`freeze: <item>`); implementers never edit dispatched acceptance paths.
+- **Engine items are acceptance-first (`D-048`, `D-275`):** Coordinator commits acceptance tests first (`freeze: <item>`); implementers never edit dispatched acceptance paths.
+- **Model items (`lib/PottsModels`) use no freeze:** the researcher's rule ledger replaces the frozen acceptance tests, and an archival reproduction gets a short review (pass A) before its sweep ([model-protocol.md](../../tools/agents/model-protocol.md)).
 - **Disjoint write sets (§7.4):** Two parallel implementers never share a file.
 - **Science escalations (§7.5):** Never relax tolerances on scientific failures—escalate with `needs-human`.
 - **Standing guardrails:** Denylist scan, `ExplicitImports`, bare-module `using PottsDynamics` build, `PottsDynamics.DSL` docs check, sibling test, and `docs/make.jl` build.
