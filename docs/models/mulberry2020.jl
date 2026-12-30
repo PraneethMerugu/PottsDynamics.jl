@@ -79,7 +79,8 @@ fig
 # We corrected the layer measure after the first runs and reran three arms: the jumps with
 # three layers, and the jumps with one genotype at `Ω = 0.1`. The last one also had a run
 # that stopped early, because a cell had more neighbors than the model allowed. The figure
-# has the reruns.
+# has the reruns. After them, only the documentation of the model changed, and a comment in
+# the script.
 
 # <<figure>>
 

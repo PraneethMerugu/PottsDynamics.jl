@@ -15,11 +15,13 @@ notes = [
     "After the runs, only the header comment of scripts/run.jl changed: it gave wrong advice on threads. Its code is that of the commits below.",
 ]
 
-# Added after the runs. The rows of the script and the source are the files at the commit of the
-# second part; the first part has the same script, and an earlier source (see below).
+# Added after the runs. The source row is the file at the commit of the second part; the first
+# part ran an earlier source (see below). The script row is the committed file. The script that
+# ran, in both parts, differs from it by the header comment only and has the hash
+# cf826a108a0e460dd15d619f6b55ed0f1035155c2ac9ea533f33cc38358a9420.
 [sha256]
 "ensembles.tsv" = "c6e44866800a3ff47eaedded62509d7445ea0f56448f7f92e46ab1bd43a89514"
-"scripts/run.jl" = "cf826a108a0e460dd15d619f6b55ed0f1035155c2ac9ea533f33cc38358a9420"
+"scripts/run.jl" = "8f185022eda54416a5c09e2bd1e142163090ae2f41d220330a21be7d8b2e8876"
 "src/mulberry2020.jl" = "545e45e41dba5d30012bf11481a783fbd17d5c8e12abe7daf2deb544be9c24f3"
 
 [[part]]
