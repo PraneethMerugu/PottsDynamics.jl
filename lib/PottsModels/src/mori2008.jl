@@ -11,15 +11,15 @@ module MoriFields
     using PottsDynamics.LatticePDE: DivKGrad, lattice_domain
     const Dt = Differential(t)
     @parameters x y
-    @variables a(..) inactive(..) [input = true] Da(..) [input = true]
+    @variables active(..) pool(..) [input = true] Da(..) [input = true]
 
     function active_form(lattice, spacing)
         @parameters k₀ = 0.067 γ = 1.0 K = 1.0 δ = 1.0
-        A, B, D = a(t, x, y), inactive(t, x, y), Da(t, x, y)
+        A, B, D = active(t, x, y), pool(t, x, y), Da(t, x, y)
         eq = Dt(A) ~ DivKGrad(:harmonic)(D, A) + B * (k₀ + γ * A^2 / (K^2 + A^2)) - δ * A
         dom = lattice_domain(t, (x, y), lattice; spacing)
         return PDESystem(
-            [eq], [a(0, x, y) ~ 0.0], dom, [t, x, y], [A, B, D], [k₀, γ, K, δ];
+            [eq], [active(0, x, y) ~ 0.0], dom, [t, x, y], [A, B, D], [k₀, γ, K, δ];
             name = :active_form
         )
     end
@@ -31,20 +31,22 @@ end
         k₀ = 0.067, γ = 1.0, K = 1.0, δ = 1.0)
 
 Build the wave-pinning model of cell polarity of Mori, Jilkine and Edelstein-Keshet (2008)
-inside one cell: a slow active form `a` spreads as a front and stops when the shared pool of
-the fast inactive form `b` is used up.
+inside one cell: a slow active form spreads as a front and stops when the shared pool of the
+fast inactive form is used up.
 
 Lengths are in μm and times in s. The concentrations have the unit in which `K = 1`.
 
-- **Active form** (Eqs 3 and 5a). `∂a/∂t = ∇·(D_a ∇a) + b (k₀ + γ a² / (K² + a²)) − δ a`
-  inside the cell, with no flux through its edge.
-- **Inactive form.** One value per cell, `b = (amount − ∑a) / volume`, computed again before
-  every substep. This is the paper's limit of a large `D_b`, "replacing Eq. 5b by the average
-  value of b". `amount` is the total of both forms over the sites of the cell (Eq 7).
+- **Active form**, the field `active`, the paper's `a` (Eqs 3 and 5a).
+  `∂a/∂t = ∇·(D_a ∇a) + b (k₀ + γ a² / (K² + a²)) − δ a` inside the cell, with no flux
+  through its edge.
+- **Inactive form**, the cell variable `inactive`, the paper's `b`. One value per cell,
+  `b = (amount − ∑a) / volume`, computed again before every substep. This is the paper's
+  limit of a large `D_b`, "replacing Eq. 5b by the average value of b". `amount` is the
+  total of both forms over the sites of the cell (Eq 7).
 - **Control.** `conserved = false` holds `b` at `b_fixed` instead.
 - **Cell.** The kind `disc` is frozen: its shape never changes. The kind `cell` moves by
   copies, with `λ (volume − V₀)²`, a contact energy `J` with the medium, and one piece. A
-  site that it gains takes `a` from the source site of the copy.
+  site that it gains takes `active` from the source site of the copy.
 
 Choices of this model, not of the paper:
 - the paper's domain is a segment of 10 μm. Here it is a disc of that diameter;
@@ -52,8 +54,8 @@ Choices of this model, not of the paper:
 - `D_a = 0.1` is the printed value. Curves digitized from Fig 2 fit `D_a = 0.01` instead.
 
 Solve with `field_solver = ExplicitEuler(; substeps = 100)`, which is 0.05 s per substep. The
-front needs at least 5 sites across its 10–90 % width, so `spacing ≤ 1.1 √D_a`: a front on a
-coarser lattice is held by the lattice.
+front should have at least 5 sites across its 10–90 % width, so `spacing ≤ 1.1 √D_a`. The
+lattice itself holds a front of 1.6 sites.
 
 # Keywords
 - `name::Symbol`: the system name (`@named` passes it).
@@ -110,20 +112,20 @@ See also [`mori_state`](@ref), [`mori_front`](@ref).
     end
     @variables begin
         amount(cell) = 0.0                         # both forms, over the sites (Eq 7)
-        b(cell)                                    # inactive form
+        inactive(cell)                             # b
     end
     @lattice Lattice(lattice; spacing = (spacing, spacing), neighborhood = Moore(1))
     @neighborhoods proposal = VonNeumann(1)
-    @fields a = MoriFields.active_form(lattice, spacing) (      # Eqs 3 and 5a
-        inactive => b[owner], Da => ifelse(owner != 0, D_a, 0.0),
+    @fields active = MoriFields.active_form(lattice, spacing) ( # Eqs 3 and 5a
+        pool => inactive[owner], Da => ifelse(owner != 0, D_a, 0.0),
     )
-    @equations b ~ conserved ? (amount - integral(a)) / volume : b_fixed
+    @equations inactive ~ conserved ? (amount - integral(active)) / volume : b_fixed
     @energy begin
         cells(cell) => λ * (volume - V₀)^2
         contacts => J * (kind != neighbor_kind)
     end
     @constraint connectivity(cell)
-    @on_copy a[target] ~ ifelse(new != 0, a[source], 0.0)
+    @on_copy active[target] ~ ifelse(new != 0, active[source], 0.0)
     @sweep Metropolis(; temperature = T, mcs_duration = duration)
 end
 
@@ -150,7 +152,7 @@ end
 
 """
     mori_state(sys; total = 2.2683312, front = 1.0, radius = 5.0, moving = false)
-        -> [ownership => σ, kind => kinds, :a => a, :amount => [M], :V₀ => n]
+        -> [ownership => σ, kind => kinds, :active => a, :amount => [M], :V₀ => n]
 
 Return a round cell with a straight front as the start of [`MoriWavePinning`](@ref).
 
@@ -198,7 +200,7 @@ function mori_state(
     ]
     n = count(==(1), σ)
     return [
-        ownership => σ, kind => [moving ? :cell : :disc], :a => a,
+        ownership => σ, kind => [moving ? :cell : :disc], :active => a,
         :amount => [float(total) * n], :V₀ => float(n),
     ]
 end
