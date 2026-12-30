@@ -1,7 +1,7 @@
 circuit	mcs	cells	rim	neighbors	fall	gain_min	gain_max	gain_above_1
 two_layer	10000	100	31	4.032	0.203	0.0	0.249	0
 two_layer	40000	100	33	4.333	0.193	0.0	0.073	0
-three_layer	10000	108	36	4.167	0.197	0.0	0.175	0
-three_layer	40000	108	35	4.571	0.188	0.0	0.272	0
+three_layer	10000	107	36	4.167	0.197	0.0	0.175	0
+three_layer	40000	107	35	4.571	0.188	0.0	0.272	0
 single_genotype	10000	100	31	3.935	0.206	8.673	9.056	31
 single_genotype	40000	100	32	3.969	0.204	0.059	9.179	22

@@ -8656,9 +8656,10 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Medium.** Eq. 1 averages over cells. The model counts the medium as one neighbor with the value 0, as Morpheus
   does with the files (`neighborhood_reporter.cpp` at commit `6e0445fe`: weight 1 per neighbor, the medium included
   unless `noflux-cell-medium` is set, which no file does). The mean of a rim cell falls by 19 to 21 % on average
-  (`data/S1/medium.tsv`, one run per circuit). At fixed neighbors the steady cadherin without the medium is at most
-  0.3 of 10 higher with two and three layers. With one genotype it is more than 1 higher in 22 of 32 rim cells (MCS 40
-  000), because the circuit is bistable. No tissue was run with eq. 1 as printed.
+  (`data/S1/medium.tsv`, one run per circuit). In these runs, at fixed neighbors, the steady cadherin without the
+  medium is at most 0.3 of 10 higher with two and three layers (not a bound of the model). With one genotype it is
+  more than 1 higher in 22 of 32 rim cells (MCS 40 000), because the circuit is bistable. No tissue was run with eq. 1
+  as printed.
 - **One network.** The three circuits are parameter tables of one component (ligand, receptor, cleaved receptor,
   cadherin). One reaction list gives the `System` (`Rosenbrock23`) and the `JumpSystem` (`SSA`).
 - **Conventions.** `strength = -1.6` ports as `s_E = +1.6`; 1 MCS = 0.001; neighbors read every 100 MCS; the
@@ -8674,9 +8675,9 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   numbers decide little and are not a claim of agreement. The record counts all `B` cells; the paper says activated
   ones for two layers.
 - **Open.** Compare the kinetics with a Morpheus run; an arm at the clock of the paper's text; a one-genotype arm with
-  the mean of eq. 1 (cells only); the race in concurrent problem builds (#419; the record was built serially); an ODE
-  arm with adhesion weakened to match Ω = 0.1, to separate noise from mean adhesion.
-- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` (text) on `451ffdf0c`, then `APPROVE` on `b3bc434c2`; the reviewer recomputed the table and the paired intervals from the committed runs. ROCm: device item 40/40 (0 `double`, 0 runtime calls) at `451ffdf0c`; only docstrings of the model changed since. Not run: CUDA, Metal, Julia 1.12, a comparison with Morpheus output. The comparison with the paper came after that review and has its own review.
+  the mean of eq. 1 (cells only); an ODE arm with adhesion weakened to match Ω = 0.1, to separate noise from mean
+  adhesion. The record was built serially, so #419 does not concern it.
+- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` (text) on `451ffdf0c`, then `APPROVE` on `b3bc434c2`; the reviewer recomputed the table and the paired intervals from the committed runs. ROCm: device item 40/40 (0 `double`, 0 runtime calls) at `451ffdf0c`; only docstrings of the model changed since. Not run: CUDA, Metal, Julia 1.12, a comparison with Morpheus output. The comparison with the paper came after that review and has its own: `APPROVE WITH NITS` on `d36526165`; `ce5d6527d` answers the nits. The root `GPU` group now runs the device item.
 
 
 ### D-457 One lock around all symbolic work of PottsDynamics and LatticePDE (2026-12-30; #419)
