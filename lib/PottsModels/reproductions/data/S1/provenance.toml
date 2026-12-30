@@ -25,6 +25,8 @@ notes = [
 "src/mulberry2020.jl" = "545e45e41dba5d30012bf11481a783fbd17d5c8e12abe7daf2deb544be9c24f3"
 "early.tsv" = "93dcd0f747c38247d13402be7c9edaa3c58947f727a17ab21c401b4fde39d7c0"
 "scripts/early.jl" = "1437ccfa757ea095d05ae63179b195d7c855056f9910c50d5ca2e7e6566ed76a"
+"medium.tsv" = "d3a0516c99f8d2b1d958092ecc6d0f50bfb30b0f70d63f54e9cd2972b9f61063"
+"scripts/medium.jl" = "4394128ecfc698a1fe12a4cb2ae248a2b8cb9571fb49dfa35aeeab8e330286e3"
 
 [[part]]
 commit = "0a76b9ed3bb6f2b7a8cc4f8b5645ba2e8af4dbef"
@@ -54,3 +56,13 @@ device = "CPU, Float64, SequentialCPM(; skip_interior = true), EnsembleThreads"
 threads = 4
 seeds = "1 to 8"
 paper_figure_5 = "roundness 0.80, 0.93, 0.99 and 1.00 at 1, 4, 15 and 200 h: the second moment of the largest connected set of pixels darker than white, on the page drawn at 400 dpi"
+
+# What the medium does to the mean over the neighbors, against eq. 1 of the paper. Not in
+# ensembles.tsv. After the run, one helper function of the script got another name.
+[medium]
+date = "2026-12-30"
+commit = "a2003a65a"
+script = "scripts/medium.jl"
+device = "CPU, Float64, SequentialCPM(; skip_interior = true)"
+threads = 3
+seeds = "1 in every circuit"

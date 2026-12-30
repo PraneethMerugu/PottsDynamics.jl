@@ -8,10 +8,11 @@
 # **Paper:** Mulberry and Edelstein-Keshet, "Self-organized multicellular structures from
 # simple cell signaling: a computational model", *Phys. Biol.* **17**, 066003 (2020),
 # doi:[10.1088/1478-3975/abb2dc](https://doi.org/10.1088/1478-3975/abb2dc). **Constructor:**
-# `Mulberry2020`. **Checked against the paper:** its equations and parameters agree with the
-# model, and 16 runs per circuit stand beside its core counts (below). This is not a full
-# reproduction. The clock and the starting levels are those of the authors' Morpheus files
-# [M2051](https://identifiers.org/morpheus/M2051),
+# `Mulberry2020`. **Checked against the paper:** the parameters agree, and so do the
+# equations, except that the model also counts the medium in the mean over the neighbors. 16
+# runs per circuit stand beside the paper's core counts (below). This is not a full
+# reproduction. The clock, the starting levels and the mean over the neighbors are those of
+# the authors' Morpheus files [M2051](https://identifiers.org/morpheus/M2051),
 # [M2052](https://identifiers.org/morpheus/M2052) and
 # [M2053](https://identifiers.org/morpheus/M2053). We did not compare the kinetics with a
 # Morpheus run.
@@ -137,9 +138,9 @@ fig
 # follows the files, and so does the record: its 200 000 MCS are the 200 h of the paper's
 # figures.
 #
-# The paper's figures fit the files' clock. Fig. 5 shows the two-layer mixture without
-# cadherin. There the shape depends on the number of MCS only, so 8 short runs of ours
-# (`early.tsv` in the record) can tell the two clocks apart. The *roundness* is 1 for a
+# Fig. 5 fits the files' clock far better. It shows the two-layer mixture without cadherin,
+# where the shape depends on the number of MCS only. So 8 short runs of ours tell the two
+# clocks apart (`early.tsv` in the record, with `SequentialCPM`). The *roundness* is 1 for a
 # disk:
 #
 # | Time in Fig. 5 | The figure | The model, at 1000 MCS per hour | The model, at 10 000 MCS per hour |
@@ -148,12 +149,24 @@ fig
 # | 4 h | 0.93 | 0.82 to 0.96 | 0.99 to 1.00 |
 # | 15 h | 0.99 | 0.96 to 0.99 | not run |
 #
-# We measured the figure's values on its picture, and it shows one run. The sorting times in
-# the next table point the same way: the paper has a core of more than 30 cells after about
-# 100 h, and our runs after 110 000 MCS. At the clock of the text, 100 h would be 1 000 000
-# MCS. *Inferred*: the figures were made at 1000 MCS per hour, and the rate in the text is a
-# slip. We have not asked the authors. For the clock of the text, use
+# We measured the figure's values on its picture, and it shows one run. Its value at 1 h
+# lies just above all 8 of ours at 1000 MCS, and far below those at 10 000. *Inferred*, from
+# Fig. 5 and the files: the figures were made at 1000 MCS per hour, and the rate in the text
+# is a slip. The core times below argue against a clock that is ten times faster, but they
+# do not fix the rate. We have not asked the authors. For the clock of the text, use
 # `Mulberry2020(; mcs_duration = 1e-4, signal_every = 1000)`.
+#
+# **The medium as a neighbor.** Eq. 1 of the paper averages over the neighboring cells.
+# Morpheus also counts the medium, with the value 0, and so does the model
+# ([`neighborhood_reporter.cpp`](https://gitlab.com/morpheus.lab/morpheus/-/blob/6e0445fec965654638d8a139dab8cf2fbf01b271/morpheus/plugins/reporters/neighborhood_reporter.cpp),
+# February 2020; the files do not set `noflux-cell-medium`). For a cell with `n` neighbors
+# at the rim, the mean falls by the factor `n/(n + 1)`: by 19 to 21 % on average in one run
+# of each circuit (`medium.tsv`). Cells away from the medium keep their mean. With two and
+# three layers this is small: at fixed neighbors, the steady cadherin of a rim cell would
+# rise by at most 0.3 of 10 without the medium. With one genotype it can decide the state of
+# a cell, because the circuit is bistable. For 22 of 32 rim cells at MCS 40 000, the steady
+# cadherin would rise by more than 1, and by up to 9. These are cells with fixed neighbors,
+# not a tissue: we did not run the model with the mean of eq. 1.
 #
 # **The cores.** The paper calls a cell part of a core if it shares an interface with it,
 # and counts the largest core over 10 runs (Figs. 3 and 7). We count the largest group of
@@ -164,26 +177,29 @@ fig
 #
 # | At 200 h, unless a time is given | Paper, 10 runs | Record, 16 runs |
 # |:--|:--|:--|
-# | Two layers: one core with every `B` cell | 7 (35 to 93 %) | 8 (25 to 75 %) |
+# | Two layers: one core with every remaining `B` cell | 7 (35 to 93 %) | 8 (25 to 75 %) |
+# | Two layers: one core of all 40 `B` cells | 7 (35 to 93 %) | 6 (15 to 65 %) |
 # | Two layers: median time to a core of more than 30 | about 100 h | 110 h (60 to 160 h) |
+# | Two layers: the median core passes 30 cells | about 72 h | 80 to 100 h |
 # | Two layers: largest core, median (range) | 40 (23 to 40) | 37.5 (16 to 40) |
-# | Three layers: one core with every `B` cell | 5 (19 to 81 %) | 4 (7 to 52 %) |
-# | Three layers: median time to a core of 15 or more | about 150 h | not reached in 200 h (above 120 h) |
+# | Three layers: one core of all 18 `B` cells | 5 (19 to 81 %) | 4 (7 to 52 %) |
+# | Three layers: median time to a core of 15 or more | about 150 h | not reached in 200 h by 10 of 16 (above 120 h) |
 # | Three layers: largest core, median (range) | 17.5 (12 to 18) | 13 (6 to 18) |
 # | Three layers: runs with three or more cores | 0 (0 to 31 %) | at least 1 (0.2 to 30 %) |
 # | One genotype: cells with cadherin below 1 | about 34 % | at most 50 % |
 # | One genotype: cells with cadherin above 8 | about 6 % | at most 27 % |
 #
-# The percentages after the counts are exact 95 % intervals. The times in parentheses are 95
-# % bootstrap intervals, and the record has a state only every 20 h. The paper's core sizes
-# and shares are read from its Figs. 3, 7 and 12. The last two rows are only bounds, since
-# the record counts the cells below 5/3 and from 5 up. We count a run as one core when it
-# joins every `B` cell that is left: in 2 of the 8 runs a `B` cell disappeared at the start (by
-# MCS 20 000).
+# The percentages after the counts are exact 95 % intervals, and the times in parentheses
+# are 95 % bootstrap intervals. The record has a state only every 20 h. The paper's core
+# sizes, shares and the 72 h are read from its Figs. 3, 7 and 12. The last two rows are only
+# bounds, since the record counts the cells below 5/3 and from 5 up. In 2 of the 8 runs a
+# `B` cell disappeared by MCS 20 000.
 #
-# We chose these comparisons after the runs. 10 and 16 runs decide little: they show no
-# clear difference in the counts of single cores, and they do not show agreement. In the
-# record, the cores of the three-layer circuit are smaller than the paper's. The record used
+# We chose these comparisons after the runs, and 10 and 16 runs decide little. The counts of
+# single cores show no clear difference (Fisher's exact test: 0.43 for the remaining `B`
+# cells, 0.23 for all 40, 0.23 for three layers), which does not show agreement. The
+# three-layer cores may grow more slowly in the record: 5 of 16 runs end below 12 cells,
+# against 0 of 10 (0.12, with a limit chosen after the data). The record used
 # `CheckerboardCPM`, and Morpheus changes one site at a time, which can also change the
 # speed.
 #

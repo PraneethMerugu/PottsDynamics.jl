@@ -207,7 +207,7 @@ Cells that touch turn on each other's adhesion, and a mixture sorts into a core 
 @named m = Mulberry2020()
 ```
 
-Checked against the paper: its equations and parameters, and 16 runs per circuit beside its core counts. Not a reproduction. [Script](scripts/mulberry2020.jl)
+Checked against the paper: its parameters and equations (one exception, the medium in the mean over the neighbors), and 16 runs per circuit beside its core counts. Not a reproduction. [Script](scripts/mulberry2020.jl)
 ```@raw html
 </div>
 ```

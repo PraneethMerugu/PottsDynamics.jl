@@ -94,9 +94,10 @@ cells signal to the cells that they touch, the signal turns on a cadherin, and c
 more cadherin adhere more strongly and move to the center.
 
 The equations and the parameters are those of the paper (eqs. 1 to 6, Tables 1 and 2) and of
-the authors' Morpheus files M2051, M2052 and M2053. The two differ in the clock. The model
-follows the files, where one MCS is 0.001 hours. The paper's text has 10 000 MCS per hour,
-which is `mcs_duration = 1e-4, signal_every = 1000`.
+the authors' Morpheus files M2051, M2052 and M2053. The two differ in the mean over the
+neighbors (below) and in the clock. The model follows the files, where one MCS is 0.001
+hours. The paper's text has 10 000 MCS per hour, which is
+`mcs_duration = 1e-4, signal_every = 1000`.
 
 - **Signaling.** Each cell has a ligand `L`, a receptor `R`, the cleaved receptor `I` and
   cadherin `E`. With `h = I² / (I_0² + I²)` and `⟨·⟩` the mean over the neighbors, where
