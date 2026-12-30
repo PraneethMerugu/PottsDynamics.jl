@@ -88,7 +88,7 @@ sorting, 10 Akeeb and 15 OpenVT (reproduction pages in `lib/PottsModels/reproduc
 |---|---|---|---|---|
 | Fortuna 2020 (14a) | 14 | Model, protocol and FULL runner merged with C11 (6dfca14a, D-327, D-328). The model page `docs/models/fortuna.jl` exists and includes the polarization study. No FULL record in `reproductions/data/14/` (runner scripts only) and no reproduction page. | W6.1, after every planned feature (D-353) | after 5 |
 | Thomas 2022 (14b) | 14 | Merged as options of the 14a model (635c525a, D-331). No FULL record. | W6.1, after every planned feature (D-353) | after 5 |
-| Dal-Castel 2025 (14c) | 14 | Model, page and pilot record (2026-12-29, provisional). Open: FULL runs, rulings on three defaults (P6.7b). | G7 (W0.3); `var` from G11a (W0.5), or two sums; `@terminate` from G1d, or a callback | 0 |
+| Dal-Castel 2025 (14c) | 14 | Model, page and pilot record (2026-12-29, provisional; `D-451` approves code-verified defaults). Open: FULL runs (P6.7b). | G7 (W0.3); `var` from G11a (W0.5), or two sums; `@terminate` from G1d, or a callback | 0 |
 | Bauer 2009 | 05 | Not started (P6.9). `Global`, `pieces` and `largest_piece` done (P6.9a). Fibers and skeleton analysis done (f3b22176). | the pipeline (W1); G1a; G1c (`@create`, D-345); G1b (a site retired into a collective); G2 only if the §8b screen picks per-cell uptake | 2 |
 | Jiang 2005 | 06 | Not started (P6.11). Fields, coarse grids, implicit steps, fractional sweeps and Boolean components exist. | the pipeline (W1); G1a (`@transition`); G1b (`@retire … sites => ref`) | 2 |
 | Bauer 2007 | 07 | Built (P6.8), provisional (2026-12-29): `Bauer2007`, its tests, the page `reproductions/07_bauer2007.jl` and the complete registered record in `reproductions/data/07/` (216 runs; 6 of 29 checks pass, 23 fail, 2 parked; the 3 controls fail as required). The sprouts are too short and too wide. Nothing was tuned. Uptake is per site, so G2 is not needed here. | the authors' answer on the scale of μ and J, or a ruling; then a new registered protocol | 2 |
@@ -1225,8 +1225,8 @@ A first line in each item gives its state.
 - **P6.7b** the 14c chemotaxis variant: R12 `Pre(x, k)` on cell variables. (2026-11-24: not
   started; gap G7.) (2026-12-29: `DalCastelChemotaxis`, its analysis, the page
   `reproductions/14c_dalcastel.jl` and the pilot record `data/14c/pilot-2026-12-29/` are
-  built, provisional. Open: the FULL runs (`run.jl --tier full`, 10⁶ MCS) and the
-  maintainer's rulings on the per-site switch, J = 10 and the push on retractions.)
+  built, provisional; `D-451` approves the code-verified defaults for the per-site switch,
+  J = 10 and bidirectional push. Open: the FULL runs `run.jl --tier full`, 10⁶ MCS.)
 - **P6.8** Bauer 2007:
   - (2026-12-29) Built, provisional: see "Model outcomes". `@transition`, `UnlikeNeighbor` and
     the tip as an `argmax` are in use. The per-cell operator (R15) was not needed. Open: the

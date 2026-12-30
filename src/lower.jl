@@ -1533,7 +1533,7 @@ end
 is 0 or outside the capacity."""
 @inline function _slot_birth(ctx, cell, r)
     haskey(cell, :birth) && return _slot_read(ctx, cell.birth, r)
-    return (0 < r) & (r <= length(cell.volume)) ? Int32(r) : Int32(0)
+    return (0 < r) & (r <= length(cell.volume)) ? r % Int32 : Int32(0)
 end
 @inline function _deref_volume(ctx, vol, r)
     return _alive_slot(ctx, vol, r) ? CorePotts.read_cell(ctx, vol, r) : zero(eltype(vol))
@@ -1555,11 +1555,13 @@ end
 """`birth` of cell `c`: its serial with a lifecycle (`cell.birth`), else its slot."""
 # (`c` is a cell slot in 1:capacity: the env's cell, `_birth_at` with c ≠ 0, or a referent
 # `_alive_slot` checked; every column has the capacity's length)
-@inline _birth(cell, c) = haskey(cell, :birth) ? @inbounds(cell.birth[c]) : Int32(c)
+# `%`, not `Int32(…)`: a slot is ≤ the capacity, and a checked conversion leaves a throw
+# exit in a kernel
+@inline _birth(cell, c) = haskey(cell, :birth) ? @inbounds(cell.birth[c]) : c % Int32
 @inline _birth_at(cell, c) = c == 0 ? Int32(0) : _birth(cell, c)
 @inline function _deref_birth(ctx, cell, r)
     return if _alive_slot(ctx, cell.volume, r)
-        haskey(cell, :birth) ? CorePotts.read_cell(ctx, cell.birth, r) : Int32(r)
+        haskey(cell, :birth) ? CorePotts.read_cell(ctx, cell.birth, r) : r % Int32
     else
         Int32(0)
     end
@@ -1578,7 +1580,7 @@ The alive member of kind `k` of cluster `cl`, or 0. With several, the one with t
                 @inbounds(cell.kind[m]) == k
             dup |= best != 0
             b = _birth(cell, m) % Int64
-            b < bb && ((best, bb) = (Int32(m), b))
+            b < bb && ((best, bb) = (m % Int32, b))     # m ≤ capacity: no throw exit
         end
     end
     return best, dup

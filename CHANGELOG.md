@@ -276,6 +276,15 @@ least one minor release. Names marked experimental are exempt.
   drive, constraint, copy-scope temperature or on-copy update, and for such folds and neighbor
   writes in systems joined by `extend`. The distance was too small, so copies that ran at the
   same time could read sites that another one was changing (#406).
+- `integral(c)`, `maximum(c)` and `minimum(c)` of a field are now current in every phase after
+  the field step: cell and model equations, `@divide`, `@remove`, `@transition`, and `@after_mcs`
+  updates that `@schedule` puts after the fields. They held the value from before the step unless
+  the fields read a live cell sum. Results of such models change; their fingerprints do not (#412).
+- In an `@after_mcs` block that `@schedule` puts after the fields and that writes the field `c`,
+  `integral(Pre(c))` is the sum after the field step and before the block's write (#412).
+- In `@schedule repeat(n, …)`, a sweep temperature that reads an integral now sees the pass
+  before (#412).
+- `sibling(…)` leaves no `throw_inexacterror` exit in device code (#412).
 
 ### Known issues
 

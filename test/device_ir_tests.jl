@@ -205,12 +205,12 @@ end
 # MCS (`fused_mcs_kernel!`, the re-centering inlined), and neither has pass 1 of the
 # lifecycle walk of the growing monolayer, the reference monolayer (reverse pairs), Fortuna
 # (third-cell lists and moment pairs, 3D) and DalCastel (the same cell, another conversion
-# rule). The fold of the walk (its moments
-# re-centered) and the re-centering between sweeps of the reference monolayer, Fortuna,
-# DalCastel and the Zajac term (its contact pair rows compacted by an unchecked division)
-# have none, and neither have the join and pass 2 of the conversion walk of Fortuna and
-# DalCastel (`_cv_*` hooks: the flags and the write lists by atomics), except one checked
-# slot conversion in DalCastel's pass 2 (marked broken below).
+# rule). The fold of the walk (its moments re-centered) and the re-centering between sweeps
+# of the reference monolayer, Fortuna, DalCastel and the Zajac term (its contact pair rows
+# compacted by an unchecked division) have none, and neither have the join and pass 2 of
+# the conversion walk of Fortuna, DalCastel and a conversion whose probability reads
+# `sibling` (`_cv_*` hooks: the flags, the write lists by atomics and the scan of the
+# slots).
 @testitem "device IR: the sweep and the lifecycle walk have no throw exit" setup = [
     DeviceIR,
 ] tags = [
@@ -275,6 +275,31 @@ end
         cσ[2 + 10i .+ (1:8), 2 + 10j .+ (1:8)] .= c
         cσ[4 + 10i .+ (1:4), 4 + 10j .+ (1:4)] .= c + 9
     end
+    # a conversion whose probability reads `sibling`: pass 2 of its walk scans the slots
+    # (`_sibling_scan`), and so do its prepare stage and the cell update
+    @potts_model DevIrSibling begin
+        @kinds medium cyt lam
+        @variables begin
+            V(cell) = 30.0
+            s(cell) = 0.0
+        end
+        @lattice Lattice((24, 24); neighborhood = Moore(1))
+        @energy begin
+            cells => (volume - V)^2
+            contacts => 5.0
+        end
+        @after_mcs s ~ volume[sibling(lam)]
+        @convert_sites grow clusters(cyt) begin
+            to = sibling(lam)
+            at = position[1] > 8
+            p = ifelse(volume[sibling(owner, lam)] < 40, 0.3, 0.0)
+            transfer(V, from => to, per_site = 1.0)
+        end
+        @sweep Metropolis(; temperature = 4.0)
+    end
+    sσ = zeros(Int32, 24, 24)
+    sσ[5:9, 5:10] .= 1
+    sσ[10:11, 5:10] .= 2
     gg = graner_glazier_state()
     wσ = zeros(Int32, 40, 40)
     wσ[15:25, 15:25] .= 1
@@ -320,6 +345,11 @@ end
         ),
         "DalCastel" => PottsProblem(
             dc, dalcastel_state(6, 0.05, dc), (0, 10); T = Float32
+        ),
+        "Sibling" => PottsProblem(
+            DevIrSibling(; name = :s),
+            [ownership => sσ, kind => [:cyt, :lam], cluster => [1, 1]], (0, 10);
+            T = Float32, capacity = 4
         ),
     ]
     # the closed Zajac problem's store derives the partner's slot; the periodic one scans
@@ -398,7 +428,21 @@ end
                     @test isempty(throw_exits(m))
                 end
             end
-            if name in ("Fortuna", "DalCastel")
+            if name == "Sibling"
+                # the slot scan in the conversion's prepare stage and in the cell update:
+                # only its checked conversion is looked for, because the prepare stage has
+                # another throw exit, not of the scan
+                scans = filter(ir) do k
+                    occursin("gpu__cv_prepare!", first(k)) || (
+                        occursin("_cell_phase_body!", first(k))
+                    )
+                end
+                @test length(scans) >= 2
+                for (sig, m) in scans
+                    @test !occursin("inexacterror", m)
+                end
+            end
+            if name in ("Fortuna", "DalCastel", "Sibling")
                 # the join of the add targets (it re-centers them)
                 joins = filter(k -> occursin("gpu__walk_join!", first(k)), ir)
                 @test !isempty(joins)
@@ -409,15 +453,8 @@ end
                     occursin("gpu__walk_pass2!", first(k)) && occursin("_cv_", first(k))
                 end
                 @test !isempty(pass2)
-                exits = reduce(vcat, (throw_exits(m) for (sig, m) in pass2))
-                if name == "DalCastel"
-                    # known: `_sibling_scan` (src/lower.jl) converts a slot number with a
-                    # checked `Int32(m)`, which this rule's `p` reads in pass 2. It cannot
-                    # throw (m ≤ capacity). No other exit is allowed.
-                    @test_broken isempty(exits)
-                    @test all(l -> occursin(r"inexacterror|amdgcn\.endpgm", l), exits)
-                else
-                    @test isempty(exits)
+                for (sig, m) in pass2
+                    @test isempty(throw_exits(m))
                 end
             end
         end
