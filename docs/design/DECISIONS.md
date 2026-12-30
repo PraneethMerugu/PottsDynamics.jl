@@ -8615,3 +8615,23 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Weak passes.** V1c, V10c, V18 (the far face caps the speed at 14 h), V13, V14 (true without degradation as well), V4 (interlocked cells), V12b (t = 0.7).
 - **After the runs.** `src/bauer2009.jl` lost one helper closure (the same expression, inlined) and `protocol.jl` renamed a variable. `commit` in the provenance names the files that ran. The record used `SequentialCPM`, so `D-452` does not affect it.
 - **Verification.** Adversarially reviewed: `CHANGES REQUIRED` on `772dabc41` (3 must-fixes, 5 should-fixes), then `APPROVE WITH NITS` on `2dba1fac8`.
+
+
+### D-454 Showcase S3 (Seifert 1991): `SeifertVesicle`, exact shapes and compact page (applies D-379, D-441, D-445) (2026-12-30)
+
+- **Model.** `SeifertVesicle` and `seifert_dims`, `seifert_state`, `seifert_reduced_area`, `seifert_shape`,
+  `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`, `seifert_spectrum`,
+  `seifert_fluctuations`. Zero engine changes. A showcase, not a reproduction: the numbers are in
+  `reproductions/data/S3/figure3-2026-12-30`, made by `scripts/figure3.jl`; not pre-registered.
+- **Units.** `Bending` is `B∮C²`, the paper `(κ/2)∮C²`: `κ = 2B` and the contact law is `C = √(W/B)`.
+- **Protocol.** 3000 MCS at `T = 4.5`, then `T = 0.8` to 2, above the manual's `B/T ≤ 15`; equilibration is
+  shown by the agreement of two starts for the free shapes.
+- **Result.** Waist/lobe 0.67 ± 0.09 (SD over 24 runs: 12 seeds, two starts each) at `ν = 0.52` (exact 0.661); waist/L 0.082 (exact 0.0775;
+  `B = 0` control 0.195). Contact curvature
+  within 7 % for `√(W/B) ≥ 0.14`, 12–25 % high below. Spectral exponent (24 seeds, mean ± SD)
+  -2.22 ± 0.20 at `B = 0` (theory -2.03) and -3.27 ± 0.10 at `B = 60` (theory -3.65): both differ from the theory by
+  more than the standard error, cause not isolated.
+- **Experimental.** `SeifertVesicle`, `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`
+  and `seifert_spectrum` (`D-397`).
+- **Limits.** Weak adhesion and long contacts, lattice-raised modes 4 and 8, both spectral exponents off the theory.
+- **Verification.** Adversarially reviewed: `APPROVE WITH NITS` on `d38d072eb` and on `2361faf93`; the last commit (24 spectrum seeds) answers those nits, and the coordinator recomputed both exponents from the committed runs. The script builds problems inside threads (#419); a rerun with every build under one lock gave byte-identical files. ROCm: the device item passes through the root `GPU` group (19/19). Not run: CUDA, Metal, Julia 1.12.

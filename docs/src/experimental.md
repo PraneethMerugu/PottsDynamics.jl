@@ -265,6 +265,11 @@ A name that PottsDynamics also re-exports has one row, with the PottsDynamics na
 | `PottsModels.openvt_snapshot` | Return the per-cell rows of the OpenVT snapshot output (O2) for a save. |
 | `PottsModels.OpenVTChain` | The mechanical calibration of the OpenVT monolayer benchmark. |
 | `PottsModels.read_openvt` | Read an OpenVT benchmark file and return its columns as vectors. |
+| `PottsModels.seifert_contact_curvature` | Return the curvature of the contour of a vesicle where it leaves a wall. |
+| `PottsModels.seifert_contour` | Return the contour of a vesicle as points with their outward normals. |
+| `PottsModels.seifert_observables` | Return the shape measures of a vesicle in an ownership matrix. |
+| `PottsModels.seifert_spectrum` | Return the mean square amplitudes of the contour modes of a nearly circular vesicle. |
+| `PottsModels.SeifertVesicle` | The two-dimensional vesicle with a bending energy of Seifert (1991). |
 | `PottsModels.spring_dashpot_width` | Return the width of the overdamped spring–dashpot chain that the OpenVT calibration compares with. |
 | `PottsModels.stop_at_cells` | Return a callback that ends a run when the colony reaches `n` cells. |
 | `PottsModels.write_openvt` | Write data as an OpenVT benchmark file. |

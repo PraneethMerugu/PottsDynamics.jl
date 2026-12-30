@@ -151,5 +151,7 @@
 "reproductions/14_fortuna_polarization_protocol_tests.jl" = 20.7
 "reproductions/14_fortuna_protocol_tests.jl" = 24.1
 "reproductions/14c_dalcastel_protocol_tests.jl" = 3.0
+"seifert1991_sibling_tests.jl" = 20.0
+"seifert1991_tests.jl" = 60.0
 "siblings_tests.jl" = 49.8
 "tutorial_models_tests.jl" = 6.8

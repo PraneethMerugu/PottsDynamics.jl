@@ -503,8 +503,8 @@ fig
 # Every number on this page comes from
 # `lib/PottsModels/reproductions/data/05/record-2026-12-29/`: 46 conditions of 10 runs, with
 # the rules that a screen of 56 runs chose. The protocol was committed before the first run.
-# After the runs, one helper function in the source of the model was written out in place. The
-# formula is the same, and the commit that ran is given below.
+# After the runs, one helper function in the source of the model was written out in place.
+# The formula is the same, and the commit that ran is given below.
 #
 # It was amended once, and both tiers ran again. In the first tiers our rule for "the cell
 # has left the vessel" measured from the center of the wall column and not from its face, so

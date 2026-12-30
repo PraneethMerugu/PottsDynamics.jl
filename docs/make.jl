@@ -74,6 +74,7 @@ const PAPER_PAGES = [
 const NOT_REPRODUCTIONS = [
     ("openvt", "Growing monolayer (OpenVT benchmark)"),
     ("wortel_act", "Actin-driven migration (Act model)"),
+    ("seifert1991", "Vesicle shapes and adhesion (Seifert 1991)"),
 ]
 
 # stale generated pages would be built even when they are not in `pages`

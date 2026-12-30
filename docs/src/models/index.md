@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Eleven models from the literature, ready to run. Each page shows what the model is about, runs
+Twelve models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
@@ -191,6 +191,23 @@ A tumor outgrows its blood supply, and its starved core calls new vessels to it.
 ```
 
 Checked against the paper: provisional, short pilot runs only.
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Figures on the page of the model</div>
+```
+**[Vesicle shapes and adhesion](@ref model-seifert1991)** (Seifert 1991)
+
+A deflated bag of membrane turns biconcave and spreads on a sticky wall.
+
+```julia
+@named m = SeifertVesicle()
+```
+
+Checked against the paper: short runs against its equations. [Script](scripts/seifert1991.jl)
 ```@raw html
 </div>
 ```
