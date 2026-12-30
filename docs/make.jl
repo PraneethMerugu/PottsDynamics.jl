@@ -67,6 +67,7 @@ const PAPER_PAGES = [
     ("graner_glazier", "Cell sorting (Graner & Glazier 1992)"),
     ("akeeb", "Leader–follower invasion (Akeeb, Marcus & Jiang 2026)"),
     ("fortuna", "Nucleus migration (Fortuna et al. 2020)"),
+    ("bauer2009", "Sprouting on a fibrous matrix (Bauer et al. 2009)"),
     ("starruss", "Swarming rods (Starruß et al. 2007)"),
 ]
 # model pages that are not reproductions of a paper's results (the status page says so)

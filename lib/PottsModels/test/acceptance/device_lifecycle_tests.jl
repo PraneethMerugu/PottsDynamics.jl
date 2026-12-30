@@ -437,6 +437,11 @@ function device_lifecycle_published(T)
                 sys, [fortuna_state(10, sys); :R => 10.0; :φ_l => 0.05], (0, 8); T
             )
         end,
+        :DalCastelChemotaxis =>
+            function ()
+            sys = DalCastelChemotaxis(; name = :dc, lattice = dalcastel_dims(10, 0.05))
+            return PottsProblem(sys, dalcastel_state(10, 0.05, sys), (0, 8); T)
+        end,
         :StarrussMyxobacteria =>
             function ()
             sys = StarrussMyxobacteria(; name = :st, lattice = (48, 48))
@@ -456,6 +461,13 @@ function device_lifecycle_published(T)
             Bauer2007(; name = :b, lattice = (60, 48)),
             bauer2007_state(; lattice = (60, 48)), (0, 8); T, capacity = 32,
             field_solver = BackwardEuler()
+        ),
+        :Bauer2009 =>
+            () -> PottsProblem(
+            Bauer2009(; name = :b, lattice = (48, 40)),
+            bauer2009_state(;
+                lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+            ), (0, 8); T, capacity = 64, field_solver = BackwardEuler()
         ),
         :JafariTumorAngiogenesis =>
             () -> PottsProblem(
