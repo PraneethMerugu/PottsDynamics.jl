@@ -67,9 +67,22 @@ deviations = [
 [[model]]
 spec = "06"
 name = "3D multiscale avascular tumor (Jiang et al. 2005)"
-status = "not started"
-status_note = "planned: see the remaining build order below"
-deviations = ["Planned provisional default J3: Rb → E2F inhibitory; T, α, θ, γ_P and the lattice calibrated."]
+status = "partial"
+status_note = "provisional; registered record 2026-12-30 (24 runs of 5 to 22 days on 304³ sites, PC, ROCm). Printed parameters: 8 of 25 rows pass and 17 fail. Sensitivity arms (3.4 times the lactate, and stiffer cells): 19 pass, 24 fail and 1 is fitted. 5 rows are parked"
+data = "06"
+published = "06_jiang2005"
+deviations = [
+    "Cause of the arrest (T13): 99.98 % of the resting cells on day 20 were stopped by a volume check and 0.02 % by the protein network. The paper says that the arrest is not caused by restrictions on volumetric expansion (p. 3892).",
+    "No necrotic core at 0.08/5.5 mM with the printed parameters (T1, T7, T8, 4 rows). In the paper's equations oxygen and glucose cannot fall below their necrosis thresholds, and the steady lactate stays below 4.6 mM, where the threshold is 8 mM. In the rich medium (0.28/16.5 mM) a core forms on day 16.",
+    "The spheroid is too small: 587 µm on day 18 against 815 µm, and 1.4 × 10⁸ µm³ on day 20 against 3.5 × 10⁸ µm³; 5900 cells on day 10 against 1.4 × 10⁴. The arm with stiffer cells (T_m = 10, γ = 3, ε = 0.1) passes these rows; the defaults were not changed for that (D-155).",
+    "Cell cycle: 46 % of the viable cells in G1 and 30 % in S against 78 % and 18 %. 43 % of the resting cells are in G1, against more than 85 % (T14).",
+    "Rich medium (T9): 5 of 6 rows fail; the medium hardly changes our growth.",
+    "The factor 3.4 of the sensitivity arms was set from the paper's onset diameter of 555 µm, so the onset row is FITTED and not counted. It lies outside the range of 1.8 to 3.2 that specification §8b A3 expected: that estimate holds the mean uptake at 0.37 of its maximum, and onset.jl solves for the uptake profile.",
+    "Copies: the new cell ID is drawn from the unlike neighbors only, as in the paper (p. 3886). The first record drew from all neighbors and is superseded (data/06/superseded).",
+    "The rows are registered but not blind: the first record and some results of a reviewer's own runs were known.",
+    "Provisional defaults: T_m = 5, γ = 1, γ_N = 1000, ε = 0.3, α = 10, θ = 0.5, first-order neighborhoods, sites of 4.4 µm, Rb → E2F as drawn, any one of three conditions kills a resting cell, and volume checks against a fixed 32 sites and not the volume at birth. T_m, γ and ε lie on edges of the tested grids, and the pair of T_m and γ depends on the spacing of the grid.",
+    "Parked: T2 and T4 (saturation, after day 22), T10, T11 and T12.",
+]
 
 [[model]]
 spec = "07"

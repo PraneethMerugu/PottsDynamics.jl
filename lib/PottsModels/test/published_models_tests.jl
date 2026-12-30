@@ -133,6 +133,12 @@ end
                 (; capacity = 256, field_solver = ExplicitEuler()),
             ),
             (
+                "Jiang tumor spheroid",
+                Jiang2005(; name = :jiang, lattice = (24, 24, 24)),
+                jiang_state(; lattice = (24, 24, 24)),
+                (; capacity = 64, field_solver = BackwardEuler(; lower_bound = 0.0)),
+            ),
+            (
                 "Seifert vesicle on a wall",
                 SeifertVesicle(; name = :vesicle, lattice = (48, 48), W = 2.0, T = 4.5),
                 seifert_state(

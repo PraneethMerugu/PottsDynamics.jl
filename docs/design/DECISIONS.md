@@ -8637,6 +8637,21 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Verification.** Adversarially reviewed: `APPROVE WITH NITS` on `d38d072eb` and on `2361faf93`; the last commit (24 spectrum seeds) answers those nits, and the coordinator recomputed both exponents from the committed runs. The script builds problems inside threads (#419); a rerun with every build under one lock gave byte-identical files. ROCm: the device item passes through the root `GPU` group (19/19). Not run: CUDA, Metal, Julia 1.12.
 
 
+### D-455 Model 06 (Jiang 2005) ships provisional: `Jiang2005`, second registered record and page (2026-12-30; applies D-154, D-155, D-234, D-332, D-346)
+
+- **Model.** `Jiang2005`, `jiang_dims`, `jiang_state` in `PottsModels`, built from `using PottsDynamics` alone. Five `Coarse(4)` fields (one `PDESystem`), the eleven-protein network of Fig. 2, growth, division, shedding and one necrotic core. No engine file changed.
+- **Copy rule.** A copy takes the ID of an unlike neighbor (p. 3886): `proposal = UnlikeNeighbor(NeighborOrder(order))`. The uniform draw is available for one solve as `CheckerboardCPM(; proposal = NeighborOrder(1))`.
+- **Defaults.** The printed Table 1, with 216 mM/h for `b_P` (erratum), 10 mM/h for `c_N` (Appendix; Table 1 has 0) and `f_lac = 1`. Provisional choices where the paper is silent: `T_m = 5`, `γ = 1` (the paper: 1 to 3), `ε = 0.3`, `γ_N = 1000`, `α = 10`, `θ = 0.5`, first-order neighborhoods, sites of 4.4 μm, any one of three conditions for necrosis. `T_m`, `γ` and `ε` follow two rules on single cells and 64³ colonies, committed in `4ae48be0a` before their first run (`cells.jl`, `cells.tsv`). No spheroid target was used (D-155).
+- **Rb → E2F** is an activation, as drawn (D-234). With the paper's start only this sign turns E2F on.
+- **Result (`record-2026-12-30`).** 24 runs on 304³ sites, 23.6 min on ROCm. Printed parameters: **8 of 25** rows PASS, **17 FAIL**; 5 PARKED; 5 of 5 controls as required. Early growth matches (cells to day 6, the day growth slows, the initial doubling time). The spheroid has 0.39 of the paper's volume on day 20, and 46 % of the cells are in G1 (paper: 78 %).
+- **Cause of the arrest, against the paper.** On day 20 of the printed runs 99.98 % of the resting cells were stopped by a volume check and 0.02 % by the protein network. The paper says that the arrest "is not caused by restrictions on volumetric expansion" (p. 3892). New row T13, FAIL.
+- **No core as printed.** With the Appendix's uptake law, oxygen and glucose cannot fall below their necrosis thresholds, and the steady lactate is at most 4.54 mM (threshold: 8 mM). At 0.28/16.5 mM the bound is 16.2 mM, and a core forms on day 16.
+- **Sensitivity arms** (`info` rows, not counted): 19 PASS, 24 FAIL, 1 FITTED. `f_lac = 3.4` was set once from the 555 μm onset, and is outside the range of 1.8 to 3.2 of specification §8b A3. `stiff` (`T_m = 10`, `γ = 3`, `ε = 0.1`) passes 10 of 19 rows, among them both diameters and the volume, but has 19 % of its cells in G1 and 94.8 % volume arrest.
+- **Not blind.** The first record and, in words, some results of a reviewer's own runs were known when the second protocol was committed. `protocol.jl` lists them. It misreports two: the run with `ε = 0.5` and the birth-volume test used the draw from all neighbors (corrected on the page and in the README of the record).
+- **Superseded.** `record-2026-12-29` drew copies from all neighbors. It is in `superseded/uniform-2026-12-29`, with a README.
+- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` on the first record (uniform copy draw), then `APPROVE WITH NITS` on `b54597e19`; the reviewer recomputed every verdict from `series.tsv` and reran `cells.jl` to a byte-identical `cells.tsv`. That script builds in threads (#419), and the rerun shows that it is not affected. Not run: CUDA, Metal, Julia 1.12, days 22 to 30, a spheroid of this size with `SequentialCPM`.
+
+
 ### D-457 One lock around all symbolic work of PottsDynamics and LatticePDE (2026-12-30; #419)
 
 - **Defect.** `Symbolics.derivative` of a product writes into the argument vector of the expression and restores it. Equal expressions are one object in the process, so tasks that build at the same time can read each other's intermediate product. The generated code is then wrong, with no error.

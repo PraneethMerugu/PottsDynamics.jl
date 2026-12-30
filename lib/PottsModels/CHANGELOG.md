@@ -61,11 +61,15 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `JafariTumorAngiogenesis`, the 2D model of tumor growth and angiogenesis of Jafari Nivlouei
   et al. (2021), with `jafari_dims`, `jafari_state`, and the experimental `jafari_phenotype`.
   Provisional: short pilot runs only, and half of the checks fail.
+- `Jiang2005`, the 3D model of an avascular tumor spheroid of Jiang et al. (2005), with
+  `jiang_dims`, `jiang_state` and its reproduction page. Provisional: with the printed
+  parameters 8 of 25 checks pass, no necrotic core forms at 0.08 mM oxygen and 5.5 mM
+  glucose, and volume checks, not proteins, stop the cells.
 - `SeifertVesicle` (experimental), the two-dimensional vesicle with a bending energy of
   Seifert (1991), free or on a sticky wall, with `seifert_dims`, `seifert_state`,
   `seifert_reduced_area`, the exact shapes and spectra `seifert_shape` and
   `seifert_fluctuations`, and the experimental measurements `seifert_observables`,
-  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum`.
+  `seifert_contour`, `seifert_contact_curvature` and `seifert_spectrum` (#421).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0

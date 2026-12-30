@@ -8,8 +8,9 @@
 # The five files of model 14c (dalcastel_*, 14c_dalcastel_*) are not in those runs: their
 # numbers are item times on a workstation, 2026-12-29. The device file runs nothing on a
 # CPU.
-# The jafari files were added by hand (2026-12-29, one local run with 4 threads); the
-# device file has no item without a device.
+# The jafari and jiang files were added by hand (2026-12-29, one local run with 4
+# threads);
+# their device files have no item without a device.
 # The bauer2007 rows are estimates from one cold local run, until the next refresh.
 # So were the four files of model 05 (bauer2009_*, 05_bauer2009_*): item times on a loaded
 # workstation, 2026-12-29.
@@ -70,6 +71,7 @@
 "acceptance/integral_readers_tests.jl" = 30.6
 "acceptance/integral_refresh_tests.jl" = 72.7
 "acceptance/jafari_device_tests.jl" = 0.0
+"acceptance/jiang_device_tests.jl" = 0.0
 "acceptance/killing_copy_energy_tests.jl" = 10.2
 "acceptance/kind_classes_tests.jl" = 82.0
 "acceptance/launch_fusion_tests.jl" = 57.5
@@ -130,6 +132,8 @@
 "guardrails_tests.jl" = 23.9
 "jafari_model_tests.jl" = 81.5
 "jafari_sibling_tests.jl" = 29.7
+"jiang_model_tests.jl" = 134.7
+"jiang_sibling_tests.jl" = 47.6
 "mechanisms_tests.jl" = 67.2
 "neighbor_write_sibling_tests.jl" = 12.2
 "openvt_algorithms_tests.jl" = 28.0
@@ -144,6 +148,7 @@
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
 "reproductions/05_bauer2009_tests.jl" = 2.0
+"reproductions/06_jiang2005_tests.jl" = 4.8
 "reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8

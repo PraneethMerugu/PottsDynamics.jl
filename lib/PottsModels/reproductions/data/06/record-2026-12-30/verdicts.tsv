@@ -1,0 +1,80 @@
+arm	target	paper	low	high	source	value	min	max	n	kind	required	result
+printed	T1 first quiescent cell (day)	before 10	0.0	10.0	Fig 4	1.383	-0.1951	2.297	3			PASS
+printed	T1 necrotic core (day)	by 18	0.0	18.0	Fig 4	NaN	NaN	NaN	3			FAIL
+printed	T1 diameter day 10 (μm)	430	344.0	516.0	read from Fig 4	313.4	310.7	317.3	3			FAIL
+printed	T1 diameter day 18 (μm)	815	652.0	978.0	read from Fig 4	586.6	583.3	589.5	3			FAIL
+printed	T2 end of exponential growth (day)	5 to 7	3.0	9.0	p. 3889	5.3	5.297	5.305	3			PASS
+printed	T3 Gompertz doubling time, cells (h)	8.6 to 9.5	8.0	10.5	p. 3889	10.15	9.798	10.6	3			PASS
+printed	T5 cells day 3.76	220	110.0	330.0	read from Fig 5a	253.2	235.1	270.9	3			PASS
+printed	T5 cells day 5.85	1200	600.0	1800.0	read from Fig 5a	1070.0	1030.0	1149.0	3			PASS
+printed	T5 cells day 10	1.4e4	7000.0	21000.0	read from Fig 5a	5934.0	5832.0	6134.0	3			FAIL
+printed	T5 cells day 15	4.2e4	21000.0	63000.0	read from Fig 5a	22290.0	21730.0	22980.0	3			PASS
+printed	T5 cells day 20	8e4	40000.0	120000.0	read from Fig 5a	51530.0	50550.0	52290.0	3			PASS
+printed	T5 volume day 20 (μm³)	3.5e8	1.75e8	5.25e8	read from Fig 5b	1.381e8	1.355e8	1.403e8	3			FAIL
+printed	T6 G1 fraction from day 15 (%)	78	65.0	85.0	Fig 6	45.61	45.04	45.91	3			FAIL
+printed	T6 S fraction from day 15 (%)	18	12.0	28.0	Fig 6	30.35	30.22	30.42	3			FAIL
+printed	T7 diameter at necrosis onset (μm)	555	450.0	700.0	Fig 7	NaN	NaN	NaN	3			FAIL
+printed	T7 plateau of the viable rim (μm)	145	110.0	180.0	Fig 7	NaN	NaN	NaN	3			FAIL
+printed	T13 resting, stopped by volume, day 20 (%)	a minority	0.0	50.0	p. 3892	99.98	99.97	99.99	3			FAIL
+printed	T14 resting, in G1, day 20 (%)	above 85	85.0	100.0	p. 3887	43.29	42.83	43.64	3			FAIL
+printed	T8 core growth per spheroid growth	1	0.8	1.2	p. 3890	NaN	NaN	NaN	3			FAIL
+printed_high	T9 cells day 6	1.5e3	750.0	3000.0	measured, Fig 8a	1105.0	1060.0	1159.0	3			PASS
+printed_high	T9 cells day 10	1.5e4	7500.0	30000.0	measured, Fig 8a	6004.0	5928.0	6119.0	3			FAIL
+printed_high	T9 cells day 15	8e4	40000.0	160000.0	measured, Fig 8a	22550.0	22120.0	22790.0	3			FAIL
+printed_high	T9 volume day 10 (μm³)	5.7e7	2.85e7	1.14e8	measured, Fig 8b	1.638e7	1.614e7	1.675e7	3			FAIL
+printed_high	T9 volume day 15 (μm³)	3.3e8	1.65e8	6.6e8	measured, Fig 8b	6.003e7	5.896e7	6.066e7	3			FAIL
+printed_high	T9 volume day 20 (μm³)	7.2e8	3.6e8	1.44e9	measured, Fig 8b	1.392e8	1.369e8	1.409e8	3			FAIL
+lactate	T1 first quiescent cell (day)	before 10	0.0	10.0	Fig 4	1.299	-0.1951	2.297	3	info		PASS
+lactate	T1 necrotic core (day)	by 18	0.0	18.0	Fig 4	16.3	16.05	16.42	3	info		PASS
+lactate	T1 diameter day 10 (μm)	430	344.0	516.0	read from Fig 4	312.9	312.5	313.4	3	info		FAIL
+lactate	T1 diameter day 18 (μm)	815	652.0	978.0	read from Fig 4	586.6	584.6	589.8	3	info		FAIL
+lactate	T2 end of exponential growth (day)	5 to 7	3.0	9.0	p. 3889	5.132	4.793	5.305	3	info		PASS
+lactate	T3 Gompertz doubling time, cells (h)	8.6 to 9.5	8.0	10.5	p. 3889	10.05	9.887	10.39	3	info		PASS
+lactate	T5 cells day 3.76	220	110.0	330.0	read from Fig 5a	253.1	240.7	264.1	3	info		PASS
+lactate	T5 cells day 5.85	1200	600.0	1800.0	read from Fig 5a	1064.0	1055.0	1075.0	3	info		PASS
+lactate	T5 cells day 10	1.4e4	7000.0	21000.0	read from Fig 5a	5879.0	5823.0	5965.0	3	info		FAIL
+lactate	T5 cells day 15	4.2e4	21000.0	63000.0	read from Fig 5a	22290.0	21960.0	22690.0	3	info		PASS
+lactate	T5 cells day 20	8e4	40000.0	120000.0	read from Fig 5a	47650.0	47130.0	48470.0	3	info		PASS
+lactate	T5 volume day 20 (μm³)	3.5e8	1.75e8	5.25e8	read from Fig 5b	1.382e8	1.364e8	1.401e8	3	info		FAIL
+lactate	T6 G1 fraction from day 15 (%)	78	65.0	85.0	Fig 6	45.64	45.37	45.84	3	info		FAIL
+lactate	T6 S fraction from day 15 (%)	18	12.0	28.0	Fig 6	30.26	30.15	30.38	3	info		FAIL
+lactate	T7 diameter at necrosis onset (μm)	555	450.0	700.0	Fig 7	528.5	521.9	532.8	3	info		FITTED
+lactate	T7 plateau of the viable rim (μm)	145	110.0	180.0	Fig 7	181.5	180.4	182.8	3	info		FAIL
+lactate	T13 resting, stopped by volume, day 20 (%)	a minority	0.0	50.0	p. 3892	99.98	99.98	99.98	3	info		FAIL
+lactate	T14 resting, in G1, day 20 (%)	above 85	85.0	100.0	p. 3887	43.07	42.73	43.56	3	info		FAIL
+lactate	T8 core growth per spheroid growth	1	0.8	1.2	p. 3890	1.403	1.082	1.787	3	info		FAIL
+lactate_high	T9 cells day 6	1.5e3	750.0	3000.0	measured, Fig 8a	1062.0	1013.0	1120.0	3	info		PASS
+lactate_high	T9 cells day 10	1.5e4	7500.0	30000.0	measured, Fig 8a	3573.0	3426.0	3706.0	3	info		FAIL
+lactate_high	T9 cells day 15	8e4	40000.0	160000.0	measured, Fig 8a	8686.0	7497.0	9280.0	3	info		FAIL
+lactate_high	T9 volume day 10 (μm³)	5.7e7	2.85e7	1.14e8	measured, Fig 8b	1.616e7	1.57e7	1.672e7	3	info		FAIL
+lactate_high	T9 volume day 15 (μm³)	3.3e8	1.65e8	6.6e8	measured, Fig 8b	5.974e7	5.908e7	6.087e7	3	info		FAIL
+lactate_high	T9 volume day 20 (μm³)	7.2e8	3.6e8	1.44e9	measured, Fig 8b	1.387e8	1.372e8	1.409e8	3	info		FAIL
+stiff	T1 first quiescent cell (day)	before 10	0.0	10.0	Fig 4	1.908	0.3777	2.797	3	info		PASS
+stiff	T1 necrotic core (day)	by 18	0.0	18.0	Fig 4	NaN	NaN	NaN	3	info		FAIL
+stiff	T1 diameter day 10 (μm)	430	344.0	516.0	read from Fig 4	463.0	456.1	468.7	3	info		PASS
+stiff	T1 diameter day 18 (μm)	815	652.0	978.0	read from Fig 4	826.0	820.4	829.5	3	info		PASS
+stiff	T2 end of exponential growth (day)	5 to 7	3.0	9.0	p. 3889	6.158	5.878	6.297	3	info		PASS
+stiff	T3 Gompertz doubling time, cells (h)	8.6 to 9.5	8.0	10.5	p. 3889	8.738	8.54	9.012	3	info		PASS
+stiff	T5 cells day 3.76	220	110.0	330.0	read from Fig 5a	343.8	319.9	362.0	3	info		FAIL
+stiff	T5 cells day 5.85	1200	600.0	1800.0	read from Fig 5a	1996.0	1957.0	2031.0	3	info		FAIL
+stiff	T5 cells day 10	1.4e4	7000.0	21000.0	read from Fig 5a	12590.0	11880.0	13340.0	3	info		PASS
+stiff	T5 cells day 15	4.2e4	21000.0	63000.0	read from Fig 5a	42820.0	41940.0	43720.0	3	info		PASS
+stiff	T5 cells day 20	8e4	40000.0	120000.0	read from Fig 5a	91740.0	89830.0	93330.0	3	info		PASS
+stiff	T5 volume day 20 (μm³)	3.5e8	1.75e8	5.25e8	read from Fig 5b	3.941e8	3.885e8	3.97e8	3	info		PASS
+stiff	T6 G1 fraction from day 15 (%)	78	65.0	85.0	Fig 6	18.67	18.49	18.8	3	info		FAIL
+stiff	T6 S fraction from day 15 (%)	18	12.0	28.0	Fig 6	17.91	17.4	18.17	3	info		PASS
+stiff	T7 diameter at necrosis onset (μm)	555	450.0	700.0	Fig 7	NaN	NaN	NaN	3	info		FAIL
+stiff	T7 plateau of the viable rim (μm)	145	110.0	180.0	Fig 7	NaN	NaN	NaN	3	info		FAIL
+stiff	T13 resting, stopped by volume, day 20 (%)	a minority	0.0	50.0	p. 3892	94.77	94.6	94.91	3	info		FAIL
+stiff	T14 resting, in G1, day 20 (%)	above 85	85.0	100.0	p. 3887	12.19	12.0	12.5	3	info		FAIL
+stiff	T8 core growth per spheroid growth	1	0.8	1.2	p. 3890	NaN	NaN	NaN	3	info		FAIL
+control	no nutrient: no division		0.0	0.0	protocol	0.0	0.0	0.0	3		PASS	PASS
+control	no nutrient: the founder dies		1.0	1.0	protocol	1.0	1.0	1.0	3		PASS	PASS
+control	network blocked: no division		0.0	0.0	protocol	0.0	0.0	0.0	3		PASS	PASS
+control	network always on: no arrest by proteins		0.0	0.0	protocol	0.0	0.0	0.0	3		PASS	PASS
+control	printed: lactate below the bound (mM)		0.0	4.59	protocol	2.933	2.912	2.961	3		PASS	PASS
+	T2 saturation after 28 to 30 days				the runs end on day 22				0			PARKED
+	T4 saturation size				the runs end on day 22				0			PARKED
+	T10 diffusion constants of the factors				needs a parameter sweep				0			PARKED
+	T11 one value for all contact energies				no arm of this protocol has it				0			PARKED
+	T12 oxygen profiles				the paper gives no numbers				0			PARKED

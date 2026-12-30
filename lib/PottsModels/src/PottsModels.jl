@@ -25,7 +25,8 @@ using SciMLBase: ReturnCode
 export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
     ShearedFoam, FortunaMigration, DalCastelChemotaxis, PersistentMotion,
-    StarrussMyxobacteria, JafariTumorAngiogenesis, Bauer2007, Bauer2009, SeifertVesicle
+    StarrussMyxobacteria, JafariTumorAngiogenesis, Bauer2007, Bauer2009, SeifertVesicle,
+    Jiang2005
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
@@ -38,7 +39,8 @@ export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout
     bauer2009_state,
     seifert_dims, seifert_state, seifert_reduced_area, seifert_shape,
     seifert_observables, seifert_contour, seifert_contact_curvature, seifert_spectrum,
-    seifert_fluctuations
+    seifert_fluctuations,
+    jiang_dims, jiang_state
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -62,6 +64,7 @@ include("persistent_motion.jl")
 include("bauer2009.jl")
 include("starruss.jl")
 include("jafari.jl")
+include("jiang.jl")
 include("bauer2007.jl")
 include("seifert1991.jl")
 

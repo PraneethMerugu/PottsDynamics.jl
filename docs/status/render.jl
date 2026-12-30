@@ -211,7 +211,10 @@ const BUILD_ORDER = [
             ),
             ("ECM topography", "open", "Bauer 2009 ECM topography (05; ships provisional)"),
             ("2D multiscale", "open", "Jafari Nivlouei FULL run (11a), Andasari ODE test (11b)"),
-            ("3D avascular tumor", "planned", "Jiang 2005 tumor, 3D (06)"),
+            (
+                "3D avascular tumor", "open",
+                "Jiang 2005 tumor, 3D (06; ships provisional, no necrotic core as printed)",
+            ),
         ],
     ),
     (

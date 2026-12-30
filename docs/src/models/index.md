@@ -1,6 +1,6 @@
 # [Model gallery](@id models)
 
-Twelve models from the literature, ready to run. Each page shows what the model is about, runs
+Thirteen models from the literature, ready to run. Each page shows what the model is about, runs
 it in a few lines, gives the complete `@potts_model` next to the equations, and says if and
 how the results were compared with the paper.
 
@@ -191,6 +191,23 @@ A tumor outgrows its blood supply, and its starved core calls new vessels to it.
 ```
 
 Checked against the paper: provisional, short pilot runs only.
+```@raw html
+</div>
+```
+
+```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">3D spheroid: see the page's figures</div>
+```
+**[Tumor spheroid](@ref model-jiang2005)** (Jiang et al. 2005)
+
+One cell grows into a ball of cells whose inner part comes to rest and can die.
+
+```julia
+@named m = Jiang2005()
+```
+
+Checked against the paper: provisional, no dead core with the printed parameters at the paper's main condition. [Script](scripts/jiang2005.jl)
 ```@raw html
 </div>
 ```

@@ -354,6 +354,7 @@ const SIBLING_FILES = Dict(
     :Bauer2007 => "bauer2007_sibling_tests.jl",
     :Bauer2009 => "bauer2009_sibling_tests.jl",
     :JafariTumorAngiogenesis => "jafari_sibling_tests.jl",
+    :Jiang2005 => "jiang_sibling_tests.jl",
     :StarrussMyxobacteria => "starruss_sibling_tests.jl",
     :SeifertVesicle => "seifert1991_sibling_tests.jl",
 )

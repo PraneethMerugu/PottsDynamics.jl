@@ -456,6 +456,14 @@ function device_lifecycle_published(T)
                 :γ0 => 2.0; :T => 1.0
             ], (0, 8); T
         ),
+        :Jiang2005 =>
+            () -> PottsProblem(
+            Jiang2005(; name = :j, lattice = (24, 24, 24)),
+            # 100 stages before the start of the cycle, so nothing divides in the window
+            [jiang_state(; lattice = (24, 24, 24))[1:2]; :stage => -100.0], (0, 8);
+            T, capacity = 64,
+            field_solver = BackwardEuler(; lower_bound = 0.0)
+        ),
         :Bauer2007 =>
             () -> PottsProblem(
             Bauer2007(; name = :b, lattice = (60, 48)),
