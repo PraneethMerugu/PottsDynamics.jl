@@ -640,7 +640,10 @@ equations alone. `mtkcompile` of a `CompiledPottsSystem` returns it.
 """
 function ModelingToolkitBase.mtkcompile(authored::PottsSystem; kw...)
     _refuse_compile_keywords(authored, kw)
-    authored = _lower_inner(authored, "mtkcompile")
+    return symbolic_build(() -> _compile_system(authored))
+end
+function _compile_system(written::PottsSystem)
+    authored = _lower_inner(written, "mtkcompile")
     # the model's own cell and model ODEs through MTK's `mtkcompile` first (odes.jl)
     routed, ode_systems, origin = _compile_odes(authored)
     # entity-local initialization through MTK's `InitializationProblem` (initialization.jl)

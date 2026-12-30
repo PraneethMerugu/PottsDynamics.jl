@@ -1,4 +1,4 @@
-# Decision Index (`D-001`–`D-456`)
+# Decision Index (`D-001`–`D-457`)
 
 Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in `DECISIONS.md`; check here first to separate **Active** rulings from **Superseded / Retired** ones.
 
@@ -124,3 +124,4 @@ Thematic index to [DECISIONS.md](DECISIONS.md). Do not edit or delete entries in
 | `D-454` | **Showcase S3, Seifert 1991 vesicles** (`SeifertVesicle` and `seifert_*`; `κ = 2B`, contact law `√(W/B)`; discocyte waist and contact curvature near the exact shapes; both spectral exponents differ from the theory; data `S3/figure3-2026-12-30`) | **Active / Shipped, experimental**. |
 | `D-455` | **06 Jiang 2005** (`Jiang2005`, `jiang_dims`, `jiang_state`, record `record-2026-12-30`, page `06_jiang2005.jl`; unlike-neighbor copies; printed parameters 8/25 PASS, 17 FAIL, 5 PARKED; no necrotic core as printed at 0.08/5.5 mM; volume checks cause 99.98 % of the arrest, against p. 3892) | **Active / Shipped Provisional** (author questions and the volume checks open). |
 | `D-456` | **Showcase S1, Mulberry & Edelstein-Keshet 2020** (`Mulberry2020`, `mulberry2020_state`, `mulberry2020_observables`; three Morpheus circuits, rate equations or exact jumps; data `S1`, 192 runs; adhesion makes the layers, no detectable change at one molecule per unit) | **Active / Shipped** (checked against the Morpheus files, not against the paper). |
+| `D-457` | **One lock around all symbolic work** (`LatticePDE.symbolic_build`, #419): builds on several threads could generate wrong code without an error, because `Symbolics.derivative` writes into shared expressions; lock order, cost and what is not protected |
