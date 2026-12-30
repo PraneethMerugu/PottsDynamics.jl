@@ -8595,6 +8595,73 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Pilot result (`pilot-2026-12-29`, `2 × 10⁴` MCS, 12 replicates):** **41 of 54** checks PASS, **8 FAIL**, **5 unresolved**; all 16 drift speeds within 25% of paper (GPU checkerboard averages `0.91×` paper vs `1.02×` sequential, disclosed on page and docstring). FULL `10⁶`-MCS tier script committed, not run (~14–17 GPU hours).
 - **Verification.** Adversarially audited by `e531d533` (`APPROVE WITH NITS` on `32ec9b205`; confirmed all 3 defaults against authors' repo & CC3D 4.2.3 source). CPU: `463/463` + `64/64` guardrails; ROCm `gfx1151`: `227/227` `0 double` scan + `106/106` device IR (previous `@test_broken` in `test/device_ir_tests.jl` now clean `@test` after `D-450` / `#412`). Not run: FULL `10⁶`-MCS tier, CUDA, Metal, Julia 1.12.
 
+### D-452 The block order of a CPU checkerboard phase is drawn per axis and phase (2026-12-30; amends D-370)
+
+- **Defect.** On the CPU, `CheckerboardCPM` ran the blocks of each phase (and `serial_pass!`) in fixed linear order against live cell totals, causing out-of-equilibrium growing or crawling cells to drift systematically (Model `14c` polarization `sin θ = 0.459 ± 0.078`, 5.9 SE; 3D growing cell `z = -0.189 ± 0.022`, -8.5 SE; 2D `y = -0.254 ± 0.043`, -5.9 SE).
+- **Fix.** Each CPU phase draws one random direction bit per axis from a dedicated Philox stream (`CorePotts.block_order`, keyed by seed, MCS, and phase) via `BlockWalk`, `walk_kernel!`, and `walk_serial_kernel!` using reciprocal division. Independent axis flips are the smallest order group closed under reflection in each axis (required for cells on a substrate without `z`-symmetry). The attempts' own RNG draws are unchanged; `host_solo` uses `_linear_walk!` for bitwise host-batch comparisons.
+- **Unchanged / follow-up issues.** Device kernels (`block_kernel!`, `serial_kernel!`) are unchanged (LLVM PTX IR identical; GPU `serial_pass!` fixed linear order tracked in #416). Uneven sub-region seam drift when an axis length is not a multiple of `parts * region` predates this change on all backends and is tracked in #415.
+- **Cost (formal quiet CPU A/B, `ab.sh`, `AB_EXIT=0`, 8 rounds on pinned isolated CPU, `0` disturbed runs):** `fortuna_80.checkerboard` `56.71 → 57.83 ns/site` (paired ratio `1.0193 [1.0133, 1.0285]`, controls `1.0032`/`1.0007`), `graner_glazier_72.checkerboard` `24.03 → 24.88 ns/site` (paired ratio `1.0421 [1.0335, 1.0504]`, controls `1.0016`/`0.9987`; within the `<= 1.0468` pass margin). Warm `step!` allocates `0 B` at 1 and 4 threads.
+- **Verification.** Adversarially reviewed (`APPROVE WITH NITS`). Isotropy restored: `14c` `sin θ = -0.071 ± 0.047` (1t, `80 × 4000`), `-0.082 ± 0.073` (4t, `40 × 4000`), 3D growing cell within `1.2 SE` (1t) / `-2.1 SE` (4t), 2D within `1.5 SE` across 1500-run batches. CorePotts `13,682` (1t) + `13,380` (4t) + `42` QA, PottsDynamics `332` host-batch, ROCm `PottsDynamics_gpu` `4,122 + 1 + 5,145` (`0 double`), docs build with doctests, Runic, and `git diff --check` clean. Seeded 1-thread CPU `CheckerboardCPM` trajectories change; GPU runs do not. Not run: CUDA, Metal, Julia 1.12.
+
+
+### D-453 Model 05, Bauer 2009 sprouting on a fibrous matrix, ships provisional (2026-12-30; builds on D-154, D-155, D-234, D-235)
+
+- **Shipped.** `Bauer2009` with `bauer2009_state`, `bauer2009_dims`, `bauer2009_fibers`, `bauer2009_cords`, `bauer2009_observables` (experimental), a reproduction page and a full record. `using PottsDynamics` only; no engine file changed. Parameters are Table 1 of the 2009 paper; the 2007 set is not mixed in.
+- **Result.** 460 runs (46 arms of 10): 10 of 38 rows pass, 28 fail, 4 are parked. Both judged negative controls (no chemotaxis, no VEGF) fail as required. Early speed (15.0 against 14.9 μm/h at 2 h) and width (17.6 against 16.2 μm) match. The cell length passes too, but the stalk cells are interlocked where the paper shows compact ones. After 14 h the sprout is in more than one part in 109 of the 130 density runs.
+- **The paper's main result is not reproduced.** Speed, branches and recruitment do not depend on the density or the pattern of the matrix. Fibers across the gradient are slower than fibers along it in 8 of 9 comparisons at 2, 5 and 10 h, by 11 % at most, and one of the nine is beyond the scatter.
+- **Interpretation.** A contact with matrix is 10 cheaper than one with fluid, so at most about 80 per copy (8 contacts), against about 190 per copy for one step up the gradient. In the reviewer's independent oracle, J_ef − J_em = 200 gives an orientation effect (2.2 against 7.2 μm/h at 5 h).
+- **Volume elasticity (left out).** The reviewer tested one reading: γ = 0.5 on uncovered matrix and fluid with the initial totals as targets, 16 seeds per arm. Recruits fell to 6 to 11 and the mean cell area to about 115 sites, with no peak at ρ = 0.3 to 0.4 and no slowdown at 90°. Other readings remain open.
+- **Recruitment.** 48 cells against 15 to 20. The paper does not define the detachment; "no contact" gives 0 to 1 cells and "center" about 48. The center rule is no literal detachment: in 4 runs of 4 h all 55 recruits came while an older cell was still next to the wall (median 24 sites). This is a likely direct cause of the excess. No rule was tuned.
+- **Screen.** 12 combinations of three unstated rules, 4 runs each, by the fewest misses of 8 targets. Second- and third-order contacts tie at 4 misses, and the tie rule takes second order. The tie is fragile: third order misses the cells at 2 h by 4.25 against 4.0. Third order gives compact cells on the one archived map (superseded tier). This joint screen replaced S1, S3 and S5 of the spec, which were not run as written.
+- **Amendment.** The first screen and full tier measured the center rule from the center of the wall column, not from its face. The distance was corrected and both tiers ran again with the same seeds, targets and tolerances. The amendment does not stop the recruitment in the first MCS: the start is attached by 0.03 sites only (9.000 against 9.027), and the first copies detach it (24 of 24 seeds, with 6 to 9 tip sites next to the wall). A test pins this. Three stricter rows were added and lost tips keep their last distance, with the first results known. Superseded tier: 11 of 35 rows; amended tier: 10 of 38.
+- **Leading cell.** At 7.8 h another cell is ahead of the tip by more than one site in 54 of 130 density runs; the mean lead over all 130 is 7.6 μm. Speeds follow the tip, and the arrival (V5) follows any cell.
+- **Weak passes.** V1c, V10c, V18 (the far face caps the speed at 14 h), V13, V14 (true without degradation as well), V4 (interlocked cells), V12b (t = 0.7).
+- **After the runs.** `src/bauer2009.jl` lost one helper closure (the same expression, inlined) and `protocol.jl` renamed a variable. `commit` in the provenance names the files that ran. The record used `SequentialCPM`, so `D-452` does not affect it.
+- **Verification.** Adversarially reviewed: `CHANGES REQUIRED` on `772dabc41` (3 must-fixes, 5 should-fixes), then `APPROVE WITH NITS` on `2dba1fac8`.
+
+
+### D-454 Showcase S3 (Seifert 1991): `SeifertVesicle`, exact shapes and compact page (applies D-379, D-441, D-445) (2026-12-30)
+
+- **Model.** `SeifertVesicle` and `seifert_dims`, `seifert_state`, `seifert_reduced_area`, `seifert_shape`,
+  `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`, `seifert_spectrum`,
+  `seifert_fluctuations`. Zero engine changes. A showcase, not a reproduction: the numbers are in
+  `reproductions/data/S3/figure3-2026-12-30`, made by `scripts/figure3.jl`; not pre-registered.
+- **Units.** `Bending` is `B∮C²`, the paper `(κ/2)∮C²`: `κ = 2B` and the contact law is `C = √(W/B)`.
+- **Protocol.** 3000 MCS at `T = 4.5`, then `T = 0.8` to 2, above the manual's `B/T ≤ 15`; equilibration is
+  shown by the agreement of two starts for the free shapes.
+- **Result.** Waist/lobe 0.67 ± 0.09 (SD over 24 runs: 12 seeds, two starts each) at `ν = 0.52` (exact 0.661); waist/L 0.082 (exact 0.0775;
+  `B = 0` control 0.195). Contact curvature
+  within 7 % for `√(W/B) ≥ 0.14`, 12–25 % high below. Spectral exponent (24 seeds, mean ± SD)
+  -2.22 ± 0.20 at `B = 0` (theory -2.03) and -3.27 ± 0.10 at `B = 60` (theory -3.65): both differ from the theory by
+  more than the standard error, cause not isolated.
+- **Experimental.** `SeifertVesicle`, `seifert_observables`, `seifert_contour`, `seifert_contact_curvature`
+  and `seifert_spectrum` (`D-397`).
+- **Limits.** Weak adhesion and long contacts, lattice-raised modes 4 and 8, both spectral exponents off the theory.
+- **Verification.** Adversarially reviewed: `APPROVE WITH NITS` on `d38d072eb` and on `2361faf93`; the last commit (24 spectrum seeds) answers those nits, and the coordinator recomputed both exponents from the committed runs. The script builds problems inside threads (#419); a rerun with every build under one lock gave byte-identical files. ROCm: the device item passes through the root `GPU` group (19/19). Not run: CUDA, Metal, Julia 1.12.
+
+
+### D-457 One lock around all symbolic work of PottsDynamics and LatticePDE (2026-12-30; #419)
+
+- **Defect.** `Symbolics.derivative` of a product writes into the argument vector of the expression and restores it. Equal expressions are one object in the process, so tasks that build at the same time can read each other's intermediate product. The generated code is then wrong, with no error.
+- **Rule.** `LatticePDE.symbolic_build(f)` runs `f` under one reentrant lock. Every place of LatticePDE and PottsDynamics that compiles a system, takes a derivative or generates code goes through it. New code of that kind must too.
+- **Place.** LatticePDE is the lowest package that uses Symbolics, and PottsDynamics depends on it. CorePotts and LatticeFields have no Symbolics.
+- **Order of locks.** `SYMBOLIC_LOCK` first, then the lock of a cache (`LatticePDE.cached_build`), which is never held during a build. No field solve and no phase of a run works under `SYMBOLIC_LOCK`, because a field solve can hold a lock of its solver when it builds an implicit operator. So the at-init phases of `PottsProblem` run after the lock is released. One solve does work under it: the initialization of a state (`_initialize_scope!`), with its nonlinear solve per cell and the user's `nlsolve`. It builds no field operator. An `nlsolve` must not wait for another task that builds.
+- **Cost.** A value found in a cache takes no `SYMBOLIC_LOCK`. A `remake` of values takes it only when it builds something: MTK compiles an initialization problem at each `remake(prob; u0 = op)` of a model with `@initialization_equations`. The nonlinear solves of that initialization are under the lock too, so on several threads these `remake`s run one at a time, solves included.
+- **The order has no test.** The item "ensembles whose prob_func builds problems end" does not fail with the opposite order. In a scratch copy of `7f427575b` it passed 4 of 4 in two runs of each variant: the cache's lock first and held during the build; the at-init phases under `SYMBOLIC_LOCK`; both. A call log showed that the variants were active (14 cache builds, 16 at-init runs), and that every cache build of the item already held `SYMBOLIC_LOCK`, so the item never makes the two orders meet. It shows only that such an ensemble ends and gives the serial fields. The order rests on reading the code.
+- **Not protected.** Symbolics or ModelingToolkit calls of the user on other threads, and the body of a model constructor, which runs user code and so may wait for other tasks.
+- **Alternative.** A private variable per derivative (substitute, differentiate, substitute back) keeps every written product private: 0 wrong of 74,600 derivatives on 4 tasks, against 104,311 of 159,000 with the shared variable. It covers only our own calls (`rosenbrock.jl`, `operator.jl`, `bcs.jl`, `discretize.jl`), and not the derivatives that ModelingToolkit or another discretizer takes for us, and it relies on how Symbolics writes today. The lock covers both and also the caches of the builds. Rejected as the main guard.
+- **Remove when** the compat bound of Symbolics excludes every version that writes into the shared vector.
+- **Verification.** Adversarially reviewed: `APPROVE WITH NITS` on `7f427575b`; the later commits change comments and `problems.md` only. CPU, Julia 1.13.4:
+  - Without the fix (`74a1965fa`), 4 tasks: `generated_code` of one compiled system 1,098 of 7,520 builds wrong, of new systems 2,269 of 4,960, `PottsProblem` 2,489 of 4,160, `remake(prob; ode_solver)` 3,771 of 6,400, the operator of an implicit field 57 of 9,280. The test item failed in 5 of 5 fresh processes (4 or 5 of its 8 checks each; the item as in `7f427575b`, on the sources of `74a1965fa`).
+  - With the lock (`4db5a91bd`), 4 tasks, the same paths: 0 of 4,160, 0 of 2,400, 0 of 2,080, 0 of 2,240 and 0 of 6,240. Constructors beside builds (not protected), measured on the sources of `4db5a91bd`: 0 of 13,840 wrong.
+  - At `7f427575b`: the three lock items 40/40 (4 threads); PottsDynamics QA 694/694 and 3/3; LatticePDE 152,404/152,404.
+  - `Multithreaded` in full, on the sources of `4db5a91bd` (`src` and `lib` as in `7f427575b`) with an uncommitted state of the test file: 2,828 passed, 0 failed, 2 errors. Both errors were a missing name in the new lock item, corrected in `7f427575b`.
+  - At `b446ca2f4` (only `problems.md` differs from `7f427575b`): PottsDynamics_symbolic 17,188/17,188 and 21/21; PottsDynamics_fields, items matching `discretiz|group|couple|report|implicit`, 491/491; the lock items 40/40; PottsDynamics_core, items matching `packages:|random defaults|precompile|convert|remake|observ`, 1,923 passed, 3 marked broken, 0 failed.
+  - At `cd9d75b8c` (only comments and `problems.md` differ from `7f427575b`): Runic clean on the changed files; the docs build exits 0.
+  - At `01f5ba707` (with `main` at `e8677715a`): the full `Multithreaded` group 2,830/2,830; ROCm: `LatticePDE_gpu` 207/207 and the root items on fields, ensembles with fields and ODE steps 443/443.
+  - Not run: the other ROCm items, CUDA, Metal, Julia 1.12, an A/B.
+
+
 ### D-458 Model work uses five agent roles, a rule ledger and a short review before the sweep; scope of D-451 (2026-12-30; maintainer-approved; amends D-200, D-327 and AUTONOMY §7.1–§7.2; clarifies D-451; keeps D-219)
 
 - **Roles.** `model-researcher`, `showcase-builder`, `showcase-reviewer`, `reproduction-builder` and `reproduction-reviewer` in `.claude/agents/`. Shared rules, the check table with its item counts and the coordinator checklist are in `tools/agents/model-protocol.md`. `potts-implementer` and `potts-reviewer` stay for engine work.

@@ -190,6 +190,12 @@ push, not the handoff.
   against its solo run on the CPU.
 - **JET.** Pass parameters to closures as arguments; do not capture them. Run `qa` before a
   sweep, because a fix after it changes the source of the record.
+- **Page ids.** An `@id` is unique over the whole site, and an audit id has only lower-case letters
+  and hyphens: `audit-bauer-matrix`, not `audit-bauer2009`.
+- **Record tests.** Do not compare recomputed numbers with a record as text: sums and logarithms
+  differ in the last digit between CPU types. Compare names exactly and numbers with
+  `rtol = 1.0e-12`; `julia -C haswell` shows the difference on this PC.
+- **Exit codes.** `echo "$(date) $?"` prints the code of `date`. Write `rc=$?` on its own line.
 
 ## Wiring of a new model
 

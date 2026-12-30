@@ -11,6 +11,8 @@
 # The jafari files were added by hand (2026-12-29, one local run with 4 threads); the
 # device file has no item without a device.
 # The bauer2007 rows are estimates from one cold local run, until the next refresh.
+# So were the four files of model 05 (bauer2009_*, 05_bauer2009_*): item times on a loaded
+# workstation, 2026-12-29.
 [seconds]
 "acceptance/abstract_system_tests.jl" = 25.8
 "acceptance/acceptance_law_fingerprint_tests.jl" = 16.1
@@ -19,6 +21,7 @@
 "acceptance/api_defects_tests.jl" = 14.6
 "acceptance/arc_or_pair_medium_tests.jl" = 1.7
 "acceptance/barker_offset_tests.jl" = 10.9
+"acceptance/bauer2009_device_tests.jl" = 0.5
 "acceptance/boolean_network_tests.jl" = 19.5
 "acceptance/boundary_anneal_tests.jl" = 10.8
 "acceptance/boundary_only_reach_tests.jl" = 189.0
@@ -111,6 +114,8 @@
 "analysis_compare_tests.jl" = 1.7
 "analysis_morphology_tests.jl" = 26.8
 "analysis_tests.jl" = 5.8
+"bauer2009_model_tests.jl" = 443.0
+"bauer2009_sibling_tests.jl" = 31.0
 "callback_set_heap_tests.jl" = 7.2
 "bauer2007_sibling_tests.jl" = 98.0
 "bauer2007_tests.jl" = 420.0
@@ -138,6 +143,7 @@
 "reproductions/01_merks_tests.jl" = 48.3
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
+"reproductions/05_bauer2009_tests.jl" = 2.0
 "reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8
@@ -145,5 +151,7 @@
 "reproductions/14_fortuna_polarization_protocol_tests.jl" = 20.7
 "reproductions/14_fortuna_protocol_tests.jl" = 24.1
 "reproductions/14c_dalcastel_protocol_tests.jl" = 3.0
+"seifert1991_sibling_tests.jl" = 20.0
+"seifert1991_tests.jl" = 60.0
 "siblings_tests.jl" = 49.8
 "tutorial_models_tests.jl" = 6.8

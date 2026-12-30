@@ -404,7 +404,7 @@ end
         CorePotts._batch_solve!(B)
         ends = [NoiseSetup.events_state(b.state) for b in B.integs]
         for (q, b, e) in zip(probs, B.integs, ends)
-            solo = init(q, alg; save_start = false, save_everystep = false)
+            solo = host_solo(q, alg; save_start = false, save_everystep = false)
             foreach(_ -> step!(solo), 1:12)
             @test b.t == 12 && e == NoiseSetup.events_state(solo.state)
             # the removal, the creation and the divisions took place

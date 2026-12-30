@@ -48,9 +48,21 @@ deviations = [
 [[model]]
 spec = "05"
 name = "ECM topography in angiogenesis (Bauer, Jackson & Jiang 2009)"
-status = "not started"
-status_note = "planned: see the remaining build order below"
-deviations = ["Planned provisional default B2: pixel size 0.55 µm/px."]
+status = "partial"
+status_note = "provisional; full record 2026-12-29 (460 runs, PC, CPU): 10 of 38 rows pass, 28 fail and 4 are parked, and both negative controls fail as required"
+data = "05"
+models_page = "model-bauer2009"
+published = "05_bauer2009"
+deviations = [
+    "V6 to V12: the matrix steers the sprout at most weakly. Speed, branches and recruited cells do not depend on its density or pattern, and fibers across the gradient slow it down by 11 % at most. In the paper this is the main result.",
+    "V3 and V11: about 48 recruited cells against 15 to 20. The paper does not define when a cell has left the vessel; of two readings one gives far too many cells and the other almost none. The one in use sends new cells while an older cell still touches the wall, a likely cause.",
+    "V1b and V5: the sprout does not slow down, and reaches the far face at 9.6 h against 15.6 h. From then on the mean speed at 14 h is capped, so the passes of V1c, V10c and V18 are weak.",
+    "The cells of the stalk are interlocked with ragged borders, where the paper shows compact cells, so the pass of V4 (cell length) is weak. No registered target measures the shape. After 14 h the sprout is in more than one part in 109 of the 130 density runs.",
+    "The passes of V13 and V14 are weak too: the sprout crosses ρ = 0.975 and branches also without degradation.",
+    "Amended once: the first full tier (460 runs, 11 of 35 rows pass) measured the recruitment distance from the wrong point and is kept as superseded. The amended rule still recruits a cell in the first minute, while the tip touches the wall.",
+    "Provisional defaults, chosen by a registered screen of 12 combinations: second-order contacts (a fragile tie with third order), chemotaxis also when a cell loses a site, and detachment by the center of the cell.",
+    "Provisional defaults without a screen: site of 0.5538 µm, no volume terms of matrix and fluid, no J_fm, new cells start with one site.",
+]
 
 [[model]]
 spec = "06"

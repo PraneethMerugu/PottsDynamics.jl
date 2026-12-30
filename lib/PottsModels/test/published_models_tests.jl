@@ -120,10 +120,25 @@ end
                 (; capacity = 32, field_solver = BackwardEuler()),
             ),
             (
+                "Bauer 2009 sprout", Bauer2009(; name = :bauer, lattice = (48, 40)),
+                bauer2009_state(;
+                    lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))
+                ),
+                (; capacity = 64, field_solver = BackwardEuler()),
+            ),
+            (
                 "Jafari tumor angiogenesis",
                 JafariTumorAngiogenesis(; name = :jafari, lattice = (80, 80), D_n = 25.0),
                 jafari_state(; lattice = (80, 80), center = (51, 40)),
                 (; capacity = 256, field_solver = ExplicitEuler()),
+            ),
+            (
+                "Seifert vesicle on a wall",
+                SeifertVesicle(; name = :vesicle, lattice = (48, 48), W = 2.0, T = 4.5),
+                seifert_state(
+                    SeifertVesicle(; name = :vesicle, lattice = (48, 48));
+                    area = 300, wall = 8
+                ),
             ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases

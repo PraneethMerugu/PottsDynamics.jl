@@ -37,21 +37,38 @@
 # columns one after another, a mix of the two. So a decision can rest on a total that
 # another item is changing, and the accepted ΔH need not sum to the trajectory's energy
 # change. The tier-2 kinetics checks against `SequentialCPM` found no measurable effect of
-# this on the CPU (D-370).
+# this on the CPU (D-370); they did not look at direction (see "The CPU").
 #
 # The CPU. A phase launches with its workgroup size left to KernelAbstractions (D-403),
 # which keeps each workgroup under its host-kernel stack cap and splits a phase of more than
 # a few dozen blocks into several workgroups. It runs each workgroup's items one after
 # another on one task, and at one Julia thread every workgroup of a launch in order on the
-# calling task, so a phase of one workgroup, or any phase on one Julia thread, runs in block
-# order. With more than one task the outcome depends on their timing, as on a device (no
-# determinism, user rulings 2026-11-04, 2026-11-30 and 2026-12-16).
+# calling task, so a phase of one workgroup, or any phase on one Julia thread, runs its
+# work items in order. With more than one task the outcome depends on their timing, as on a
+# device (no determinism, user rulings 2026-11-04, 2026-11-30 and 2026-12-16).
+#
+# So on the CPU the order of the blocks is part of the dynamics: the first blocks of a cell
+# act on its live totals before the others. In one fixed order they always lie on the same
+# side, and a cell out of equilibrium (growing, crawling) drifts. Each CPU phase therefore
+# draws the direction of its order along each axis (`BlockWalk`, `walk_kernel!`). A phase
+# still runs from one side to the other, but an order and its mirror image in any axis are
+# equally likely, so in a model with that mirror symmetry the drifts cancel. A reversal of
+# the whole order would not do: it mirrors all axes at once, and a cell on a substrate has
+# no mirror symmetry in z. The directions have their own random stream, so the attempts of
+# a phase are those of a device. A device runs the blocks at once (`block_kernel!`).
+#
+# The mirror symmetry is exact on an axis that divides evenly (`rem` = 0). Otherwise its
+# first `rem` sub-regions are one site wider, and a growing cell across the border between
+# the two widths drifts along the axis. That comes from the layout, not from the order: it
+# is there in linear order and on a device too.
 #
 # Whole-cell searches. A copy whose decision needs the exact floods (cell-scope `pieces` off
 # their fast path, a `Global` without window whose local test fails) is not decided in the
 # phase: its work item lists it in its block's segment of the serial list, and one work
 # item runs the list after the phase (`serial_kernel!`), block after block and each block's
-# copies in draw order, against the state the phase left, with nothing in flight.
+# copies in draw order, against the state the phase left, with nothing in flight. The CPU
+# takes the blocks in the order of the phase's walk (`walk_serial_kernel!`). A device takes
+# them in linear order, so the copies of its serial pass keep the bias of a fixed order.
 #
 # Launches. On the CPU every phase is one KA launch (and the serial pass and the
 # re-centering one each). On a device a phase of few blocks is a launch of a few
@@ -290,19 +307,79 @@ function _stay_args(a, q = a.q, off = a.off)
     )
 end
 
-# one work item per block, the blocks in linear order (first axis fastest)
+# one work item per block, the blocks in linear order (first axis fastest): a device's phase
 @kernel function block_kernel!(a)
     i = @index(Global, Linear)
     block_stay!(block_coords(a.layout, i), _stay_args(a)...)
 end
 
-# the phase's listed copies, block after block in linear order and each block's in draw
-# order, then the list is emptied (one work item); the walk stops after the
-# last listed copy, so a phase with none reads one word
-function serial_pass!(st, f, p, ctx, law, key, mcs, layout, off, tk, cnt, status, sl)
+# The order of a CPU phase's blocks (see "The CPU" in the file header): linear, first axis
+# fastest, but backwards along the axes in `flip`. `mul` and `shr` divide by the block
+# counts: r ÷ n = (r * mul) >> shr for r < 2^31 (`_reciprocal`). A division here costs about
+# 4 % of a Graner–Glazier sweep, since the block number, which starts an attempt's draws,
+# waits for it.
+struct BlockWalk{N}
+    flip::NTuple{N, Bool}
+    mul::NTuple{N, UInt64}
+    shr::NTuple{N, UInt64}
+end
+function BlockWalk(l::BlockLayout{N}, flip::NTuple{N, Bool}) where {N}
+    r = map(_reciprocal, l.nblocks)
+    return BlockWalk{N}(flip, map(first, r), map(last, r))
+end
+
+# (m, s) with r ÷ n = (r * m) >> s for 0 ≤ r < 2^31 and 1 ≤ n < 2^31. With e the least
+# integer of n ≤ 2^e and s = 31 + e, m = ⌈2^s / n⌉ has 0 ≤ m * n - 2^s < n ≤ 2^e, which
+# makes the quotient exact (Granlund and Montgomery 1994), and m ≤ 2^32, so r * m < 2^63
+function _reciprocal(n::Int)
+    s = UInt64(31 + 64 - leading_zeros(n - 1))
+    return cld(UInt64(1) << s, n % UInt64), s
+end
+
+# linear order, a device's numbering of the blocks
+_linear_walk(l::BlockLayout{N}) where {N} = BlockWalk(l, ntuple(_ -> false, Val(N)))
+
+# The walk of phase number q (1:P) of MCS `mcs + 1`: one random bit per axis. The stream is
+# its own, so the attempts' draws do not depend on the walk.
+function _drawn_walk(l::BlockLayout{N}, key, mcs, q) where {N}
+    r, _, _, _ = draw(key, mcs, q, STREAM_BLOCK_ORDER)
+    return BlockWalk(l, ntuple(d -> isodd(r >> (32 - d)), Val(N)))
+end
+
+# the coordinates (0-based) of the block that work item `i` (1:nblocks) runs, in 32 bits as
+# `block_coords`
+@inline function walk_coords(l::BlockLayout{N}, w::BlockWalk{N}, i::Int) where {N}
+    c = _walk_coords((i - 1) % UInt32, l.nblocks, w.mul, w.shr)
+    return map((n, x, f) -> Int(ifelse(f, (n - 1) % UInt32 - x, x)), l.nblocks, c, w.flip)
+end
+@inline _walk_coords(r::UInt32, ::Tuple{Int}, mul, shr) = (r,)
+@inline function _walk_coords(r::UInt32, nb::Tuple{Int, Int, Vararg{Int}}, mul, shr)
+    # shr ≤ 62: no check of the shift
+    q = Core.Intrinsics.lshr_int(UInt64(r) * first(mul), first(shr)) % UInt32
+    rest = _walk_coords(q, Base.tail(nb), Base.tail(mul), Base.tail(shr))
+    return (r - q * (first(nb) % UInt32), rest...)
+end
+
+# a CPU phase: one work item per block, the blocks in the order of `a.walk`
+@kernel function walk_kernel!(a)
+    i = @index(Global, Linear)
+    block_stay!(walk_coords(a.layout, a.walk, i), _stay_args(a)...)
+end
+
+# the number of the i-th block of the serial pass: linear order without a walk (a device)
+@inline _serial_block(l, ::Nothing, i) = i
+@inline _serial_block(l, w::BlockWalk, i) = block_index(l, walk_coords(l, w, i))
+
+# the phase's listed copies, block after block in the order of `walk` (`nothing`: linear)
+# and each block's in draw order, then the list is emptied (one work item); the pass stops
+# after the last listed copy, so a phase with none reads one word
+function serial_pass!(
+        st, f, p, ctx, law, key, mcs, layout, off, tk, cnt, status, sl, walk::W = nothing
+    ) where {W}
     left = Int(@inbounds sl.count[1])                    # count has one entry
-    for blk in 1:length(sl.filled)
+    for j in 1:length(sl.filled)
         left <= 0 && break
+        blk = _serial_block(layout, walk, j)             # 1:nblocks = 1:length(filled)
         m = Int(@inbounds sl.filled[blk])                # bounds: blk ≤ length(filled)
         m == 0 && continue
         lo, side = block_region(layout, block_coords(layout, blk), off)
@@ -321,10 +398,10 @@ function serial_pass!(st, f, p, ctx, law, key, mcs, layout, off, tk, cnt, status
     return nothing
 end
 # the serial pass with the sweep's launch arguments `a` (as `_stay_args`)
-function _serial_pass!(a)
+function _serial_pass!(a, walk::W = nothing) where {W}
     return serial_pass!(
         a.st, a.f, a.p, sweep_ctx(a.ctx, a.mcs), a.law, a.key, a.mcs, a.layout, a.off,
-        a.tk, a.cnt, a.status, a.sl
+        a.tk, a.cnt, a.status, a.sl, walk
     )
 end
 
@@ -332,6 +409,21 @@ end
     _ = @index(Global, Linear)
     _serial_pass!(a)
 end
+# the serial pass on the CPU, in the order of the phase's walk
+@kernel function walk_serial_kernel!(a)
+    _ = @index(Global, Linear)
+    _serial_pass!(a, a.walk)
+end
+
+# the kernels of a phase and of its serial pass, and their round value beside the phase's
+# own: the CPU draws a walk per phase (`linear`: the linear walk, `_linear_walk!`), a device
+# has none
+_phase_kernels(b::KernelAbstractions.CPU) = walk_kernel!(b), walk_serial_kernel!(b)
+_phase_kernels(b) = block_kernel!(b), serial_kernel!(b)
+function _walk_round(::KernelAbstractions.CPU, l, key, mcs, q, linear::Bool)
+    return (; walk = linear ? _linear_walk(l) : _drawn_walk(l, key, mcs, q))
+end
+_walk_round(backend, l, key, mcs, q, linear::Bool) = (;)
 
 # Per cell, once per MCS, with no copy in flight: the moments re-center (the commits only
 # accumulate, `lockless`), and the row of the per-pair contact store drops its slots of
@@ -488,6 +580,7 @@ mutable struct CheckerboardCache{N, B, TK, CN, SL, K1, K2, K3, K4, L, A}
     # launches (`_fused_group`, chosen once at construction)
     const fused::K4
     group::Int
+    linear::Bool                      # CPU phases in linear block order (`_linear_walk!`)
     # The run-constant launch arguments: `launch`, the host objects (the state, the device
     # functions, the context, the law, the key, the layout and the arrays above), and
     # `args`, the same converted once (`_LaunchArgs`) in the task `task`. `p` is a round
@@ -714,14 +807,14 @@ function CheckerboardCache(
             (blocks $(layout.nblocks)) leave the GPU mostly idle; a lattice this small \
                 runs as fast or faster on the CPU" maxlog = 1
     status = z(UInt32, 1)
-    kernel, serial = block_kernel!(backend), serial_kernel!(backend)
+    kernel, serial = _phase_kernels(backend)
     recenter, fused = recenter_kernel!(backend), fused_mcs_kernel!(backend)
     full = _sweep_launch(launch, layout, switches, tk, cnt, status, sl)
     c = CheckerboardCache(
         layout, switches, zeros(Int, P), status, tk, cnt, sl, need, kernel, serial,
-        recenter, fused, 0, full, _launch_args(kernel, full), current_task()
+        recenter, fused, 0, false, full, _launch_args(kernel, full), current_task()
     )
-    # sixteen positional fields are easy to permute (two defects of that shape once):
+    # seventeen positional fields are easy to permute (two defects of that shape once):
     # read back the ones a swap would corrupt, once per `init`
     @assert c.layout === layout && c.switches == switches && c.reach == need &&
         c.serial === sl && c.group == 0 && c.kernel === kernel && c.serial! === serial &&
@@ -774,6 +867,15 @@ function _fuse_mcs!(c::CheckerboardCache, group::Int)
     return c
 end
 
+"""
+    _linear_walk!(cache::CheckerboardCache)
+
+Run the CPU phases of `cache` in linear block order, a device kernel's order, not in a drawn
+one: internal, for the tests that compare a CPU run with the fused or batched kernels
+bitwise. The order drifts (see "The CPU" in the file header).
+"""
+_linear_walk!(c::CheckerboardCache) = (c.linear = true; c)
+
 # the window of the model's windowed `Global` searches (0: none)
 _window(::Nothing) = 0
 _window(h::ConnectivityHooks) = h.window
@@ -807,7 +909,8 @@ function checkerboard_mcs!(
     P = length(order)
     for q in ((j - 1) * P ÷ np + 1):(j * P ÷ np)
         ph = @inbounds order[q]                      # q ∈ 1:P (the range above)
-        a = _with_round(a0, (; p, mcs = Int(mcs), off = phase_offset(l, ph), q))
+        walk = _walk_round(backend, l, a0.key, mcs, q, cache.linear)
+        a = _with_round(a0, (; p, mcs = Int(mcs), off = phase_offset(l, ph), q, walk...))
         _phase_launch!(backend, cache.kernel, a, nblocks(l))
         launches += 1
         serial || continue

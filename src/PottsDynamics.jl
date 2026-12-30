@@ -31,7 +31,8 @@ using LatticeFields.Problems: ExplicitEuler, ExplicitMap, LatticeNewton, Backwar
     substep_counts, steady_fields, field_series, field_report
 using LatticeFields.Solvers: LatticePCG, LatticeGMRES, LatticeMultigrid, LatticeBlockSolve,
     VCycle
-using LatticePDE: LatticePDE, laplacian, value_at, ismember, Coarse
+using LatticePDE: LatticePDE, laplacian, value_at, ismember, Coarse, symbolic_build,
+    cached_build
 using LinearAlgebra: Symmetric, eigen, svdvals
 using ModelingToolkitBase: ModelingToolkitBase, Differential, Equation, Pre, @named,
     mtkcompile, complete, compose, extend

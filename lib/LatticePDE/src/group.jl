@@ -61,7 +61,9 @@ function lower_group(
         values::Bool = true, bound::Bool = true,
         filled = (), steady = String[]
     )
-    return _lower_group(sys, disc; fields, values, bound, filled, steady).spec
+    return symbolic_build() do
+        _lower_group(sys, disc; fields, values, bound, filled, steady).spec
+    end
 end
 
 """
@@ -102,7 +104,7 @@ Build the stability bound of a group lowered with `lower_group(…; bound = fals
 function resolve_bound(spec::Problems.GroupSpec)
     d = spec.stability
     d isa DeferredBound || return spec
-    stab = stability_bound(d.cf, d.sys)
+    stab = stability_bound(d.cf, d.sys)              # (under `symbolic_build`)
     return Problems.GroupSpec(
         spec.rate; spec.state, spec.external, spec.params, spec.tables, spec.inputs,
         spec.init,

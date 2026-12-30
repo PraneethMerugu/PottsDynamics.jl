@@ -193,6 +193,12 @@ rest = solve(ens, SequentialCPM(); trajectories = 3, save_everystep = false)
   made with `save_end = false` or `save_idxs`, and a run that failed.
 - **On a GPU**, `EnsembleBatched()` continues trajectories from checkpoints at the same MCS. For
   different MCS, use `EnsembleThreads()`.
+- **Build once, then `remake`.** Make the model and the problem before the ensemble, and change
+  values in `prob_func`. If `prob_func` must build a problem, make the model first:
+  `PottsProblem(sys, op, tspan)` and `remake` with a new solver are safe on several threads, and
+  one thread builds at a time. The body of a model constructor (`Model(; name = :m)`) and your own
+  Symbolics or ModelingToolkit calls are not protected. Do not run them on one thread while
+  another thread builds.
 
 To scan a parameter from one checkpoint, give the checkpoint to the problem and change the parameter
 in `prob_func`. All runs then continue with the same random stream:

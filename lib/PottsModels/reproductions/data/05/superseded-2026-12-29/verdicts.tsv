@@ -1,0 +1,44 @@
+target	paper	ours	tolerance	source	required	result
+V1a speed at 2 h (μm/h)	14.9	9.165 ± 1.45 (n = 10)	11.2 to 18.6	Fig. 1A		FAIL
+V1b speed at 10 h (μm/h)	10.4	11.21 ± 0.614 (n = 10)	7.8 to 13.0	Table 2		PASS
+V1c speed at 14 h (μm/h)	10.0	11.08 ± 0.09946 (n = 10)	7.5 to 12.5	Fig. 1A		PASS
+V2 thickness at 8 h (μm)	16.2	20.35 ± 0.8786 (n = 10)	12.0 to 21.0	Table 2		PASS
+V3a cells at 2 h	3.0	6.2 ± 0.6325 (n = 10)	2.0 to 4.0	p. 6		FAIL
+V3b cells at 4 h	5.5	12.4 ± 0.9661 (n = 10)	4.0 to 7.0	p. 6		FAIL
+V3c recruited by 14 h	17.5	44.1 ± 1.912 (n = 10)	12.0 to 23.0	p. 6		FAIL
+V4 cell length at 8 h (μm)	27.5	17.14 ± 1.061 (n = 10)	10.0 to 45.0	Table 2		PASS
+V5 arrival at the far face (h)	15.6	12.61 ± 0.3845 (n = 10)	12.0 to 20.0	p. 6		PASS
+V8a thickness, ρ = 0.1 (μm)	8.0	21.32 ± 1.41 (n = 10)	0.0 to 10.0	p. 9		FAIL
+V8b thickness, ρ = 0.25 (μm)	12.5	20.53 ± 1.742 (n = 10)	8.75 to 16.25	p. 9		FAIL
+V8c thickness, ρ = 0.7 (μm)	22.5	18.67 ± 0.619 (n = 10)	15.75 to 29.25	p. 9		PASS
+V9 length, ρ = 0.975 (μm)	0.0	155.6 ± 0.1751 (n = 10)	-10.0 to 10.0	Fig. 3F		FAIL
+V11a recruited, cords A	15.0	38.2 ± 2.44 (n = 10)	9.0 to 21.0	Fig. 5A		FAIL
+V11b recruited, cords B	11.0	39.5 ± 2.593 (n = 10)	6.6 to 15.4	Fig. 5B		FAIL
+V11c recruited, cords C	3.0	38.5 ± 1.269 (n = 10)	1.8 to 4.2	Fig. 5C		FAIL
+V11d recruited, cords D	19.0	35.7 ± 3.743 (n = 10)	11.4 to 26.6	Fig. 5D		FAIL
+V11e recruited, cords E	19.0	40.3 ± 2.312 (n = 10)	11.4 to 26.6	Fig. 5E		FAIL
+V13 length, ρ = 0.975 with degradation (μm)	85.0	155.6 ± 0.0 (n = 10)	40.0 to Inf	Fig. 7A		PASS
+V1d speed falls from 2 h to 14 h	14.9 to 10.0	9.165, 9.927, 10.42, 10.8, 11.21, 11.68, 11.08	every step down	Fig. 1A		FAIL
+V6a density of the fastest sprout	0.35	0.7 (11.12 μm/h)	0.3 to 0.4	Fig. 2A		FAIL
+V6b speed at ρ = 0.35 over ρ = 0.8	1.6	1.11	> 1.3	Fig. 2A		FAIL
+V7a density with the most branches	0.2	0.15 (100.0 % of runs)	0.15 to 0.3	Fig. 2B		PASS
+V7b runs with a branch at ρ ≥ 0.4	0	60 of 60	≤ 10 %	p. 9		FAIL
+V10a 90° over 0°, ρ = 0.4	0.55	1.086: 10.66 against 9.822 μm/h	0.4 to 0.75, p < 0.05	Fig. 4		FAIL
+V10b 90° below 0°, ρ = 0.6	below	10.0 against 9.913 μm/h	ratio < 1, p < 0.05	Fig. 4		FAIL
+V10c no effect of the angle, ρ = 0.2	no strong effect	9.28 against 9.569 μm/h	p > 0.05	Fig. 4		PASS
+V11f order of the recruited cells	3, 11, 15, 19, 19	38.5, 39.5, 38.2, 35.7, 40.3	C < B < A < D and E	Fig. 5		FAIL
+V12a degradation, ρ = 0.7	+37 %	-0.2847 %	speed +20 % to +55 %	Fig. 6		FAIL
+V12b degradation, ρ = 0.2	slightly slower	1.332 %	speed falls	Fig. 6		FAIL
+V14 branches with degradation, ρ = 0.4	one example	10 of 10 runs	in ≥ 1 run	Fig. 7C		PASS
+V15 half of the full speed at χ	8e5 to 9e5	910400.0; speeds -0.007911, -0.007911, 0.2334, 3.307, 11.08, 2.836	7e5 to 1e6	Fig. 8		PASS
+V16a speed rises with kT	rises	10.56, 11.08, 9.885	0.25 < 2.5 < 11	p. 15		FAIL
+V16b no migration at J_em = 200	immobile	81.35 μm	advance < 10 μm	Table 3		FAIL
+V18 random clocks change nothing	no difference	11.11 against 11.08 μm/h, 46.6 against 44.1 cells	p > 0.05: speed, cells	p. 6		FAIL
+control_no_chemotaxis: the tip advances at ≥ 7.5 μm/h	—	-0.003956 ± 0.01251 (n = 10)	≥ 7.5	Fig. 8	FAIL	FAIL
+control_no_vegf: the tip advances at ≥ 7.5 μm/h	—	-0.003956 ± 0.01251 (n = 10)	≥ 7.5	Fig. 8	FAIL	FAIL
+control_scrambled: the same ρ without fibers, speed (μm/h)	—	11.08 ± 0.08545 (n = 10) against 11.08 ± 0.09946 (n = 10)	none	—		reported
+control_no_recruitment: a single cell (Video S2), speed (μm/h)	—	0.0 ± 0.0 (n = 10) against 11.08 ± 0.09946 (n = 10)	none	—		reported
+V9 loops at ρ = 0.25 only	—	—	the paper shows one example; counts are in runs.tsv			PARKED
+V12 ratio at ρ = 0.975	—	—	Figs. 6 and 3F disagree on the run without degradation			PARKED
+V16 J_ee and γ_e	—	—	not run: descriptions of shapes, without a measure			PARKED
+V17 place of the largest VEGF gradient	—	—	the uptake is too small to move it			PARKED

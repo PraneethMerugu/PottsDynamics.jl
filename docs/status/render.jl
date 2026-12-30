@@ -209,7 +209,7 @@ const BUILD_ORDER = [
                 "Sprouting angiogenesis", "open",
                 "Bauer 2007 sprouting (07; ships provisional, most checks fail)",
             ),
-            ("ECM topography", "planned", "Bauer 2009 ECM topography (05)"),
+            ("ECM topography", "open", "Bauer 2009 ECM topography (05; ships provisional)"),
             ("2D multiscale", "open", "Jafari Nivlouei FULL run (11a), Andasari ODE test (11b)"),
             ("3D avascular tumor", "planned", "Jiang 2005 tumor, 3D (06)"),
         ],
