@@ -96,12 +96,14 @@ function generated_code(
         ode_solver = nothing, solvers = (),
         discretization = nothing
     )
-    c = sys isa CompiledPottsSystem ? sys : ModelingToolkitBase.mtkcompile(sys)
-    return _with_model_scope(
-        () -> _generated_code(
-            c, T, field_solver, ode_solver, solvers, discretization
-        ), c
-    )
+    return symbolic_build() do
+        c = sys isa CompiledPottsSystem ? sys : ModelingToolkitBase.mtkcompile(sys)
+        _with_model_scope(
+            () -> _generated_code(
+                c, T, field_solver, ode_solver, solvers, discretization
+            ), c
+        )
+    end
 end
 function _generated_code(c, T, field_solver, ode_solver, solvers, discretization)
     spec = _resolve_solvers(c; field_solver, ode_solver, solvers, discretization, T)
@@ -246,6 +248,37 @@ function CorePotts.PottsProblem(
         ode_solver = nothing, solvers = (), discretization = nothing,
         track = (), initializealg = nothing, kwargs...
     )
+    # the symbolic work, one task at a time; the at-init phases (a steady start solves) and
+    # the run hold no lock of it
+    (; f, st, lat, p, relations, spacing, hctx, frozen, drawn, opd, seeds, u0seeds) =
+        symbolic_build() do
+        _problem_parts(
+            c, op, tspan, backend, T, capacity, CorePotts.RNGKey(seed, replica, repeat),
+            expression, field_solver, ode_solver, solvers, discretization, track,
+            initializealg
+        )
+    end
+    _host_init!(f, st, p, hctx, seed, replica, repeat, NamedTuple(kwargs))
+    tangent = if isempty(seeds) && isempty(u0seeds)
+        nothing
+    else
+        _tangent(c, T, p, seeds, opd; u0 = u0seeds)
+    end
+    return CorePotts.PottsProblem(
+        f, st, lat, tspan, p; contact = getfield(c, :contact_spec),
+        proposal = getfield(c, :proposal_spec), relations,
+        spacing, frozen, seed, replica, repeat, tangent, drawn,
+        kwargs..., (initializealg === nothing ? (;) : (; initializealg))...
+    )
+end
+
+# What `PottsProblem` builds from the symbolic model, under the lock of all symbolic work:
+# the parameters, the state before its at-init phases, the generated functions and the run
+# context
+function _problem_parts(
+        c::CompiledPottsSystem, op, tspan, backend, T, capacity, key, expression,
+        field_solver, ode_solver, solvers, discretization, track_names, initializealg
+    )
     sys = getfield(c, :sys)
     init = _init_options(initializealg)
     spec = _resolve_solvers(c; field_solver, ode_solver, solvers, discretization, T)
@@ -259,7 +292,7 @@ function CorePotts.PottsProblem(
             )
         )
     )
-    track = _track(track)
+    track = _track(track_names)
     opd = _operating_point(sys, op)
     # Dual values: their primal values in `opd`
     seeds, u0seeds = _split_tangents!(sys, opd)
@@ -280,7 +313,6 @@ function CorePotts.PottsProblem(
                 `PottsDynamics.generated_code(sys; T)` to inspect the code"
         )
     )
-    key = CorePotts.RNGKey(seed, replica, repeat)
     # every initial value reads the problem's parameters (the raw values rounded once to
     # `T`, D-117), widened to `Float64`, as `remake` does (D-401)
     st = _track_layout(
@@ -317,17 +349,8 @@ function CorePotts.PottsProblem(
     _check_discretized(f, st)
     frozen = _frozen_mask(sys, st)
     drawn = _drawn_pre(c, opd, st)
-    _host_init!(f, st, p, hctx, seed, replica, repeat, NamedTuple(kwargs))
-    tangent = if isempty(seeds) && isempty(u0seeds)
-        nothing
-    else
-        _tangent(c, T, p, seeds, opd; u0 = u0seeds)
-    end
-    return CorePotts.PottsProblem(
-        f, st, lat, tspan, p; contact = getfield(c, :contact_spec),
-        proposal = getfield(c, :proposal_spec), relations,
-        spacing, frozen, seed, replica, repeat, tangent, drawn,
-        kwargs..., (initializealg === nothing ? (;) : (; initializealg))...
+    return (;
+        f, st, lat, p, relations, spacing, hctx, frozen, drawn, opd, seeds, u0seeds,
     )
 end
 
@@ -874,6 +897,14 @@ function CorePotts.remake_function(
                     `initializealg`, `f`"
         )
     )
+    return symbolic_build() do
+        _remake_code(mi, prob, field_solver, ode_solver, solvers, discretization, track)
+    end
+end
+function _remake_code(
+        mi::PottsModelInfo, prob, field_solver, ode_solver, solvers, discretization,
+        track_names
+    )
     c = mi.csys
     # the problem's `solvers` (named in a clash)
     kept = solvers === nothing
@@ -883,7 +914,7 @@ function CorePotts.remake_function(
         mi.T, mi.solvers.fuse
     )
     values = _parameter_dict(c, prob.p)
-    track = _track(track)
+    track = _track(track_names)
     f = _problem_function(
         c, mi.T, spec, values, mi.ctx, mi.cache; track,
         capacity = length(prob.u0.cell.kind)
@@ -1273,14 +1304,13 @@ _widen_float(x) = x
 const _DERIVATION_CACHE = Dict{UInt, Tuple{WeakRef, Any}}()
 const _DERIVATION_CACHE_LOCK = ReentrantLock()
 function _derivation(ps)
-    return lock(_DERIVATION_CACHE_LOCK) do
-        k = objectid(ps)
+    k = objectid(ps)
+    function find()
         e = get(_DERIVATION_CACHE, k, nothing)
-        e !== nothing && e[1].value === ps && return e[2]
-        d = _build_derivation(ps)
-        _DERIVATION_CACHE[k] = (WeakRef(ps), d)
-        return d
+        return e !== nothing && e[1].value === ps ? e[2] : nothing
     end
+    keep(d) = (_DERIVATION_CACHE[k] = (WeakRef(ps), d))
+    return cached_build(() -> _build_derivation(ps), find, keep, _DERIVATION_CACHE_LOCK)
 end
 function _build_derivation(ps)
     cs = _computed_params(ps)
@@ -1955,8 +1985,9 @@ _host_rgf(ex) = RuntimeGeneratedFunctions.drop_expr(
 )
 
 # The host functions, built once per model's variable list and variable (`kind`: `:drawn`,
-# or `:position` with the lattice), under one lock: the trajectories of a threaded ensemble
-# draw their columns at once, and lowering and building a function are not thread-safe.
+# or `:position` with the lattice), under the lock of all symbolic work (`cached_build`):
+# the trajectories of a threaded ensemble draw their columns at once, and lowering and
+# building a function are not thread-safe.
 # Keyed by the list's identity, as `_DERIVATION_CACHE` (a dead list's entry is replaced; an
 # insert drops the entries of every dead list, so the cache does not grow with the models
 # built).
@@ -1966,15 +1997,16 @@ function _host_default(
         build::F, c::CompiledPottsSystem, kind::Symbol, name::Symbol
     ) where {F}
     vs = _p(getfield(c, :sys), :variables)
-    return lock(_HOST_DEFAULT_LOCK) do
-        k = (objectid(vs), kind, name)
+    k = (objectid(vs), kind, name)
+    function find()
         e = get(_HOST_DEFAULT_CACHE, k, nothing)
-        e !== nothing && e[1].value === vs && return e[2]
-        f = build()
-        filter!(kv -> last(kv)[1].value !== nothing, _HOST_DEFAULT_CACHE)
-        _HOST_DEFAULT_CACHE[k] = (WeakRef(vs), f)
-        return f
+        return e !== nothing && e[1].value === vs ? e[2] : nothing
     end
+    function keep(f)
+        filter!(kv -> last(kv)[1].value !== nothing, _HOST_DEFAULT_CACHE)
+        return _HOST_DEFAULT_CACHE[k] = (WeakRef(vs), f)
+    end
+    return cached_build(build, find, keep, _HOST_DEFAULT_LOCK)
 end
 
 # the parameter values of `pvals` (variable → value) by name, as the lowered code reads

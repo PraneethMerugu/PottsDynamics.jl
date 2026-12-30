@@ -1645,7 +1645,10 @@ The [`StabilityBound`](@ref) of the rate fields of `cf`.
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-function stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
+function stability_bound(cf::CompiledField, sys::PDESystem)
+    return symbolic_build(() -> _stability_bound(cf, sys))
+end
+function _stability_bound(cf::CompiledField{N}, sys::PDESystem) where {N}
     ks = sort!(collect(keys(cf.linearity)))
     # the clock's slot is not a value fixed at bind (rule 3): as the time `t`,
     # a coefficient that reads it is a term the bound cannot see, and an `ifelse` gate on it
@@ -2770,7 +2773,14 @@ values for an OrdinaryDiffEq solver (`remake`, `setp` on an integrator), so `sol
 A system mixes no rate equations (`D(c) ~ …`) and maps (`Shift(t, 1)(m) ~ …`): one problem
 steps one kind.
 """
-function discretize(
+function discretize(sys::PDESystem, disc::LatticeDiscretization; kw...)
+    fp, jkw = symbolic_build(() -> _field_problem(sys, disc; kw...))
+    # the owned problem of the group (its plans and checks), held by the SciML problem's
+    # metadata
+    return Problems.lattice_problem(fp; jkw...)
+end
+# the owned problem of `discretize` and the Jacobian keywords of its SciML problem
+function _field_problem(
         sys::PDESystem, disc::LatticeDiscretization{N}; inputs = (), u0 = nothing,
         p = nothing,
         tspan = nothing, jac::Bool = false, sparse::Bool = false, jvp::Bool = true, kw...
@@ -2818,12 +2828,8 @@ function discretize(
     Problems.check_declared(spec.stability, Problems.with_tables(map(primal, pv), tables))
     ins = Pair[_input_defaults(cf, sys); collect(inputs); pins]
     _check_fusion(s, sys, disc)
-    # the owned problem of the group (its plans and checks), held by the SciML problem's
-    # metadata
-    return Problems.lattice_problem(
-        FieldProblem(spec, x0, span, pv; index, tables, inputs = ins, backend, options);
-        jac, sparse, jvp
-    )
+    fp = FieldProblem(spec, x0, span, pv; index, tables, inputs = ins, backend, options)
+    return fp, (; jac, sparse, jvp)
 end
 
 """

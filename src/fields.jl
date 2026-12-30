@@ -1075,10 +1075,14 @@ end
 
 # The cache of the lowered field groups of a compiled model
 # (`CompiledPottsSystem.field_specs`): `mtkcompile` lowers the group of all fields once, in
-# Float64, and a `PottsProblem` whose partition and state type match reuses it
+# Float64, and a `PottsProblem` whose partition and state type match reuses it. The lock
+# guards the cache; an entry is built under the lock of all symbolic work (`cached_build`)
 const _FIELD_SPEC_LOCK = ReentrantLock()
 function _field_cached(f, c::CompiledPottsSystem, key)
-    return lock(() -> get!(f, getfield(c, :field_specs), key), _FIELD_SPEC_LOCK)
+    specs = getfield(c, :field_specs)
+    return cached_build(
+        f, () -> get(specs, key, nothing), v -> (specs[key] = v), _FIELD_SPEC_LOCK
+    )
 end
 
 # the number of `lower_group` calls of this session (a test counts them)
@@ -1142,18 +1146,18 @@ function _field_group_spec(
         c::CompiledPottsSystem, names::Vector{Symbol}, T::Type, skip = Symbol[]
     )
     key = isempty(skip) ? (names, T) : (names, T, skip)
-    return lock(_FIELD_SPEC_LOCK) do
-        g = get!(
-            () -> _lower_field_group(
+    specs = getfield(c, :field_specs)
+    # an entry whose bound is not built yet is no hit
+    ready(g) = g !== nothing && !(g.spec.stability isa LatticePDE.DeferredBound)
+    find() = (g = get(specs, key, nothing); ready(g) ? g : nothing)
+    return cached_build(find, v -> (specs[key] = v), _FIELD_SPEC_LOCK) do
+        g = _field_cached(c, key) do
+            _lower_field_group(
                 getfield(c, :sys), names, T;
                 known = _field_inputs(c, T), skip
-            ),
-            getfield(c, :field_specs), key
-        )
-        g.spec.stability isa LatticePDE.DeferredBound || return g
-        getfield(c, :field_specs)[key] = (;
-            g..., spec = LatticePDE.resolve_bound(g.spec),
-        )
+            )
+        end
+        ready(g) ? g : (; g..., spec = LatticePDE.resolve_bound(g.spec))
     end
 end
 
@@ -1990,7 +1994,10 @@ function _discretized_problem(ph::_DiscretizedFields, ins)
     ) ||
         throw(_discretized_refusal(ph, "`discretize` does not take `inputs` for this \
             discretization"))
-    return SciMLBase.discretize(ph.pdesys, ph.disc; inputs = ins)
+    # (any discretizer: LatticePDE's takes the lock itself)
+    return symbolic_build(
+        () -> SciMLBase.discretize(ph.pdesys, ph.disc; inputs = ins)
+    )
 end
 
 # At build and at `remake`: the problem of each discretized-fields phase meets the contract,

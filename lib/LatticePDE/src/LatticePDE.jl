@@ -69,7 +69,7 @@ import SciMLBase: discretize, symbolic_discretize
 public Δ, pdesystem, pdesystem_refusal, is_crossgrid_key, operand_reads, LatticeCutField,
     bound_parts, StabilityBound, lower_group, DeferredBound, DeferredOperator,
     resolve_bound, lowers_call, check_one_kind, velocity_terms, as_written, derivation,
-    VCycle, steady_rows, steady_choice
+    VCycle, steady_rows, steady_choice, symbolic_build, cached_build
 export laplacian, DivKGrad, across, Advect, AbstractAdvectionScheme, Upwind1, value_at,
     ismember, masked, step_index
 export LatticePlacement, LatticeStorage, LatticeLevel, Coarse, LatticeSpacing,
@@ -927,6 +927,7 @@ function _scan_term!(issues, where, u)
     return issues
 end
 
+include("buildlock.jl")
 include("bcs.jl")
 include("linearity.jl")
 include("lower.jl")

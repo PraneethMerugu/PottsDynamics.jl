@@ -4586,11 +4586,8 @@ function _killing_credit(prob, u, prop, a)
     o = prop.old
     info = prob.f.sys
     (o == 0 || u.cell.volume[o] != 1) && return zero(info.T)
-    f = lock(_OBSERVED_LOCK) do
-        get!(
-            () -> _rgf(_vacated_energy_expr(info.csys, info.T)), info.cache,
-            _VacatedEnergy()
-        )
+    f = _observed_cached(info, _VacatedEnergy()) do
+        _rgf(_vacated_energy_expr(info.csys, info.T))
     end
     _cell_terms_read_refs(info.csys) && return f(a, u, prob.p, _host_ctx(prob), o)
     return f(a, prob.p, _host_ctx(prob), o)
