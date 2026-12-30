@@ -1,4 +1,4 @@
-# The committed record of Model 06 (`reproductions/data/06/record-2026-12-29`): the files
+# The committed record of Model 06 (`reproductions/data/06/record-2026-12-30`): the files
 # are those that the provenance names, the quantities follow from the series, the verdicts
 # from the quantities, and the protocol is the one that was committed before the runs. Then
 # the analysis on a made-up spheroid with a known answer. The model's own tests are
@@ -7,7 +7,7 @@
 @testsetup module JiangRecordSetup
 using Test, TOML, SHA
 const DATA = joinpath(@__DIR__, "..", "..", "reproductions", "data", "06")
-const RECORD = joinpath(DATA, "record-2026-12-29")
+const RECORD = joinpath(DATA, "record-2026-12-30")
 include(joinpath(DATA, "scripts", "analyze.jl"))         # and with it protocol.jl
 include(joinpath(DATA, "scripts", "onset.jl"))
 filehash(path) = bytes2hex(open(sha256, path))
@@ -100,6 +100,27 @@ end
     @test all(R -> center_lactate(1, R) < lactate_bound(0.08, 5.5), (100, 300, 1000, 3000))
 end
 
+@testitem "06 Jiang: the defaults follow the rules of cells.jl" setup = [
+    JiangRecordSetup,
+] tags = [:pottsmodels, :core] begin
+    rows = split.(readlines(joinpath(DATA, "cells.tsv"))[2:end], '\t')
+    num(r, k) = parse(Float64, r[k])
+    # rule 1: the pair at which a free cell doubles in 3 to 5 MCS, nearest to (10, 3)
+    steps(r) = abs(log2(num(r, 2) / 10)) + abs(num(r, 3) - 3)
+    free = filter(r -> r[1] == "free cell" && 3 <= num(r, 7) <= 5, rows)
+    T_m, γ = (num(argmin(steps, free), k) for k in (2, 3))
+    # rule 2: the smallest ε at which every founder has 8 cells after 24 MCS
+    grown = filter(rows) do r
+        r[1] == "colony" && r[5] == "24" && r[6] == "cells" && num(r, 2) == T_m &&
+            num(r, 3) == γ && num(r, 8) >= 8
+    end
+    ε = minimum(r -> num(r, 4), grown)
+    source = strip.(eachline(joinpath(DATA, "..", "..", "..", "src", "jiang.jl")))
+    @test all((("T_m", T_m), ("γ", γ), ("ε", ε))) do (name, value)
+        "$name = $value" in source
+    end
+end
+
 @testitem "06 Jiang: the page shows the shipped model and the record's counts" setup = [
     JiangRecordSetup,
 ] tags = [:pottsmodels, :core] begin
@@ -114,10 +135,10 @@ end
     end
     rows = split.(readlines(joinpath(RECORD, "verdicts.tsv"))[2:end], '\t')
     counted(arms, result) = count(r -> r[1] in arms && r[13] == result, rows)
-    printed, varied = ("printed", "printed_high"), ("lactate", "lactate_high")
-    @test (counted(printed, "PASS"), counted(printed, "FAIL")) == (8, 15)
-    @test [counted(varied, r) for r in ("PASS", "FAIL", "FITTED")] == [10, 12, 1]
+    printed, varied = ("printed", "printed_high"), ("lactate", "lactate_high", "stiff")
+    @test (counted(printed, "PASS"), counted(printed, "FAIL")) == (8, 17)
+    @test [counted(varied, r) for r in ("PASS", "FAIL", "FITTED")] == [19, 24, 1]
     @test all(r -> (r[11] == "info") == (r[1] in varied), rows)
     @test all(r -> r[12] == r[13] == "PASS", filter(r -> r[1] == "control", rows))
-    @test occursin("With the printed parameters 8 checks pass and 15 fail.", page)
+    @test occursin("With the printed parameters 8 checks pass and 17 fail.", page)
 end
