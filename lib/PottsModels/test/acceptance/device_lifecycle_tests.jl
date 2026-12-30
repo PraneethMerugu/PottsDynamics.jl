@@ -480,6 +480,14 @@ function device_lifecycle_published(T)
             sys = SeifertVesicle(; name = :v, lattice = (48, 48), W = 2.0)
             return PottsProblem(sys, seifert_state(sys; area = 300, wall = 8), (0, 8); T)
         end,
+        :MoriWavePinning =>
+            function ()
+            sys = MoriWavePinning(; name = :m)
+            return PottsProblem(
+                sys, mori_state(sys; moving = true), (0, 8); T,
+                field_solver = ExplicitEuler(; substeps = 100)
+            )
+        end,
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(
