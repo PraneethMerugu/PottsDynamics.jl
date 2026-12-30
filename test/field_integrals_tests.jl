@@ -217,8 +217,7 @@ end
         @test [u.cell.three[1] for u in s.u] ≈ [0, 101, 302]
         # with a cadence the stage reads the block's start in the MCS in which it runs
         s = solve(fi_problem(FiWrite; every = 2, tspan = (0, 4)), alg)
-        two = [round(u.cell.two[1]) for u in s.u]
-        @test issubset(two, [0, 1, 102, 203, 304]) && length(unique(two)) == 3
+        @test [round(u.cell.two[1]) for u in s.u] == [0, 1, 1, 203, 203]
     end
 end
 
