@@ -146,6 +146,11 @@ end
                     area = 300, wall = 8
                 ),
             ),
+            (
+                "Mori wave pinning", MoriWavePinning(; name = :polarity),
+                mori_state(MoriWavePinning(; name = :polarity); moving = true),
+                (; field_solver = ExplicitEuler(; substeps = 100)),
+            ),
         ]
         @testset "$label" for (label, sys, op, kw...) in cases
             prob = PottsProblem(sys, op, (0, 10); get(kw, 1, (;))...)

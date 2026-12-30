@@ -26,7 +26,7 @@ export GranerGlazier, WortelAct, MerksVasculogenesis, OpenVTGrowingMonolayer,
     AkeebInvasion, OpenVTChain, OpenVTReferenceMonolayer, Merks2006, Merks2008,
     ShearedFoam, FortunaMigration, DalCastelChemotaxis, PersistentMotion,
     StarrussMyxobacteria, JafariTumorAngiogenesis, Bauer2007, Bauer2009, SeifertVesicle,
-    Mulberry2020
+    Mulberry2020, MoriWavePinning
 export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout,
     akeeb_contacts, akeeb_observables,
     akeeb_phenotype, openvt_monolayer_state, merks_state, openvt_reference_state,
@@ -40,7 +40,7 @@ export graner_glazier_state, graner_glazier_aggregate, akeeb_state, akeeb_layout
     seifert_dims, seifert_state, seifert_reduced_area, seifert_shape,
     seifert_observables, seifert_contour, seifert_contact_curvature, seifert_spectrum,
     seifert_fluctuations,
-    mulberry2020_state, mulberry2020_observables
+    mulberry2020_state, mulberry2020_observables, mori_dims, mori_state, mori_front
 export openvt_chain, openvt_release, spring_dashpot_width
 
 include("analysis/Analysis.jl")
@@ -67,6 +67,7 @@ include("jafari.jl")
 include("bauer2007.jl")
 include("seifert1991.jl")
 include("mulberry2020.jl")
+include("mori2008.jl")
 
 include("benchmarks/openvt_analysis.jl")
 
@@ -181,6 +182,10 @@ function _precompile_workload()
             ode_solver = Rosenbrock23()
         )
     end
+    psys = MoriWavePinning(; name = :p)
+    _first_mcs(
+        mtkcompile(psys), mori_state(psys); field_solver = ExplicitEuler(; substeps = 100)
+    )
     return nothing
 end
 PrecompileTools.@setup_workload begin

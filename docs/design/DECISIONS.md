@@ -8717,3 +8717,11 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **No silent tuning.** No parameter is chosen with a registered target in view. A declared calibration is allowed, and its target does not count as a PASS.
 - **Preflight.** `tools/agents/model-preflight.sh` checks protected paths (renames included; also `.claude/agents/` and `docs/agent-memory/`), privacy in every commit of the branch, record hashes and Runic. Every committed file of a new record and the model source need a `[sha256]` row; a file left out on purpose keeps its row and is declared in `not_committed`. `--coordinator` allows the coordinator's files and requires `DECISIONS.md` to lose no line. `tools/agents/test-preflight.sh` is its self-test.
 - **GPU.** One token, no slot script. A direct ROCm run waits for `Runner.Worker` and for at most one other KFD client.
+
+### D-459 Showcase S2: wave pinning in one cell (Mori et al. 2008) (2026-12-30)
+
+- **Model.** `MoriWavePinning` (experimental), with `mori_dims`, `mori_state` and `mori_front`. Eq. 5a in `@fields`, the inactive form as a live cell sum (`D-446`), a frozen or a moving cell. No engine edit.
+- **Source.** Rule 4 of `D-458`: the paper as printed, D_a = 0.1. D_a = 0.01 is a keyword value; the mismatch with Fig. 2 is our finding from digitized curves.
+- **Result.** The front stops where conservation says, from C/L = 2.15 to 2.70. Eq. 12 alone is off by -0.03 to +0.08. The curvature of the front gives the shift of b to 0.0012 from 2.20 on. From 2.268 on the width of the front accounts for most of the rest, and φ is within 0.005, both without a fit. A grid of 0.125 μm changes φ by up to 0.008 and b by up to 0.0012, so agreement below about 0.01 in φ is not meaningful. The predictions were written with the values of a standalone solver known.
+- **Copies.** The total holds to rounding while the cell moves, and the active region keeps its size. Its direction can drift: median 7° and at most 51° in 600 s over 12 seeds. No rule of the model sets the direction; whether the lattice does was not tested.
+- **Limits.** Not a reproduction: a disc and a step start, uniform b, no motility from the active form.

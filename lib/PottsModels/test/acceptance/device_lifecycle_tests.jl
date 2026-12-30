@@ -486,6 +486,14 @@ function device_lifecycle_published(T)
             mulberry2020_state(; lattice = (60, 60), senders = 5, receivers = 4), (0, 8); T,
             ode_solver = PottsDynamics.Rosenbrock23()
         ),
+        :MoriWavePinning =>
+            function ()
+            sys = MoriWavePinning(; name = :m)
+            return PottsProblem(
+                sys, mori_state(sys; moving = true), (0, 8); T,
+                field_solver = ExplicitEuler(; substeps = 100)
+            )
+        end,
         # a base model without a cell kind (#216): no cells
         :PersistentMotion =>
             () -> PottsProblem(

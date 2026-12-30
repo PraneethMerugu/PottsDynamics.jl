@@ -76,6 +76,7 @@ const NOT_REPRODUCTIONS = [
     ("wortel_act", "Actin-driven migration (Act model)"),
     ("seifert1991", "Vesicle shapes and adhesion (Seifert 1991)"),
     ("mulberry2020", "Self-organized layers (Mulberry & Edelstein-Keshet 2020)"),
+    ("mori2008", "Wave pinning in one cell (Mori et al. 2008)"),
 ]
 
 # stale generated pages would be built even when they are not in `pages`

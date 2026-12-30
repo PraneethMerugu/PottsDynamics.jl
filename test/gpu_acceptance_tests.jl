@@ -385,6 +385,26 @@ end
     @test MulberryOnDevice.N_ITEMS >= 1
 end
 
+# Wave pinning (Mori et al. 2008): a batch over the total and a moving cell (its item runs only
+# where a device backend is loaded: here)
+@testitem "Mori wave pinning: the acceptance file on the device" setup = [GpuSetup] tags = [
+    :potts, :gpu, :device,
+] begin
+    module MoriOnDevice
+    include(joinpath(@__DIR__, "shared", "pottsmodels_test_file.jl"))
+    const N_ITEMS = PottsModelsTestFile.run_file(
+        @__MODULE__,
+        joinpath(
+            @__DIR__, "..", "lib", "PottsModels", "test",
+            "acceptance", "mori2008_device_tests.jl"
+        );
+        tags = [:device]
+    )
+    end
+    # the filter selected at least one item: a typo cannot make this item vacuous
+    @test MoriOnDevice.N_ITEMS >= 1
+end
+
 # D-157, ROCm: no `double` in any kernel this suite compiled (each kernel is checked when
 # it is built; shared/device_ir_scan.jl). It is an item of its own, tagged `:device_scan`:
 # it reports the verdicts after every other device item, in the process that compiled

@@ -73,6 +73,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
   agree with the paper too, with two exceptions, where the model follows the files: the
   medium counts in the mean over the neighbors, and the clock is 1000 MCS per hour (the
   paper's text has 10 000).
+- `MoriWavePinning` (experimental), the wave-pinning model of cell polarity of Mori, Jilkine
+  and Edelstein-Keshet (2008) inside one cell, fixed or moving, with `mori_dims`,
+  `mori_state` and the predictions of the front position `mori_front` (D-459).
 - Support for Julia 1.12, beside 1.13 (#351).
 
 [0.1.0]: https://github.com/PraneethMerugu/PottsDynamics.jl/releases/tag/PottsModels-v0.1.0

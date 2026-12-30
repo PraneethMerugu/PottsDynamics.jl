@@ -131,6 +131,8 @@
 "guardrails_tests.jl" = 23.9
 "jafari_model_tests.jl" = 81.5
 "jafari_sibling_tests.jl" = 29.7
+"mori2008_sibling_tests.jl" = 30.0
+"mori2008_tests.jl" = 90.0
 "mechanisms_tests.jl" = 67.2
 "mulberry2020_sibling_tests.jl" = 12.0
 "mulberry2020_tests.jl" = 25.0

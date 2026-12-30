@@ -230,6 +230,23 @@ Checked against the paper: short runs against its equations. [Script](scripts/se
 ```
 
 ```@raw html
+<div>
+<div style="height:210px;display:flex;align-items:center;justify-content:center;">Figures on the page of the model</div>
+```
+**[Wave pinning in one cell](@ref model-mori2008)** (Mori et al. 2008)
+
+A front of active protein spreads through a cell and stops when the shared pool runs low.
+
+```julia
+@named m = MoriWavePinning()
+```
+
+Checked against the paper: short runs against its Eq. 12. [Script](scripts/mori2008.jl)
+```@raw html
+</div>
+```
+
+```@raw html
 </div>
 ```
 
