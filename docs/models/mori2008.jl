@@ -30,15 +30,18 @@ function pin(sys, seconds; every = seconds, D_a = 0.1, kw...)
 end
 pooled, control = pin(polarity, 300; every = 10), pin(held, 300; every = 10)
 
+## the field in the cell only, so that the medium stays white
+inside(sol, k) = ifelse.(ownership(sol.u[k]) .== 1, sol[:active][k], NaN)
+
 fig = Figure(size = (840, 430))
 for (i, (sol, label)) in enumerate(((pooled, "shared pool"), (control, "b held at 2")))
     for (j, seconds) in enumerate((0, 10, 60, 300))
         ax = Axis(fig[i, j]; title = "$label, $seconds s", aspect = DataAspect())
         hidedecorations!(ax)
-        heatmap!(ax, sol[:active][seconds ÷ 10 + 1]; colorrange = (0, 1.4))
+        heatmap!(ax, inside(sol, seconds ÷ 10 + 1); colorrange = (0, 1.6))
     end
 end
-Colorbar(fig[:, 5]; colorrange = (0, 1.4), label = "active form a")
+Colorbar(fig[:, 5]; colorrange = (0, 1.6), label = "active form a")
 fig
 
 # With the shared pool the front stops. With `b` held at 2 it crosses the whole cell.
@@ -106,10 +109,14 @@ lines!(ax, xs, [p.arc for p in theory]; dashed..., label = "arc")
 lines!(ax, xs, [p.wide for p in theory]; color = :orangered, label = "arc and width")
 lines!(bx, xs, [p.b_c for p in theory]; color = :black)
 lines!(bx, xs, [p.b_arc for p in theory]; dashed...)
-starts = ((:circle, "front starts at −1 μm"), (:xcross, "at 1 μm"))
-for (k, (marker, label)) in enumerate(starts)
-    scatter!(ax, collect(totals), [r.φ for r in found[:, k]]; marker, color = :black, label)
-    scatter!(bx, collect(totals), [r.b for r in found[:, k]]; marker, color = :black)
+starts = (
+    (; marker = :circle, color = :transparent, strokewidth = 1.5, markersize = 13),
+    (; marker = :xcross, color = :black, markersize = 7),
+)
+labels = ("front starts at −1 μm", "front starts at 1 μm")
+for (k, style) in enumerate(starts)
+    scatter!(ax, collect(totals), [r.φ for r in found[:, k]]; style..., label = labels[k])
+    scatter!(bx, collect(totals), [r.b for r in found[:, k]]; style...)
 end
 axislegend(ax; position = :lt)
 fig
@@ -128,8 +135,9 @@ fig
 # | 2.65 | 0.753 | 0.702 | 0.736 | 0.758 | 1.7920 | 1.7916 |
 # | 2.70 | 0.834 | 0.754 | 0.808 | 0.832 | 1.7857 | 1.7868 |
 #
-# - **Eq. 12** has an error that grows with the total: from −0.03 at 2.15 to +0.08 at 2.70.
-#   The paper's `b` is one constant, and here `b` falls from 1.824 to 1.786.
+# - **Eq. 12** has an error that changes with the total: the model lies 0.03 below it at 2.15,
+#   on it at 2.268, and 0.08 above it at 2.70. In Eq. 12 `b` is one constant, and here it
+#   falls from 1.824 to 1.786.
 # - **The arc explains that trend.** It predicts the shift of `b` to 0.0012 from 2.20 on
 #   (0.004 at 2.15). Its φ is still too low, by 0.001 to 0.026.
 # - **The width accounts for most of the rest.** The error of φ is then 0.009 or less from
@@ -137,9 +145,8 @@ fig
 #
 # We knew the results of a standalone solver of the same equations before we wrote these
 # predictions, and we added the width because the arc left an offset. So this is an
-# explanation without a fitted value, and not a blind test. For the same reason the limits
-# in our tests are not a standard that the model could have failed: they were set after
-# those results.
+# explanation without a fitted value, and not a blind test. The tolerances of our tests
+# were also set after those results.
 #
 # ### Where no front survives
 #
@@ -176,8 +183,8 @@ fig
 #
 # `MoriWavePinning(; D_a = 0.01)` runs that case. The front is then 0.79 μm wide and closer
 # to the sharp limit: φ differs from Eq. 12 by at most 0.032, from 2.20 to 2.80. The front
-# has only 3.2 sites here, and at a total of 2.45 the two starts end 0.002 apart, so the
-# lattice has a small effect.
+# has only 3.2 sites here. At a total of 2.45 the two starts end 0.002 apart, which we
+# attribute to the lattice.
 
 # ## A cell that moves
 #
@@ -195,7 +202,7 @@ fig = Figure(size = (840, 300))
 for (j, k) in enumerate((1, length(walk.t)))
     ax = Axis(fig[1, j]; title = "$(round(Int, 5walk.t[k])) s", aspect = DataAspect())
     hidedecorations!(ax)
-    heatmap!(ax, walk[:active][k]; colorrange = (0, 1.4))
+    heatmap!(ax, inside(walk, k); colorrange = (0, 1.6))
 end
 ax = Axis(
     fig[1, 3]; xlabel = "time (s)", ylabel = "active fraction φ",
@@ -210,10 +217,12 @@ lines!(
 axislegend(ax)
 fig
 
-# The front holds while the edge of the cell moves under it. The total of both forms is
-# constant to rounding, because `inactive` is defined from it. Three sets of 12 runs, with
-# the same seeds and so the same copies, each run averaged from 330 to 600 s (mean ±
-# standard deviation between runs):
+# The active region keeps its size while the edge of the cell moves, but not its direction:
+# in this run the front turns around the cell. Nothing in the model holds its direction, and
+# we did not measure how fast it turns. The total of both forms is constant to rounding,
+# because `inactive` is defined from it. Three sets of 12 runs, with the same seeds and so
+# the same copies, each run averaged from 330 to 600 s (mean ± standard deviation between
+# runs):
 #
 # | Run | φ, front from 1 μm (n = 6) | φ, from −1 μm (n = 6) | `b` (n = 12) |
 # |:--|--:|--:|--:|
