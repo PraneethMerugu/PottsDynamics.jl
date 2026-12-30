@@ -438,6 +438,30 @@ says SD.
 
 In total ≈10 min on this Mac.
 
+### 8b.3a Readings made for the implementation (2026-12-29)
+
+Read from the embedded rasters of Figs. 2, 6 and 7 before any run:
+
+- **Tissue cells: 27, not 24** (corrects §2.4 and Q9). Rows of 5 and 4 alternate, and every
+  square is 16 × 16 sites. Fig. 7 repeats the pattern three times in y.
+- **The first endothelial cell** is a square of the same size on the wall, at y ≈ 48 μm
+  (rows 80 to 95 of 192). Fig. 7 has buds at a pitch of 96 rows.
+- **Fibers** are 2 sites wide and 6 to 9 sites long.
+- **Area balance.** Length × diameter in Table 2 is 1590 to 1710 μm² for every stroma, i.e.
+  20 to 22 cells of 256 sites. One cell that divides every 18 MCS gives 23 cells in 398 MCS. This
+  supports "proliferation occurs only in one cell" and A_e ≈ 256.
+- **Collective volumes.** With the starting volumes as targets, γ_f = 0.1 and γ_m = 0.4 stop
+  a cell from doubling once a few hundred sites are taken. The figures show about 6000 taken
+  sites, so the default leaves both terms out.
+- **A barrier the tip cannot pass.** On eight neighbors, pushing one site out of a flat front
+  costs 2 J_ef = 64. Eq. 3 returns 17.5 per site and kT is 0.01, so growth pressure has to
+  drive the front. This is question 1 for the authors.
+- **Diameter and branches.** The mean width across x, with holes below one cell filled, gives
+  14.4, 15.2, 18.0 and 19.5 μm on the four panels of Fig. 6 (Table 2: 14.2, 14.4, 19.1, 19.3).
+  A maximum of the city-block distance from the vessel that rises 26 sites (one sprout width)
+  counts as a branch: 1, 1, 1 and 0, as the paper says. The branches of Fig. 6 rise 70 to 99
+  sites, and no other maximum rises more than 23.
+
 ### 8b.4 What remains for the authors (all "confirm our inference")
 
 1. **B2:** shared with 05 §8b.4 item 1 (300 × 192 square lattice at ≈0.554 µm/px, Moore-8

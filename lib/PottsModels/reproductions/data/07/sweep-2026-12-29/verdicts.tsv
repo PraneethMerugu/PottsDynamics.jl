@@ -1,0 +1,35 @@
+target	paper	ours	tolerance	source	required	result
+W1 diameter (μm)	14.2	32.32 ± 3.471 (SD, n = 12)	11.0 to 18.0	p. 3113		FAIL
+W2 speed, fibers and tissue (μm/day)	6.84	2.58 ± 0.2502 (SD, n = 12)	5.81 to 7.87	Table 2		FAIL
+W2 speed, fibers only	6.33	3.0 ± 0.458 (SD, n = 12)	5.38 to 7.28	Table 2		FAIL
+W2 speed, tissue only	5.41	1.819 ± 0.1704 (SD, n = 12)	4.6 to 6.22	Table 2		FAIL
+W2 speed, plain fluid	5.33	1.488 ± 0.2377 (SD, n = 12)	4.53 to 6.13	Table 2		FAIL
+W3 diameter, fibers only (μm)	14.41	30.46 ± 4.644 (SD, n = 12)	11.53 to 17.29	Table 2		FAIL
+W3 diameter, tissue only	19.08	41.22 ± 3.464 (SD, n = 12)	15.26 to 22.9	Table 2		FAIL
+W3 diameter, plain fluid	19.29	54.81 ± 6.23 (SD, n = 12)	15.43 to 23.15	Table 2		FAIL
+W4 speed, proliferation at the tip	5.64	3.764 ± 0.226 (SD, n = 12)	4.79 to 6.49	Fig. 5		FAIL
+W4 speed, 26.6 μm behind it	7.17	2.414 ± 0.2372 (SD, n = 12)	6.09 to 8.25	Fig. 5		FAIL
+W4 speed, at the base	7.05	2.44 ± 0.2403 (SD, n = 12)	5.99 to 8.11	Fig. 5		FAIL
+W5 speed, both at the tip	7.7	4.7 ± 0.2424 (SD, n = 12)	6.93 to 8.47	p. 3115		FAIL
+W7 diameter, soluble VEGF (μm)	60.0	8.368 ± 0.4561 (SD, n = 12)	45.0 to 75.0	p. 3113		FAIL
+W8 diameter, bound VEGF (μm)	20.0	7.589 ± 1.452 (SD, n = 12)	15.0 to 26.0	p. 3114		FAIL
+W8 fraction of inactive cells	some	0.9167 ± 0.2887 (SD, n = 12)	0.01 to 0.5	p. 3114		FAIL
+W7 onset of proliferation (h)	48.0	not seen in 12 of 12 runs	36.0 to 60.0	p. 3113		FAIL
+W2 fibers raise the speed	1.18 to 1.28	1.734	1.10 to 1.40	p. 3117		FAIL
+W3 plain fluid widens the sprout	1.36	1.696	1.20 to 1.50	Table 2		FAIL
+W4 tip proliferation slows the sprout	0.79	1.559	≤ 0.85 of the 26.6 μm speed	Fig. 5		FAIL
+W4 base and 26.6 μm alike	0.98	1.011	0.95 to 1.05	Fig. 5		PASS
+W6 degradation raises the speed	1.05	0.8019	1.02 to 1.10	p. 3112		FAIL
+W7 soluble VEGF: 9.4 days reach as far as 16.6 with bound VEGF	≈ 1	0.6869	0.8 to 1.2	Fig. 4		FAIL
+W7 soluble VEGF makes the wider sprout	3.0	1.103	≥ 1.73	Fig. 4		FAIL
+W9 branches with fibers only	some	0	> 0 of 12 runs	Fig. 6b		FAIL
+W9 branches with tissue only	some	1	> 0 of 12 runs	Fig. 6c		PASS
+W9 no branch in plain fluid	none	0	≤ 1 of 12 runs	Fig. 6d		PASS
+W10 neighboring sprouts fuse	seen	12	≥ 1 of 12 runs	Fig. 7		PASS
+W11 μ × 10 speeds the sprout up	rapid	3.141	≥ 1.5	p. 3118		PASS
+W12 other fiber patterns, speed	alike	0.9917	0.85 to 1.15	p. 3118		PASS
+control: W2 speed without chemotaxis	—	2.202	5.81 to 7.87 μm/day	p. 3118	FAIL	FAIL
+control: a sprout without VEGF	—	1.0	> 1 cell	p. 3112	FAIL	FAIL
+control: W8 active cells when Eq. 1 runs without a source	—	1.0	0.01 to 0.5 inactive	p. 3114	FAIL	FAIL
+W2 whether tissue cells alone change the speed	—	—	the paper reports no difference; n = 12 cannot show equality			PARKED
+W11 cell shape with γ_e, J_em, μ / 1000 and kT	—	—	no measure of shape in the paper			PARKED

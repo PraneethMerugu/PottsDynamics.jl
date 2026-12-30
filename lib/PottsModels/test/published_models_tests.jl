@@ -115,6 +115,11 @@ end
                 ],
             ),
             (
+                "Bauer 2007", Bauer2007(; name = :bauer, lattice = (60, 48)),
+                bauer2007_state(; lattice = (60, 48)),
+                (; capacity = 32, field_solver = BackwardEuler()),
+            ),
+            (
                 "Bauer 2009 sprout", Bauer2009(; name = :bauer, lattice = (48, 40)),
                 bauer2009_state(;
                     lattice = (48, 40), fibers = bauer2009_fibers(0.4; lattice = (48, 40))

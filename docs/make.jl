@@ -63,6 +63,7 @@ include(joinpath(@__DIR__, "models", "render.jl"))
 const PAPER_PAGES = [
     ("merks", "Vasculogenesis (Merks et al. 2006, 2008)"),
     ("foam", "Foam rheology (Jiang et al. 1999)"),
+    ("bauer2007", "Sprouting angiogenesis (Bauer, Jackson & Jiang 2007)"),
     ("graner_glazier", "Cell sorting (Graner & Glazier 1992)"),
     ("akeeb", "Leader–follower invasion (Akeeb, Marcus & Jiang 2026)"),
     ("fortuna", "Nucleus migration (Fortuna et al. 2020)"),

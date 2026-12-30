@@ -7,6 +7,7 @@
 # 123 files, 4581.0 s
 # The jafari files were added by hand (2026-12-29, one local run with 4 threads); the
 # device file has no item without a device.
+# The bauer2007 rows are estimates from one cold local run, until the next refresh.
 # So were the four files of model 05 (bauer2009_*, 05_bauer2009_*): item times on a loaded
 # workstation, 2026-12-29.
 [seconds]
@@ -112,6 +113,8 @@
 "bauer2009_model_tests.jl" = 443.0
 "bauer2009_sibling_tests.jl" = 31.0
 "callback_set_heap_tests.jl" = 7.2
+"bauer2007_sibling_tests.jl" = 98.0
+"bauer2007_tests.jl" = 420.0
 "foam_model_source_tests.jl" = 3.7
 "fortuna_field_tests.jl" = 51.6
 "fortuna_model_tests.jl" = 161.2
@@ -134,6 +137,7 @@
 "reproductions/04_foam_bulk_shear_scan_tests.jl" = 14.1
 "reproductions/04_foam_tests.jl" = 29.5
 "reproductions/05_bauer2009_tests.jl" = 2.0
+"reproductions/07_bauer2007_tests.jl" = 3.0
 "reproductions/09_cell_sorting_tests.jl" = 27.8
 "reproductions/10_akeeb_tests.jl" = 6.8
 "reproductions/11a_jafari_tests.jl" = 5.4

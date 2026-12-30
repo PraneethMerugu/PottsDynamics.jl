@@ -116,7 +116,8 @@ fig
 # ```
 #
 # For an activated cell, a copy up the VEGF gradient lowers the energy by
-# ``\chi_\sigma \Delta V``. VEGF follows Eq. (2), with ``V = 0`` at the vessel and ``V = S`` at the tumor:
+# ``\chi_\sigma \Delta V``. VEGF follows Eq. (2), with ``V = 0`` at the vessel and
+# ``V = S`` at the tumor:
 #
 # ```math
 # \partial_t V = D \nabla^2 V - \lambda V - B(x, y, V)

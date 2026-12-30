@@ -38,6 +38,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 - `PottsModels.Analysis`, the analysis functions of the reproductions.
 - `PersistentMotion`, a base model for `@extend`: each cell keeps a running mean of its
   centroid's motion and is driven along it (#216, #391).
+- `Bauer2007`, the model of sprouting angiogenesis of Bauer, Jackson and Jiang (2007), with
+  `bauer2007_dims`, `bauer2007_state` and the experimental `bauer2007_observables`.
+  Provisional: the sprouts are shorter and wider than in the paper (#410).
 - `Bauer2009`, sprouting angiogenesis on a fibrous matrix (Bauer, Jackson & Jiang 2009), with
   `bauer2009_state`, `bauer2009_dims`, `bauer2009_fibers`, `bauer2009_cords`,
   `bauer2009_observables` (experimental) and its reproduction page. Provisional: 10 of 38

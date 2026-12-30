@@ -91,7 +91,7 @@ sorting, 10 Akeeb and 15 OpenVT (reproduction pages in `lib/PottsModels/reproduc
 | Dal-Castel 2025 (14c) | 14 | Not started (P6.7b). | G7 (W0.3); `var` from G11a (W0.5), or two sums; `@terminate` from G1d, or a callback | 0 |
 | Bauer 2009 | 05 | Ships provisional (full record 2026-12-29: 10 of 38 rows pass; the matrix hardly acts on the sprout). `Global`, `pieces` and `largest_piece` done (P6.9a). Fibers and skeleton analysis done (f3b22176). | the pipeline (W1); G1a; G1c (`@create`, D-345); G1b (a site retired into a collective); G2 only if the §8b screen picks per-cell uptake | 2 |
 | Jiang 2005 | 06 | Not started (P6.11). Fields, coarse grids, implicit steps, fractional sweeps and Boolean components exist. | the pipeline (W1); G1a (`@transition`); G1b (`@retire … sites => ref`) | 2 |
-| Bauer 2007 | 07 | Not started (P6.8). `Rod`, `Fibers`, the shape form of `InsertUntil` and jittered `Tiling` done (f3b22176). | the pipeline (W1); G1a; G3 (W0.4, `UnlikeNeighbor`); G11a (the tip as an `argmax`); G11b; G2 only for per-cell uptake | 2 |
+| Bauer 2007 | 07 | Built (P6.8), provisional (2026-12-29): `Bauer2007`, its tests, the page `reproductions/07_bauer2007.jl` and the complete registered record in `reproductions/data/07/` (216 runs; 6 of 29 checks pass, 23 fail, 2 parked; the 3 controls fail as required). The sprouts are too short and too wide. Nothing was tuned. Uptake is per site, so G2 is not needed here. | the authors' answer on the scale of μ and J, or a ruling; then a new registered protocol | 2 |
 | Jafari Nivlouei 2021 (item 11) | 11a | Built (P6.10), provisional (2026-12-29): `JafariTumorAngiogenesis`, its tests, the page `reproductions/11a_jafari.jl` and a pilot record in `reproductions/data/11a/` (13 of 26 rows pass, 13 fail, 14 parked). Assumptions of D-346 kept. No FULL record. Andasari 2012 only as an ODE conformance test, not started. | a ruling on `D_n` (hypoxia starts at 333 μm, not 200 μm), then the FULL run (56 runs); a `T_ITG` sweep for the integrin reading | 2 |
 | Zajac 2000/2003 | 12 | Not started as a model (P6.7). A reconstruction. Its mechanisms are merged: `interfaces(k, k)` (G4b, #224, #231, #239, D-386) and `neighbors` with `common_surface_area` (G6, #234, D-392). | the model build; #242 for exact energy changes on a device at the default `region` | 5 |
 | Starruß 2007 | 13 | Built, provisional (P6.6, #113): model, single-rod record 2026-12-29 (2 of 10 checks pass) and page `13_starruss.jl`; the cluster runs are a pilot. Its mechanisms are merged: ordered relationships, angle terms and drive reads (4c9f8264, D-329, D-330), rods, chains and the cluster graph (f3b22176). Angle terms run on every algorithm: the D-329 refusal was removed in 1d0951196 (D-363), and `CheckerboardCPM` reads other cells live on the CPU and the device (D-370). | the FULL cluster runs (S-S3) and the stiffness scan; `benchmark/kinetics/rods.jl` before they go to a GPU | 4 |
@@ -1224,6 +1224,9 @@ A first line in each item gives its state.
 - **P6.7b** the 14c chemotaxis variant: R12 `Pre(x, k)` on cell variables. (2026-11-24: not
   started; gap G7.)
 - **P6.8** Bauer 2007:
+  - (2026-12-29) Built, provisional: see "Model outcomes". `@transition`, `UnlikeNeighbor` and
+    the tip as an `argmax` are in use. The per-cell operator (R15) was not needed. Open: the
+    scale of the chemotaxis term and of the contact energy (author questions).
   - (2026-11-24) Merged: `Rod`, `InsertUntil(shape; occupied, collective)` and `Fibers`,
     f3b22176. Steady starts exist (`init = :steady`, the field solvers of F3). Open: G1
     (`@transition`), G3 (`UnlikeNeighbor`) and G11 (tip identity); G2 only for per-cell
