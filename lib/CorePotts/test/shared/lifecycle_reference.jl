@@ -236,11 +236,8 @@ function reference_round!(
             (k in owned || k === :kind) && continue
             (CorePotts._is_link_data(k) || CorePotts._is_scratch_column(k)) && continue
             col = getfield(cell, k)
-            if col isa AbstractMatrix
-                col[:, d] .= col[:, c]
-            else
-                col[d] = col[c]
-            end
+            # a cell's entries are the slice of its last axis, whatever the axes before it
+            selectdim(col, ndims(col), d) .= selectdim(col, ndims(col), c)
         end
         cell.generation[d] += 1
         births === nothing || (births.col[d] = next + rank[c])

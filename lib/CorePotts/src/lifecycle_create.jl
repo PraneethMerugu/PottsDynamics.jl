@@ -140,7 +140,7 @@ end
         # bounds: as above
         @inbounds cell.kind[d] = convert(eltype(cell.kind), k)
         @inbounds cell.generation[d] += one(eltype(cell.generation))  # bounds: as above
-        map(_Unlink(d), a.links)
+        _map_entries(_Unlink(d), a.links)
         cr.init!(st, a.p, a.ctx, a.key, a.mcs, d, k)
         @inbounds b.busy[d] = stamp  # bounds: d ≤ the capacity, the length of busy
         moved, skipped = _lcc_paint!(a, b, d, k, j, stamp, skip_frozen)

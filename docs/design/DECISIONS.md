@@ -8734,3 +8734,16 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Decision.** The serial values replace the two runs. `corrections.tsv` keeps the first values. The verdicts are regenerated with the frozen verdict code, which first reproduced all 169 committed lines. No result changes: 27 of 29 rows pass, as before.
 - **Status page.** `docs/status/render.jl` now skips record directories whose name starts with `superseded`, fixing Model 05's double-counted row (`21/52` to `10/28`) without changing any other model.
 - **Consequence.** An outlier screen does not clear a record: it found the first run and missed the second. A runner that builds problems on several threads needs a version with the lock of D-457, or builds them one at a time.
+
+### D-461 Lifecycle rules with any number of cell variables (2026-12-30; engine fix, no API change)
+
+- **Problem.** A model with 31 or more cell variables (32 or more copied columns with `kind`) and a lifecycle rule failed at `init` on every backend: the daughter's copy of the cell columns used Base's `map`, which is not device code for a tuple of 32 or more entries. A model with 32 or more relationships failed in the same kernel.
+- **Scope.** Fixed: the copy of the cell columns to a daughter (`_lc_fold!`), and the clearing of a cell's links in events, `@create` and `@convert_sites`. Nothing else.
+- **Rule.** New device code walks a tuple whose length the model sets with `CorePotts._map_entries` (`map` up to 31 entries, an inlined `ntuple` above), not with `map` or `foreach`.
+- **Cost.** Up to 31 columns the code is as before. Above, one load and one store per column of scalars.
+- **Rejected.** Columns grouped by type, and nested chunks: they change the kernels of the models that work.
+- **Not fixed.** These keep Base's `map` and its limit:
+  - the contact counts of the site walk: 26 distinct counts in a lifecycle model compile, 31 do not;
+  - the compound writes of one `@convert_sites` pass (`_cv_wfold_slot!`), 32 or more: read, not run;
+  - the `SiteSum` and `SiteMin` trackers, 32 or more: read, not run.
+- **Verification.** CPU: the new and the lifecycle items, both QA groups. ROCm: the two new device items and the device IR scan of their kernels, no `double`. Not run: the full GPU suites after the change, CUDA, Metal, an A/B.
