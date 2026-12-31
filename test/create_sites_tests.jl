@@ -197,8 +197,27 @@ end
     @sweep Metropolis(; temperature = 1.0e-9)
 end
 
+# cell 1 retires at MCS 1, and the new cell of MCS 3 takes its slot; the model has no
+# `@divide` and no `@convert_sites`, and its creation rule reads `birth`
+@potts_model CSSerial begin
+    @kinds medium A B
+    @variables begin
+        vt(cell) = 25.0
+        tag(cell) = 0.0
+        rt(cell) = 0.0
+    end
+    @lattice Lattice((24, 24))
+    @energy begin
+        cells => 20.0 * (volume - vt)^2 + 1.0e-3 * surface
+        contacts => 4.0 * (kind != neighbor_kind)
+    end
+    @remove cells(A) when = (mcs == 1) && (rt > 0.5)
+    @create B when = mcs == 3, at = Sphere((12.0, 12.0), 2.5), vt => volume, tag => birth
+    @sweep Metropolis(; temperature = 1.0e-9)
+end
+
 export CSBall, cs_blocks, cs_ball, cs_problem, cs_run, cs_trackers, cs_check, CS_ALGS
-export CSFrozen, cf_problem, CSOverlap
+export CSFrozen, cf_problem, CSOverlap, CSSerial
 end
 
 @testitem "@create: a ball of the medium and of free cells (square, hex, 3D)" setup = [
@@ -330,6 +349,65 @@ end
         @test integ.state.ownership == σ
         s = integ.stats.lifecycle
         @test (s.creations, s.create_deferred, s.create_empty) == (0, 1, 0)
+    end
+end
+
+@testitem "@create: the default capacity has slots for new cells" setup = [
+    CreateSitesSetup,
+] tags = [:potts, :symbolic] begin
+    using PottsDynamics, Logging
+    # one cell, and two rules that fire at MCS 2; no other lifecycle rule
+    σ = zeros(Int32, 24, 24)
+    σ[2:4, 2:4] .= 1
+    op = [ownership => σ, kind => [:A], :vt => [9.0]]
+    sys = CSOverlap(; name = :cso)
+    @test length(PottsProblem(sys, op, (0, 4)).u0.cell.kind) == 2 * 1 + 64
+    # an explicit capacity is kept
+    @test length(PottsProblem(sys, op, (0, 4); capacity = 1).u0.cell.kind) == 1
+    kw = (; save_everystep = false)
+    counts(sol) = (s = sol.stats.lifecycle; (s.creations, s.create_deferred))
+    @testset "$(nameof(typeof(alg)))" for alg in CS_ALGS
+        sol = @test_logs min_level = Logging.Warn solve(
+            PottsProblem(sys, op, (0, 4)), alg; kw...
+        )
+        @test counts(sol) == (2, 0)
+        @test sort(unique(sol.u[end].ownership)) == 0:3
+        # no free slot: one warning for the run, which names `@create` and not divisions
+        few = r"all 1 cell slots.*`@create`.*made no cell.*Raise `capacity` to at least 2"
+        sol = @test_logs (:warn, few) min_level = Logging.Warn solve(
+            PottsProblem(sys, op, (0, 4); capacity = 1), alg; kw...
+        )
+        @test counts(sol) == (0, 2)
+        @test sol.u[end].ownership == σ
+        # a slot for one of the two rules: the other one warns
+        few = r"all 2 cell slots.*`@create`.*made no cell.*Raise `capacity` to at least 3"
+        sol = @test_logs (:warn, few) min_level = Logging.Warn solve(
+            PottsProblem(sys, op, (0, 4); capacity = 2), alg; kw...
+        )
+        @test counts(sol) == (1, 1)
+    end
+end
+
+@testitem "@create: a cell in a reused slot has its own birth serial" setup = [
+    CreateSitesSetup,
+] tags = [:potts, :symbolic] begin
+    using PottsDynamics
+    σ = zeros(Int32, 24, 24)
+    σ[2:4, 2:4] .= 1
+    σ[20:22, 20:22] .= 2
+    prob = PottsProblem(
+        CSSerial(; name = :css),
+        [ownership => σ, kind => [:A, :A], :vt => [9.0, 9.0], :rt => [1.0, 0.0]], (0, 5)
+    )
+    @testset "$(nameof(typeof(alg)))" for alg in CS_ALGS
+        sol = solve(prob, alg; save_everystep = false)
+        st = sol.u[end]
+        s = sol.stats.lifecycle
+        @test (s.removals, s.creations, s.create_deferred) == (1, 1, 0)
+        # the new cell is in slot 1 and is the third cell of the run
+        @test st.ownership[12, 12] == 1
+        @test st.cell.tag[1] == 3
+        @test st.cell.birth[1:2] == [3, 2]
     end
 end
 

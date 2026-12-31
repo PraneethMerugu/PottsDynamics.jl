@@ -1940,9 +1940,9 @@ function _initial_state(
         )
         push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))
     end
-    # cell serials (R6, D-066 item 3): a model that divides numbers its cells 1, 2, … and
-    # its daughters from the counter on; without divisions a cell's serial is its slot. A
-    # dividing model that never reads `birth` has no column, so no serial pass
+    # cell serials (R6, D-066 item 3): a model that makes cells (`_numbers_cells`) numbers
+    # its cells 1, 2, … and the new ones from the counter on; in any other model a cell's
+    # serial is its slot. A model that never reads `birth` has no column, so no serial pass
     if _tracks_births(c)
         push!(cell, :birth => Int64.(1:ncell))
         push!(model, CorePotts.NEXT_BIRTH => Int64[ncell + 1])
@@ -2182,9 +2182,12 @@ function _cell_history(st::CorePotts.CPMState, depths, ::Type{T}, lat) where {T}
     )
 end
 
-# Cell serials and spare slots: a model that divides or allocates by `@convert_sites`
+# Cell serials and spare slots: a model that makes cells (`@divide`, `@create` or
+# `@convert_sites`)
 function _numbers_cells(c::CompiledPottsSystem)
-    return !isempty(getfield(c, :divisions)) || !isempty(_p(getfield(c, :sys), :converts))
+    sys = getfield(c, :sys)
+    return !isempty(getfield(c, :divisions)) || !isempty(_p(sys, :creates)) ||
+        !isempty(_p(sys, :converts))
 end
 # Cell serials kept: a model that allocates cells and reads `birth` (`uses_birth`:
 # `birth`, `sibling`, `@convert_sites`). Decided when the model is compiled; the state's

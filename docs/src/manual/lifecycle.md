@@ -111,10 +111,12 @@ after the split, so `volume` in a value is already the new volume.
 
 ### [Capacity](@id manual-lifecycle-capacity)
 
-A problem reserves `capacity` cell slots, by default twice the initial cells plus 64. For a long
-growth run, pass a larger one. When the slots run out, divisions wait, and a warning gives the capacity
-that this MCS needed. That number is exact on the CPU, in a model without a `@remove … sites => ref`
-rule. Otherwise it is a lower bound, and the warning says so. Later divisions can need more.
+A problem reserves `capacity` cell slots. In a model with `@divide`, `@create` or `@convert_sites`, the
+default is twice the initial cells plus 64. For a long growth run, pass a larger one. When the slots run
+out, divisions wait, and a warning gives the capacity that this MCS needed. That number is exact on the
+CPU, in a model without a `@remove … sites => ref` rule. Otherwise it is a lower bound, and the warning
+says so. Later divisions can need more. A creation without a free slot makes no cell. The same warning
+reports it, always with a lower bound.
 
 ### Clusters
 
@@ -258,7 +260,8 @@ by state rules `x => value`.
   new cell with its sites, so `V_target => volume` puts it at rest. `@on_copy` rules do not run.
 - **Order.** Creations come after the removals, transitions and divisions of the MCS, in rule order.
 - **Counts.** `creations` counts the new cells. `create_empty` counts creations that took no site and
-  made no cell. `create_deferred` counts creations that found no free cell number: raise `capacity`.
+  made no cell. `create_deferred` counts creations that found no free cell number and
+  made no cell: raise [`capacity`](@ref manual-lifecycle-capacity).
 
 ## Site conversion: `@convert_sites`
 

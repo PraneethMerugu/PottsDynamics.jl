@@ -183,6 +183,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   the others. The direction of the order is now random along each axis. Runs on one Julia
   thread still repeat from their seed, but give other trajectories than before. GPU runs do
   not change (D-452).
+- A creation (`CreateCells`) that finds no free cell slot now gives the capacity warning.
+  Before, only `stats.lifecycle.create_deferred` counted it.
 
 ### Known issues
 
