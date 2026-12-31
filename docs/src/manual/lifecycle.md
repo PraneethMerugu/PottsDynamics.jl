@@ -7,7 +7,7 @@ These rules change which cells exist, at the end of an MCS:
 | [`@divide`](#Division:-@divide) | cuts a cell in two |
 | [`@transition`](#Transition:-@transition) | changes the kind of a cell |
 | [`@remove`](#Removal:-@remove) | takes a cell out of the model |
-| [`@create`](#Creation:-@create) (experimental) | makes a cell from the sites of a ball |
+| [`@create`](#Creation:-@create) (experimental) | makes a cell from the sites of a ball, at a given or a random place |
 | [`@convert_sites`](#Site-conversion:-@convert_sites) (experimental) | moves single sites from one cell to another |
 
 A cell can also [die by shrinking](#Death-by-shrinking), without a rule.
@@ -249,6 +249,45 @@ by state rules `x => value`.
 - **Counts.** `creations` counts the new cells. `create_empty` counts creations that took no site and
   made no cell. `create_deferred` counts creations that found no free cell number: raise `capacity`.
 
+### [A random place: `at = Weighted(w)`](@id manual-create-weighted)
+
+`Weighted` draws the center of the new cell. Each site has a weight, and the rule draws site `i` with
+probability `w[i] / sum(w)`:
+
+```julia
+@parameters rate = 0.1
+@variables begin
+    shell(site) = 0.0       # 1 at the sites where a cell can enter
+    V_target(cell) = 25.0
+end
+@create macrophage when = rand() < rate,
+    at = Weighted(shell; within = Sphere((50.0, 50.0), 40.0), radius = 3.0),
+    V_target => volume
+```
+
+- **The weight** is an expression of one site. It can read site variables, fields, `position`, `owner`,
+  `kind`, `volume[owner]` and other cell variables at `owner`, parameters, model variables and `mcs`.
+  The weights do not need to add up to 1. For example, `Weighted(exp(-c / c0))` prefers sites with a low
+  field `c`, and `Weighted(shell * (owner == 0))` uses only the medium sites of the shell.
+- **`within`** (optional) is a ball. Only the sites in it can be drawn. Without it, every site can.
+- **`radius`** (default 0) is the radius of the new cell about the drawn site. With 0, the cell gets that
+  one site. `within` and `radius` are expressions of the model scope.
+- **Zero weights.** A site with weight 0 is never drawn. When every weight is 0, the rule makes no cell,
+  and `create_empty` counts it.
+- **Bad weights.** A weight that is negative, `NaN` or infinite ends the run with `ReturnCode.Failure` and
+  a warning.
+- **When it is read.** The weights use the state after the removals, transitions and divisions of the
+  MCS, and before its creations. The condition, `within` and `radius` use the state before them, as for
+  a given ball. Two rules that fire in the same MCS can draw the same site: the second cell cannot
+  take the sites of the first.
+- **Frozen sites** can be drawn. Give them the weight 0 if the new cell must not start there.
+- **Reproducibility.** For the same seed and weights, the site is the same with every algorithm, with any
+  number of threads, and in a batch. On a GPU it is the same up to rounding: two sites whose draws are
+  equal to the last digit can change places.
+
+The rule draws one site for each time it fires. The draw goes over the lattice once, only in an MCS where
+the rule fires.
+
 ## Site conversion: `@convert_sites`
 
 `@convert_sites`, `transfer` and `created` are experimental: they can change in a 0.x
@@ -407,7 +446,7 @@ Copy the value into a variable first (`@after_mcs y_seen ~ y[partner]`), and rea
 |:---|:---|
 | `@transition` | `Halve()` |
 | `@remove … sites => ref` | a `ref` read at another cell (`core[core]`) or drawn at random; two updates of one variable |
-| `@create` | the medium or a kind class as `k`; a state rule for `kind`; two rules for one variable; a model with compartment clusters |
+| `@create` | the medium or a kind class as `k`; a state rule for `kind`; two rules for one variable; a model with compartment clusters; `rand()` or `neighbors(…)` in the weight of `Weighted(w)` |
 | `@convert_sites` | `rand()` and `randn()`; a pass named like a phase or another pass |
 | `from` and `to` of `@convert_sites`, in a model with frozen kinds | anything but `sibling(k)` of a kind that is not frozen |
 | `@convert_sites`, a transfer or write | reading a variable that the pass changes |

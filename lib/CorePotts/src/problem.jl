@@ -1668,6 +1668,8 @@ const _STATUS_REASONS = (
     STATUS_JUMP_EVENTS => "a stochastic simulation reached its largest number of events in \
         one MCS (`max_events` of `SSA`)",
     STATUS_JUMP_RATE => "the rate of a jump was negative or not finite",
+    STATUS_CREATE_WEIGHT => "the weight of a site in `@create … at = Weighted(w)` was \
+        negative or not finite (NaN or Inf)",
 )
 # (`t`: the MCS of the failure)
 function _status_failure!(integ, st::UInt32, t::Int = integ.t)

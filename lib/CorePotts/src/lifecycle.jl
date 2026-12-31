@@ -393,7 +393,8 @@ end
 
 """
     CreateCells(trigger; kinds, skip_frozen = ntuple(_ -> true, length(kinds)),
-        init! = no_create_init, set! = no_create_set, commit!)
+        init! = no_create_init, set! = no_create_set, commit!, weight = nothing,
+        weighted = ntuple(_ -> true, length(kinds)), reach = no_create_reach)
 
 The cells that a lifecycle creates at site sets, for `Lifecycle(…; create)` (`@create k
 when = cond, at = Sphere(center, r), x => value`, D-345).
@@ -430,13 +431,28 @@ clipped at closed edges and at the domain. On a periodic axis that the ball span
 than once, it covers one period around its center. A center or a radius that is not finite,
 or a negative radius, gives no site.
 
+# Weighted rules
+With a `weight` function, each rule `j` with `weighted[j]` draws the center of its ball
+(`@create k when = cond, at = Weighted(w; within, radius)`). After the events of the MCS,
+the center is lattice site `i` with probability `w_i / Σ w`, over the sites of the domain
+within `reach` of the trigger's center. The draw is an exponential race: site `i` has the key
+`E_i / w_i`, with `E_i` the [`exponential`](@ref) value of the [`draw`](@ref) at the address
+`(mcs, i, stream_id("Potts.create.<j>"))`, and the smallest key wins (the lowest site on a
+tie). So the site does not depend on the number of threads, the solver or the batch.
+
+A site of weight 0 is never drawn. A weight that is negative or not finite counts as 0 and
+sets a bit of the model's status word ([`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS), which
+the state must have): the run ends with `ReturnCode.Failure`. When no site has a positive
+weight, the creation takes no site (`create_empty`). Every weighted rule reads the state
+before the creations of the MCS.
+
 A `CreateCells` cannot be used with compartment clusters, with the `pieces` trackers or
 with declared `sums` and `mins` (an `ArgumentError`).
 
 # Arguments
 - `trigger`: `trigger(st, p, ctx, key, mcs, j) -> (fires, center, radius)`, rule `j`'s
   decision: `fires::Bool`, `center::NTuple{N}` and `radius`, in the float type of the
-  backend.
+  backend. For a weighted rule, `center` is the center of the region of the draw.
 
 # Keywords
 - `kinds`: an `NTuple` of the kinds (`Int32`) of the rules' cells, one per rule.
@@ -448,33 +464,56 @@ with declared `sums` and `mins` (an `ArgumentError`).
   `d`, after its sites moved (it may read its trackers).
 - `commit!`: `commit!(st, p, prop, ctx)`, the tracker commit of one site's new owner: the
   model's commit without its copy hooks. The lifecycle writes `σ` before it.
+- `weight = nothing`: `weight(st, p, ctx, key, mcs, i, j) -> w`, the weight of site `i` for
+  weighted rule `j`, or `nothing` without a weighted rule.
+- `weighted = ntuple(_ -> true, length(kinds))`: an `NTuple` of `Bool`, one per rule:
+  whether the rule draws its center. It is read only with a `weight`.
+- `reach = no_create_reach`: `reach(st, p, ctx, key, mcs, j) -> r`, the radius of the region
+  of rule `j`'s draw, evaluated with the trigger. `Inf` is the whole domain.
 
 # Returns
 - A `CreateCells`.
 
 See also [`Lifecycle`](@ref), [`RemoveTo`](@ref).
 """
-struct CreateCells{K <: Tuple, F <: Tuple, TR, IN, SE, CO}
+struct CreateCells{K <: Tuple, F <: Tuple, TR, IN, SE, CO, R}
     kinds::K
     skip_frozen::F
     trigger::TR
     init!::IN
     set!::SE
     commit!::CO
+    race::R     # `(; weight, reach, weighted, streams)`, or `nothing` without a `weight`
 end
 function CreateCells(
         trigger; kinds::Tuple, skip_frozen::Tuple = ntuple(_ -> true, length(kinds)),
-        init! = no_create_init, set! = no_create_set, commit!
+        init! = no_create_init, set! = no_create_set, commit!, weight = nothing,
+        weighted::Tuple = ntuple(_ -> true, length(kinds)), reach = no_create_reach
     )
     isempty(kinds) && throw(ArgumentError("`kinds` must name at least one kind"))
     all(k -> k isa Integer && k > 0, kinds) ||
         throw(ArgumentError("`kinds` must be a tuple of cell kinds (integers ≥ 1)"))
     (length(skip_frozen) == length(kinds) && all(f -> f isa Bool, skip_frozen)) ||
         throw(ArgumentError("`skip_frozen` must be a tuple of `Bool`, one per kind"))
+    (length(weighted) == length(kinds) && all(f -> f isa Bool, weighted)) ||
+        throw(ArgumentError("`weighted` must be a tuple of `Bool`, one per kind"))
+    race = if weight === nothing
+        nothing
+    else
+        streams = ntuple(j -> stream_id("Potts.create.$j"), length(kinds))
+        (; weight, reach, weighted, streams)
+    end
     return CreateCells(
-        map(Int32, kinds), map(Bool, skip_frozen), trigger, init!, set!, commit!
+        map(Int32, kinds), map(Bool, skip_frozen), trigger, init!, set!, commit!, race
     )
 end
+
+"""
+    no_create_reach(st, p, ctx, key, mcs, j)
+
+The default `reach` of a [`CreateCells`](@ref): the draw is over the whole domain (`Inf`).
+"""
+@inline no_create_reach(st, p, ctx, key, mcs, j) = Inf32
 
 """
     no_create_init(st, p, ctx, key, mcs, d, k)

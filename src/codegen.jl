@@ -3706,7 +3706,9 @@ end
 # `nothing`. Per rule `j`: the trigger's decision and ball (model scope, on the state
 # before the round), the cell defaults of a new cell of kind `k` (`init!`), its rule values
 # (`set!`, in the new cell's scope, after its sites moved; every value is computed before
-# any is written) and the commit of one moved site (the model's commit without `@on_copy`)
+# any is written) and the commit of one moved site (the model's commit without `@on_copy`).
+# A rule at `Weighted(w; within)` also has the weight of a site (site scope) and the radius
+# of the region of the draw, whose center is the trigger's.
 function _create_cells(c::CompiledPottsSystem, T)
     sys = getfield(c, :sys)
     rs = _p(sys, :creates)
@@ -3722,7 +3724,8 @@ function _create_cells(c::CompiledPottsSystem, T)
     for (j, r) in enumerate(rs)
         k = _create_kind(sys, r)
         push!(kinds, Int32(k))
-        center = Expr(:tuple, (:($T($(lower(x, menv)))) for x in r.center)...)
+        center = isempty(r.center) ? zc :
+            Expr(:tuple, (:($T($(lower(x, menv)))) for x in r.center)...)
         test = _gated(_cadence_gate(r.every, g), lower(r.when, menv))
         radius = :($T($(lower(r.radius, menv))))
         push!(fires, :(j == $j && $test && return (true, $center, $radius)))
@@ -3760,8 +3763,33 @@ function _create_cells(c::CompiledPottsSystem, T)
     return CorePotts.CreateCells(
         trigger; kinds = Tuple(kinds),
         skip_frozen = Tuple(r.frozen === :skip for r in rs), init!, set!,
-        commit! = _rgf(_commit_expr(c, T; copy = false))
+        commit! = _rgf(_commit_expr(c, T; copy = false)), _create_race(c, rs, T)...
     )
+end
+# the weighted rules among `rs`, as the keywords of `CreateCells`: none without one
+function _create_race(c::CompiledPottsSystem, rs, T)
+    any(r -> r.weight !== nothing, rs) || return (;)
+    rn = getfield(c, :gather_names)
+    senv = _site_env(T, :i, rn; mcs = :mcs, key = :key)
+    menv = _model_env(T, rn; key = :key)
+    weights = Any[]
+    reaches = Any[]
+    for (j, r) in enumerate(rs)
+        r.weight === nothing && continue
+        push!(weights, :(j == $j && return $T($(_lower_site(r.weight, senv)))))
+        r.reach === nothing && continue
+        push!(reaches, :(j == $j && return $T($(lower(r.reach, menv)))))
+    end
+    weight = _rgf(
+        :((st, p, ctx, key, mcs, i, j) -> $(Expr(:block, weights..., :(return zero($T)))))
+    )
+    weighted = Tuple(r.weight !== nothing for r in rs)
+    isempty(reaches) && return (; weight, weighted)
+    # a rule without `within`: every site
+    reach = _rgf(
+        :((st, p, ctx, key, mcs, j) -> $(Expr(:block, reaches..., :(return typemax($T)))))
+    )
+    return (; weight, weighted, reach)
 end
 
 # `@remove … sites => ref` (D-332 P1, P2): the destination of a removed cell `c` by the

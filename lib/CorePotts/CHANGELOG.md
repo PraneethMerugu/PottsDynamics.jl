@@ -32,6 +32,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Added
 
+- `CorePotts.CreateCells(…; weight, weighted, reach)`: rules that draw the center of the new
+  cell, site `i` with probability `w_i / Σ w`. The state needs the status word
+  (`CorePotts.MODEL_STATUS`).
 - `FieldPhase(…; live)` and the experimental `CorePotts.LiveInputs`: inputs of a field group
   that follow cell reductions of its own fields from substep to substep (#407).
 - `CorePotts.boundary_normal(T, σ, ctx, relation, i)`: the unit outward normal of a cell at a

@@ -13,7 +13,7 @@ const INLINED_KERNELS = Set(
         :_alloc_count!, :_alloc_spine!, :_alloc_compact!, :_walk_regions!, :_walk_boxes!,
         :_walk_pass1!, :_walk_pass2!, :_walk_fold!, :_walk_join!, :_walk_label!,
         :_lc_cells!, :_lc_rules!, :_lc_slots!, :_lc_before!, :_lcc_stage!,
-        :_replica_probe!, :_cv_prepare!, :_cv_middle!, :_cv_pre!, :_cv_wpart!,
+        :_lcc_race!, :_replica_probe!, :_cv_prepare!, :_cv_middle!, :_cv_pre!, :_cv_wpart!,
         :_cv_cells!, :_cv_mark!, :_cv_root!, :_cv_tail!, :_pair_compact!,
         :observe_kernel!, :batch_stop_kernel!, :batch_terminate_kernel!,
         :cell_sites_kernel!, :batched_cell_sites_kernel!,

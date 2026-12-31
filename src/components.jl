@@ -312,7 +312,9 @@ function _map_statements(f, sys::PottsSystem; seen = nothing)
         return keep(
             r, CreateRule(
                 r.kind, f(r.when), Any[f(x) for x in r.center], f(r.radius),
-                Pair{Any, Any}[f(k) => f(v) for (k, v) in r.rules], r.every, r.frozen
+                Pair{Any, Any}[f(k) => f(v) for (k, v) in r.rules], r.every, r.frozen,
+                r.weight === nothing ? nothing : f(r.weight),
+                r.reach === nothing ? nothing : f(r.reach)
             )
         )
     end

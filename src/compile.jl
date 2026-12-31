@@ -2618,8 +2618,8 @@ function _check_event_rules(sys::PottsSystem)
 end
 
 # `@create` (D-345): a model-scope condition and ball, the ball's center with one
-# coordinate per lattice axis, a cell kind of the model, and state rules that set distinct
-# cell variables (not a kind)
+# coordinate per lattice axis, a site-scope weight without a draw, a cell kind of the model,
+# and state rules that set distinct cell variables (not a kind)
 function _check_create_rules(sys::PottsSystem)
     nk = length(_p(sys, :kinds)) - 1
     N = length(_p(sys, :lattice).dims)
@@ -2628,9 +2628,12 @@ function _check_create_rules(sys::PottsSystem)
             _check_names(r.when, (:mcs,), "a creation condition"; between_copies = true)
             foreach(
                 x -> _check_names(x, (:mcs,), "the ball of @create"; between_copies = true),
-                [r.center; r.radius]
+                [r.center; r.radius; something(r.reach, Any[])]
             )
-            length(r.center) == N || throw(
+            r.weight === nothing || _check_create_weight(r.weight)
+            # the draw of a rule without `within` has no region
+            nowhere = r.weight !== nothing && r.reach === nothing
+            (length(r.center) == N || nowhere) || throw(
                 PottsCompileError(
                     "@create: the center of `Sphere(center, r)` has \
                         $(length(r.center)) coordinate(s); the lattice has $N axes"
@@ -2670,6 +2673,28 @@ function _check_create_rules(sys::PottsSystem)
         end
     end
     return nothing
+end
+
+# The weight of `@create … at = Weighted(w)`: a site-scope expression on the state after the
+# MCS's other lifecycle events. The draw is the rule's own, and the contact table is not
+# refreshed in the lifecycle round.
+function _check_create_weight(w)
+    what = "the weight of @create"
+    _has_draw(w) && throw(
+        PottsCompileError(
+            "@create: the weight `$w` draws a random number; the rule draws the site \
+                itself, with probability `w / sum(w)`"
+        )
+    )
+    _reads_neighbors(w) && throw(
+        PottsCompileError(
+            "@create: $what reads `neighbors(…)`, `common_surface_area(a, b)` or \
+                `contact_point(a, b)`: the contact table is not refreshed in the lifecycle \
+                round. Keep the value in a cell variable updated `@after_mcs`, and read it \
+                at `owner`"
+        )
+    )
+    return _check_names(w, _SITE_BUILTINS, what; between_copies = true)
 end
 
 # The `@observed` names in the conditions of `@terminate`, as their definitions
@@ -3284,7 +3309,14 @@ end
 function _describe_text(r::CreateRule, kinds = nothing)
     fz = r.frozen === :skip ? "" : ", frozen = :$(r.frozen)"
     return "@create $(_kind_list((r.kind,), kinds))$(_cadence_string(r.every)) when = \
-        $(r.when), at = Sphere(($(join(r.center, ", "))), $(r.radius))$fz"
+        $(r.when), at = $(_create_at_text(r))$fz"
+end
+# the site set of a creation rule, as written
+function _create_at_text(r::CreateRule)
+    ball(r, radius) = "Sphere(($(join(r.center, ", "))), $radius)"
+    r.weight === nothing && return ball(r, r.radius)
+    within = r.reach === nothing ? "" : "within = $(ball(r, r.reach)), "
+    return "Weighted($(r.weight); $(within)radius = $(r.radius))"
 end
 function _describe_text(r::TerminateRule, kinds = nothing)
     k = r.check_every == 1 ? "" : ", check_every = $(r.check_every)"
@@ -3438,7 +3470,9 @@ function _dry_lower(sys::PottsSystem, rn, fields, cell_odes)
     for r in _p(sys, :creates)
         _located(sys, r) do
             menv = _model_env(T, rn; key = :key)
-            foreach(x -> lower(x, menv), [r.when; r.center; r.radius])
+            foreach(x -> lower(x, menv), _create_scope(r))
+            r.weight === nothing ||
+                lower(r.weight, _site_env(T, :i, rn; mcs = :mcs, key = :key))
             k = _create_kind(sys, r)
             env = _cell_env(T, :d, rn; kind = :(Int32($k)), mcs = :mcs, key = :key)
             foreach(((_, v),) -> lower(v, env), r.rules)

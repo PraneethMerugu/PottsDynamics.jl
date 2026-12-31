@@ -125,6 +125,8 @@ least one minor release. Names marked experimental are exempt.
 - A model with an `interfaces` term can have `@divide`, `@transition`, `@remove`, `@create`
   and `@convert_sites`. In an MCS with events, a cell's neighbors from before and after them
   count together against `max_neighbors` (experimental) (#215, #393).
+- `@create … at = Weighted(w; within = Sphere(center, r), radius = r_cell)` puts the new cell at
+  a random site, with probability proportional to the site expression `w` (experimental).
 - `weight` in neighborhood folds, for example `sum(weight * c[n] for n in wd(site))` (#402).
 - `PottsDynamics.Bending(kinds...; modulus, reach)`: the bending energy of cell boundaries on 2D
   square and hexagonal lattices, and its neighborhood `PottsDynamics.BendingPair(reach)`

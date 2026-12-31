@@ -22,7 +22,7 @@ it belongs to, as experimental.
 | Word | What it is |
 |:-- | :-- |
 | `@schedule` | The order of one MCS ([`@schedule`](@ref manual-schedule)). Only `@schedule fields, sweep` is public; every other form is experimental. |
-| `@create` | A rule that creates cells when a condition holds. |
+| `@create` | A rule that creates cells when a condition holds, at a given place or at a random site (`Weighted`). |
 | `@convert_sites` | A site conversion pass: single sites move from one cell to another, each with a probability. |
 | `@membrane` | A quantity per angular bin of each cell, with a 1D periodic PDE ([`@membrane`](@ref manual-membrane)). |
 | `@terminate` | Ends the run when a condition of the model holds ([`@terminate`](@ref manual-terminate)). |
@@ -176,7 +176,7 @@ yet tested on two or more physical GPUs
 | `CorePotts.TerminatePhase` | A phase that ends the run when its condition holds. |
 | `CorePotts.TiffFrames` | A frame writer and reader of TIFF images, for Fiji and other image programs. |
 | `CorePotts.VTKFrames` | A frame writer of VTK files, for ParaView. |
-| `CorePotts.Weighted` | A relation with a weight on each offset. |
+| `CorePotts.Weighted` | A relation with a weight on each offset, or the random place of a new cell in `@create`. |
 | `CorePotts.write_frame!` | Append the frame `u`, saved at MCS `t`, to `writer`. |
 | `CorePotts.ZarrFrames` | A frame writer and reader of a Zarr group, which is also an OME-Zarr 0.5 label image. |
 

@@ -118,7 +118,8 @@ const InlinedFunction = Union{
     # the lifecycle
     typeof(CorePotts.gpu__lc_cells!), typeof(CorePotts.gpu__lc_rules!),
     typeof(CorePotts.gpu__lc_slots!), typeof(CorePotts.gpu__lc_before!),
-    typeof(CorePotts.gpu__lcc_stage!), typeof(CorePotts.gpu__replica_probe!),
+    typeof(CorePotts.gpu__lcc_stage!), typeof(CorePotts.gpu__lcc_race!),
+    typeof(CorePotts.gpu__replica_probe!),
     # the conversion passes
     typeof(CorePotts.gpu__cv_prepare!), typeof(CorePotts.gpu__cv_middle!),
     typeof(CorePotts.gpu__cv_pre!), typeof(CorePotts.gpu__cv_wpart!),
