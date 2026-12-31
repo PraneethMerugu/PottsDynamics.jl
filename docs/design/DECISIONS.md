@@ -8725,3 +8725,16 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Result.** The front stops where conservation says, from C/L = 2.15 to 2.70. Eq. 12 alone is off by -0.03 to +0.08. The curvature of the front gives the shift of b to 0.0012 from 2.20 on. From 2.268 on the width of the front accounts for most of the rest, and φ is within 0.005, both without a fit. A grid of 0.125 μm changes φ by up to 0.008 and b by up to 0.0012, so agreement below about 0.01 in φ is not meaningful. The predictions were written with the values of a standalone solver known.
 - **Copies.** The total holds to rounding while the cell moves, and the active region keeps its size. Its direction can drift: median 7° and at most 51° in 600 s over 12 seeds. No rule of the model sets the direction; whether the lattice does was not tested.
 - **Limits.** Not a reproduction: a disc and a step start, uniform b, no motility from the active form.
+
+### D-461 Lifecycle rules with any number of cell variables (2026-12-30; engine fix, no API change)
+
+- **Problem.** A model with 31 or more cell variables (32 or more copied columns with `kind`) and a lifecycle rule failed at `init` on every backend: the daughter's copy of the cell columns used Base's `map`, which is not device code for a tuple of 32 or more entries. A model with 32 or more relationships failed in the same kernel.
+- **Scope.** Fixed: the copy of the cell columns to a daughter (`_lc_fold!`), and the clearing of a cell's links in events, `@create` and `@convert_sites`. Nothing else.
+- **Rule.** New device code walks a tuple whose length the model sets with `CorePotts._map_entries` (`map` up to 31 entries, an inlined `ntuple` above), not with `map` or `foreach`.
+- **Cost.** Up to 31 columns the code is as before. Above, one load and one store per column of scalars.
+- **Rejected.** Columns grouped by type, and nested chunks: they change the kernels of the models that work.
+- **Not fixed.** These keep Base's `map` and its limit:
+  - the contact counts of the site walk: 26 distinct counts in a lifecycle model compile, 31 do not;
+  - the compound writes of one `@convert_sites` pass (`_cv_wfold_slot!`), 32 or more: read, not run;
+  - the `SiteSum` and `SiteMin` trackers, 32 or more: read, not run.
+- **Verification.** CPU: the new and the lifecycle items, both QA groups. ROCm: the two new device items and the device IR scan of their kernels, no `double`. Not run: the full GPU suites after the change, CUDA, Metal, an A/B.
