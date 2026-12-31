@@ -9,6 +9,8 @@
 #    the overlay on first use, so CI (`GITHUB_ACTIONS`) leaves it out;
 #    `POTTS_PAPER_SMOKE=1` runs it there too, and `=0` leaves it out everywhere. No smoke
 #    run touches a GPU: each gets `--backend cpu`.
+# 4. With `POTTS_PAPER_RESULTS=<dir>`: the figures from the results of an earlier run, which
+#    are only read. It installs the overlay of the figures on first use.
 using Statistics: Statistics
 using Test
 using TOML: TOML
@@ -77,6 +79,13 @@ end
     @test !haskey(GPUEnv.overlay_project("cpu")["deps"], "CUDA")
     @test all(isabspath(s["path"]) for s in values(p["sources"]))
 
+    # Makie is in the overlay of the figures only, and that one has nothing else
+    makie(name) = any(contains("Makie"), keys(GPUEnv.overlay_project(name)["deps"]))
+    @test !any(makie, GPUEnv.BACKENDS)
+    plot = GPUEnv.overlay_project("plot")
+    @test collect(keys(plot["deps"])) == ["CairoMakie"] && !haskey(plot, "sources")
+    @test_throws GPUEnv.GPUEnvError resolve("plot")         # it is no backend
+
     # a module with `--require-gpu` and no GPU: an error, and no overlay
     mktempdir() do dir
         for script in ("01_single_run_scaling.jl", "run_all.jl")
@@ -91,6 +100,45 @@ end
     end
     @test GPUEnv.guarded_files() == BEFORE
     @test haskey(BEFORE, joinpath(GPUEnv.REPO, "lib", "CorePotts", "Project.toml"))
+end
+
+# The registry comes second only when there are versions to start from, and a failure that
+# it repairs prints no stack trace
+@testset "installing an overlay" begin
+    # what ran, in order, when the attempts end as given
+    function attempts(; seeded, offline = true, online = true, precompile = true)
+        ran = String[]
+        function step(cmd)
+            env = Dict(split(e, '='; limit = 2) for e in cmd.env)
+            pre = contains(last(cmd.exec), "Pkg.precompile")
+            pre || @test env["JULIA_PKG_PRECOMPILE_AUTO"] == "0"
+            off = get(env, "JULIA_PKG_OFFLINE", "") == "true"
+            push!(ran, pre ? "precompile" : off ? "offline" : "online")
+            return pre ? precompile : off ? offline : online
+        end
+        ok, err = mktemp() do path, io
+            ok = redirect_stderr(io) do
+                GPUEnv.install!(
+                    "env"; seeded, quiet = c -> (step(c), "STACK TRACE"), shown = step
+                )
+            end
+            close(io)
+            ok, read(path, String)
+        end
+        return ok, ran, contains(err, "STACK TRACE")
+    end
+    @test attempts(; seeded = false) == (true, ["online", "precompile"], false)
+    @test attempts(; seeded = true) == (true, ["offline", "precompile"], false)
+    @test attempts(; seeded = true, offline = false) ==
+        (true, ["offline", "online", "precompile"], false)
+    @test attempts(; seeded = true, offline = false, online = false) ==
+        (false, ["offline", "online"], true)
+    @test attempts(; seeded = false, online = false) == (false, ["online"], false)
+    @test !first(attempts(; seeded = true, precompile = false))
+    ok, log = GPUEnv.success_logged(
+        `$(Base.julia_cmd()) --startup-file=no -e 'println("a"); error("b")'`
+    )
+    @test !ok && contains(log, "a") && contains(log, "b")
 end
 
 # A package with a version of its own that is loaded before the overlay is active makes
@@ -258,6 +306,9 @@ end
 @testset "the passes of the suite" begin
     none = Dict{String, String}()
     plan(backend, opts = none; ids = Suite.IDS) = Suite.plan(ids, opts, String[], backend)
+    # `--no-plots` never installs Makie
+    @test Suite.overlays("cuda", Dict("no-plots" => "true")) == ["cuda"]
+    @test Suite.overlays("cuda", none) == ["cuda", "plot"]
     opts_of(p) = Suite.PaperBench.parse_args(p[2])
     stems(ps) = [Suite.PaperBench.stem(splitext(p[1].script)[1], opts_of(p)) for p in ps]
     for backend in ("cpu", "rocm", "cuda")
@@ -383,8 +434,25 @@ SMOKE_ON && @testset "smoke run of the suite" begin
     end
 end
 
+# The figures from an earlier run, without a simulation
+const RESULTS = get(ENV, "POTTS_PAPER_RESULTS", "")
+isempty(RESULTS) || @testset "the figures of an earlier run" begin
+    files() = Dict(f => read(f) for f in readdir(RESULTS; join = true) if isfile(f))
+    before = files()
+    mktempdir() do dir
+        code, out = run_script("08_plot_paper_figures.jl", [RESULTS, "--out", dir])
+        code == 0 || println(out)
+        @test code == 0
+        for f in FIGURES, ext in ("pdf", "svg")
+            p = joinpath(dir, "$f.$ext")
+            @test isfile(p) && filesize(p) > 2000
+        end
+    end
+    @test files() == before
+end
+
 # What the CPU smoke run cannot show: rows and figures of a run beside a GPU
-# (`paper_figure_checks.jl`, a process with the overlay)
+# (`paper_row_checks.jl` and `paper_figure_checks.jl`, a process each with its overlay)
 SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
     mktempdir() do dir
         atlas = fake_run(
@@ -410,10 +478,13 @@ SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
             )
         end
         PaperBench.finish(atlas)
-        code, out = run_script(joinpath("..", "test", "paper_figure_checks.jl"), [dir])
-        code == 0 || println(out)
-        @test code == 0
-        @test occursin("all figure checks passed", out)
+        for part in ("row", "figure")
+            script = joinpath("..", "test", "paper_$(part)_checks.jl")
+            code, out = run_script(script, [dir])
+            code == 0 || println(out)
+            @test code == 0
+            @test occursin("all $part checks passed", out)
+        end
     end
 end
 

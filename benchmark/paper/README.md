@@ -54,6 +54,8 @@ The header of each script describes its panels. `--help` lists the options. `--c
 
 The packages come from an overlay project outside the checkout: `--env-dir`, else `POTTS_BENCH_ENV_DIR`, else a directory in the first depot. [`GPUEnv.jl`](GPUEnv.jl) makes it on first use, from this checkout's packages by path and the versions of the checkout's `Manifest.toml` where they fit. It never writes a `Project.toml` or `Manifest.toml` of the checkout, and compares them before and after.
 
+There is one overlay per backend (`cpu`, `rocm`, `cuda`, `metal`), for modules 01 to 07, and one named `plot`, for module 08. `plot` holds CairoMakie and nothing of this checkout; the others do not have it. With `--no-plots`, `run_all.jl` does not prepare `plot`. Use that on a machine without a display stack or with few CPUs, such as a Colab VM, and draw the figures elsewhere from its result directory.
+
 - `--backend` is `cpu`, `rocm`, `cuda`, `metal` or `auto`. With `--require-gpu` a run without a working GPU stops with an error. A run with a GPU backend never continues on the CPU, with or without the flag.
 - PottsDynamics and PottsModels load before the GPU package (D-409).
 - A ROCm run sets `GPU_MAX_HW_QUEUES` to 8 (D-407). `--hw-queues <n>` sets another count, whatever the shell exports. Without that option, a run stops when the shell exports a count other than 8.
@@ -99,4 +101,4 @@ The columns `ms_per_mcs…` hold the median, the quartiles and the range over th
 
 ## Test
 
-`julia --project=benchmark benchmark/test/paper_suite_tests.jl` tests the environment, the statistics and the files, then runs the smoke suite and the figures. CI leaves the smoke part out unless `POTTS_PAPER_SMOKE=1`.
+`julia --project=benchmark benchmark/test/paper_suite_tests.jl` tests the environment, the statistics and the files, then runs the smoke suite and the figures. CI leaves the smoke part out unless `POTTS_PAPER_SMOKE=1`. `POTTS_PAPER_RESULTS=<dir>` also draws the figures of an earlier run, into a temporary directory.

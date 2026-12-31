@@ -1,5 +1,6 @@
 # The figures of the paper from saved results: Figures 4 and 5 and Supplementary Figures S1
-# to S4, as PDF and SVG. It reads CSV files only, needs no GPU and runs no simulation.
+# to S4, as PDF and SVG. It reads CSV files only, needs no GPU and runs no simulation. Its
+# packages are an overlay of their own (`plot`: CairoMakie and nothing of this checkout).
 #
 #     julia benchmark/paper/08_plot_paper_figures.jl <result dir> [<result dir>…] \
 #         [--out <dir>] [--env-dir <dir>] [--png]
@@ -39,7 +40,7 @@ function plot_args(args)
     return dirs, opts
 end
 const DIRS, OPTS = plot_args(ARGS)
-PaperBench.GPUEnv.activate!("cpu"; dir = get(OPTS, "env-dir", nothing))
+PaperBench.GPUEnv.activate!("plot"; dir = get(OPTS, "env-dir", nothing))
 using CairoMakie
 
 # ---------------------------------------------------------------------------------------

@@ -3,9 +3,11 @@
 # `benchmark/Project.toml` has no GPU package, no plot package and no frame format, and the
 # workspace has one `Manifest.toml` that these benchmarks must not change. So the packages
 # of a run come from an overlay: a project in a directory of its own that holds the five
-# packages of this checkout by path, the benchmark's tools and one GPU package. Nothing in
-# the checkout is written: `ensure_overlay!` compares the files that it must not touch
-# before and after, and throws when one changed.
+# packages of this checkout by path, the benchmark's tools and one GPU package. The figures
+# have an overlay of their own, `plot`, with CairoMakie alone, so that a machine that only
+# measures never installs or compiles Makie. Nothing in the checkout is written:
+# `ensure_overlay!` compares the files that it must not touch before and after, and throws
+# when one changed.
 #
 # The overlay is kept between runs (`env_root`). It is resolved again when one of its inputs
 # changes: the package lists, the checkout's Project files, its Manifest or Julia's version.
@@ -45,9 +47,10 @@ const LOCAL_PACKAGES = Dict(
     "LatticePDE" => ("8c13e429-a5cc-4e77-8f91-d2d1c866aeb6", "lib/LatticePDE"),
     "PottsModels" => ("7ddeed3b-134f-4313-a104-79862f0bd557", "lib/PottsModels"),
 )
-# the tools of the modules: frame formats, reference ODE solvers and the figures
+# the packages of the figures (08), which read CSV files and need nothing else
+const PLOT_PACKAGES = Dict("CairoMakie" => "13f3f980-e62b-5c42-98c6-ff1f3baf88f0")
+# the tools of the modules 01 to 07: frame formats and reference ODE solvers
 const TOOLS = Dict(
-    "CairoMakie" => "13f3f980-e62b-5c42-98c6-ff1f3baf88f0",
     "ColorTypes" => "3da002f7-5984-5a60-b8a6-cbb66c0b333f",
     "FixedPointNumbers" => "53c48c17-4a7d-5ca2-90c5-79b7896eea93",
     "InteractiveUtils" => "b77e0a4c-d291-57a0-90e8-8db25a27a240",
@@ -158,12 +161,14 @@ function guarded_files(repo = REPO)
 end
 
 """
-    overlay_project(backend; repo = REPO) -> Dict
+    overlay_project(name; repo = REPO) -> Dict
 
-The `Project.toml` of the overlay of `backend`: this checkout's packages by absolute path,
-the tools, and the GPU package unless `backend` is `"cpu"`.
+The `Project.toml` of the overlay `name`. For a backend: this checkout's packages by
+absolute path, the tools, and the GPU package unless it is `"cpu"`. For `"plot"`: the
+packages of the figures only.
 """
 function overlay_project(backend::AbstractString; repo = REPO)
+    backend == "plot" && return Dict{String, Any}("deps" => copy(PLOT_PACKAGES))
     deps = Dict{String, Any}(k => v[1] for (k, v) in LOCAL_PACKAGES)
     merge!(deps, TOOLS)
     haskey(GPU_PACKAGES, backend) && push!(deps, Pair(GPU_PACKAGES[backend]...))
@@ -206,12 +211,11 @@ _julia(dir, code) = addenv(
 )
 
 """
-    ensure_overlay!(backend; dir = nothing, repo = REPO) -> String
+    ensure_overlay!(name; dir = nothing, repo = REPO) -> String
 
-Make the overlay of `backend` ready and return its directory. The first call resolves,
-downloads and precompiles, in a process of its own; it tries the installed versions first
-and then the registry. Throws a `GPUEnvError` when that fails, or when a guarded file of the
-checkout changed.
+Make the overlay `name` (a backend or `"plot"`) ready and return its directory. The first
+call resolves, downloads and precompiles, in processes of its own (`install!`). Throws a
+`GPUEnvError` when that fails, or when a guarded file of the checkout changed.
 """
 function ensure_overlay!(
         backend::AbstractString; dir::Union{Nothing, AbstractString} = nothing, repo = REPO
@@ -229,9 +233,7 @@ function ensure_overlay!(
     manifest = joinpath(env, "Manifest.toml")
     m === nothing ? rm(manifest; force = true) : write_toml(manifest, m)
     @info "GPUEnv: preparing the overlay of `$backend` (the first time: some minutes)"
-    install = "using Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()"
-    ok = success_shown(addenv(_julia(env, install), "JULIA_PKG_OFFLINE" => "true")) ||
-        success_shown(addenv(_julia(env, install), "JULIA_PKG_OFFLINE" => "false"))
+    ok = install!(env; seeded = m !== nothing)
     guarded_files(repo) == before ||
         throw(GPUEnvError("a Project.toml or Manifest.toml of the checkout changed"))
     ok || throw(
@@ -242,7 +244,35 @@ function ensure_overlay!(
 end
 
 """
-    precompile!(backend; dir = nothing) -> String
+    install!(env; seeded, quiet = success_logged, shown = success_shown) -> Bool
+
+Resolve, download and precompile the project in `env`. With the versions of the checkout's
+Manifest (`seeded`), the installed packages are tried first, without the registry. That
+attempt can fail for a good reason, so it prints one line then, and its output only when
+the registry does not help either. A fresh clone has no Manifest and asks the registry at
+once.
+"""
+function install!(
+        env; seeded::Bool, quiet::F = success_logged, shown::G = success_shown
+    ) where {F, G}
+    # (`instantiate` would precompile too, unseen in the quiet attempt)
+    install(offline) = addenv(
+        _julia(env, "using Pkg; Pkg.resolve(); Pkg.instantiate()"),
+        "JULIA_PKG_OFFLINE" => string(offline), "JULIA_PKG_PRECOMPILE_AUTO" => "0"
+    )
+    ok, log = seeded ? quiet(install(true)) : (false, "")
+    if !ok
+        seeded && @info "GPUEnv: the installed packages do not suffice; asking the registry"
+        if !shown(install(false))
+            isempty(log) || println(stderr, "The attempt without the registry:\n", log)
+            return false
+        end
+    end
+    return shown(_julia(env, "using Pkg; Pkg.precompile()"))
+end
+
+"""
+    precompile!(name; dir = nothing) -> String
 
 `ensure_overlay!`, then bring the cache files of its packages up to date, in a process of
 its own. Julia does that by itself when a package loads, but processes that start together
@@ -258,9 +288,15 @@ end
 
 write_toml(f, x) = open(io -> TOML.print(io, x; sorted = true), f, "w")
 success_shown(cmd) = success(run(pipeline(ignorestatus(cmd); stdout = stderr)))
+# without showing it: whether it succeeded, and its output
+function success_logged(cmd)
+    log = IOBuffer()
+    ok = success(run(pipeline(ignorestatus(cmd); stdout = log, stderr = log)))
+    return ok, String(take!(log))
+end
 
 """
-    activate!(backend; dir = nothing) -> String
+    activate!(name; dir = nothing) -> String
 
 `ensure_overlay!`, then make the overlay this process's active project. Only the overlay and
 the standard library are on the load path afterwards, so no package comes from another

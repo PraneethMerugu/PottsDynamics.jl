@@ -6,9 +6,9 @@
 #
 # The options of the modules (common.jl) are passed on. `--modules 01,03` runs only these,
 # `--threads <n>` sets Julia's threads for the ensemble modules (default: half of the CPUs)
-# and `--no-plots` leaves the figures out. `--jobs <n>` runs up to `n` modules at once, for
-# a smoke run only: two timed modules would disturb each other. The exit code is 1 when a
-# module failed.
+# and `--no-plots` leaves the figures out, and with them the installation of CairoMakie.
+# `--jobs <n>` runs up to `n` modules at once, for a smoke run only: two timed modules would
+# disturb each other. The exit code is 1 when a module failed.
 include("common.jl")
 
 # One process: the script, its threads (`:one` or `:many`, or `:device`, which is one on the
@@ -69,6 +69,9 @@ function plan(ids, opts, rest, backend)
     return out
 end
 
+# the overlays that a run needs: Makie's only for the figures
+overlays(backend, own) = haskey(own, "no-plots") ? [backend] : [backend, "plot"]
+
 # the options of this script in `args`, and the others
 function own_options(args)
     own, rest = Dict{String, String}(), String[]
@@ -115,7 +118,9 @@ function main(args)
     jobs == 1 || haskey(opts, "smoke") ||
         throw(PaperBench.UsageError("--jobs is for a smoke run: timed modules run alone"))
     # one process prepares the packages before the modules load them
-    PaperBench.GPUEnv.precompile!(backend; dir = get(opts, "env-dir", nothing))
+    for name in overlays(backend, own)
+        PaperBench.GPUEnv.precompile!(name; dir = get(opts, "env-dir", nothing))
+    end
     failed = String[]
     asyncmap(passes; ntasks = jobs) do (p, options)
         one = p.threads === :one || (p.threads === :device && backend == "cpu")
