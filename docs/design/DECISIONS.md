@@ -8747,3 +8747,13 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
   - the compound writes of one `@convert_sites` pass (`_cv_wfold_slot!`), 32 or more: read, not run;
   - the `SiteSum` and `SiteMin` trackers, 32 or more: read, not run.
 - **Verification.** CPU: the new and the lifecycle items, both QA groups. ROCm: the two new device items and the device IR scan of their kernels, no `double`. Not run: the full GPU suites after the change, CUDA, Metal, an A/B.
+
+### D-463 A cell strength in `Chemotaxis`, component unknowns as `@fields` inputs, and refusals that name the route (2026-12-30; maintainer-approved spec, Q2, Q3, Q4, Q6, Q7; amends D-075; extends D-444 and D-446)
+
+- **`Chemotaxis` strength.** `strength` takes a cell quantity without an index, or an expression of them, and reads it at the gaining cell: `χ` is `χ[new]`, `μ[kind]` is `μ[kind[new]]`. One drive is one term with one sign, so it has one cell. This differs from `Haptotaxis` and `DirectedMotion`, which have a term per cell and read a bare strength at both. An indexed read stays as written, also beside a bare one (`χ[old] + χ` is `χ[old] + χ[new]`), so `χ[old]` with `when = kind[old] == A` is the retraction term. A future two-sided `Chemotaxis` must rule on the meaning of a bare strength again.
+- **Component unknowns in `@fields`.** A binding reads `comp.x[owner]`, `comp.x[owner[n]]` in a neighborhood fold and `comp.x[c]` in a fold over cells, for continuous, jump and discrete components. An unknown of a model component and a parameter have no index.
+- **Held, not live.** The unknown is a stored cell variable, so the rule of D-446 applies: it is read once per MCS and held over the substeps. In the default schedule the fields step before the components, so a field step reads the value at the end of the MCS before. `@schedule components, fields, sweep` steps the components first. Making the unknown live would run the ODE solver inside the field substeps and is not done.
+- **Order of sections.** `@fields` that reads a component above its `@components` line is refused at expansion, with the move to make.
+- **Reserved names.** `a` and `b` stay reserved in every model (D-075 Q8): an `@extend` can add links to a base that has none. The refusals now say what a name means (for `pivot`, `angle` and `curvature`, that angle terms bind them) and point to the box "Reserved names" in the manual.
+- **No interpolation syntax.** Structural parameters and locals of the model body already work in rule conditions. The failure `$n` comes from Julia's parser. Documentation only.
+- **Layouts.** `Group` is for compartment cells only, and `overlay` for layers. The refusal of a `cluster` entry in a model without compartments names both.
