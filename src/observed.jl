@@ -63,7 +63,7 @@ function _observed_scope(x)
     return scope
 end
 
-# A dividing model that reads no `birth` keeps no serials: a query that reads them
+# A model that makes cells and reads no `birth` keeps no serials: a query that reads them
 # afterwards (`sol[birth]`, `sibling`'s lowest-birth rule) is refused, not answered with
 # slots
 function _check_untracked_birth(c::CompiledPottsSystem, e)

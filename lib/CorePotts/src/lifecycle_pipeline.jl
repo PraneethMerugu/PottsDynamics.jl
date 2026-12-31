@@ -896,10 +896,16 @@ function run_lifecycle!(
     return _run_pipeline!(D, lc, st, p, ctx, key, mcs, backend, stats)
 end
 
-@noinline function _warn_capacity(n::Int, need::Int, exact::Bool)
+# `divides` and `creates`: what found no free slot. A division waits; a creation is not
+# tried again until its rule fires again.
+@noinline function _warn_capacity(
+        n::Int, need::Int, exact::Bool, divides::Bool, creates::Bool
+    )
     @warn string(
         "lifecycle: all $n cell slots are in use; ",
-        "divisions are deferred until slots free up. ", capacity_advice(need, exact),
+        divides ? "divisions are deferred until slots free up. " : "",
+        creates ? "a creation (`@create`) without a free slot made no cell. " : "",
+        capacity_advice(need, exact),
     )
     return nothing
 end
@@ -910,7 +916,7 @@ end
 The advice of a capacity warning: raise `capacity` to at least `need` slots. With `exact`,
 `need` is the slots in use plus the new cells requested in the MCS that deferred; without,
 it is a lower bound (a device run, a model with a `RemoveTo` rule, or `@convert_sites`
-read it after that MCS), and the advice says so.
+read it after that MCS; a creation, `@create`, is not in it), and the advice says so.
 
 # Arguments
 - `need::Integer`: the slots needed, at least one more than the capacity.
@@ -925,7 +931,7 @@ function capacity_advice(need::Integer, exact::Bool)
             "requested in the MCS that deferred); later divisions can need more."
     else
         "Raise `capacity` to at least $need; this count can be low (GPU runs, a " *
-            "`RemoveTo` rule, `@convert_sites`), so leave headroom."
+            "`RemoveTo` rule, `@create`, `@convert_sites`), so leave headroom."
     end
 end
 
@@ -973,12 +979,12 @@ Fold the lifecycle pipeline's statistics and frozen-mask counts into `integ.stat
 `integ.nmobile`, and the host mobile-site list): one transfer each on a device, at a host
 read point that synchronizes anyway; on the CPU also after every event round (`now`: the
 MCS the next sweep runs, `integ.t + 1` there). Warns on the first deferral of the run for
-want of slots (a region wait does not warn) and on the first division skipped for a zero
-normal; throws on a cluster event without cluster state, a bad transition, a division in a
-state without moment trackers, a division normal with a NaN or ±Inf component
-(`DivisionNormalError`) and an invalid round. Every
-count, the errors included, is reported once (`acc_seen`). `report = false` (`reinit!`)
-folds without warning or throwing: the old run's counts are dropped.
+want of slots, of a division or of a creation (`CreateCells`; a region wait does not
+warn), and on the first division skipped for a zero normal; throws on a cluster event
+without cluster state, a bad transition, a division in a state without moment trackers, a
+division normal with a NaN or ±Inf component (`DivisionNormalError`) and an invalid round.
+Every count, the errors included, is reported once (`acc_seen`). `report = false`
+(`reinit!`) folds without warning or throwing: the old run's counts are dropped.
 """
 function _fold_lifecycle!(
         integ; report::Bool = true, now::Int = integ.t, count_stats = _stats(integ)
@@ -997,10 +1003,15 @@ function _fold_lifecycle!(
     # the first deferral of the run for want of slots warns (a region wait does not);
     # `reinit!` (`report = false`) starts a new run
     report || (D.capacity_warned = false)
-    if deferred > regions && !D.capacity_warned && report
+    divides = deferred > regions
+    uncreated = δ(_ACC_CREATE_DEFERRED)
+    creates = uncreated > 0
+    if (divides || creates) && !D.capacity_warned && report
         D.capacity_warned = true
-        exact = _capacity_exact(getfield(integ, :backend), D.rec)
-        _warn_capacity(length(D.events), _slots_needed(count_stats, D.scan), exact)
+        # the scan does not count the creations: with one, its number is a lower bound
+        exact = !creates && _capacity_exact(getfield(integ, :backend), D.rec)
+        need = _slots_needed(count_stats, D.scan)
+        _warn_capacity(length(D.events), need, exact, divides, creates)
     end
     s.divisions += δ(_ACC_DIVISIONS)
     s.removals += δ(_ACC_REMOVALS)
@@ -1015,7 +1026,7 @@ function _fold_lifecycle!(
     s.creations += δ(_ACC_CREATED)
     s.create_skipped += δ(_ACC_CREATE_SKIPPED)
     s.create_empty += δ(_ACC_CREATE_EMPTY)
-    s.create_deferred += δ(_ACC_CREATE_DEFERRED)
+    s.create_deferred += uncreated
     nocluster = δ(_ACC_NOCLUSTER)
     badtrans = δ(_ACC_BADTRANS)
     invalid = δ(_ACC_INVALID)

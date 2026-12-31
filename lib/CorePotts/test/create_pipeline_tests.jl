@@ -2,7 +2,7 @@
 # events of the MCS; the refusals of the constructors and of the pipeline (D-292)
 
 @testsetup module CP_create
-using Test, CorePotts
+using Test, CorePotts, Logging
 using CorePotts: EVENT_NONE
 using CorePotts: CreateCells, centroid_position
 include("shared/gg_model.jl")
@@ -219,10 +219,20 @@ end
     @test sol.u[end].cell.generation[3] == sol.u[1].cell.generation[3]
     s = sol.stats.lifecycle
     @test (s.creations, s.create_empty) == (0, 1)
-    # no free slot: the creation waits
-    sol = cc_solve(Lifecycle(cc_none; create = cc_create(2.5)); capacity = 2)
+    # no free slot: the creation makes no cell, and the capacity warning names it alone
+    none = r"all 2 cell slots are in use; a creation .* Raise `capacity` to at least 3;"
+    sol = @test_logs (:warn, none) min_level = Logging.Warn cc_solve(
+        Lifecycle(cc_none; create = cc_create(2.5)); capacity = 2
+    )
     @test sol.u[end].ownership == σ
     @test sol.stats.lifecycle.create_deferred == 1
+    # both divisions wait and the creation finds no slot, in one MCS: one warning names
+    # both, and its number (2 slots in use + 2 daughters, without the new cell) says that it
+    # can be low
+    both = r"divisions are deferred .* a creation .* to at least 4; this count can be low"
+    sol = @test_logs (:warn, both) min_level = Logging.Warn cc_solve(lc; capacity = 2)
+    s = sol.stats.lifecycle
+    @test (s.divisions, s.deferred, s.creations, s.create_deferred) == (0, 2, 0, 1)
 end
 
 @testitem "CreateCells: frozen sites, skipped or overwritten" setup = [
