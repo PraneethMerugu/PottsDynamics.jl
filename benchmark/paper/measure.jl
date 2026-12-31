@@ -17,6 +17,13 @@ float_type(run) = isgpu(run) ? Float32 : Float64
 const NOSAVE = (; save_start = false, save_end = false, save_everystep = false)
 backend_kw(run) = isgpu(run) ? (; backend = run.backend) : (;)
 alg_name(alg) = string(nameof(typeof(alg)))
+# the columns that say where a run on `backend` ran
+place(run, backend) =
+    isgpu(run) && backend isa KA.CPU ? PaperBench.host_columns() : (;)
+# SequentialCPM runs on the CPU, also beside a GPU: its rows say so
+on_host(run, alg) = alg isa SequentialCPM || !isgpu(run)
+where_columns(run, alg) =
+    (; algorithm = alg_name(alg), place(run, on_host(run, alg) ? KA.CPU() : run.backend)...)
 
 """
     steps!(integ, n, backend)
@@ -180,20 +187,21 @@ end
 
 Time one run of `prob` with `alg` and write its row. `setup!(integ)` can change the new
 integrator before the warm-up. The run is checked afterwards: a run that failed gives a row
-with the status `failed`. Returns the integrator and its time per MCS, or `nothing`.
+with the status `failed`. Returns the integrator and its time per MCS, or `nothing`. The row
+has `trajectories = 1`, whatever `columns` say.
 """
 function bench_solo!(
         run, prob, alg; backend = run.backend, setup!::F = identity, mcs = nothing,
         max_mcs::Int = 2000, columns...
     ) where {F}
     base = (;
-        algorithm = alg_name(alg), trajectories = 1, float_type = CP_float(prob),
-        seed = Int(prob.seed),
+        algorithm = alg_name(alg), float_type = CP_float(prob), seed = Int(prob.seed),
+        place(run, backend)...,
     )
     kw = backend isa KA.CPU ? (;) : (; backend)
     integ = init(prob, alg; NOSAVE..., kw...)
     setup!(integ)
-    cols = merge(base, run_columns(integ), values(columns))
+    cols = merge(base, run_columns(integ), values(columns), (; trajectories = 1))
     t = time_blocks(n -> steps!(integ, n, backend), run; mcs, max_mcs)
     bad = run_failed(integ)
     if bad !== nothing
@@ -230,7 +238,9 @@ Time ensembles of `R` trajectories of `prob` through the public `solve`. A block
 `solve` of `mcs` MCS. The time of a `solve` of 1 MCS (the median of `run.blocks`, a row of
 its own with the metric `ensemble_setup_s`) is subtracted, so `ms_per_mcs` is the warm time
 of one MCS of all `R` trajectories, over `mcs - 1` MCS. A `mcs` of `nothing` takes about
-`run.block_seconds` per block.
+`run.block_seconds` per block ([`ensemble_mcs`](@ref)). A last row,
+`ensemble_setup_share`, is the share of the setup in the whole time of a block: the error of
+the subtraction grows with it.
 """
 function bench_ensemble!(
         run, prob, alg, ens, R::Int; backend = run.backend, mcs = nothing,
@@ -258,9 +268,7 @@ function bench_ensemble!(
         if run.smoke
             mcs = 3
         else
-            k = 5
-            t = max(once(k) - t1, 1.0e-6) / (k - 1)
-            mcs = clamp(ceil(Int, run.block_seconds / t), k, 20_000)
+            mcs = ensemble_mcs(once, setup, run.block_seconds)
         end
     end
     GC.gc()
@@ -269,7 +277,7 @@ function bench_ensemble!(
     cols = (;
         algorithm = alg_name(alg), ensemble = alg_name(ens), trajectories = R,
         float_type = CP_float(prob), seed = Int(prob.seed), run_columns(integ)...,
-        columns...,
+        place(run, backend)..., columns...,
     )
     bad = filter(c -> c !== :Success, codes)
     if !isempty(bad)
@@ -283,7 +291,7 @@ function bench_ensemble!(
         return nothing
     end
     row!(
-        run; blocks, mcs = mcs - 1, attempts = attempts_per_mcs(integ), replicas = R,
+        run; blocks, mcs = mcs - 1, attempts = attempts_per_mcs(integ),
         note = join(filter(!isempty, ["setup subtracted", note]), "; "), cols...
     )
     s = PaperBench.block_stats(setup)
@@ -291,7 +299,35 @@ function bench_ensemble!(
         run; metric = "ensemble_setup_s", value = s.median, value_lo = s.q25,
         value_hi = s.q75, unit = "s", n_blocks = s.n, cols...
     )
+    row!(
+        run; metric = "ensemble_setup_share", unit = "1", cols...,
+        value = t1 / (t1 + PaperBench.median(blocks))
+    )
     return (; ms = 1.0e3 * PaperBench.median(blocks) / (mcs - 1), cols)
+end
+
+const MAX_ENSEMBLE_MCS = 20_000
+
+"""
+    ensemble_mcs(once, setup, block_seconds) -> Int
+
+The MCS of an ensemble's block, so that it takes about `block_seconds` beyond the setup.
+`once(n)` is the time of a `solve` of `n` MCS, and `setup` are times of `once(1)`. One short
+`solve` cannot give the time per MCS: when the noise of the setup hides its few MCS, their
+time reads as 0 and the block becomes hours long. So the trial grows fourfold until its time
+beyond the setup is over 5 times the spread of `setup`, a fifth of the setup and 10 ms.
+"""
+function ensemble_mcs(once::F, setup, block_seconds) where {F}
+    t1 = PaperBench.median(setup)
+    clear = max(5 * (maximum(setup) - minimum(setup)), t1 / 5, 0.01)
+    k = 5
+    net = once(k) - t1
+    while net < clear && k < MAX_ENSEMBLE_MCS
+        k = min(4k, MAX_ENSEMBLE_MCS)
+        net = once(k) - t1
+    end
+    net > 0 || return k
+    return clamp(ceil(Int, block_seconds * (k - 1) / net) + 1, 5, MAX_ENSEMBLE_MCS)
 end
 
 # ---------------------------------------------------------------------------------------

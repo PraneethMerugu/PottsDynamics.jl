@@ -11,7 +11,9 @@ report(name, t) = println(name, ' ', t)
 
 t0 = time_ns()
 using PottsDynamics, PottsModels
-const PKG = BACKEND == "cpu" ? nothing : GPUEnv.load_backend!(BACKEND; hw_queues = QUEUES)
+const PKG = BACKEND == "cpu" ? nothing : GPUEnv.load_backend!(
+        BACKEND; hw_queues = QUEUES, override = true
+    )
 report("using", (time_ns() - t0) * 1.0e-9)
 
 const CP = PottsDynamics.CorePotts

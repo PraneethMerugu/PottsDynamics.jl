@@ -30,7 +30,8 @@ struct GPUEnvError <: Exception
 end
 Base.showerror(io::IO, e::GPUEnvError) = print(io, "GPUEnv: ", e.msg)
 
-# the GPU package of each backend, and its lower bound (the extensions' `[compat]`)
+# the GPU package of each backend, and its UUID. (The `[compat]` of CorePotts bounds its
+# version)
 const GPU_PACKAGES = Dict(
     "rocm" => ("AMDGPU", "21141c5a-9bdb-4563-92ae-f87d6854732e"),
     "cuda" => ("CUDA", "052768ef-5323-5732-b1bb-66c8b64840ba"),
@@ -148,11 +149,12 @@ end
 
 """The files of the checkout that a benchmark never writes, with their contents."""
 function guarded_files(repo = REPO)
-    fs = [
-        joinpath(repo, d, f)
-            for d in ("", "benchmark", "test"), f in ("Project.toml", "Manifest.toml")
-    ]
-    return Dict(f => (isfile(f) ? read(f) : nothing) for f in vec(fs))
+    lib = joinpath(repo, "lib")
+    dirs = ["", "benchmark", "test"]
+    isdir(lib) && append!(dirs, joinpath.("lib", readdir(lib)))
+    append!(dirs, [joinpath(d, "test") for d in dirs if startswith(d, "lib")])
+    fs = [joinpath(repo, d, f) for d in dirs for f in ("Project.toml", "Manifest.toml")]
+    return Dict(f => (isfile(f) ? read(f) : nothing) for f in fs)
 end
 
 """
@@ -276,17 +278,18 @@ end
 # The GPU package
 
 """
-    prepare_rocm!(queues; env = ENV) -> Vector{String}
+    prepare_rocm!(queues; env = ENV, override = false) -> Vector{String}
 
 Set the environment that HIP reads when AMDGPU loads: `GPU_MAX_HW_QUEUES = queues` (D-407),
-and no `HSA_OVERRIDE_GFX_VERSION`. Throws when the variable is already set to another count,
-because the run would then not be the one that its metadata names. Returns notes for the
-metadata.
+and no `HSA_OVERRIDE_GFX_VERSION`. When the variable is already set to another count, a
+`queues` that the user chose (`override`, the option `--hw-queues`) replaces it, and the
+default count is an error: the shell and the run then disagree, and nobody said which is
+right. Returns notes for the metadata.
 """
-function prepare_rocm!(queues::Integer; env = ENV)
+function prepare_rocm!(queues::Integer; env = ENV, override::Bool = false)
     notes = String[]
     set = get(env, "GPU_MAX_HW_QUEUES", "")
-    isempty(set) || set == string(queues) || throw(
+    isempty(set) || set == string(queues) || override || throw(
         GPUEnvError(
             "GPU_MAX_HW_QUEUES is $set, and this run needs $queues: unset it, or pass \
             --hw-queues $set"
@@ -301,14 +304,16 @@ function prepare_rocm!(queues::Integer; env = ENV)
 end
 
 """
-    load_backend!(name; hw_queues = 8, loaded = Base.loaded_modules) -> Module
+    load_backend!(name; hw_queues = 8, override = false, loaded = Base.loaded_modules)
+        -> Module
 
 Load the GPU package of the backend `name` and check that it has a device. PottsDynamics and
 PottsModels must be loaded before it (D-409). Throws a `GPUEnvError` when they are not, or
 when the package has no working device: a run on a GPU never continues on the CPU.
 """
 function load_backend!(
-        name::AbstractString; hw_queues::Integer = 8, loaded = Base.loaded_modules
+        name::AbstractString; hw_queues::Integer = 8, override::Bool = false,
+        loaded = Base.loaded_modules
     )
     haskey(GPU_PACKAGES, name) || throw(GPUEnvError("`$name` has no GPU package"))
     for p in ("PottsDynamics", "PottsModels")
@@ -316,7 +321,7 @@ function load_backend!(
             GPUEnvError("load $p before the GPU package (D-409)")
         )
     end
-    name == "rocm" && prepare_rocm!(hw_queues)
+    name == "rocm" && prepare_rocm!(hw_queues; override)
     pkg, uuid = GPU_PACKAGES[name]
     m = Base.require(Base.PkgId(Base.UUID(uuid), pkg))
     Base.invokelatest(() -> getglobal(m, :functional)()) || throw(

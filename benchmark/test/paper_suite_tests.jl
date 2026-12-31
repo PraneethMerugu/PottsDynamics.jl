@@ -57,6 +57,9 @@ end
     @test env == Dict("GPU_MAX_HW_QUEUES" => "8")
     @test isempty(GPUEnv.prepare_rocm!(8; env))
     @test_throws GPUEnv.GPUEnvError GPUEnv.prepare_rocm!(4; env)
+    # a count that the user chose replaces the one that the shell exports
+    GPUEnv.prepare_rocm!(4; env, override = true)
+    @test env["GPU_MAX_HW_QUEUES"] == "4"
 
     # the overlay lies outside the checkout, also through a link
     @test_throws GPUEnv.GPUEnvError GPUEnv.env_root(joinpath(PAPER, "env"))
@@ -87,6 +90,7 @@ end
         @test isempty(readdir(dir))
     end
     @test GPUEnv.guarded_files() == BEFORE
+    @test haskey(BEFORE, joinpath(GPUEnv.REPO, "lib", "CorePotts", "Project.toml"))
 end
 
 # A package with a version of its own that is loaded before the overlay is active makes
@@ -137,10 +141,13 @@ end
 end
 
 # a run without packages, to test the files
-function fake_run(dir; opts = Dict{String, String}())
+function fake_run(
+        dir; opts = Dict{String, String}(), name = "00_test", backend = "cpu",
+        device = "Tesla T4", git = PaperBench.git_state()
+    )
     run = PaperBench.Run(
-        "00_test", opts, true, 2, 0.5, 1, 2, "cpu", 8, "", "all",
-        PaperBench.Dates.now(), String[], dir, nothing, nothing, "Tesla T4", 320.0, 0,
+        name, opts, true, 2, 0.5, 1, 2, backend, 8, "", "all",
+        PaperBench.Dates.now(), git, String[], dir, nothing, nothing, device, 320.0, 0,
         Dict{String, Int}()
     )
     for (f, c) in (
@@ -158,7 +165,7 @@ end
         # five blocks of 10 MCS: 1 to 5 ms per MCS
         PaperBench.row!(
             run; blocks = 0.01 .* [1, 2, 3, 4, 5], mcs = 10, attempts = 3_000_000,
-            replicas = 4, case = "a, \"b\"", note = "two\nlines", dims = (8, 9),
+            trajectories = 4, case = "a, \"b\"", note = "two\nlines", dims = (8, 9),
             roofline_bytes_per_attempt = 40
         )
         PaperBench.row!(run; status = "oom_skip", case = "big", sites = 1024^3)
@@ -208,7 +215,70 @@ end
         @test Set(keys(m)) == Set(["00_test", "00_test_b"])
         @test m["00_test_b"]["options"]["out"] == "set"
         @test PaperBench.finish(second) == 1            # no rows is a failure too
+
+        # the commit is that of the start of the run, whatever the checkout is at its end
+        git = (; sha = "a"^40, short = "a", dirty = true)
+        old = fake_run(dir; name = "00_old", git)
+        PaperBench.finish(old)
+        t = TOML.parsefile(joinpath(dir, "metadata.toml"))["module"]["00_old"]
+        @test t["git_sha"] == "a"^40 && t["git_dirty"]
+        @test any(contains("moved to another commit"), t["notes"])
     end
+end
+
+@testset "a finished run is not replaced" begin
+    mktempdir() do dir
+        name = "01_single_run_scaling"
+        done = fake_run(dir; name)
+        PaperBench.row!(done; case = "hours of work")
+        PaperBench.write_metadata(done; finished = false)
+        none = Dict{String, String}()
+        @test PaperBench.refuse_finished(dir, name, none) === nothing    # not finished
+        PaperBench.finish(done)
+        @test_throws PaperBench.UsageError PaperBench.refuse_finished(dir, name, none)
+        @test PaperBench.refuse_finished(dir, "$(name)_b", none) === nothing
+        @test PaperBench.refuse_finished(dir, name, Dict("overwrite" => "true")) === nothing
+        # the module and the whole suite stop, before they prepare anything
+        before = Dict(f => read(joinpath(dir, f)) for f in readdir(dir))
+        for script in ("$name.jl", "run_all.jl")
+            code, out = run_script(
+                script, ["--backend", "cpu", "--smoke", "--out", dir];
+                POTTS_BENCH_ENV_DIR = joinpath(dir, "env")
+            )
+            @test code != 0
+            @test occursin("--overwrite", out)
+        end
+        @test Dict(f => read(joinpath(dir, f)) for f in readdir(dir)) == before
+    end
+end
+
+module Suite
+    include(joinpath(@__DIR__, "..", "paper", "run_all.jl"))
+end
+@testset "the passes of the suite" begin
+    none = Dict{String, String}()
+    plan(backend, opts = none; ids = Suite.IDS) = Suite.plan(ids, opts, String[], backend)
+    opts_of(p) = Suite.PaperBench.parse_args(p[2])
+    stems(ps) = [Suite.PaperBench.stem(splitext(p[1].script)[1], opts_of(p)) for p in ps]
+    for backend in ("cpu", "rocm", "cuda")
+        ps = plan(backend)
+        @test allunique(stems(ps))
+        # nothing is timed after the child processes of `ttfx` (D-291)
+        @test endswith(opts_of(last(ps))["panels"], ",ttfx")
+        @test count(p -> occursin("ttfx", get(opts_of(p), "panels", "")), ps) == 1
+        @test count(p -> get(opts_of(p), "hw-queues", "") == "4", ps) == (backend == "rocm")
+    end
+    # a smoke run on ROCm runs the code of every pass too
+    @test stems(plan("rocm", Dict("smoke" => "true"))) == stems(plan("rocm"))
+    # an ensemble on the CPU gets many threads
+    scan = only(filter(p -> get(opts_of(p), "panels", "") == "remake", plan("cpu")))
+    @test scan[1].threads === :many
+    one = plan("cpu", Dict("panels" => "ttfx"); ids = ["06"])
+    @test length(one) == 1 && opts_of(only(one))["panels"] == "ttfx"
+    # `ttfx` is the last panel of its module too
+    main = read(joinpath(PAPER, "06_compiler_ablation_and_remake.jl"), String)
+    order = [m[1] for m in eachmatch(r"run_panel\(\w+, run, \"(\w+)\"", main)]
+    @test last(order) == "ttfx" && length(order) == 5
 end
 
 const PANELS = Dict(
@@ -233,10 +303,13 @@ SMOKE_ON && @testset "smoke run of the suite" begin
         code == 0 || println(out)
         @test code == 0
         meta = TOML.parsefile(joinpath(dir, "metadata.toml"))["module"]
-        @test Set(keys(meta)) == Set(keys(PANELS))
+        scan = "06_compiler_ablation_and_remake_scan"
+        @test Set(keys(meta)) == Set([collect(keys(PANELS)); scan])
         for (name, panels) in PANELS
             @testset "$name" begin
                 rows = PaperBench.read_csv(joinpath(dir, "$name.csv"))
+                startswith(scan, name) &&
+                    append!(rows, PaperBench.read_csv(joinpath(dir, "$scan.csv")))
                 @test meta[name]["finished"] && meta[name]["smoke"]
                 @test meta[name]["backend"] == "cpu"
                 @test Set(r[:panel] for r in rows) == Set(panels)
@@ -247,8 +320,22 @@ SMOKE_ON && @testset "smoke run of the suite" begin
                 @test all(r -> parse(Float64, r[:ms_per_mcs]) > 0, timed)
                 @test all(r -> r[:n_blocks] == "2", timed)
                 @test all(r -> r[:backend] == "cpu", rows)
+                # `trajectories` is what the block ran: 1 without an ensemble, and
+                # the throughput counts all of them
+                num(r, k) = parse(Float64, r[k])
+                @test all(r -> !isempty(r[:trajectories]), timed)
+                @test all(r -> !isempty(r[:ensemble]) || r[:trajectories] == "1", timed)
+                @test all(timed) do r
+                    num(r, :ensemble_mcs_per_s) ≈
+                        num(r, :trajectories) * 1000 / num(r, :ms_per_mcs)
+                end
             end
         end
+        batch = filter(
+            r -> r[:panel] == "batch" && !isempty(r[:ms_per_mcs]),
+            PaperBench.read_csv(joinpath(dir, "05_streaming_io_and_checkpoints.csv"))
+        )
+        @test !isempty(batch) && all(r -> r[:trajectories] == "2", batch)
         rows = PaperBench.read_csv(joinpath(dir, "01_single_run_scaling.csv"))
         @test any(r -> r[:status] == "oom_skip", rows)
         for f in FIGURES, ext in ("pdf", "svg")
@@ -261,18 +348,28 @@ SMOKE_ON && @testset "smoke run of the suite" begin
             isfile(f) && @test !occursin(homedir(), read(f, String))
         end
 
-        # the figures from a part of one run beside a second one
+        # the figures from a part of one run, alone and beside a run of another device
         mktempdir() do part
             only_one = Dict(
                 "schema" => 1, "module" => Dict(
                     "01_single_run_scaling" => meta["01_single_run_scaling"]
                 )
             )
-            open(io -> TOML.print(io, only_one), joinpath(part, "metadata.toml"), "w")
-            cp(
-                joinpath(dir, "01_single_run_scaling.csv"),
-                joinpath(part, "01_single_run_scaling.csv")
+            write_part() =
+                open(io -> TOML.print(io, only_one), joinpath(part, "metadata.toml"), "w")
+            csv = read(joinpath(dir, "01_single_run_scaling.csv"), String)
+            write(joinpath(part, "01_single_run_scaling.csv"), csv)
+            write_part()
+            # twice the same module on the same device: which one would the mark show?
+            code, out = run_script("08_plot_paper_figures.jl", [part, dir])
+            @test code != 0 && occursin("both hold 01_single_run_scaling", out)
+            cpu = only_one["module"]["01_single_run_scaling"]["device"]
+            only_one["module"]["01_single_run_scaling"]["device"] = "Other CPU"
+            write(
+                joinpath(part, "01_single_run_scaling.csv"),
+                replace(csv, cpu => "Other CPU")
             )
+            write_part()
             for dirs in ([part], [part, dir])
                 to = joinpath(part, "figures$(length(dirs))")
                 code, out = run_script("08_plot_paper_figures.jl", [dirs; "--out"; to])
@@ -283,6 +380,40 @@ SMOKE_ON && @testset "smoke run of the suite" begin
         end
         code, _ = run_script("08_plot_paper_figures.jl", [mktempdir()])
         @test code != 0
+    end
+end
+
+# What the CPU smoke run cannot show: rows and figures of a run beside a GPU
+# (`paper_figure_checks.jl`, a process with the overlay)
+SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
+    mktempdir() do dir
+        atlas = fake_run(
+            dir; name = "03_model_zoo_atlas", backend = "rocm", device = "Fake GPU"
+        )
+        # C has no memory, B no length of a full run and D only a length
+        models = ["A", "B", "C", "D"]
+        for (i, model) in enumerate(models)
+            cols = (;
+                figure = "4C", panel = "atlas", model, float_type = "Float32",
+                algorithm = "CheckerboardCPM", trajectories = 1, basis = "published",
+            )
+            model == "D" || PaperBench.row!(
+                atlas; blocks = [0.1i, 0.1i], mcs = 10, attempts = 1000,
+                vram_bytes_per_site = 10i, cols...
+            )
+            model in ("C", "D") || PaperBench.row!(
+                atlas; metric = "peak_device_bytes", value = 1.0e6 * 10i, cols...
+            )
+            model == "B" || PaperBench.row!(
+                atlas; status = "projected", metric = "full_run_h", value = 10.0i, cols...,
+                basis = "pilot"
+            )
+        end
+        PaperBench.finish(atlas)
+        code, out = run_script(joinpath("..", "test", "paper_figure_checks.jl"), [dir])
+        code == 0 || println(out)
+        @test code == 0
+        @test occursin("all figure checks passed", out)
     end
 end
 

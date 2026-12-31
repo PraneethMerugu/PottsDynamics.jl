@@ -31,7 +31,7 @@ const REPO = GPUEnv.REPO
 
 const MIN_BLOCKS = 5
 const FLAGS = (
-    "smoke", "require-gpu", "no-wait", "help",
+    "smoke", "require-gpu", "no-wait", "help", "overwrite",
 )
 const VALUES = (
     "backend", "env-dir", "out", "blocks", "seed", "cases", "panels", "pin", "tag",
@@ -57,6 +57,7 @@ Options of every module:
   --hw-queues <n>       GPU_MAX_HW_QUEUES of a ROCm run (default 8)
   --rebuild-cap <n>     the most fresh rebuilds that module 06 times (default 100)
   --tag <s>             a suffix of the result files, for a second pass of one module
+  --overwrite           replace the results of a module that has finished (else an error)
   --no-wait             do not wait for CI jobs or other GPU clients
 """
 
@@ -192,17 +193,20 @@ roofline_pct(gatts, bytes_per_attempt, peak_gbs) =
 # ---------------------------------------------------------------------------------------
 # The CSV files
 
-# One schema for all modules. A row fills the columns that apply, and the others stay
-# empty. `ms_per_mcs…` are over the blocks: the median, the quartiles and the range, in ms
-# per MCS (of all trajectories together, for an ensemble). A quantity that is no time per
-# MCS is `metric`, `value`, `value_lo`, `value_hi` and `unit`.
+# One schema for all modules. A row fills the columns that apply, and the others stay empty.
+# `ms_per_mcs…` are over the blocks: the median, the quartiles and the range, in ms per MCS
+# (of all trajectories together, for an ensemble). A quantity that is no time per MCS is
+# `metric`, `value`, `value_lo`, `value_hi` and `unit`. `backend` and `device` are where the
+# row's algorithm ran: a host run beside a GPU has the CPU's (`host_columns`). `basis` says
+# where the start or the length of a run in the atlas is from (module 03).
 const COLUMNS = (
     :row_id, :module, :figure, :panel, :case, :model, :variant, :backend, :device,
     :algorithm, :ensemble, :dims, :sites, :cells, :trajectories, :threads, :float_type,
     :seed, :mcs_per_block, :n_blocks, :ms_per_mcs, :ms_per_mcs_q25, :ms_per_mcs_q75,
     :ms_per_mcs_iqr, :ms_per_mcs_min, :ms_per_mcs_max, :gattempts_per_s,
     :ensemble_mcs_per_s, :vram_bytes_per_site, :roofline_bytes_per_attempt,
-    :roofline_pct_peak_bw, :metric, :value, :value_lo, :value_hi, :unit, :status, :note,
+    :roofline_pct_peak_bw, :metric, :value, :value_lo, :value_hi, :unit, :status, :basis,
+    :note,
 )
 const BLOCK_COLUMNS = (:row_id, :block, :seconds, :mcs)
 
@@ -283,6 +287,7 @@ mutable struct Run
     const env::String
     const cpus::String
     const started::Dates.DateTime
+    const git::@NamedTuple{sha::String, short::String, dirty::Bool}
     const notes::Vector{String}
     out::String
     backend::Any
@@ -294,7 +299,30 @@ mutable struct Run
 end
 
 isgpu(run::Run) = run.backend_name != "cpu"
-stem(run::Run) = run.name * (haskey(run.opts, "tag") ? "_" * run.opts["tag"] : "")
+# the name of the result files
+stem(name, opts) = name * (haskey(opts, "tag") ? "_" * opts["tag"] : "")
+stem(run::Run) = stem(run.name, run.opts)
+out_dir(path) = abspath(expanduser(path))
+
+"""
+    refuse_finished(dir, stem, opts)
+
+Throws a `UsageError` when `dir` holds the results of a finished run of the module `stem`,
+unless `opts` has `--overwrite`: a run starts with empty files, and some results took hours.
+"""
+function refuse_finished(dir, stem, opts)
+    haskey(opts, "overwrite") && return nothing
+    f = joinpath(dir, "metadata.toml")
+    isfile(f) || return nothing
+    done = get(get(TOML.parsefile(f), "module", Dict()), stem, Dict())
+    get(done, "finished", false) && throw(
+        UsageError(
+            "$stem has finished in this result directory: choose another --out, or pass \
+            --overwrite to replace its results"
+        )
+    )
+    return nothing
+end
 
 """
     start(args; name, pin = :single) -> Run
@@ -305,6 +333,7 @@ sibling beside a GPU, for runs of one Julia thread), `:work` or `:none` (all CPU
 ensembles).
 """
 function start(args; name::AbstractString, pin::Symbol = :single)
+    git = git_state()               # the commit before the packages load
     opts = parse_args(args)
     haskey(opts, "help") && (println(USAGE); exit(0))
     smoke = haskey(opts, "smoke")
@@ -314,6 +343,7 @@ function start(args; name::AbstractString, pin::Symbol = :single)
     tag = get(opts, "tag", "")
     occursin(r"^[A-Za-z0-9-]*$", tag) ||
         throw(UsageError("--tag: letters, digits and hyphens only"))
+    haskey(opts, "out") && refuse_finished(out_dir(opts["out"]), stem(name, opts), opts)
     # the device first: a run without the GPU that it needs must not prepare anything
     backend = GPUEnv.resolve_backend(
         get(opts, "backend", "auto"); require_gpu = haskey(opts, "require-gpu")
@@ -329,7 +359,8 @@ function start(args; name::AbstractString, pin::Symbol = :single)
         name, opts, smoke, blocks, _number(Float64, opts, "block-seconds", 0.5),
         _number(Int, opts, "seed", 20261231), _number(Int, opts, "seeds", smoke ? 2 : 64),
         backend, _number(Int, opts, "hw-queues", 8), env, cpus,
-        Dates.now(Dates.UTC), notes, "", nothing, nothing, "", NaN, 0, Dict{String, Int}()
+        Dates.now(Dates.UTC), git, notes, "", nothing, nothing, "", NaN, 0,
+        Dict{String, Int}()
     )
 end
 
@@ -359,7 +390,9 @@ result directory and write the metadata of the start.
 """
 function load_device!(run::Run)
     if isgpu(run)
-        run.package = GPUEnv.load_backend!(run.backend_name; run.hw_queues)
+        run.package = GPUEnv.load_backend!(
+            run.backend_name; run.hw_queues, override = haskey(run.opts, "hw-queues")
+        )
         run.backend = GPUEnv.backend_object(run.backend_name, run.package)
         run.device = Base.invokelatest(device_name, run.backend_name, run.package)
     else
@@ -372,9 +405,14 @@ function load_device!(run::Run)
     bw = _number(Float64, run.opts, "peak-bw-gbs", nothing)
     run.peak_gbs = isgpu(run) || bw !== nothing ?
         peak_bandwidth(run.device; override = bw) : NaN
-    run.out = abspath(
-        expanduser(get(run.opts, "out", joinpath(@__DIR__, "results", result_name(run))))
-    )
+    # Launches look up Tuple types in a table whose load changes their speed (D-145), so
+    # each timed process fills it to the same size, as `gate.jl` and `ab_one.jl` do
+    if !run.smoke
+        c = BenchMachine.seed_type_cache!()
+        push!(run.notes, "Tuple type cache: $(c.entries) of $(c.capacity) entries")
+    end
+    run.out = out_dir(get(run.opts, "out", joinpath(@__DIR__, "results", result_name(run))))
+    refuse_finished(run.out, stem(run), run.opts)
     mkpath(run.out)
     for (f, cols) in ((csv_path(run), COLUMNS), (blocks_path(run), BLOCK_COLUMNS))
         write(f, join(cols, ',') * "\n")
@@ -393,7 +431,7 @@ machine_key() = BenchMachine.machine().key
 """The result directory's name, `<machine>_<gpu>_<sha>`, after `smoke-` for a smoke run."""
 function result_name(run::Run)
     gpu = isgpu(run) ? BenchMachine.slug(run.device) : "cpu"
-    return (run.smoke ? "smoke-" : "") * "$(machine_key())_$(gpu)_$(git_state().short)"
+    return (run.smoke ? "smoke-" : "") * "$(machine_key())_$(gpu)_$(run.git.short)"
 end
 
 function device_name(name, pkg)
@@ -423,23 +461,24 @@ end
 
 """
     row!(run; status = "ok", blocks = nothing, mcs = nothing, attempts = nothing,
-         replicas = 1, columns...) -> Int
+         columns...) -> Int
 
 Append one row to the module's CSV file and return its number. `blocks` are the times of the
-timed blocks in seconds and `mcs` the MCS of a block: they fill the `ms_per_mcs…` columns
-and the block file. With `attempts` (the copy attempts of one MCS of one trajectory) they
-also give `gattempts_per_s`, and with `replicas` `ensemble_mcs_per_s`. Throws for an unknown
-column or status.
+timed blocks in seconds and `mcs` the MCS of a block: they fill the `ms_per_mcs…` columns,
+`ensemble_mcs_per_s` and the block file. A block runs the `trajectories` of the row (1
+without that column). With `attempts` (the copy attempts of one MCS of one trajectory) the
+row also has `gattempts_per_s`. Throws for an unknown column or status.
 """
 function row!(
         run::Run; status::AbstractString = "ok", blocks = nothing, mcs = nothing,
-        attempts = nothing, replicas::Integer = 1, columns...
+        attempts = nothing, columns...
     )
     status in STATUSES || throw(ArgumentError("unknown status $(repr(status))"))
     for k in keys(columns)
         k in COLUMNS || throw(ArgumentError("unknown column `$k`"))
     end
     r = Dict{Symbol, Any}(pairs(columns))
+    replicas = get(r, :trajectories, 1)
     run.nrows += 1
     r[:row_id], r[:module], r[:status] = run.nrows, stem(run), status
     get!(r, :backend, run.backend_name)
@@ -475,6 +514,9 @@ function row!(
     flush(stdout)
     return run.nrows
 end
+
+"""The columns `backend` and `device` of a row whose algorithm ran on the host's CPU."""
+host_columns() = (; backend = "cpu", device = String(BenchMachine.cpu_model()))
 
 _word(x) = _cell(x)
 function _line(r)
@@ -550,7 +592,6 @@ end
 # The metadata
 
 function metadata(run::Run; finished::Bool)
-    g = git_state()
     versions = Dict{String, Any}(
         "julia" => string(VERSION), "llvm" => string(Base.libllvm_version)
     )
@@ -564,7 +605,7 @@ function metadata(run::Run; finished::Bool)
         merge!(versions, Base.invokelatest(driver_versions, run.backend_name, run.package))
     end
     d = Dict{String, Any}(
-        "git_sha" => g.sha, "git_dirty" => g.dirty, "machine" => machine_key(),
+        "git_sha" => run.git.sha, "git_dirty" => run.git.dirty, "machine" => machine_key(),
         "backend" => run.backend_name, "device" => run.device,
         "float_type" => isgpu(run) ? "Float32" : "Float64",
         "peak_bw_gbs" => run.peak_gbs, "smoke" => run.smoke, "blocks" => run.blocks,
@@ -631,6 +672,9 @@ Write the final metadata, print where the results are and return the exit code o
 module: 1 when a row has the status `error` or `failed`, or when there is no row; else 0.
 """
 function finish(run::Run)
+    git_state().sha == run.git.sha || push!(
+        run.notes, "the checkout moved to another commit during the run"
+    )
     if !run.smoke
         c = BenchMachine.timed_cpu(something(BenchMachine.allowed_cpus(), Int[]))
         m = BenchMachine.machine()

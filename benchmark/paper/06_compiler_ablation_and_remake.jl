@@ -3,8 +3,7 @@
 #
 # Panels:
 #   waterfall   one launch per phase, a whole MCS in one launch (D-406), a batch of
-#               trajectories (D-416); on CUDA also the sweep without `always_inline`,
-#               libNVVM and the approximate reciprocal (D-424, D-434)
+#               trajectories (D-416)
 #   remake      N = 1, 10, 100, 1000 parameter points of 10 MCS each: a rebuild from the
 #               model for each point, `remake(prob; p)`, `setp` on one integrator, and one
 #               ensemble whose `prob_func` is `remake`. A rebuild is timed for at most
@@ -14,6 +13,12 @@
 #   precision   Float32 against Float64, the population folds in double-single (D-429), the
 #               allocations of a warm `step!` (D-404), the device synchronizations of a
 #               quiet MCS and the `double` instructions of the sweep's kernels
+#   cuda        CUDA only: the sweep without `always_inline`, libNVVM and the approximate
+#               reciprocal (D-424, D-434)
+#
+# `ttfx` runs after all timed panels. The ensembles of `waterfall` (on a device) and
+# `remake` need several Julia threads, and on the CPU the other panels need one:
+# `run_all.jl` makes two passes.
 include("common.jl")
 const RUN = PaperBench.start(ARGS; name = "06_compiler_ablation_and_remake", pin = :none)
 using PottsDynamics, PottsModels
@@ -26,6 +31,7 @@ using SymbolicIndexingInterface: setp
 const SMOKE = RUN.smoke
 const T = float_type(RUN)
 const FIG = (; figure = "4D")
+const FIG_S = (; figure = "S4")
 
 # ---------------------------------------------------------------------------------------
 # The waterfall
@@ -92,9 +98,10 @@ function bench_fused!(run, prob, alg; cols...)
 end
 
 # The knock-outs of the CUDA extension. Each replaces a method in this process and the old
-# one is put back through its world, except the last, so this panel runs last.
+# one is put back through its world, except the last, so only `ttfx`, whose processes are
+# new, runs after this panel.
 function panel_cuda(run)
-    cols0 = (; FIG..., panel = "cuda")
+    cols0 = (; FIG_S..., panel = "cuda")
     if run.backend_name != "cuda"
         row!(run; status = "unsupported", cols0..., note = "options of the CUDA compiler")
         return nothing
@@ -233,15 +240,15 @@ function panel_remake(run)
                 continue
             end
             guarded(run; cols...) do
-                n = N >= 100 ? 1 : min(run.blocks, 3)
+                n = run.blocks
                 s = [@timed(scan(points(N))) for _ in 1:n]
                 all(x -> x.value == N, s) || error("a run of the scan failed")
                 w = PaperBench.block_stats([x.time for x in s])
                 last_s = w.median / N
                 row!(
-                    run; metric = "scan_wall_s", value = w.median, value_lo = w.min,
-                    value_hi = w.max, unit = "s", n_blocks = n, cols...,
-                    note = "median and range of $n scans"
+                    run; metric = "scan_wall_s", value = w.median, value_lo = w.q25,
+                    value_hi = w.q75, unit = "s", n_blocks = n, cols...,
+                    note = "median and quartiles of $n scans"
                 )
                 row!(
                     run; metric = "scan_compile_s", unit = "s", n_blocks = n, cols...,
@@ -259,12 +266,12 @@ end
 
 function panel_ttfx(run)
     cols = (;
-        FIG..., panel = "ttfx", case = "GranerGlazier_72", model = "GranerGlazier",
+        FIG_S..., panel = "ttfx", case = "GranerGlazier_72", model = "GranerGlazier",
         algorithm = "CheckerboardCPM", float_type = string(T),
     )
     guarded(run; cols...) do
         child = joinpath(@__DIR__, "ttfx_child.jl")
-        n = SMOKE ? 1 : 3
+        n = SMOKE ? 1 : 5
         samples = Dict{String, Vector{Float64}}()
         order = String[]
         cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(run.env) $child
@@ -296,7 +303,8 @@ function panel_ttfx(run)
         for N in (SMOKE ? (1, 3) : (1, 10, 100, 1000))
             row!(
                 run; status = "projected", metric = "scan_wall_s", unit = "s", cols...,
-                panel = "remake", variant = "new process per point", trajectories = N,
+                FIG..., panel = "remake", variant = "new process per point",
+                trajectories = N,
                 value = total * N, note = "$N times the time to the first solution"
             )
         end
@@ -324,7 +332,7 @@ end
 
 function panel_precision(run)
     alg = CheckerboardCPM()
-    cols0 = (; FIG..., panel = "precision")
+    cols0 = (; FIG_S..., panel = "precision")
     scale = SMOKE ? 1 : 4
     for F in (Float32, Float64)
         cols = (;
@@ -362,7 +370,8 @@ function panel_precision(run)
             plain = foldl(+, Iterators.repeated(0.1f0, L^2)) / Float32(L^2)
             row!(
                 run; metric = "rel_error", unit = "1", value = err(plain), cols...,
-                variant = "plain Float32 sum", note = "computed on the host"
+                variant = "plain Float32 sum", note = "computed on the host",
+                (isgpu(run) ? PaperBench.host_columns() : (;))...
             )
         end
     end
@@ -381,11 +390,15 @@ function checks(run, alg, cols0)
         guarded(run; cols...) do
             integ = init(build(), a; NOSAVE..., backend_kw(run)...)
             steps!(integ, 20, run.backend)
-            # other tasks of the process can add bytes to one sample: the least counts
+            # `@allocated` is the growth of the whole process' Julia heap counter during the
+            # call: also what other tasks allocate, and nothing that a driver or the device
+            # allocates. So the least of 50 calls is an upper bound of the bytes of a
+            # `step!`
             b = minimum(warm_bytes(integ) for _ in 1:50)
             row!(
                 run; metric = "warm_step_bytes", value = b, unit = "B", cols...,
-                note = isgpu(run) ? "host bytes, with the launches of the GPU package" : ""
+                note = "Julia heap of the host, least of 50 calls" *
+                    (isgpu(run) ? ", with the launches of the GPU package" : "")
             )
             s0 = integ.stats.syncs
             steps!(integ, 100, run.backend)
@@ -429,9 +442,11 @@ end
 function main(run)
     run_panel(panel_waterfall, run, "waterfall"; FIG...)
     run_panel(panel_remake, run, "remake"; FIG...)
-    run_panel(panel_ttfx, run, "ttfx"; FIG...)
-    run_panel(panel_precision, run, "precision"; FIG...)
-    run_panel(panel_cuda, run, "cuda"; FIG...)
+    run_panel(panel_precision, run, "precision"; FIG_S...)
+    run_panel(panel_cuda, run, "cuda"; FIG_S...)
+    # Last: its child processes use the GPU too, and when such a process ends, the clock of
+    # an AMD GPU falls (D-291). No timed panel may follow
+    run_panel(panel_ttfx, run, "ttfx"; FIG_S...)
     return nothing
 end
 main(RUN)

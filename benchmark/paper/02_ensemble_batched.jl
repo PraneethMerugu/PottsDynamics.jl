@@ -8,7 +8,8 @@
 #   batched   `EnsembleBatched` for R = 1 to 512
 #   threads   `EnsembleThreads` on the device (one task per trajectory)
 #   cpu       `EnsembleThreads` on the CPU's threads, SequentialCPM and CheckerboardCPM
-#   devices   both on several devices (`devices`, D-418), when there are more than one
+#   devices   (S4) `EnsembleBatched` on several devices (`devices`, D-418), when there are
+#             more than one
 #
 # The class of a case (`variant`) is `fused` for a lattice of at most 1024 blocks, whose
 # batch runs a whole MCS in one launch, and `per-phase` above.
@@ -123,13 +124,13 @@ function main(run)
         model = "Heldring2022",
         note = "PottsModels has no Heldring2022 yet"
     )
-    run_panel(devices, run, "devices"; FIG...)
+    run_panel(devices, run, "devices"; figure = "S4")
     return nothing
 end
 
 function devices(run)
     D = isgpu(run) ? KA.ndevices(run.backend) : 0
-    cols = (; FIG..., panel = "devices", model = "GranerGlazier")
+    cols = (; figure = "S4", panel = "devices", model = "GranerGlazier")
     if D < 2
         row!(
             run; status = "not_available", cols..., case = "GranerGlazier",
@@ -143,7 +144,8 @@ function devices(run)
         guarded(run; cols...) do
             ensemble_row!(
                 run, prob, CheckerboardCPM(), EnsembleBatched(), R; cols...,
-                case = "GranerGlazier $(72scale)²", variant = "$d devices",
+                case = "GranerGlazier $(72scale)²",
+                variant = d == 1 ? "1 device" : "$d devices",
                 solve_kw = (; devices = 1:d)
             )
         end

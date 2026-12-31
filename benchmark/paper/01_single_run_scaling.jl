@@ -105,7 +105,7 @@ function panel_3d(run)
 end
 
 function panel_skip(run)
-    cols0 = (; FIG..., panel = "skip_interior")
+    cols0 = (; figure = "S4", panel = "skip_interior")
     if isgpu(run)
         row!(
             run; status = "unsupported", case = "skip_interior", cols0...,
@@ -143,7 +143,7 @@ end
 function main(run)
     run_panel(panel_2d, run, "2d"; FIG...)
     run_panel(panel_3d, run, "3d"; FIG...)
-    run_panel(panel_skip, run, "skip_interior"; FIG...)
+    run_panel(panel_skip, run, "skip_interior"; figure = "S4")
     return nothing
 end
 main(RUN)

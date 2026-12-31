@@ -194,30 +194,38 @@ end
 # ---------------------------------------------------------------------------------------
 # The atlas (module 03)
 
-# (id, model, MCS of a full run and where that number is from, builder at the published
-# size, builder of a small one for smoke runs)
+# The entries. `start` says whether the start is the model's own (`:published`, with the
+# size of the paper or of its reproduction) or made here (`:synthetic`). `mcs` is the length
+# of a full run, `source` where it is from, and `length` what it is: the paper's run
+# (`:paper`), a run of our reproduction (`:reproduction`) or its pilot (`:pilot`), or the
+# example in the model's documentation (`:example`), which can be shorter than the paper's.
+# `full` builds the problem, and `small` a small one for a smoke run
 function atlas()
     implicit = BackwardEuler()
     return [
         (
             id = "01", model = "Merks2006", mcs = 5760,
-            source = "the docstring's 48 h run",
+            start = :published, length = :paper,
+            source = "the paper's Fig. 4, 48 h",
             full = (T, seed) -> merks2006(T, 500, 282; seed),
             small = (T, seed) -> merks2006(T, 48, 6; seed),
         ),
         (
             id = "01b", model = "Merks2008", mcs = 10_100,
+            start = :published, length = :reproduction,
             source = "the docstring's run",
             full = (T, seed) -> merks2008(T, 202; seed),
             small = (T, seed) -> merks2008(T, 48; seed),
         ),
         (
             id = "04", model = "ShearedFoam", mcs = 3000,
+            start = :published, length = :reproduction,
             source = "reproductions/04_foam.jl",
             full = (T, seed) -> foam(T, 256; seed), small = (T, seed) -> foam(T, 32; seed),
         ),
         (
             id = "05", model = "Bauer2009", mcs = 840,
+            start = :published, length = :reproduction,
             source = "the docstring's 14 h run",
             full = (T, seed) -> PottsProblem(
                 Bauer2009(; name = :b), bauer2009_state(), FOREVER; T, seed, capacity = 256,
@@ -233,7 +241,8 @@ function atlas()
         ),
         (
             id = "07", model = "Bauer2007", mcs = 398,
-            source = "the docstring's run",
+            start = :published, length = :reproduction,
+            source = "the page's 16.6 days",
             full = (T, seed) -> PottsProblem(
                 Bauer2007(; name = :b), bauer2007_state(), FOREVER; T, seed, capacity = 64,
                 field_solver = implicit
@@ -246,18 +255,21 @@ function atlas()
         ),
         (
             id = "09", model = "GranerGlazier", mcs = 160_000,
+            start = :published, length = :paper,
             source = "the docstring's paper run (1000 cells)",
             full = (T, seed) -> aggregate(T, 1000; seed),
             small = (T, seed) -> graner(T, 1; seed),
         ),
         (
             id = "10", model = "AkeebInvasion", mcs = 701,
+            start = :published, length = :paper,
             source = "the authors' MCS 700",
             full = (T, seed) -> akeeb(T, (500, 300), 4000; seed),
             small = (T, seed) -> akeeb(T, (24, 30), 1000; seed),
         ),
         (
             id = "11a", model = "JafariTumorAngiogenesis", mcs = 1440,
+            start = :published, length = :example,
             source = "the docstring's 1-day run",
             full = (T, seed) -> PottsProblem(
                 JafariTumorAngiogenesis(; name = :j), jafari_state(), FOREVER; T, seed,
@@ -271,53 +283,62 @@ function atlas()
         ),
         (
             id = "13", model = "StarrussMyxobacteria", mcs = 5000,
+            start = :published, length = :reproduction,
             source = "reproductions/data/13, kinetics of 100 rods",
             full = (T, seed) -> starruss(T, starruss_dims(8, 0.3), 100, 8; seed),
             small = (T, seed) -> starruss(T, (40, 40), 2, 4; seed),
         ),
         (
             id = "14a", model = "FortunaMigration", mcs = 100_000,
+            start = :published, length = :paper,
             source = "the paper's Figs. 5 and 6",
             full = (T, seed) -> fortuna(T, 15; seed),
             small = (T, seed) -> fortuna(T, 6; seed),
         ),
         (
             id = "14c", model = "DalCastelChemotaxis", mcs = 20_000,
+            start = :published, length = :pilot,
             source = "the pilot in reproductions/data/14c",
             full = (T, seed) -> dalcastel(T, 10; seed),
             small = (T, seed) -> dalcastel(T, 6; seed),
         ),
         (
             id = "15", model = "OpenVTGrowingMonolayer", mcs = nothing,
+            start = :synthetic, length = nothing,
             source = "synthetic colony of 1600 cells",
             full = (T, seed) -> monolayer(T, 400; seed, n = 40),
             small = (T, seed) -> monolayer(T, 40; seed),
         ),
         (
             id = "15r", model = "OpenVTReferenceMonolayer", mcs = nothing,
+            start = :synthetic, length = nothing,
             source = "synthetic colony of 10,000 cells",
             full = (T, seed) -> reference_monolayer(T, 1400, 100; seed),
             small = (T, seed) -> reference_monolayer(T, 60, 4; seed),
         ),
         (
             id = "S1", model = "Mulberry2020", mcs = 40_000,
+            start = :published, length = :example,
             source = "the docstring's run",
             full = (T, seed) -> mulberry(T, 300; seed),
             small = (T, seed) -> mulberry(T, 48; seed),
         ),
         (
             id = "S2", model = "MoriWavePinning", mcs = 60,
+            start = :published, length = :example,
             source = "the docstring's run",
             full = (T, seed) -> mori(T; seed), small = (T, seed) -> mori(T; seed),
         ),
         (
             id = "S3", model = "SeifertVesicle", mcs = 50_000,
+            start = :published, length = :reproduction,
             source = "reproductions/data/S3, Figure 3",
             full = (T, seed) -> vesicle(T, 100; seed),
             small = (T, seed) -> vesicle(T, 48; seed),
         ),
         (
-            id = "A", model = "WortelAct", mcs = nothing, source = "one cell on 200²",
+            id = "A", model = "WortelAct", mcs = nothing,
+            start = :synthetic, length = nothing, source = "one cell on 200²",
             full = (T, seed) -> wortel(T, 200; seed),
             small = (T, seed) -> wortel(T, 40; seed),
         ),

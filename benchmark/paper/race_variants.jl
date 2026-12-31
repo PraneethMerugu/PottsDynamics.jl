@@ -88,6 +88,11 @@ end
         return none
     end
     pr = CP._probability(law, p, T(dH), temperature)
+    if !CP._valid_probability(pr)
+        # bounds: status has one entry
+        @inbounds Atomix.@atomic status[1] |= CP.STATUS_NONFINITE
+        return none
+    end
     CP._accept(
         law, pr, st.ownership, ctx, prop, T(dH), temperature, CP.uniform(T, ra)
     ) || return none

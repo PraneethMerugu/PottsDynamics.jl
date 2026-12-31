@@ -1,5 +1,5 @@
 # Figure 4C and the supplementary atlas: every model of Figures 2 and 3 at its published
-# size, from its published start.
+# size, from its published start or, without one, a synthetic start.
 #
 #     julia benchmark/paper/03_model_zoo_atlas.jl --backend rocm --require-gpu
 #
@@ -7,7 +7,10 @@
 # (`peak_device_bytes`, only where the package can tell); and the length of a full run
 # (`full_run_h`), the time per MCS times the MCS of the published run. That length has the
 # status `projected`: the time is measured at the start of the run, and a model whose cells
-# grow in number becomes slower later.
+# grow in number becomes slower later. The column `basis` says whether the start is
+# published or synthetic, and for `full_run_h` whether the length is the paper's, our
+# reproduction's or pilot's, or that of the example in the model's documentation (`atlas` in
+# cases.jl).
 include("common.jl")
 const RUN = PaperBench.start(ARGS; name = "03_model_zoo_atlas", pin = :single)
 using PottsDynamics, PottsModels
@@ -31,9 +34,13 @@ function atlas_case(run, e, alg)
     free0 = raw_free(run)
     r = guarded(run; cols..., algorithm = alg_name(alg)) do
         prob = (run.smoke ? e.small : e.full)(T, run.seed)
-        bench_solo!(run, prob, alg; cols..., note = run.smoke ? "small lattice" : e.source)
+        bench_solo!(
+            run, prob, alg; cols..., basis = e.start,
+            note = run.smoke ? "small lattice" : ""
+        )
     end
     r === nothing && return nothing
+    e_cols = (; r.cols..., basis = something(e.length, ""))
     if free0 !== nothing
         row!(
             run; r.cols..., metric = "peak_device_bytes", unit = "B",
@@ -43,12 +50,12 @@ function atlas_case(run, e, alg)
     end
     if e.mcs === nothing
         row!(
-            run; r.cols..., status = "not_available", metric = "full_run_h", value = NaN,
+            run; e_cols..., status = "not_available", metric = "full_run_h", value = NaN,
             unit = "h", note = "no published run length for this start"
         )
     else
         row!(
-            run; r.cols..., status = "projected", metric = "full_run_h", unit = "h",
+            run; e_cols..., status = "projected", metric = "full_run_h", unit = "h",
             value = r.ms * e.mcs / 3.6e6,
             note = "$(e.mcs) MCS ($(e.source)) at the speed of the start" *
                 (run.smoke ? " of a small lattice" : "")
@@ -63,7 +70,8 @@ function main(run)
         push!(
             entries, (;
                 id = "16", model = "Heldring2022", mcs = HELDRING_MCS,
-                source = "the paper's run", full = (T, seed) -> heldring(T; seed),
+                start = :published, length = :paper, source = "the paper's run",
+                full = (T, seed) -> heldring(T; seed),
                 small = (T, seed) -> heldring(T; seed),
             )
         )

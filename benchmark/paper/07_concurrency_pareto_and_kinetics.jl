@@ -51,12 +51,16 @@ function bootstrap(f::F, seed, xs::AbstractVector{<:Real}...) where {F}
 end
 ratio(x, y) = mean(x) / mean(y)
 
-# The rows of one observable of an arm: its mean, and its ratio to the reference
+# The rows of one observable of an arm: its mean, and its ratio to the reference. `n_blocks`
+# is the number of runs with a value, `trajectories` that of all runs, and the note says how
+# many were left out
 function observable!(run, name, x, ref; unit = "1", note = "", cols...)
     keep(v) = filter(isfinite, v)
     lost = count(!isfinite, x)
     x = keep(x)
-    lost > 0 && (note = join(filter(!isempty, [note, "$lost runs without a value"]), "; "))
+    add(note, n, who) = n == 0 ? note :
+        join(filter(!isempty, [note, "$n $who without a value left out"]), "; ")
+    note = add(note, lost, "runs")
     if isempty(x)
         row!(run; status = "failed", metric = name, note, cols...)
         return nothing
@@ -70,6 +74,7 @@ function observable!(run, name, x, ref; unit = "1", note = "", cols...)
     ref === nothing && return nothing
     r = keep(ref)
     isempty(r) && return nothing
+    note = add(note, length(ref) - length(r), "reference runs")
     lo, hi = bootstrap(ratio, run.seed, x, r)
     row!(
         run; metric = "$(name)_ratio", value = ratio(x, r), value_lo = lo, value_hi = hi,
@@ -81,7 +86,7 @@ end
 # `R` runs of `prob`, saved at `ts`: one value of `f(solution)` per run. The seeds of arm
 # number `arm` start at `arm * 10^5`
 function replicates(f::F, run, prob, alg, ts, R, arm::Int) where {F}
-    host = alg isa SequentialCPM || !isgpu(run)
+    host = on_host(run, alg)
     ens = host ? EnsembleThreads() : EnsembleBatched(; fallback = true)
     ep = EnsembleProblem(
         remake(prob; tspan = (0, last(ts)));
@@ -91,7 +96,8 @@ function replicates(f::F, run, prob, alg, ts, R, arm::Int) where {F}
             (f(s), false)
         end
     )
-    kw = host ? (;) : (; run.backend)
+    # a batch holds every saved state of its trajectories until it ends: at most 32 at once
+    kw = host ? (;) : (; run.backend, batch_size = min(R, 32))
     return solve(
         ep, alg, ens; trajectories = R, saveat = ts, save_start = false, save_end = false,
         save_everystep = false, kw...
@@ -194,12 +200,12 @@ function panel_relaxation(run)
     cases = [
         (
             dims = SMOKE ? (48, 48) : (240, 240), tile = (48, 48), box = (24, 8),
-            arms = relaxation_arms(), tend = SMOKE ? 40 : 1500, every = SMOKE ? 10 : 10,
+            arms = relaxation_arms(), tend = SMOKE ? 40 : 150,
         ),
         (
             dims = SMOKE ? (24, 24, 24) : (72, 72, 72), tile = (24, 24, 24),
             box = (15, 5, 5),
-            arms = relaxation_arms_3d(), tend = SMOKE ? 20 : 600, every = 5,
+            arms = relaxation_arms_3d(), tend = SMOKE ? 20 : 80,
         ),
     ]
     for c in cases
@@ -211,7 +217,8 @@ function panel_relaxation(run)
             sys, [ownership => σ, kind => fill(:cell, maximum(σ)), :V₀ => prod(c.box)],
             FOREVER; T, run.seed
         )
-        ts = c.every:c.every:c.tend
+        # every MCS, for the droplets lose half of their elongation in about 13 to 35 MCS
+        ts = 1:(c.tend)
         e0 = elongation(σ, c.tile)
         f(s) = half_time(ts, [elongation(Array(u.ownership), c.tile) for u in s.u], e0)
         cols = (;
@@ -221,14 +228,17 @@ function panel_relaxation(run)
         )
         ref = guarded(run; cols...) do
             x = replicates(f, run, prob, SequentialCPM(), ts, R, 0)
-            relaxed!(run, x, nothing; cols..., variant = "seq", algorithm = "SequentialCPM")
+            relaxed!(
+                run, x, nothing; cols..., variant = "seq",
+                where_columns(run, SequentialCPM())...
+            )
             return x
         end
         ref === nothing && continue
         for (variant, alg, k) in c.arms
             guarded(run; cols..., variant) do
                 x = replicates(f, run, prob, alg, ts, R, k)
-                relaxed!(run, x, ref; cols..., variant, algorithm = alg_name(alg))
+                relaxed!(run, x, ref; cols..., variant, where_columns(run, alg)...)
             end
         end
     end
@@ -329,7 +339,8 @@ function panel_race(run)
         prob = stiff_cell(λ; run.seed, T)
         cols = (;
             figure = "5B", panel = "race", case = name, model = "StiffCell",
-            dims = (96, 96), sites = 96^2, cells = 1, float_type = string(T),
+            dims = (96, 96), sites = 96^2, cells = 1, trajectories = R,
+            float_type = string(T),
         )
         seq(arm) = replicates(run, prob, SequentialCPM(), ts, R, arm) do s
             σs = [Array(u.ownership) for u in s.u]
@@ -346,8 +357,9 @@ function panel_race(run)
         end
         ref = guarded(run; cols...) do
             x = seq(0)
-            write_arm(x, nothing; cols..., variant = "seq", algorithm = "SequentialCPM")
-            write_arm(seq(1), x; cols..., variant = "seq2", algorithm = "SequentialCPM")
+            host = where_columns(run, SequentialCPM())
+            write_arm(x, nothing; cols..., variant = "seq", host...)
+            write_arm(seq(1), x; cols..., variant = "seq2", host...)
             return x
         end
         ref === nothing && continue
@@ -386,7 +398,7 @@ function race_time!(run, prob, alg, mode; cols...)
     why = run_failed(integ)
     why === nothing || error(why)
     row!(
-        run; t.blocks, t.mcs, attempts = attempts_per_mcs(integ), trajectories = 1, cols...
+        run; t.blocks, t.mcs, attempts = attempts_per_mcs(integ), cols..., trajectories = 1
     )
     return nothing
 end
@@ -497,7 +509,7 @@ end
 
 function panel_global(run)
     wanted(run, "global") || return nothing
-    R = max(run.seeds ÷ (SMOKE ? 1 : 4), SMOKE ? 2 : 8)
+    R = run.seeds
     L, side = SMOKE ? (16, 4) : (48, 5)
     n = (L - 2) ÷ (side + 1)
     σ = zeros(Int32, L, L, L)
@@ -552,12 +564,12 @@ function panel_global(run)
     end
     ref = guarded(run; cols...) do
         x = replicates(measure, run, problem(Global()), seq, ts, R, 20)
-        write_arm(x, nothing; cols..., variant = "reference", algorithm = "SequentialCPM")
+        write_arm(x, nothing; cols..., variant = "reference", where_columns(run, seq)...)
         return x
     end
     ref === nothing && return nothing
     for (variant, rule, alg, k) in arms
-        c = (; cols..., variant, algorithm = alg_name(alg))
+        c = (; cols..., variant, where_columns(run, alg)...)
         guarded(run; c...) do
             prob = problem(rule)
             write_arm(replicates(measure, run, prob, alg, ts, R, 20 + k), ref; c...)

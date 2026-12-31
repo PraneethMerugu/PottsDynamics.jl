@@ -56,8 +56,10 @@ function timed_solves(go!::F, run) where {F}
     return (; blocks = [once() for _ in 1:(run.blocks)], bytes)
 end
 
-# the row of an arm and, beside the arm without a writer (`base`), its overhead
+# The row of an arm and, beside the arm without a writer (`base`), its overhead. The blocks
+# are those of the arm's `trajectories`
 function io_rows!(run, t, base, nmcs, nframes; columns...)
+    columns = (; note = "a frame every $EVERY MCS", columns...)
     row!(run; t.blocks, mcs = nmcs, columns...)
     base === nothing && return nothing
     med = PaperBench.median
@@ -196,12 +198,12 @@ function panel_tables(run)
     )
     guarded(run; cols...) do
         base = timed_solves(_ -> go(EnsembleProblem(prob; output_func = volumes)), run)
-        io_rows!(run, base, nothing, nmcs, 1; cols..., variant = "in memory")
+        io_rows!(run, base, nothing, nmcs, 1; cols..., variant = "in memory", note = "")
         t = timed_solves(run) do dir
             reduction = table_reduction(write_table, joinpath(dir, "tables"); ext = "csv")
             go(EnsembleProblem(prob; output_func = volumes, reduction))
         end
-        io_rows!(run, t, base, nmcs, R; cols..., variant = "table_reduction")
+        io_rows!(run, t, base, nmcs, R; cols..., variant = "table_reduction", note = "")
     end
     return nothing
 end
@@ -253,6 +255,7 @@ end
 function panel_pinned(run)
     cols = (;
         FIG..., panel = "pinned", case = "GranerGlazier_1152", model = "GranerGlazier",
+        trajectories = 1,
     )
     if run.backend_name != "cuda"
         row!(run; status = "unsupported", cols..., note = "D-425 is about CUDA buffers")
