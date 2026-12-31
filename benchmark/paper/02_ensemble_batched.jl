@@ -119,7 +119,7 @@ function main(run)
         end
         release!(run)
     end
-    wanted(run, "Heldring2022") && !has_heldring() && row!(
+    panel_on(run, "batched") && wanted(run, "Heldring2022") && !has_heldring() && row!(
         run; status = "not_available", FIG..., panel = "batched", case = "Heldring2022",
         model = "Heldring2022",
         note = "PottsModels has no Heldring2022 yet"

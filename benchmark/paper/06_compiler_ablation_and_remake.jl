@@ -240,6 +240,8 @@ function panel_remake(run)
                 continue
             end
             guarded(run; cols...) do
+                # an ensemble compiles other code for a batch than for one trajectory
+                startswith(name, "remake + ") && scan(points(N))
                 n = run.blocks
                 s = [@timed(scan(points(N))) for _ in 1:n]
                 all(x -> x.value == N, s) || error("a run of the scan failed")

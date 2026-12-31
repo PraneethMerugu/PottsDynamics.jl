@@ -398,7 +398,8 @@ function race_time!(run, prob, alg, mode; cols...)
     why = run_failed(integ)
     why === nothing || error(why)
     row!(
-        run; t.blocks, t.mcs, attempts = attempts_per_mcs(integ), cols..., trajectories = 1
+        run; t.blocks, t.mcs, attempts = attempts_per_mcs(integ), cols...,
+        run_columns(integ)..., trajectories = 1
     )
     return nothing
 end

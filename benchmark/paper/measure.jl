@@ -266,7 +266,8 @@ function bench_ensemble!(
     t1 = PaperBench.median(setup)
     if mcs === nothing
         if run.smoke
-            mcs = 3
+            # a device's few MCS are shorter than the noise of its setup of about 1 ms
+            mcs = backend isa KA.CPU ? 3 : 101
         else
             mcs = ensemble_mcs(once, setup, run.block_seconds)
         end
