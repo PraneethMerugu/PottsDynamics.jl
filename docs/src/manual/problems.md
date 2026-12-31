@@ -45,7 +45,7 @@ The operating point is a vector of pairs:
 |:---|:---|
 | `seed`, `replica`, `repeat` | the random stream (`seed` for a study, `replica` per ensemble trajectory); each is 0 by default |
 | `T` | number type of the state and code: `Float64` (default) or `Float32` (GPUs) |
-| `capacity` | cell slots reserved for divisions |
+| `capacity` | cell slots reserved for new cells, see [Capacity](@ref manual-lifecycle-capacity) |
 | `field_solver`, `ode_solver`, `solvers` | integrators, see [Equations and solvers](@ref manual-equations) |
 | `track = (:energy_change,)` | sum ``\Delta H`` over the accepted copies, see [The energy account](#The-energy-account) |
 

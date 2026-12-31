@@ -290,6 +290,10 @@ least one minor release. Names marked experimental are exempt.
   `Rosenbrock23` or take a wrong factor into an equation, with no error. Compilation and code
   generation (`mtkcompile`, `PottsProblem`, `generated_code`, `remake` with a new solver, and
   LatticePDE's `discretize`) now run on one thread at a time (#419).
+- A model whose only rule that makes cells is `@create` gets spare cell slots by default (twice
+  the initial cells plus 64), as a model with `@divide` does. It had none, so `@create` made no
+  cell and gave no warning. In such a model `birth` now numbers the new cells, also in a reused
+  slot. Before, it was the slot number.
 
 ### Known issues
 
