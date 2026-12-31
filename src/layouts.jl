@@ -2518,6 +2518,9 @@ end
 
 Compose layers that are painted in order: later layers overwrite earlier ones.
 
+Every cell stays a cell of its own. To put the cells of several layers into one compartment
+cell, wrap them in [`Group`](@ref).
+
 Cell numbers follow layer order. Cells left with no site are dropped, and the cell
 numbers stay consecutive. A partly covered cell keeps its remaining sites, which may fall
 apart into pieces. `layout` warns, and names the cell, when later layers split a cell into
@@ -2773,6 +2776,9 @@ end
 
 The `layers`, painted in order exactly as by [`overlay`](@ref), with every cell they create
 in one cluster: a compartment cell.
+
+Use it only in a model with compartments, one whose energy compares `cluster[owner]` with
+`cluster[neighbor_owner]`. To paint layers over one another, use [`overlay`](@ref).
 
 Each layer is a row of the layout report, and cell numbers follow paint order.
 [`layout`](@ref) then also returns `cluster => ids` (see

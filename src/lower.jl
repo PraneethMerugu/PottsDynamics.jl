@@ -1698,7 +1698,14 @@ function _lower_at(args, env)
     i = info(x)
     i === nothing && iscall(x) && _spatial_op(operation(x)) &&
         throw(PottsCompileError(_operator_read_text(x)))
-    i === nothing && throw(PottsCompileError("cannot index `$(_standin_var(x))`"))
+    i === nothing && throw(
+        PottsCompileError(
+            "cannot index `$(_standin_var(x))`: it is an expression, not a variable with \
+                stored values. If it is a quantity `y` of a component, given by an \
+                algebraic equation, store it in a cell variable, `@before_mcs v ~ comp.y`, \
+                and read `v[…]`"
+        )
+    )
     # `x[ref]`: the referent's value, the medium's when it is dead or 0 (D-066 item 5)
     i.role !== :kindtable && length(args) == 2 && _is_ref(args[2]) &&
         return _lower_deref(i, args[2], env)

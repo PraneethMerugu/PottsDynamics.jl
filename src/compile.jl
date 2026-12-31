@@ -324,9 +324,41 @@ function _visible(names)
     )
 end
 
+# `position` in a scope of one cell: what to read instead. An energy has no centroid either.
+# `scope` is the part of `what` that is evaluated once per cell (the body of a fold).
+function _cell_position_error(what, between_copies::Bool, scope = what)
+    route = if between_copies
+        "write `centroid(k)` for coordinate `k` of the cell's center (`centroid(1)`, \
+            `centroid(2)`), or `integral(…)` for a sum over the cell's sites"
+    else
+        "a centroid has no ΔH, so an energy cannot read one either: compute the value in \
+            `@before_mcs` with `centroid(k)` and read the stored variable"
+    end
+    return PottsCompileError(
+        "`position` is not available in $what: it is the position of a site, and $scope is \
+            evaluated once per cell; $route"
+    )
+end
+const _CELL_FOLD_BODY = "the body of a fold over cells"
+# The value of a state rule (`x => v`) reads no bare `position`: a rule sets one value per
+# cell. The other names of the value are checked when it is lowered.
+function _check_rule_position(v, what, scope = what)
+    v isa Halve && return nothing
+    x, pops = _strip_populations(_blank(v, _calls(_is_cell_reduction, v)))
+    _uses_builtin(x, :position) && throw(_cell_position_error(what, true, scope))
+    for p in pops
+        n, body, cond = arguments(p)
+        info(n).role === :bound_cell || continue
+        _check_rule_position(body, what, _CELL_FOLD_BODY)
+        _check_rule_position(cond, what, _CELL_FOLD_BODY)
+    end
+    return nothing
+end
+
 # `between_copies`: `x` is evaluated between copy attempts (updates, divisions, equations),
-# not inside ΔH, so population bodies may read cluster trackers.
-function _check_names(x, allowed, what; between_copies::Bool = false)
+# not inside ΔH, so population bodies may read cluster trackers. `scope`: the part of `what`
+# that `x` is, for the message about `position` (the body of a fold over cells).
+function _check_names(x, allowed, what; between_copies::Bool = false, scope = what)
     # an integral's operand is a site expression, lowered in site scope: checked there (the
     # owner reads of `integral(x; over = cluster)`'s operand, `volume[owner]`, D-243)
     ints = _calls(_is_cell_reduction, x)
@@ -351,16 +383,20 @@ function _check_names(x, allowed, what; between_copies::Bool = false)
     x, pops = _strip_populations(x)
     for p in pops                                  # population bodies have their own scope
         n, body, cond = arguments(p)
-        inner = if info(n).role !== :bound_cell
+        percell = info(n).role === :bound_cell
+        inner = if !percell
             _SITE_BUILTINS
         elseif between_copies
             (_CELL_ENERGY_BUILTINS..., :cluster_volume, :cluster_surface)
         else
             _CELL_ENERGY_BUILTINS
         end
-        _check_names(body, (allowed..., inner...), what; between_copies)
-        _check_names(cond, (allowed..., inner...), what; between_copies)
+        part = percell ? _CELL_FOLD_BODY : scope
+        _check_names(body, (allowed..., inner...), what; between_copies, scope = part)
+        _check_names(cond, (allowed..., inner...), what; between_copies, scope = part)
     end
+    :position in allowed || !_uses_builtin(x, :position) || :volume ∉ allowed ||
+        throw(_cell_position_error(what, between_copies, scope))
     for n in _bare_builtins(x)
         n === :neighbor_site && !(n in allowed) &&
             throw(PottsCompileError("a primed site variable `x′` (its value at the pair's \
@@ -1150,6 +1186,7 @@ function _compile_bound(
                 PottsCompileError("@divide: one `kind => …` per rule; got $kinds")
             )
             for (x, r) in d.rules
+                _check_rule_position(r, "a division rule")
                 _is_kind_target(x) && !(r isa Halve) && _uses_builtin(r, :daughter) &&
                     throw(
                     PottsCompileError(
@@ -2609,6 +2646,7 @@ function _check_event_rules(sys::PottsSystem)
                     )
                 )
                 push!(seen, i.name)
+                _check_rule_position(v, "a transition rule")
                 _is_ref_var(x) && _check_ref_value(i.name, v)
                 _check_transition_reads(i.name, v, written)
             end
@@ -2784,7 +2822,7 @@ end
 # the removed cell.
 function _check_retire_target(r::RemoveRule)
     _retire_ref(r) || return nothing
-    _check_names(r.to, _CELL_BUILTINS, "`sites => …` of @remove"; between_copies = true)
+    # first: a number (`position[1]`, `volume`) gets this message, not one about its names
     _is_ref(r.to) || throw(
         PottsCompileError(
             "@remove: `sites => …` names the medium (`medium`) or a reference of the \
@@ -2792,6 +2830,7 @@ function _check_retire_target(r::RemoveRule)
                 `$(r.to)`"
         )
     )
+    _check_names(r.to, _CELL_BUILTINS, "`sites => …` of @remove"; between_copies = true)
     hop = Ref(false)
     _walk(y -> (hop[] |= iscall(y) && operation(y) === value_at), r.to)
     hop[] && throw(

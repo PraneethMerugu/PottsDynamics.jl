@@ -83,7 +83,8 @@ maximum(sol[:c][end])
   functions of `site`. A `Bool` input (`endo(..)::Bool`) takes a truth value, and a numeric
   input takes a number. PottsDynamics fills every input at every site once per MCS, before the
   fields step, and holds it over the substeps. An input that reads an algebraic cell variable
-  can change with every substep: see [live cell sums](@ref manual-live-sums).
+  can change with every substep: see [live cell sums](@ref manual-live-sums). An input can also
+  read a [component](@ref manual-component-inputs): `src => clock.x[owner]`.
 - **Unbound inputs.** An input without a binding is filled by its `lattice_input_name`, or
   else by its own name: `kind` (the kind number of the site, 0 for the medium), `owner`,
   `position`, `site`, `mcs`, `time`, or a field or site variable of the model. A `Bool`
@@ -858,6 +859,55 @@ s[:pk₊drug][end]
 
 `compose(model, PottsDynamics.component(:pk, sys, model))` adds the same system outside the
 macro. `PottsDynamics.component` gives it the model's kinds and lattice, which a component must have.
+
+### [Fields that read a component](@id manual-component-inputs)
+
+A binding of `@fields` reads an unknown of a component at a cell, as it reads a cell variable. Write
+`@components` above the `@fields` line:
+
+```@example equations
+@variables R(PottsDynamics.t) = 1.0
+@parameters ku = 0.1
+@named receptor = System([PottsDynamics.D(R) ~ -ku * R], PottsDynamics.t)
+@variables s(..) = 0.0 make(..) [input = true]
+signal = PDESystem([Dt(s(t, x, y)) ~ 0.2 * laplacian(s(t, x, y)) + make(t, x, y)], [],
+    lattice_domain(t, (x, y), (20, 20)), [t, x, y], [s(t, x, y), make(t, x, y)], []; name = :signal)
+
+@potts_model Secretor begin
+    @kinds medium A
+    @lattice Lattice((20, 20))
+    @components cells(A) hep = receptor
+    @fields s = signal (make => ifelse(kind == A, hep.R[owner], 0.0))
+    @energy cells(A) => (volume - 25.0)^2
+    @sweep Metropolis(; temperature = 1.0)
+end
+secretor = Secretor(; name = :secretor)
+sol = solve(PottsProblem(secretor, layout(Tiling((5, 5); region = (6:15, 6:15), kinds = [:A]), secretor), (0, 10)),
+    SequentialCPM(); save_everystep = false)
+sum(sol[:s][end])
+```
+
+| Binding | Reads |
+|:---|:---|
+| `hep.R[owner]` | the unknown in the cell that owns the site; 0 in the medium |
+| `sum(hep.R[owner[n]] for n in Moore(1)(site))` | the unknown in the owners of the neighbors |
+| `sum(hep.R[k] for k in cells)` | the unknown in every cell |
+| `pk.x` | an unknown of a component of the model (`@components model pk = …`) |
+| `hep.ku` | a parameter of the component: one value for the model, without an index |
+
+- **Gate on the kind.** Every cell has a value of `hep.R`, also a cell of a kind without the component.
+  There it stays at its start value. Write `ifelse(kind == A, …, 0.0)` as above.
+- **Discrete components** work the same way. The input reads the value of the latest tick.
+- **Algebraic quantities.** A quantity that the component gives by an algebraic equation (`y ~ 2R`) has no
+  stored value to read at a cell. Store it in a cell variable, `@before_mcs v ~ hep.y`, and bind
+  `v[owner]`.
+
+!!! warning "The field reads the value of the previous MCS"
+    The fields step before the components, and an unknown is held over the field's substeps. So the
+    field step of an MCS reads `hep.R` from the end of the MCS before. This operator split has an error
+    that falls with `mcs_duration`, and more substeps do not reduce it. To step the components first,
+    write `@schedule components, fields, sweep`: the field then reads the value of the same MCS, still
+    held over the substeps.
 
 ### A `PDESystem` as a namespaced component
 

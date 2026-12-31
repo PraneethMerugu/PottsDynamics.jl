@@ -85,6 +85,22 @@ the connectivity penalty of Merks et al. ([Connectivity](@ref manual-connectivit
   `old == 0` on extensions into the medium only;
 - `kinds`: only copies won by cells of these kinds.
 
+**A strength per cell.** `strength` can be a cell quantity without an index, or an expression of cell
+quantities. The term reads it at the gaining cell `new`:
+
+| Written | Read |
+|:---|:---|
+| `strength = χ`, with `χ(cell)` | `χ[new]` |
+| `strength = μ[kind]` | `μ[kind[new]]` |
+| `strength = ifelse(age > 5, hi, lo)` | `ifelse(age[new] > 5, hi, lo)` |
+
+One `Chemotaxis` drive is one term, so it has one cell. The losing cell gets a term of its own from a
+second drive, with its cell written out: `strength = χ[old], when = kind[old] == A`
+([Chemotaxis in Morpheus](@ref coming-from-morpheus-chemotaxis)). In `Haptotaxis`
+([below](#Motility-terms)), a bare strength is read at both cells, because that drive has a term for
+each. With `when = true` a cell variable is 0 on a retraction, since the gaining side is the medium.
+An unknown of a [component](@ref manual-component-inputs) needs its index: `strength = clock.x[new]`.
+
 ## Motility terms
 
 These library drives expand to drives that you can also write by hand. `displacement(c)` is the shift

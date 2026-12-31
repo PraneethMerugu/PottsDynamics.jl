@@ -105,9 +105,12 @@ function _membrane_content(
             for eq in ModelingToolkitBase.get_eqs(f)
     ]
     # the parameters, their keywords and the input bindings, as `@fields` takes them, on a
-    # host whose one axis is the ring
+    # host whose one axis is the ring (without the components: an input of a membrane reads
+    # none of their unknowns)
     ring = (; dims = (N,), spacing = (2π / N,))
-    host = (; name, lattice = ring, kinds, parameters = params, variables = vars)
+    host = (;
+        name, lattice = ring, kinds, parameters = params, variables = vars, components = (),
+    )
     c = _pde_content(host, f1, nothing, what; inputs = collect(Any, inputs), values)
     variables = map(c.variables) do v
         i = info(v)

@@ -8,8 +8,8 @@
 # moved the same way at `mtkcompile`, under their own names.
 
 # The model a PDESystem's fields join: a `PottsSystem`, or (for `@fields`, while the model
-# is being built) a NamedTuple `(; name, lattice, parameters, variables)` of what is
-# declared so far
+# is being built) a NamedTuple `(; name, lattice, kinds, parameters, variables, components)`
+# of what is declared so far
 _hostname(sys::PottsSystem) = nameof(sys)
 _hostname(h::NamedTuple) = h.name
 _p(h::NamedTuple, f::Symbol) = getfield(h, f)
@@ -725,7 +725,8 @@ function _input_bindings(sys, f, inputs, what, pname)
             throw(ArgumentError("$what: the input `$(_input_key(u, op))` is bound to \
                 `$ex`, which is not an expression"))
         for v in (e isa SymbolicUtils.BasicSymbolic ? Symbolics.get_variables(e) : ())
-            info(v) === nothing && !_coordinate(v) && throw(
+            info(v) === nothing && !_coordinate(v) &&
+                _component_quantity(sys, v) === nothing && throw(
                 ArgumentError(
                     string(
                         what, ": the input `", _input_key(u, op),
@@ -734,11 +735,15 @@ function _input_bindings(sys, f, inputs, what, pname)
                         _hostname(sys), "`; bind an input to ",
                         "an expression of the model's quantities at a site (`kind == k`, \
                             `volume[owner]`, a parameter, a site ",
-                        "variable)"
+                        "variable)", _component_unknowns_text(sys, v)
                     )
                 )
             )
         end
+        r = e isa SymbolicUtils.BasicSymbolic ? _component_misread(sys, e) : nothing
+        r === nothing || throw(
+            ArgumentError(string(what, ": the input `", _input_key(u, op), "` ", r))
+        )
         for y in (e isa SymbolicUtils.BasicSymbolic ? _calls(==(population), e) : ())
             _has_cell_reduction(y) && throw(
                 ArgumentError(
@@ -778,6 +783,111 @@ function _input_bindings(sys, f, inputs, what, pname)
         out[op] = e
     end
     return out
+end
+# What the ModelingToolkit variable `v` of a binding is in the components of `sys`: `(;
+# component, name, role)`, with the role `:cell` or `:model` of the variable that an unknown
+# becomes when the components are bound (`_bind_components`), or `:param`; `nothing` when it
+# is no quantity of a component. An unknown is held over the MCS there, as every stored cell
+# variable (D-446): the cell ODEs and the discrete ticks do not run inside a field step.
+function _component_quantity(sys, v)
+    n = _mtkname(v)
+    n === nothing && return nothing
+    for c in _p(sys, :components)
+        x = _component_local(c, n)
+        x === nothing && continue
+        has(vs) = any(u -> _slot_name(u) === x, vs)
+        role = if has(ModelingToolkitBase.unknowns(c.system))
+            c.domain === :model ? :model : :cell
+        elseif has(ModelingToolkitBase.parameters(c.system))
+            :param
+        else
+            return nothing
+        end
+        return (; component = c.name, name = x, role)
+    end
+    return nothing
+end
+# the name in component `c` of its quantity `n` (`comp₊x` → `x`), or `nothing`
+function _component_local(c, n::Symbol)
+    p, s = string(c.name, '₊'), string(n)
+    return startswith(s, p) ? Symbol(chopprefix(s, p)) : nothing
+end
+# `; the unknowns of the component …` when `v` is named after a component of `sys` (else "")
+function _component_unknowns_text(sys, v)
+    n = _mtkname(v)
+    n === nothing && return ""
+    for c in _p(sys, :components)
+        _component_local(c, n) === nothing || return _unknowns_text(c.name, c.system)
+    end
+    return ""
+end
+function _unknowns_text(name, system)
+    us = join(
+        ("`$name.$(_slot_name(u))`" for u in ModelingToolkitBase.unknowns(system)), ", "
+    )
+    return "; the unknowns of the component `$name` are $us"
+end
+# The end of the error about the first quantity of a component that `e` reads in a scope it
+# does not have, or `nothing`: an unknown of a cell component has one value per cell, and an
+# unknown of a model component or a parameter one value for the model. `at` is what a value
+# per cell is read at where the walk is: `:site` (the site of the input), `:fold` (the bound
+# site of a fold) or `:cell` (the bound cell of a fold, whose values are read bare).
+function _component_misread(sys, e)
+    isempty(_p(sys, :components)) && return nothing
+    quantity(x) = info(x) === nothing ? _component_quantity(sys, x) : nothing
+    function walk(x, at)
+        x isa SymbolicUtils.BasicSymbolic && !SymbolicUtils.isconst(x) || return nothing
+        q = quantity(x)
+        if q !== nothing
+            q.role === :cell && at !== :cell || return nothing
+            r = "$(q.component).$(q.name)"
+            route = at === :fold ?
+                "in a fold over sites, read it at the owner of the fold's site, \
+                    `$r[owner[n]]` for the loop variable `n`" :
+                "read it at the site's owner, `$r[owner]`"
+            return "reads `$r` without an index; an unknown of the component \
+                `$(q.component)` has one value per cell: $route"
+        end
+        iscall(x) || return nothing
+        op, a = operation(x), arguments(x)
+        if op === value_at && length(a) == 2
+            q = quantity(a[1])
+            if q !== nothing
+                r = "$(q.component).$(q.name)"
+                q.role === :param && return "reads the parameter `$r` at an index; a \
+                    parameter of the component `$(q.component)` has one value for the \
+                    model: write `$r` without an index (if `@equations` couples it, bind \
+                    the expression of the coupling)"
+                q.role === :model && return "reads `$r` at an index; an unknown of the \
+                    model component `$(q.component)` has one value for the model: write \
+                    `$r` without an index"
+                return walk(a[2], at)
+            end
+        end
+        # a fold, `population(n, body, cond)` or `gather(n, anchor, body, cond)`: its body
+        # and condition are read at its bound cell or site
+        inner = op === population && info(a[1]).role === :bound_cell ? :cell :
+            op === population || op === gather ? :fold : at
+        for (j, y) in enumerate(a)
+            r = walk(y, op === gather && j == 2 ? at : inner)
+            r === nothing || return r
+        end
+        return nothing
+    end
+    return walk(e, :site)
+end
+# `comp.x` of a binding of `@fields`, for a component `comp` of the model
+function _component_read(sys, x::Symbol)
+    sys isa ModelingToolkitBase.AbstractSystem && !hasproperty(sys, x) && throw(
+        ArgumentError(
+            string(
+                "@fields: a binding reads `", nameof(sys), ".", x, "`; the component `",
+                nameof(sys), "` has no quantity `", x, "`",
+                _unknowns_text(nameof(sys), sys)
+            )
+        )
+    )
+    return getproperty(sys, x)
 end
 # whether `x` applies the callable `op` (`src(t, x, y)`) anywhere
 function _reads_op(x, op)
@@ -1108,7 +1218,7 @@ struct _FieldInputs end
 # `f` as fields of the model being built, from what it declares before the `@fields` line
 # (its lattice, or that of its first `@extend` base)
 function _fields_content(
-        name::Symbol, lattice, kinds, bases, params, vars, f, inputs, values
+        name::Symbol, lattice, kinds, bases, params, vars, components, f, inputs, values
     )
     lattice === nothing && !isempty(bases) && (lattice = _p(first(bases), :lattice))
     lattice === nothing &&
@@ -1117,7 +1227,11 @@ function _fields_content(
     isempty(kinds) && !isempty(bases) && (kinds = _p(first(bases), :kinds))
     f isa ModelingToolkitBase.PDESystem ||
         throw(ArgumentError("@fields takes a `PDESystem`; got a `$(typeof(f))`"))
-    host = (; name, lattice, kinds, parameters = params, variables = vars)
+    # (those of the bases too: an extension reads `base.comp.x[owner]`)
+    comps = Any[components; (_p(b, :components) for b in bases)...]
+    host = (;
+        name, lattice, kinds, parameters = params, variables = vars, components = comps,
+    )
     return _pde_content(host, f, nothing, "@fields"; inputs = collect(Any, inputs), values)
 end
 # The constructor keywords of a model with `@fields` that no declaration took: the values of

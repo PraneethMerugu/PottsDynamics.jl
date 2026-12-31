@@ -18,6 +18,27 @@ it is not declared in `@variables`. The value after `=` is the default initial v
 operating point: `:c => c0` (an array over the lattice for site and field variables, a
 vector over cells for cell variables, a number for any scope).
 
+!!! note "Reserved names"
+    A model has one namespace, so a declaration cannot take a name that the model language uses.
+    `@potts_model` refuses such a name and says what it means.
+
+    | Reserved | Meaning | Write instead |
+    |:---|:---|:---|
+    | `D`, `t`, `Pre` | ModelingToolkit's differential operator, time and previous value | `D₀`, `tau`, `previous` |
+    | `a`, `b` | the two cells of a link: `links(bond) => …`, `@unlink`, `interfaces` and `angles` terms | `a₀`, `alpha` |
+    | `pivot`, `angle`, `curvature` | the parts of an `angles(…)` term | `θ`, `bend` |
+    | `volume`, `surface`, `kind`, `owner`, `position`, `source`, `target`, `new`, `old`, `mcs`, `time`, `id`, `distance`, `direction`, … | [built-in quantities](#Built-in-quantities) | `V`, `x₀`, `heading` |
+    | `cells`, `contacts`, `links`, `rand`, `count`, `mean`, `var`, `norm`, `integral`, `centroid`, `Volume`, `Chemotaxis`, `Every`, … | words of the model language | `average`, `n_cells` |
+    | `name` | the keyword of every model constructor | `label` |
+
+    - `a` and `b` are reserved in every model, also in one without links. An `@extend` can add links
+      to it later, and their terms must not read your parameter.
+    - `T` is free: `@parameters T = 10.0` works.
+    - A name that ends in `__ode`, `__tick`, `__next`, `__in` or `__mask` is an error too:
+      PottsDynamics.jl names its own state that way.
+    - A structural parameter can take one of the names `connected`, `shell`, `pieces`, `distinct`,
+      `Local`, `ArcOrPair` and `Simple`. The model then cannot use that word of the language.
+
 A default or an operating-point value that reads parameters (`w(cell) = c0 / 11`,
 `:z => c0 / 11`) reads the problem's parameter values: the values as given, rounded once
 to the problem's number type `T`. Each value is widened to `Float64`, the expression is

@@ -15,7 +15,7 @@ using PottsDynamics: CorePotts
 _strip(x::Expr) = Base.remove_linenums!(deepcopy(x))
 _strip(x::Union{Tuple, AbstractVector, NamedTuple}) = map(_strip, x)
 _strip(x) = x
-code(M) = _strip(generated_code(M(; name = :m)))
+code(M; kw...) = _strip(generated_code(M(; name = :m); kw...))
 same_code(A, B) = code(A) == code(B)
 
 # ---- adhesion molecules --------------------------------------------------------------
@@ -497,6 +497,100 @@ end
     @sweep Metropolis(; temperature = 6.0)
 end
 
+# ---- Chemotaxis with a strength per cell ---------------------------------------------
+
+# one model for every way to write the strength
+macro chemo_model(name, strength, kw...)
+    return esc(
+        quote
+            @potts_model $name begin
+                @kinds medium A B
+                @parameters begin
+                    s = 3.0
+                    hi = 40.0
+                    lo = 5.0
+                    κ[kind] = [0.0, 10.0, 30.0]
+                end
+                @variables begin
+                    c(site) = 0.0
+                    χ(cell) = 20.0
+                    near(cell) = 1.0
+                end
+                @lattice Lattice((30, 16); boundary = Closed(), neighborhood = Moore(1))
+                @energy cells(A, B) => (volume - 25.0)^2
+                @drive Chemotaxis(
+                    c; strength = $strength, response = saturating(0.5), $(kw...)
+                )
+                @sweep Metropolis(; temperature = 6.0)
+            end
+        end
+    )
+end
+@chemo_model ChemoBare χ
+@chemo_model ChemoNew χ[new]
+@chemo_model ChemoOld χ[old]
+@chemo_model ChemoBareKinds χ kinds = (A,)
+@chemo_model ChemoNewKinds χ[new] kinds = (A,)
+@chemo_model ChemoKind κ[kind]
+@chemo_model ChemoKindNew κ[kind[new]]
+@chemo_model ChemoExpr s * ifelse(near > 0, hi, lo) + κ[kind]
+@chemo_model ChemoExprNew s * ifelse(near[new] > 0, hi, lo) + κ[kind[new]]
+# (a fold over cells keeps its own reads)
+@chemo_model ChemoFold near * sum(χ for k in cells)
+@chemo_model ChemoFoldNew near[new] * sum(χ for k in cells)
+@chemo_model ChemoVolume volume
+@chemo_model ChemoVolumeNew volume[new]
+# (an indexed read stays as written beside a bare one of the same quantity)
+@chemo_model ChemoMixOld χ[old] + χ
+@chemo_model ChemoMixOldNew χ[old] + χ[new]
+@chemo_model ChemoMixNew χ[new] + χ
+@chemo_model ChemoMixNewNew χ[new] + χ[new]
+@chemo_model ChemoMixOwner χ[owner[target]] + χ
+@chemo_model ChemoMixOwnerNew χ[owner[target]] + χ[new]
+@chemo_model ChemoMixVolume volume[old] * volume
+@chemo_model ChemoMixVolumeNew volume[old] * volume[new]
+@chemo_model ChemoMixKind (kind[old] == A) * κ[kind]
+@chemo_model ChemoMixKindNew (kind[old] == A) * κ[kind[new]]
+@chemo_model ChemoMixKinds κ[kind[old]] + κ[kind]
+@chemo_model ChemoMixKindsNew κ[kind[old]] + κ[kind[new]]
+@chemo_model ChemoScalar s
+@chemo_model ChemoNumber 20.0
+@chemo_model ChemoSite c
+# the term with a parameter as strength, written out
+@potts_model ChemoScalarHand begin
+    @kinds medium A B
+    @parameters begin
+        s = 3.0
+        hi = 40.0
+        lo = 5.0
+        κ[kind] = [0.0, 10.0, 30.0]
+    end
+    @variables begin
+        c(site) = 0.0
+        χ(cell) = 20.0
+        near(cell) = 1.0
+    end
+    @lattice Lattice((30, 16); boundary = Closed(), neighborhood = Moore(1))
+    @energy cells(A, B) => (volume - 25.0)^2
+    @drive copy => ifelse(
+        new != 0, -s * (c[target] / (0.5 + c[target]) - c[source] / (0.5 + c[source])), 0.0
+    )
+    @sweep Metropolis(; temperature = 6.0)
+end
+
+# two cells in a gradient along x, with a strength of their own each
+function chemo_problem(M; T = Float64, tspan = (0, 20))
+    σ = zeros(Int32, 30, 16)
+    σ[5:9, 6:10] .= 1
+    σ[18:22, 6:10] .= 2
+    return PottsProblem(
+        M(; name = :m), [
+            ownership => σ, kind => [:A, :B], :c => [i / 30 for i in 1:30, _ in 1:16],
+            :χ => [200.0, 600.0], :near => [1.0, 0.0],
+        ], tspan; T, seed = 7
+    )
+end
+
 # ---- freezing ------------------------------------------------------------------------
 
 @potts_model LibFreeze begin
@@ -632,6 +726,113 @@ end
         @test fp(LibMotion) == fp(HandMotion)
         @test fp(LibFreeze) == fp(HandFreeze)
         @test fp(LibAdhesion) != fp(FlipAdhesion)                  # control
+    end
+end
+
+@testitem "Chemotaxis: a bare cell strength is the gaining cell's" setup = [
+    LibrarySetup,
+] tags = [:potts, :library] begin
+    # the same generated code, to the character, as the strength written at `new`
+    text(M) = string(code(M))
+    pairs = (
+        (ChemoBare, ChemoNew), (ChemoBareKinds, ChemoNewKinds), (ChemoKind, ChemoKindNew),
+        (ChemoExpr, ChemoExprNew), (ChemoVolume, ChemoVolumeNew),
+        (ChemoFold, ChemoFoldNew), (ChemoMixOld, ChemoMixOldNew),
+        (ChemoMixNew, ChemoMixNewNew), (ChemoMixOwner, ChemoMixOwnerNew),
+        (ChemoMixVolume, ChemoMixVolumeNew), (ChemoMixKind, ChemoMixKindNew),
+        (ChemoMixKinds, ChemoMixKindsNew),
+    )
+    @testset "$(nameof(A))" for (A, B) in pairs
+        @test text(A) == text(B)
+        @test chemo_problem(A).f.fingerprint == chemo_problem(B).f.fingerprint
+    end
+    # controls: the losing cell's strength is another term, and stays as written
+    @test text(ChemoBare) != text(ChemoOld)
+    @test occursin("old", string(code(ChemoOld)))
+    @test text(ChemoMixOld) != text(ChemoMixNew)
+    # a scalar strength is the term as before: the drive written out
+    @test text(ChemoScalar) == text(ChemoScalarHand)
+    @test chemo_problem(ChemoScalar).f.fingerprint ==
+        chemo_problem(ChemoScalarHand).f.fingerprint
+    # a scalar is passed through as it is, not rebuilt
+    for x in (2, 1.5, PottsDynamics.DSL.Chemotaxis)
+        @test PottsDynamics._at_gaining_cell(x) === x
+    end
+    # the index of an indexed read is rewritten, the quantity is not
+    B = PottsDynamics.B
+    χ, m = map(
+        x -> PottsDynamics.variable(x, :cell),
+        PottsDynamics.Symbolics.@variables χ(PottsDynamics.t) m(PottsDynamics.t)
+    )
+    at(x, i) = PottsDynamics.value_at(x, i)
+    @test isequal(PottsDynamics._at_gaining_cell(at(χ, m)), at(χ, at(m, B.new)))
+    @test isequal(
+        PottsDynamics._at_gaining_cell(at(χ, at(χ, m)) + χ),
+        at(χ, at(χ, at(m, B.new))) + at(χ, B.new)
+    )
+    p = PottsDynamics.parameter(:q, 1.0)
+    @test PottsDynamics._at_gaining_cell(p) === p
+    # a site variable has no value at a cell
+    @test_throws "`c[target]`" chemo_problem(ChemoSite)
+    # trajectories, both algorithms; the control shows that the strength matters here
+    final(M, alg; kw...) = Array(
+        solve(chemo_problem(M; kw...), alg; save_everystep = false).u[end].ownership
+    )
+    for alg in (SequentialCPM(), CheckerboardCPM()), T in (Float64, Float32)
+        for (A, B) in pairs
+            @test final(A, alg; T) == final(B, alg; T)
+        end
+        @test final(ChemoBare, alg; T) != final(ChemoNumber, alg; T)
+    end
+end
+
+@testitem "Chemotaxis: ΔH of a bare strength reads each cell's own value" setup = [
+    LibrarySetup,
+] tags = [:potts, :library] begin
+    # the drive alone, by hand: -χ[new] (r(c[target]) - r(c[source])), 0 for the medium
+    prob = chemo_problem(ChemoBare)
+    base = chemo_problem(ChemoNumber)
+    st, L = prob.u0, LinearIndices((30, 16))
+    r(x) = x / (0.5 + x)
+    ctx(q) = (; lattice = q.lattice, contact = q.contact, q.relations...)
+    dH(q, s, t, d) = q.f.delta_H(
+        q.u0, q.p, CorePotts.Proposal(
+            L[t...], L[s...], t, d, st.ownership[t...], st.ownership[s...]
+        ), ctx(q)
+    )
+    c(i) = Float64(i) / 30
+    # (source, target, the strength of the gaining cell)
+    copies = (((9, 8), (10, 8), 200.0), ((22, 8), (23, 8), 600.0), ((10, 8), (9, 8), 0.0))
+    for (s, t, χ) in copies
+        drive = -χ * (r(c(t[1])) - r(c(s[1])))
+        other = χ == 0 ? 0.0 : -20.0 * (r(c(t[1])) - r(c(s[1])))
+        @test dH(prob, s, t, 1) - dH(base, s, t, 1) ≈ drive - other atol = 1.0e-10
+    end
+end
+
+@testitem "Chemotaxis: a bare strength: no allocation, no Float64 literal" setup = [
+    LibrarySetup,
+] tags = [:potts, :library, :qa] begin
+    using AllocCheck: check_allocs
+    include(joinpath(@__DIR__, "shared", "call_allocs.jl"))
+    literals(x::Expr) = any(literals, x.args)
+    literals(x::Union{Tuple, AbstractVector, NamedTuple}) = any(literals, x)
+    literals(x::QuoteNode) = literals(x.value)
+    literals(x) = x isa Float64
+    for M in (ChemoBare, ChemoExpr)
+        @test !literals(code(M; T = Float32))
+        @test literals(code(M; T = Float64))                      # control
+        for T in (Float64, Float32)
+            prob = chemo_problem(M; T, tspan = (0, 1000))
+            for alg in (SequentialCPM(), CheckerboardCPM())
+                integ = init(prob, alg; save_everystep = false)
+                foreach(_ -> step!(integ), 1:3)
+                @test minimum(call_allocated(step!, integ) for _ in 1:5) == 0
+            end
+            s = init(prob, SequentialCPM(); save_everystep = false)
+            args = (s.state, s.kf, s.p, s.ctx, s.law, s.key, 0)
+            @test isempty(check_allocs(CorePotts.sequential_mcs!, typeof.(args)))
+        end
     end
 end
 

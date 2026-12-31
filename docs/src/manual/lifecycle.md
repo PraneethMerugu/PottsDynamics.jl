@@ -62,6 +62,17 @@ A division rule reads `@divide cells(k₁, k₂, …) [Every(n)] when = conditio
 | `x => rule` | the state of the daughters (below); without a rule, `x` is copied to both |
 | `kind => k` | the daughter's kind, such as `ifelse(rand() < q, stem, progenitor)` (default: the parent's); the parent keeps its kind |
 
+A condition or a value of any lifecycle rule can also read Julia values of the model body: a structural
+parameter, or a local above the rule. Write the name alone, without `$`:
+
+```julia
+dt = 1 / steps_per_hour                     # steps_per_hour: a structural parameter
+@remove cells(cell) when = rand() < k * dt
+```
+
+Such a value is a constant of the generated code, so another value needs a new model. Declare it in
+`@parameters` to change it with `remake`.
+
 The parent keeps its cell number, and the daughter takes a new one. If several rules fire for one
 cell, the first one wins.
 

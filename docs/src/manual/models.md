@@ -174,7 +174,8 @@ The compiled model keeps the description of the model it was compiled from.
 
 A model has one namespace. A name is one thing only: a kind, a parameter, a variable, an observed
 quantity, a neighborhood, a relationship or a component. This includes the names inherited through
-`@extend`. Using a name twice is an error that names both uses.
+`@extend`. Using a name twice is an error that names both uses. [Variables and scopes](@ref manual-variables)
+gives a replacement for each group of reserved names.
 
 | Reserved | Examples |
 |:---|:---|

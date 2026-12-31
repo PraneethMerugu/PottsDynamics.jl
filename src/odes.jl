@@ -555,6 +555,19 @@ function _check_algebraic(sys::PottsSystem, deqs, aeqs)
                 return
             i = info(_unwrap(arguments(y)[1]))
             (i !== nothing && i.role in _ODE_SCOPES && haskey(byname, i.name)) || return
+            # a copy term reads the variable at a cell of the copy; so does `Chemotaxis`
+            # with a bare strength
+            copy = op === value_at && i.role === :cell &&
+                any(n -> _uses_builtin(arguments(y)[2], n), (:new, :old, :source, :target))
+            copy && throw(
+                PottsCompileError(
+                    "`$(i.name)` is defined by an algebraic equation \
+                        (`$(alg[byname[i.name]].eq)`), so it has no stored value that a \
+                        copy term (a drive, a constraint, an on-copy update) can read at \
+                        a cell of the copy: store it in a cell variable, \
+                        `@before_mcs v ~ $(i.name)`, and read `v` there"
+                )
+            )
             throw(
                 PottsCompileError(
                     "`$(i.name)` is defined by an algebraic equation " *
