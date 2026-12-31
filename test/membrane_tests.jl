@@ -16,6 +16,12 @@ const polar = PDESystem(
     name = :polar
 )
 
+# a component of a cell
+@variables R(t) = 1.0
+const CELL_CLOCK = PottsDynamics.ModelingToolkitBase.System(
+    [PottsDynamics.D(R) ~ -0.1 * R], t; name = :clock
+)
+
 # `moves = false`: no copy is accepted, so the cells keep their shape
 @potts_model Ring begin
     @structural_parameters begin
@@ -470,6 +476,16 @@ end
     @test occursin("N ≥ 3", build(; bins = 2))
     @test occursin("got `Sys`", message(() -> Bad(; name = :b, sys = :Sys))) ||
         occursin("takes a `PDESystem`", message(() -> Bad(; name = :b, sys = :Sys)))
+    # an input of a membrane reads no unknown of a component (`@fields` does)
+    @potts_model BadComponent begin
+        @kinds medium cell
+        @lattice Lattice((12, 12))
+        @components hep = CELL_CLOCK
+        @membrane m[1:12] = polar (s => hep.R[owner])
+        @energy contacts => 1.0
+        @sweep Metropolis(; temperature = 1.0)
+    end
+    @test occursin("not a quantity of", message(() -> BadComponent(; name = :b)))
     # solvers
     prob = ring_problem()
     for s in (CrankNicolson(), QuasiSteady(), Adaptive(ExplicitEuler()), ExplicitEuler(; init = :steady))

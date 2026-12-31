@@ -888,7 +888,7 @@ sum(sol[:s][end])
 |:---|:---|
 | `hep.R[owner]` | the unknown in the cell that owns the site; 0 in the medium |
 | `sum(hep.R[owner[n]] for n in Moore(1)(site))` | the unknown in the owners of the neighbors |
-| `sum(hep.R[c] for c in cells)` | the unknown in every cell |
+| `sum(hep.R[k] for k in cells)` | the unknown in every cell |
 | `pk.x` | an unknown of a component of the model (`@components model pk = …`) |
 | `hep.ku` | a parameter of the component: one value for the model, without an index |
 
