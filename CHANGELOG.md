@@ -144,6 +144,10 @@ least one minor release. Names marked experimental are exempt.
   `free ~ P - integral(c)`. PottsDynamics takes the sum again before every substep, so a field
   can share a pool with its cell, as in wave pinning. It needs `ExplicitEuler(; substeps = n)`
   (#407).
+- `Chemotaxis` takes a strength per cell: `strength = χ`, `μ[kind]` or an expression of cell
+  quantities, read at the gaining cell `new`. Before, it needed the index, `χ[new]`.
+- An input of `@fields` can read an unknown of a component, continuous or discrete, as in
+  `src => hep.R[owner]`. The value is held over the MCS.
 - The manual shows how to store a 3D shape once per MCS (`@after_mcs ecc ~ eccentricity`),
   which is much faster in a contact term than `lag(eccentricity[owner], 1)` (#393).
 - Staggered `Tiling` layouts: `stagger = (s, 0)` and `partial = :wrap` (#286).
@@ -214,6 +218,9 @@ least one minor release. Names marked experimental are exempt.
   kinetic slowdown of `region = 2` on large lattices (#398).
 - Indexing a vector cell variable with a value that is neither a cell, a site, nor a literal
   component is now an error (#217, #399).
+- Clearer refusals: a reserved name says what it means, `position` in a cell update or rule
+  names `centroid(k)`, a `cluster` entry without compartments names `overlay`, and `@fields`
+  above the `@components` that it reads names the order.
 
 ### Fixed
 

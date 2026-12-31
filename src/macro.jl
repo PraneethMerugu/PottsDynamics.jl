@@ -149,6 +149,29 @@ end
 const _SHADOWABLE_DSL_NAMES = (
     :connected, :shell, :pieces, :distinct, :Local, :ArcOrPair, :Simple,
 )
+# What the reserved name `k` means in a model, for the message that refuses it
+function _reserved_meaning(k::Symbol)
+    return if k === :D
+        "ModelingToolkit's differential operator, `D(x) ~ …` in `@equations`"
+    elseif k === :t
+        "ModelingToolkit's time, the independent variable"
+    elseif k === :Pre
+        "ModelingToolkit's previous-value operator, `Pre(x)` in an update"
+    elseif k === :name
+        "the constructor keyword that names the model, `Model(; name = :m)`"
+    elseif haskey(DSL, k)
+        "a word of the model language"
+    else
+        "a built-in quantity of every model"
+    end
+end
+const _RESERVED_NAMES_PAGE =
+    "\"Reserved names\" in the manual page \"Variables and scopes\" lists the names taken"
+function _reserved_message(what, k::Symbol)
+    other = k === :D ? "`D₀` or `diffusivity`" : "`$(k)₀` or a longer name"
+    return "$what `$k` has the name of a built-in: `$k` is $(_reserved_meaning(k)); choose \
+        another name, e.g. $other ($_RESERVED_NAMES_PAGE)"
+end
 # The link endpoints `a`, `b` are reserved globally (D-075 Q8): no declaration (kind,
 # parameter, variable, observed quantity, neighborhood, relationship, component) may take
 # their name, so nothing a link term or link rule reads is shadowed
@@ -157,10 +180,7 @@ const _SHADOWABLE_DSL_NAMES = (
 function _declare!(parts::_Parts, k::Symbol, what::String)
     k in _reserved_names() &&
         !(what == "structural parameter" && k in _SHADOWABLE_DSL_NAMES) && throw(
-        ArgumentError(
-            "$what `$k` has the name of a built-in (`$k` means something else in \
-                @potts_model); choose another name"
-        )
+        ArgumentError(_reserved_message(what, k))
     )
     k in _ENDPOINT_NAMES && throw(ArgumentError(_endpoint_message(what, k)))
     # `#…` names are the constructor's hidden locals (`_kw_local`)
@@ -639,7 +659,27 @@ function _potts_model(name::Symbol, body::Expr, mod)
     end
 end
 
-# `@fields` at expansion: its bindings read kind names, so it comes after `@kinds`; a name
+# The names of the components that the section `ex` declares (`@components … name = sys`)
+function _component_names(ex)
+    _is_section(ex) && ex.args[1] === Symbol("@components") || return Symbol[]
+    lines = _lines(filter(a -> !(a isa LineNumberNode), ex.args[3:end])[end:end])
+    return Symbol[
+        l.args[1] for l in lines
+            if l isa Expr && l.head === :(=) && l.args[1] isa Symbol
+    ]
+end
+# The right sides of the bindings of an `@fields` line with the arguments `a`
+function _binding_values(a)
+    length(a) == 2 || return Any[]
+    bs = a[2] isa Expr && a[2].head === :tuple ? a[2].args : Any[a[2]]
+    return Any[
+        b.args[3] for b in bs
+            if b isa Expr && b.head === :call && b.args[1] === :(=>) && length(b.args) == 3
+    ]
+end
+
+# `@fields` at expansion: its bindings read kind names, so it comes after `@kinds`, and the
+# components they read (`src => comp.x[owner]`) are declared above it; a name
 # it binds (`@fields c = pdesys`) is a local of the constructor from its line on, so a
 # statement before that line that reads it would meet an unassigned local (an UndefVarError)
 const _DECLARING = (
@@ -662,6 +702,15 @@ function _check_fields_placement(body::Expr)
         )
         a = filter(x -> !(x isa LineNumberNode), ex.args[3:end])
         isempty(a) && continue
+        for e in args[(i + 1):end], k in _component_names(e), v in _binding_values(a)
+            _reads_free(v, k) && throw(
+                ArgumentError(
+                    "@fields: the binding `$v` reads the component `$k`, which \
+                        `@components` declares on a later line; move the `@components` \
+                        line above the `@fields` line"
+                )
+            )
+        end
         lhs = a[1] isa Expr && a[1].head === :(=) ? a[1].args[1] : nothing
         names = if lhs isa Symbol
             Any[lhs]
@@ -1021,6 +1070,16 @@ function _checked_kind_names(ex)
         )
     end
     return Expr(ex.head, map(_checked_kind_names, ex.args)...)
+end
+# `comp.x` in an `@fields` binding, `comp` a component of the model: an error when the model
+# is built names the component's unknowns if `x` is no quantity of it
+function _checked_components(ex, parts)
+    ex isa Expr || return ex
+    if ex.head === :. && length(ex.args) == 2 && ex.args[1] isa Symbol &&
+            ex.args[2] isa QuoteNode && get(parts.declared, ex.args[1], "") == "component"
+        return :(PottsDynamics._component_read($(ex.args[1]), $(ex.args[2])))
+    end
+    return Expr(ex.head, map(a -> _checked_components(a, parts), ex.args)...)
 end
 
 const _COMPOUND = (:+=, :-=, :*=, :/=)
@@ -1630,7 +1689,7 @@ function _section!(parts, sec, args, ln = nothing)
             k = b.args[2]
             :(
                 $(k isa Symbol ? :($P._NamedKey($(QuoteNode(k)), () -> $k)) : k) =>
-                    $(rewrite(_checked_kind_names(b.args[3])))
+                    $(rewrite(_checked_components(_checked_kind_names(b.args[3]), parts)))
             )
         end
         foreach(n -> _declare!(parts, n, "field"), names)
@@ -1644,7 +1703,7 @@ function _section!(parts, sec, args, ln = nothing)
             :(
                 $fc = $P._fields_content(
                     name, __lattice, __kinds, __bases, __params,
-                    __vars, $fs, Any[$(map(glob, pairs)...)],
+                    __vars, __components, $fs, Any[$(map(glob, pairs)...)],
                     __field_values
                 )
             ),

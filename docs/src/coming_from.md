@@ -411,8 +411,8 @@ end
 
 - For several kinds, use a table `χ[kind]` that is 0 for the medium. This one drive is the
   same law: `copy => -(χ[kind[new]] + χ[kind[old]]) * (c[target] - c[source])`.
-- If `strength` is a cell property `s`, write `s[new]` in the first drive and `s[old]` in the
-  second one.
+- If `strength` is a cell property `s`, write `strength = s` in the first drive, which reads it at the
+  gaining cell, and `strength = s[old]` in the second one.
 - `protrusion="false"` drops the first drive, and `retraction="false"` the second one.
 - `contact-inhibition` keeps only the copies to or from the medium: add
   `& ((new == 0) | (old == 0))` to both conditions.

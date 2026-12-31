@@ -324,6 +324,21 @@ function _visible(names)
     )
 end
 
+# `position` in a scope of one cell: what to read instead. An energy has no centroid either.
+function _cell_position_error(what, between_copies::Bool)
+    route = if between_copies
+        "write `centroid(k)` for coordinate `k` of the cell's center (`centroid(1)`, \
+            `centroid(2)`), or `integral(…)` for a sum over the cell's sites"
+    else
+        "a centroid has no ΔH, so an energy cannot read one either: compute the value in \
+            `@before_mcs` with `centroid(k)` and read the stored variable"
+    end
+    return PottsCompileError(
+        "`position` is not available in $what: it is the position of a site, and $what is \
+            evaluated once per cell; $route"
+    )
+end
+
 # `between_copies`: `x` is evaluated between copy attempts (updates, divisions, equations),
 # not inside ΔH, so population bodies may read cluster trackers.
 function _check_names(x, allowed, what; between_copies::Bool = false)
@@ -361,6 +376,8 @@ function _check_names(x, allowed, what; between_copies::Bool = false)
         _check_names(body, (allowed..., inner...), what; between_copies)
         _check_names(cond, (allowed..., inner...), what; between_copies)
     end
+    :position in allowed || !_uses_builtin(x, :position) || :volume ∉ allowed ||
+        throw(_cell_position_error(what, between_copies))
     for n in _bare_builtins(x)
         n === :neighbor_site && !(n in allowed) &&
             throw(PottsCompileError("a primed site variable `x′` (its value at the pair's \

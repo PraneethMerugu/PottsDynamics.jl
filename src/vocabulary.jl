@@ -4321,6 +4321,18 @@ concentration (`identity`, `saturating(s)` = `c/(s + c)`, `saturating_linear(s)`
   `(kind[new] == A) | (kind[old] == A)` for every copy involving kind `A`;
 - `kinds` non-empty additionally requires the gaining cell to be of `kinds`
   (`kind[new] ∈ kinds`), so retractions stay 0 whatever `when` says.
+
+`strength` is a number, a parameter or a cell quantity. A cell quantity without an index is
+read at the gaining cell `new`: `χ` is `χ[new]`, and `μ[kind]` is `μ[kind[new]]`. This also
+holds inside an expression (`ifelse(age > 5, hi, lo)`). The medium has no cell variables, so
+with `when = true` a bare variable is 0 on a retraction. A quantity with an index stays as
+written: a retraction term of the losing cell is a second drive with `strength = χ[old]` and
+`when = kind[old] == A`. An unknown of a component needs its index, `clock.x[new]`.
+
+# Examples
+```julia
+@drive Chemotaxis(c; strength = χ, kinds = (tip,))      # χ(cell): each cell its own
+```
 """
 function Chemotaxis(
         c; strength, response::F = identity, kinds = (), when = (B.new != 0)
@@ -4328,7 +4340,7 @@ function Chemotaxis(
     ks = _flat_kinds(kinds)          # kinds and kind classes, flattened in order
     gate = isempty(ks) ? when : (foldl(|, [_index(B.kind, B.new) == k for k in ks]) & when)
     return COPY => ifelse(
-        gate, -strength *
+        gate, -_at_gaining_cell(strength) *
             (response(_index(c, B.target)) - response(_index(c, B.source))), 0.0
     )
 end
@@ -4554,6 +4566,13 @@ function _at_cell(who, x, c)
                 copy's two cells"
         )
     )
+    return _bare_at_cell(x, c)
+end
+# `x` read at the gaining cell of the copy, for a term of one cell (`Chemotaxis`). Unlike
+# `_at_cell`, a quantity already read at a cell (`χ[new]`, `χ[old]`) stays as written.
+_at_gaining_cell(x) = x isa Num ? _bare_at_cell(x, B.new) : x
+# the bare cell quantities of `x` read at the cell `c`; `x` itself when it has none
+function _bare_at_cell(x::Num, c)
     sub = Dict{Any, Any}(
         v => _unwrap(value_at(Symbolics.wrap(v), c)) for v in _bare_cell_quantities(x)
     )

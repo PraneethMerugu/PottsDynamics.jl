@@ -1661,7 +1661,7 @@ function _endpoint_message(what, k)
         "`pivot`, `angle` and `curvature` are bound in angle terms, `angles(rel) => …`"
     end
     return "$what `$k`: `$k` is reserved in every model ($why); choose another name, \
-        e.g. `$(k)₀` or a longer name"
+        e.g. `$(k)₀` or a longer name ($_RESERVED_NAMES_PAGE)"
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1762,10 +1762,7 @@ function _check_kind_classes(sys)
         n = g.name
         n in _ENDPOINT_NAMES && throw(ArgumentError(_endpoint_message("kind class", n)))
         n in _reserved_names() && throw(
-            ArgumentError(
-                "kind class `$n` has the name of a built-in (`$n` means something else in \
-                    @potts_model); choose another name"
-            )
+            ArgumentError(_reserved_message("kind class", n))
         )
         any(h -> h.name === n, view(_p(sys, :kind_classes), 1:(i - 1))) &&
             throw(ArgumentError("kind class `$n` is declared twice \

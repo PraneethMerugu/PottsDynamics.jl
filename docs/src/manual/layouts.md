@@ -55,8 +55,8 @@ from `using PottsDynamics.Layouts`.
 | `FromImage(labels; kinds, medium = 0)` | one cell per value of a label image ([Cells from data](@ref manual-layouts-data)) |
 | `FromMask(mask; kind)` | one cell with every site where `mask` is true |
 | `FromTable(table; radius, kinds, columns)` | one cell per row of a table, at its position |
-| `Group(layers...)` | the layers, with all their cells in one cluster ([Compartment cells](@ref manual-layouts-groups)) |
-| `overlay(layers...)` | the layers in order, later ones on top |
+| `overlay(layers...)` | the layers in order, later ones on top; every cell stays a cell of its own |
+| `Group(layers...)` | as `overlay`, with all their cells in one cluster: only for a model with compartments ([Compartment cells](@ref manual-layouts-groups)) |
 
 - **What covers what.** `Voronoi` and `Eden` fill only medium sites, so they never cut an earlier
   layer. The other layers paint over it. Within one `Objects` layer, the first copy wins.
@@ -253,7 +253,8 @@ plane at `z = 1`: with its center on a site at `z = r + 1`, the plain `Sphere` h
 A `Group` puts every cell its layers create into one cluster, for a model with
 compartments (a `cluster[owner] == cluster[neighbor_owner]` contact term). `layout` returns
 `cluster => ids` beside `ownership` and `kind`, and `PottsProblem` takes it as it is, so no
-cluster is written by hand. Fortuna et al.'s nucleus-migration start is a cytoplasm ball
+cluster is written by hand. In a model without compartments, `PottsProblem` refuses the
+`cluster` entry: use `overlay`, which paints the same sites. Fortuna et al.'s nucleus-migration start is a cytoplasm ball
 tangent to the substrate, a 6 × 6 × 6 nucleus at its center, and frozen substrate and lid
 planes:
 

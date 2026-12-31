@@ -1875,7 +1875,10 @@ function _initial_state(
     elseif haskey(opd, ckey)
         throw(
             ArgumentError(
-                "`cluster` in the operating point, but the model uses no compartments"
+                "`cluster` in the operating point, but the model uses no compartments. \
+                    A `Group(…)` layout gives it: to paint the same layers without a \
+                    cluster, use `overlay(…)`; for compartment cells, compare \
+                    `cluster[owner]` with `cluster[neighbor_owner]` in a contact term"
             )
         )
     end

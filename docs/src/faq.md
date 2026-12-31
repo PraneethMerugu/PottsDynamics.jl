@@ -87,7 +87,10 @@ PottsDynamics.jl then checks the model for dimensional consistency when it compi
 |:---|:---|
 | `model X has no @lattice` / `has no @sweep` | add the section (an `@extend`ed model inherits them) |
 | `` `a` is reserved `` | `a` and `b` are the cells of a link; rename the kind or parameter (e.g. `a₀`) |
-| `` … has the name of a built-in `` | `volume`, `kind`, `target`, `mcs`, … are built in; choose another name |
+| `` … has the name of a built-in `` | `volume`, `kind`, `target`, `mcs`, … are built in; choose another name ([Variables and scopes](@ref manual-variables) lists the reserved names) |
+| `syntax: "$" expression outside quote` | a model body needs no `$`: write the name of the Julia value alone, `when = volume > n` |
+| `` `position` is not available in a cell update `` | `position` belongs to a site: write `centroid(1)`, `centroid(2)` for the center of the cell |
+| `` `cluster` in the operating point, but the model uses no compartments `` | a `Group(…)` layout sets clusters: use `overlay(…)` instead |
 | `` primes exist only for site/field variables `` | `neighbor(x)` (or `x′`) is the other side of a contact pair, for site and field variables; for a cell variable write `x[neighbor_owner]` |
 | `` `volume` is not available in a drive `` | drives are in the copy scope: write `volume[new]`, `volume[old]` or `volume[owner[target]]` |
 | an error naming `rand()` in an energy, drive or constraint | draw the random number in an update and store it in a variable |
