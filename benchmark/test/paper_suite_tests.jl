@@ -1,0 +1,291 @@
+# Tests of the paper benchmarks (`benchmark/paper`), on the CPU only:
+#
+#     julia --project=benchmark benchmark/test/paper_suite_tests.jl
+#
+# 1. The selection of the device: `--require-gpu` fails without a GPU, before it prepares
+#    anything, and no run changes a Project.toml or Manifest.toml of the checkout.
+# 2. The statistics, the CSV files and the metadata, against numbers worked out by hand.
+# 3. The smoke run of modules 01 to 07 and the figures (08). It takes minutes and installs
+#    the overlay on first use, so CI (`GITHUB_ACTIONS`) leaves it out;
+#    `POTTS_PAPER_SMOKE=1` runs it there too, and `=0` leaves it out everywhere. No smoke
+#    run touches a GPU: each gets `--backend cpu`.
+using Statistics: Statistics
+using Test
+using TOML: TOML
+
+const PAPER = normpath(joinpath(@__DIR__, "..", "paper"))
+include(joinpath(PAPER, "common.jl"))
+const GPUEnv = PaperBench.GPUEnv
+const IN_CI = get(ENV, "GITHUB_ACTIONS", "") == "true"
+const SMOKE_ON = get(ENV, "POTTS_PAPER_SMOKE", IN_CI ? "0" : "1") == "1"
+const BEFORE = GPUEnv.guarded_files()
+
+# run a script of the suite; its exit code and its output
+function run_script(script, args; env...)
+    out = IOBuffer()
+    cmd = `$(Base.julia_cmd()) --startup-file=no $(joinpath(PAPER, script)) $args`
+    cmd = ignorestatus(addenv(cmd, (string(k) => v for (k, v) in env)...))
+    p = run(pipeline(cmd; stdout = out, stderr = out))
+    return p.exitcode, String(take!(out))
+end
+
+message(f) = try
+    f()
+    ""
+catch err
+    sprint(showerror, err)
+end
+
+@testset "device selection" begin
+    resolve = GPUEnv.resolve_backend
+    @test resolve("auto"; detect = () -> "cpu") == "cpu"
+    @test resolve("auto"; require_gpu = true, detect = () -> "cuda") == "cuda"
+    @test resolve("ROCm"; require_gpu = true, detect = () -> "cpu") == "rocm"
+    @test_throws GPUEnv.GPUEnvError resolve("cpu"; require_gpu = true)
+    @test occursin(
+        "no GPU backend is active",
+        message(() -> resolve("auto"; require_gpu = true, detect = () -> "cpu"))
+    )
+    @test_throws GPUEnv.GPUEnvError resolve("opencl")
+
+    # the packages come before the GPU package (D-409)
+    @test occursin("D-409", message(() -> GPUEnv.load_backend!("rocm"; loaded = Dict())))
+
+    # HIP's queue count (D-407)
+    env = Dict("HSA_OVERRIDE_GFX_VERSION" => "11.0.0")
+    @test length(GPUEnv.prepare_rocm!(8; env)) == 1
+    @test env == Dict("GPU_MAX_HW_QUEUES" => "8")
+    @test isempty(GPUEnv.prepare_rocm!(8; env))
+    @test_throws GPUEnv.GPUEnvError GPUEnv.prepare_rocm!(4; env)
+
+    # the overlay lies outside the checkout, also through a link
+    @test_throws GPUEnv.GPUEnvError GPUEnv.env_root(joinpath(PAPER, "env"))
+    @test_throws GPUEnv.GPUEnvError GPUEnv.env_root(GPUEnv.REPO)
+    mktempdir() do dir
+        @test GPUEnv.env_root(dir) == abspath(dir)
+        symlink(GPUEnv.REPO, joinpath(dir, "link"))
+        @test_throws GPUEnv.GPUEnvError GPUEnv.env_root(joinpath(dir, "link", "env"))
+        withenv("POTTS_BENCH_ENV_DIR" => dir) do
+            @test GPUEnv.env_root() == abspath(dir)
+        end
+    end
+    p = GPUEnv.overlay_project("cuda")
+    @test haskey(p["deps"], "CUDA") && !haskey(p["deps"], "AMDGPU")
+    @test !haskey(GPUEnv.overlay_project("cpu")["deps"], "CUDA")
+    @test all(isabspath(s["path"]) for s in values(p["sources"]))
+
+    # a module with `--require-gpu` and no GPU: an error, and no overlay
+    mktempdir() do dir
+        for script in ("01_single_run_scaling.jl", "run_all.jl")
+            code, out = run_script(
+                script, ["--backend", "cpu", "--require-gpu", "--smoke", "--out", dir];
+                POTTS_BENCH_ENV_DIR = joinpath(dir, "env")
+            )
+            @test code != 0
+            @test occursin("no GPU backend is active", out)
+        end
+        @test isempty(readdir(dir))
+    end
+    @test GPUEnv.guarded_files() == BEFORE
+end
+
+# A package with a version of its own that is loaded before the overlay is active makes
+# Julia precompile the overlay again in every process
+@testset "common.jl loads no package before the overlay" begin
+    code = """
+    include($(repr(joinpath(PAPER, "common.jl"))))
+    own = [k.name for (k, m) in Base.loaded_modules if pathof(m) !== nothing &&
+        !startswith(realpath(pathof(m)), realpath(Sys.STDLIB))]
+    names = [k.name for k in keys(Base.loaded_modules)]
+    versioned = filter(in(("Statistics", "DelimitedFiles")), names)
+    print(join([own; versioned], ' '))
+    """
+    @test readchomp(`$(Base.julia_cmd()) --startup-file=no -e $code`) == ""
+end
+
+@testset "options" begin
+    o = PaperBench.parse_args(["--smoke", "--blocks", "9", "--out=x y"])
+    @test o == Dict("smoke" => "true", "blocks" => "9", "out" => "x y")
+    for bad in (["--nope"], ["free"], ["--blocks"], ["--smoke=1"])
+        @test_throws PaperBench.UsageError PaperBench.parse_args(bad)
+    end
+    words = Dict("blocks" => "x")
+    @test_throws PaperBench.UsageError PaperBench._number(Int, words, "blocks", 7)
+    # fewer than five blocks is no measurement
+    @test_throws PaperBench.UsageError PaperBench.start(
+        ["--blocks", "4", "--backend", "cpu"]; name = "x"
+    )
+end
+
+@testset "statistics and the roofline" begin
+    s = PaperBench.block_stats([5.0, 1.0, 2.0, 4.0, 3.0])
+    @test (s.median, s.q25, s.q75, s.iqr, s.min, s.max, s.n) == (3, 2, 4, 2, 1, 5, 5)
+    @test_throws ArgumentError PaperBench.block_stats(Float64[])
+    for n in 1:9, p in (0, 0.025, 0.25, 0.5, 0.75, 1)
+        x = sin.(1:n)
+        @test PaperBench.quantile(x, p) ≈ Statistics.quantile(x, p)
+    end
+    @test PaperBench.peak_bandwidth("Tesla T4") == 320
+    @test PaperBench.peak_bandwidth("NVIDIA L4") == 300
+    @test isnan(PaperBench.peak_bandwidth("NVIDIA L40S"))
+    @test isnan(PaperBench.peak_bandwidth("unknown"))
+    @test PaperBench.peak_bandwidth("unknown"; override = 100) == 100
+    @test_throws ArgumentError PaperBench.peak_bandwidth("x"; override = 0)
+    # 2 Gatt/s of 40 bytes are 80 GB/s, a quarter of 320
+    @test PaperBench.roofline_pct(2.0, 40, 320.0) == 25
+    @test isnan(PaperBench.roofline_pct(2.0, 40, NaN))
+end
+
+# a run without packages, to test the files
+function fake_run(dir; opts = Dict{String, String}())
+    run = PaperBench.Run(
+        "00_test", opts, true, 2, 0.5, 1, 2, "cpu", 8, "", "all",
+        PaperBench.Dates.now(), String[], dir, nothing, nothing, "Tesla T4", 320.0, 0,
+        Dict{String, Int}()
+    )
+    for (f, c) in (
+            (PaperBench.csv_path(run), PaperBench.COLUMNS),
+            (PaperBench.blocks_path(run), PaperBench.BLOCK_COLUMNS),
+        )
+        write(f, join(c, ',') * "\n")
+    end
+    return run
+end
+
+@testset "CSV and metadata" begin
+    mktempdir() do dir
+        run = fake_run(dir)
+        # five blocks of 10 MCS: 1 to 5 ms per MCS
+        PaperBench.row!(
+            run; blocks = 0.01 .* [1, 2, 3, 4, 5], mcs = 10, attempts = 3_000_000,
+            replicas = 4, case = "a, \"b\"", note = "two\nlines", dims = (8, 9),
+            roofline_bytes_per_attempt = 40
+        )
+        PaperBench.row!(run; status = "oom_skip", case = "big", sites = 1024^3)
+        PaperBench.guarded(() -> error("at $(GPUEnv.REPO)x"), run; case = "bad")
+        # a panel that fails is one row, and `--panels` leaves a panel out
+        PaperBench.run_panel(_ -> error("no"), run, "p"; figure = "4A")
+        some = fake_run(mktempdir(); opts = Dict("panels" => "q"))
+        PaperBench.run_panel(_ -> error("not run"), some, "p"; figure = "4A")
+        @test isempty(PaperBench.read_csv(PaperBench.csv_path(some)))
+        @test_throws ArgumentError PaperBench.row!(run; nonsense = 1)
+        @test_throws ArgumentError PaperBench.row!(run; status = "fine")
+        r1, r2, r3, r4 = PaperBench.read_csv(PaperBench.csv_path(run))
+        num(k) = parse(Float64, r1[k])
+        @test Set(keys(r1)) == Set(PaperBench.COLUMNS)
+        @test r1[:case] == "a, \"b\"" && r1[:note] == "two lines" && r1[:dims] == "8x9"
+        @test (num(:ms_per_mcs), num(:ms_per_mcs_iqr)) == (3, 2)
+        @test (num(:ms_per_mcs_min), num(:ms_per_mcs_max)) == (1, 5)
+        @test (num(:n_blocks), num(:mcs_per_block)) == (5, 10)
+        @test num(:gattempts_per_s) ≈ 4 * 3.0e6 / 3.0e-3 / 1.0e9
+        @test num(:ensemble_mcs_per_s) ≈ 4 / 3.0e-3
+        @test num(:roofline_pct_peak_bw) ≈ 100 * 4 * 40 / 320
+        @test r2[:status] == "oom_skip" && isempty(r2[:ms_per_mcs])
+        @test r3[:status] == "error" && r3[:note] == "at <repo>/x"
+        @test r4[:status] == "error" && (r4[:panel], r4[:figure]) == ("p", "4A")
+        blocks = PaperBench.read_csv(PaperBench.blocks_path(run))
+        @test [parse(Float64, b[:seconds]) for b in blocks] ≈ 0.01 .* (1:5)
+        @test all(b -> b[:row_id] == "1", blocks)
+
+        # an error row makes the module fail
+        @test PaperBench.finish(run) == 1
+        m = TOML.parsefile(joinpath(dir, "metadata.toml"))
+        @test m["schema"] == 1
+        t = m["module"]["00_test"]
+        for k in (
+                "git_sha", "git_dirty", "machine", "backend", "device", "float_type",
+                "seed",
+                "options", "started_utc", "finished_utc", "versions", "peak_bw_gbs",
+            )
+            @test haskey(t, k)
+        end
+        @test haskey(t["versions"], "julia") && haskey(t["versions"], "llvm")
+        @test t["finished"] && t["row_status"]["ok"] == 1
+        # a second module keeps the first one's table
+        second = fake_run(dir; opts = Dict("tag" => "b", "out" => dir))
+        PaperBench.finish(second)
+        m = TOML.parsefile(joinpath(dir, "metadata.toml"))["module"]
+        @test Set(keys(m)) == Set(["00_test", "00_test_b"])
+        @test m["00_test_b"]["options"]["out"] == "set"
+        @test PaperBench.finish(second) == 1            # no rows is a failure too
+    end
+end
+
+const PANELS = Dict(
+    "01_single_run_scaling" => ["2d", "3d", "skip_interior"],
+    "02_ensemble_batched" => ["batched", "cpu", "devices"],
+    "03_model_zoo_atlas" => ["atlas"],
+    "04_subcellular_and_pde_solvers" => ["pde", "cell", "site"],
+    "05_streaming_io_and_checkpoints" =>
+        ["solo", "batch", "tables", "checkpoint", "pinned"],
+    "06_compiler_ablation_and_remake" =>
+        ["waterfall", "remake", "ttfx", "precision", "cuda"],
+    "07_concurrency_pareto_and_kinetics" => ["relaxation", "race", "control", "global"],
+)
+const FIGURES = ["figure4", "figure5", "figureS1", "figureS2", "figureS3", "figureS4"]
+
+SMOKE_ON && @testset "smoke run of the suite" begin
+    mktempdir() do dir
+        code, out = run_script(
+            "run_all.jl",
+            ["--backend", "cpu", "--smoke", "--out", dir, "--jobs", "2", "--threads", "2"]
+        )
+        code == 0 || println(out)
+        @test code == 0
+        meta = TOML.parsefile(joinpath(dir, "metadata.toml"))["module"]
+        @test Set(keys(meta)) == Set(keys(PANELS))
+        for (name, panels) in PANELS
+            @testset "$name" begin
+                rows = PaperBench.read_csv(joinpath(dir, "$name.csv"))
+                @test meta[name]["finished"] && meta[name]["smoke"]
+                @test meta[name]["backend"] == "cpu"
+                @test Set(r[:panel] for r in rows) == Set(panels)
+                @test all(r -> r[:status] in PaperBench.STATUSES, rows)
+                @test !any(r -> r[:status] in ("error", "failed"), rows)
+                @test any(r -> r[:status] == "ok", rows)
+                timed = filter(r -> !isempty(r[:ms_per_mcs]), rows)
+                @test all(r -> parse(Float64, r[:ms_per_mcs]) > 0, timed)
+                @test all(r -> r[:n_blocks] == "2", timed)
+                @test all(r -> r[:backend] == "cpu", rows)
+            end
+        end
+        rows = PaperBench.read_csv(joinpath(dir, "01_single_run_scaling.csv"))
+        @test any(r -> r[:status] == "oom_skip", rows)
+        for f in FIGURES, ext in ("pdf", "svg")
+            p = joinpath(dir, "figures", "$f.$ext")
+            @test isfile(p) && filesize(p) > 2000
+        end
+        @test startswith(read(joinpath(dir, "figures", "figure4.pdf"), String), "%PDF")
+        # no file holds a path of this machine
+        for f in readdir(dir; join = true)
+            isfile(f) && @test !occursin(homedir(), read(f, String))
+        end
+
+        # the figures from a part of one run beside a second one
+        mktempdir() do part
+            only_one = Dict(
+                "schema" => 1, "module" => Dict(
+                    "01_single_run_scaling" => meta["01_single_run_scaling"]
+                )
+            )
+            open(io -> TOML.print(io, only_one), joinpath(part, "metadata.toml"), "w")
+            cp(
+                joinpath(dir, "01_single_run_scaling.csv"),
+                joinpath(part, "01_single_run_scaling.csv")
+            )
+            for dirs in ([part], [part, dir])
+                to = joinpath(part, "figures$(length(dirs))")
+                code, out = run_script("08_plot_paper_figures.jl", [dirs; "--out"; to])
+                code == 0 || println(out)
+                @test code == 0
+                @test all(f -> filesize(joinpath(to, "$f.pdf")) > 2000, FIGURES)
+            end
+        end
+        code, _ = run_script("08_plot_paper_figures.jl", [mktempdir()])
+        @test code != 0
+    end
+end
+
+@testset "the checkout is unchanged" begin
+    @test GPUEnv.guarded_files() == BEFORE
+end
