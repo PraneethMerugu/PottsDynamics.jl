@@ -15,7 +15,7 @@
 spec = "01"
 name = "Vasculogenesis and sprouting (Merks et al. 2006, 2008)"
 status = "partial"
-status_note = "FULL record 2026-10-08 (590 jobs, PC, CPU): 37/37 checks pass (V-C12 read from MCS 0). 01b digitised-figure record 2026-10-09 (1330 jobs, PC, CPU; provisional): 27 of 29 rows pass and 7 of 7 negative controls fail as required; F7.noCI and F7.gap fail"
+status_note = "FULL record 2026-10-08 (590 jobs, PC, CPU): 37/37 checks pass (V-C12 read from MCS 0). 01b digitised-figure record 2026-10-09 (1330 jobs, PC, CPU; provisional): 27 of 29 rows pass and 7 of 7 negative controls fail as required; F7.noCI and F7.gap fail. Corrected 2026-12-30 (#419): the runs F12_ER50_s370012 (wrong field equation) and F10_CI128_4.5_s351006 (15 field substeps in place of 16) had wrong code from concurrent builds; no verdict changed"
 data = "01"
 models_page = "model-merks"
 published = "01_merks"

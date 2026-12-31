@@ -92,7 +92,7 @@ F10.CI128	point 2.5	0.588	|C − 0.615| ≤ 0.045		PASS	false
 F10.CI128	point 3.0	0.7336	|C − 0.743| ≤ 0.05		PASS	false
 F10.CI128	point 3.5	0.8274	|C − 0.821| ≤ 0.04		PASS	false
 F10.CI128	point 4.0	0.8857	|C − 0.887| ≤ 0.03		PASS	false
-F10.CI128	point 4.5	0.9017	|C − 0.908| ≤ 0.03		PASS	false
+F10.CI128	point 4.5	0.9043	|C − 0.908| ≤ 0.03		PASS	false
 F10.CI128	point 5.0	0.9128	|C − 0.907| ≤ 0.03		PASS	false
 F10.CI128	points outside band	0/11	≤ 1		PASS	false
 F10.CI1024	point 0.2	0.3013	|C − 0.3| ≤ 0.02		PASS	false
@@ -113,15 +113,15 @@ F10.noCI128	point 4.0	0.964	|C − 0.963| ≤ 0.01		PASS	false
 F10.noCI128	point 5.0	0.9622	|C − 0.963| ≤ 0.01		PASS	false
 F10.noCI128	points outside band	0/6	≤ 1		PASS	false
 F12.ER50	point 100.0	0.9629	|C − 0.962| ≤ 0.03		PASS	false
-F12.ER50	point 250.0	0.9378	|C − 0.939| ≤ 0.03		PASS	false
-F12.ER50	point 500.0	0.863	|C − 0.862| ≤ 0.03		PASS	false
-F12.ER50	point 750.0	0.7291	|C − 0.718| ≤ 0.03		PASS	false
-F12.ER50	point 1000.0	0.6098	|C − 0.601| ≤ 0.03		PASS	false
-F12.ER50	point 1500.0	0.5262	|C − 0.517| ≤ 0.03		PASS	false
-F12.ER50	point 2000.0	0.4907	|C − 0.483| ≤ 0.025		PASS	false
-F12.ER50	point 3000.0	0.4467	|C − 0.443| ≤ 0.025		PASS	false
-F12.ER50	point 4000.0	0.4198	|C − 0.416| ≤ 0.025		PASS	false
-F12.ER50	point 5000.0	0.3978	|C − 0.397| ≤ 0.025		PASS	false
+F12.ER50	point 250.0	0.9377	|C − 0.939| ≤ 0.03		PASS	false
+F12.ER50	point 500.0	0.8619	|C − 0.862| ≤ 0.03		PASS	false
+F12.ER50	point 750.0	0.727	|C − 0.718| ≤ 0.03		PASS	false
+F12.ER50	point 1000.0	0.6065	|C − 0.601| ≤ 0.03		PASS	false
+F12.ER50	point 1500.0	0.5221	|C − 0.517| ≤ 0.03		PASS	false
+F12.ER50	point 2000.0	0.4862	|C − 0.483| ≤ 0.025		PASS	false
+F12.ER50	point 3000.0	0.4419	|C − 0.443| ≤ 0.025		PASS	false
+F12.ER50	point 4000.0	0.4147	|C − 0.416| ≤ 0.025		PASS	false
+F12.ER50	point 5000.0	0.3928	|C − 0.397| ≤ 0.025		PASS	false
 F12.ER50	points outside band	0/10	≤ 1		PASS	false
 F12.ER200	point 100.0	0.9174	|C − 0.92| ≤ 0.03		PASS	false
 F12.ER200	point 250.0	0.885	|C − 0.888| ≤ 0.03		PASS	false
@@ -151,14 +151,14 @@ F7.rise	C_noCI(15) − C_noCI(2)	0.5614	in [0.419, 0.579]		PASS	false
 F8.dropCI	C_CI(0) − C_CI(500)	0.495	in [0.464, 0.574]		PASS	false
 F8.dropNoCI	C_noCI(250) − C_noCI(5000)	0.2372	in [0.19, 0.35]		PASS	false
 F9.mid	CI midpoint in s	0.1044	in [0.0966, 0.1166]		PASS	false
-F10.size	mean C_CI128 − C_CI1024 at D = 4, 4.5, 5	0.2502	in [0.197, 0.287]		PASS	false
+F10.size	mean C_CI128 − C_CI1024 at D = 4, 4.5, 5	0.2511	in [0.197, 0.287]		PASS	false
 F12.order	EO200 > ER200 > ER50 at 1500–5000	true	true		PASS	false
-F12.rate.ER50	C(5000) − C(2500)	-0.06751	-0.063 ± 0.025		PASS	false
+F12.rate.ER50	C(5000) − C(2500)	-0.06807	-0.063 ± 0.025		PASS	false
 F12.rate.ER200	C(5000) − C(2500)	-0.06529	-0.07 ± 0.025		PASS	false
 F12.rate.EO200	C(5000) − C(2500)	-0.07824	-0.081 ± 0.025		PASS	false
-F13.sign	signs of ΣΔH at 5000	-3.291, -4.024, 1.246	−, −, +		PASS	false
+F13.sign	signs of ΣΔH at 5000	-3.22, -4.024, 1.246	−, −, +		PASS	false
 F13.order	ER200 < ER50 < 0 < EO200 at 2000–5000	true	true		PASS	false
-F13.mag.ER50	ΣΔH(5000) / paper	1.028	in [0.316, 3.16]		PASS	false
+F13.mag.ER50	ΣΔH(5000) / paper	1.006	in [0.316, 3.16]		PASS	false
 F13.mag.ER200	ΣΔH(5000) / paper	0.9984	in [0.316, 3.16]		PASS	false
 F13.mag.EO200	ΣΔH(5000) / paper	1.047	in [0.316, 3.16]		PASS	false
 NC-F5	points outside band	9/17	≤ 1 (must fail)	FAIL	FAIL	true

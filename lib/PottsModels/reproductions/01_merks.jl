@@ -590,6 +590,15 @@ nothing #hide
 # markers on a solid line are ours, the mean ± sd of the replicates in the record
 # `data/01/full-01b-*` (10 per point; 100 per arm in Figs. 12 and 13). A curve passes when at
 # most max(1, ⌊0.1 n⌋) of its n points fall outside the paper's band.
+#
+# **Correction, 2026-12-30.** Two of the 1330 runs had wrong generated code, because
+# problems were built on several threads at once
+# ([issue #419](https://github.com/PraneethMerugu/PottsDynamics.jl/issues/419)). Their
+# serial reruns replace them, and no verdict changes. In `F12_ER50_s370012` (Figs. 12 and 13)
+# a term of the field equation was wrong, and the cluster stayed compact. In
+# `F10_CI128_4.5_s351006` (Fig. 10) the error is milder: 15 field substeps in place of
+# 16. All 1330 runs were compared with serial reruns at every save, and the other 1328 are
+# identical. The record keeps the first values in `corrections.tsv`.
 
 function b01_deviation_row(v)
     c = findfirst(d -> d["row"] == v["row"] && d["check"] == v["check"], b01_causes)
