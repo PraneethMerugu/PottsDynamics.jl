@@ -51,8 +51,8 @@ function el_host_batch(probs, alg; kw...)
     CP._arena_init(first(probs), alg, plan; EL_NOSAVE..., _rng_seeds = false)
     S = CP._arena_record(plan)
     arena = ElArena(zeros(UInt8, S * length(probs)))
-    rec(r) = CP._ArenaAlloc(arena, (r - 1) * S, S)
-    integs = [CP._arena_init(q, alg, rec(r); EL_NOSAVE...) for (r, q) in enumerate(probs)]
+    recs = CP._arena_records(arena, length(probs), S, first(probs).lattice)
+    integs = [CP._arena_init(q, alg, a; EL_NOSAVE...) for (a, q) in zip(recs, probs)]
     return CP._batch_check(integs, arena, S, CP.CPU(); kw...)
 end
 # end the runs of the replicas outside `on`, as a stop rule does

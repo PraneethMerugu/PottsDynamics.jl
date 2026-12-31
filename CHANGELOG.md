@@ -305,6 +305,11 @@ least one minor release. Names marked experimental are exempt.
   slot. Before, it was the slot number. As in dividing models, `sol[birth]` is refused if the
   model never reads `birth`, and a model that reads `birth` refuses saved states without that
   column.
+- From CorePotts: `EnsembleBatched` now accepts lattices with a `domain` mask by sharing one
+  read-only device copy of the mask per batch round (while keeping `MaskMobility` frozen masks
+  per trajectory and refusing differing domains in the same round). On ROCm, eligible masked
+  models now batch automatically from 16 replicates; for field-heavy models with many substeps
+  per MCS, pass `EnsembleThreads()` or a smaller `batch_size` if needed.
 
 ### Known issues
 

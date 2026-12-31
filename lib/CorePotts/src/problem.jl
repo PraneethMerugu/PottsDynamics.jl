@@ -1222,7 +1222,7 @@ Base.@nospecializeinfer function _init(
     # the context's type (`_law_ctx`)
     proposal = _proposal(alg, prob)
     ctx = (;
-        lattice = _to_backend(backend, lat),
+        lattice = _alloc_lattice(arena, backend, lat),
         proposal = relation(proposal_relation(proposal), lat),
         contact = prob.contact,
         mobility = _alloc_mobility(arena, backend, mobility(prob.frozen, lat)),
