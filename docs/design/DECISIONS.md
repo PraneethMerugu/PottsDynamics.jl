@@ -8726,6 +8726,15 @@ Amended by D-425 (#387) (2026-12-28): a second T4 run on this code closes some o
 - **Copies.** The total holds to rounding while the cell moves, and the active region keeps its size. Its direction can drift: median 7° and at most 51° in 600 s over 12 seeds. No rule of the model sets the direction; whether the lattice does was not tested.
 - **Limits.** Not a reproduction: a disc and a step start, uniform b, no motility from the active form.
 
+### D-460 Two runs of the 01b record are corrected; status page skips superseded records (2026-12-30; #419; amends the record of D-202)
+
+- **Defect.** The runner of `data/01/full-01b-2026-10-09` built one problem per thread on 24 threads, before the lock of D-457. Two of its 1330 runs had wrong generated code: `F12_ER50_s370012` (a term of the field equation, probably the decay without its factor c; C at 5000 MCS 0.891, serial 0.388) and `F10_CI128_4.5_s351006` (the solver's stability bound for field substeps, 15 in place of 16; C 0.909, serial 0.936).
+- **Rule of the audit.** Fixed before the complete rerun: a run is identical only if every saved value is equal, with no tolerance. A mismatch is put down to the race only if serial reruns agree with each other and problems built at the same time give the recorded values at every save.
+- **Scope.** Every run was compared at every save after the start: 1330 of `full-01b`, 590 of `full-2026-10-08` (all identical; for 41 of them the lattices only, not each number of `replicates.tsv`) and 216 of `data/07` (all identical).
+- **Decision.** The serial values replace the two runs. `corrections.tsv` keeps the first values. The verdicts are regenerated with the frozen verdict code, which first reproduced all 169 committed lines. No result changes: 27 of 29 rows pass, as before.
+- **Status page.** `docs/status/render.jl` now skips record directories whose name starts with `superseded`, fixing Model 05's double-counted row (`21/52` to `10/28`) without changing any other model.
+- **Consequence.** An outlier screen does not clear a record: it found the first run and missed the second. A runner that builds problems on several threads needs a version with the lock of D-457, or builds them one at a time.
+
 ### D-461 Lifecycle rules with any number of cell variables (2026-12-30; engine fix, no API change)
 
 - **Problem.** A model with 31 or more cell variables (32 or more copied columns with `kind`) and a lifecycle rule failed at `init` on every backend: the daughter's copy of the cell columns used Base's `map`, which is not device code for a tuple of 32 or more entries. A model with 32 or more relationships failed in the same kernel.

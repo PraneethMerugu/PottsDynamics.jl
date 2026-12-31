@@ -38,6 +38,12 @@ row(; kw...) = Dict{String, String}(string(k) => v for (k, v) in kw)
         (27, 2, 7, 7)
     c01 = (r = rec("01", "full-2026-10-08"); _count(r.rows, r.rows))
     @test (c01["PASS"], c01["FAIL"], c01["controls"]) == (37, 0, 0)
+    # a superseded record is kept in the repository, but not counted or listed
+    @test isdir(joinpath(STATUS_DATA, "05", "superseded-2026-12-29"))
+    @test [r.name for r in _records("05")] == ["record-2026-12-29"]
+    c05 = (rs = only(_records("05")).rows; _count(rs, rs))
+    @test (c05["PASS"], c05["FAIL"]) == (10, 28)
+    @test _is_superseded("superseded-2026-12-29") && !_is_superseded("record-2026-12-29")
     # every record's required column holds only PASS, FAIL or nothing
     for nn in readdir(STATUS_DATA), r in _records(nn), x in r.rows
         @test get(x, "required", "") in ("", "PASS", "FAIL")

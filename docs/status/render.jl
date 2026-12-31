@@ -11,6 +11,8 @@
 #   state as the ROADMAP (`docs/design/ROADMAP.md`) gives it.
 #
 # Counting rules (stated on the page):
+# - a record directory whose name starts with `superseded` holds first results that a later
+#   record replaces: it is not counted and has no row in the tables of records;
 # - the `result` column is read; PASS, FAIL and PARKED are counted, every other value
 #   (`info: …`, `reported`) is information, as is a row of `kind` `info` (record 04);
 # - a control row is one with a non-empty `required` column: the result (PASS or FAIL) the
@@ -129,14 +131,15 @@ function _provenance(dir)
     )
 end
 
-# every record of a model that has a verdict table
+# every record of a model that has a verdict table, without the superseded ones
+_is_superseded(rec) = startswith(rec, "superseded")
 function _records(nn)
     base = joinpath(STATUS_DATA, nn)
     isdir(base) || return []
     out = []
     for rec in sort(readdir(base))
         d = joinpath(base, rec)
-        isdir(d) || continue
+        isdir(d) && !_is_superseded(rec) || continue
         rows = _record_rows(d)
         isempty(rows) || push!(out, (; name = rec, dir = d, rows))
     end
@@ -344,6 +347,8 @@ function render_status()
 
         ## How the counts are made
 
+        - A record that a later one replaces is kept in a directory named `superseded-…`. It
+          is not counted, and the tables below do not list it.
         - Each record's `verdicts*.tsv` is read, and its `result` column counted: PASS, FAIL
           and PARKED. Every other value (`info: in band`, `reported`) is an information row,
           as is a row the record marks as information (`kind` `info`).
