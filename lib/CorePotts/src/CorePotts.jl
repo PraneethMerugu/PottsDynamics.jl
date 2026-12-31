@@ -97,7 +97,8 @@ public Part, BindingScratch, coordinates, shift, interior, neighbor_index, fold_
     ConnectivityHooks, GlobalExact, GlobalSearch, global_keeps, global_gains, global_defer,
     pieces_after!, pieces_defer, commit_pieces!, connectivity_ctx, NEXT_BIRTH, oncopy_cell!,
     ConvertPass, convert_scratch, CONVERT_FLAGS, reduce_scratch, REDUCE_STATUS, RemoveTo,
-    CreateCells, no_create_init, no_create_set, PAIR_STATUS
+    CreateCells, no_create_init, no_create_set, no_create_reach, WeightedSites,
+    PAIR_STATUS
 # The link store of one relationship in a cell state, for the link queries (D-395)
 public link_store
 # The moment-tensor descriptors of a cell, and their values after a copy (generic names, so

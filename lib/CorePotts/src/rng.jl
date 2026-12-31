@@ -408,6 +408,11 @@ Status bit: the rate of a jump was negative or not finite.
 """
 const STATUS_JUMP_RATE = UInt32(128)
 """
+Status bit: the weight of a site in a weighted creation ([`CreateCells`](@ref
+CorePotts.CreateCells)) was negative or not finite.
+"""
+const STATUS_CREATE_WEIGHT = UInt32(256)
+"""
 Name of a model's optional status word in `st.model`, the `Symbol` `Symbol("#status")`.
 
 The status word is a 1-element `UInt32` array. A model's generated code sets bits in it,
