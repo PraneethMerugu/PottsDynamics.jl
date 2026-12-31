@@ -362,7 +362,7 @@ function LifecyclePipeline(
         normal = z(T, N, cap), center = z(T, N, cap), plane = z(T, N, cap),
         cl = _lc_cluster_bufs(z, st, T, N, cap),
         rt = _lc_retire_bufs(z, st, lc.remove, cap),
-        cr = _lcc_bufs(z, lc.create, T, N, cap),
+        cr = _lcc_bufs(backend, z, lc.create, T, N, cap, nsite),
     )
     events = z(Int32, cap)
     L = log_rows === nothing ? 2 * cap : Int(log_rows)
@@ -488,7 +488,7 @@ function _lc_host(o, events, rec, dv, log)
         links, births = _births(st), log, o.refresh,
         cl = _lc_cluster_args(rec.cl, lc, rec, st, o.ctx),
         rt = _lc_retire_args(rec.rt, lc.remove),
-        cr = _lcc_args(rec.cr, lc.create),
+        cr = _lcc_args(rec.cr, lc.create, length(st.ownership)),
     )
 end
 
@@ -697,7 +697,11 @@ function _run_pipeline!(
     end
     # the creations (`CreateCells`), their own round after the events (D-332 P1, D-345)
     a = _with_round(D.args, _lc_round(D.rec.rt, p, mcs, 1))
-    nc = _lcc_quiet(backend, D.rec.cr) ? 0 : _lcc_apply!(D.create!, a, nothing)
+    nc = if _lcc_quiet(backend, D.rec.cr)
+        0
+    else
+        _lcc_apply!(D.create!, a, _lcc_race_lanes(D.rec.cr), nothing)
+    end
     n += nc
     # the empty slots of the contact pair store, after an MCS that may have moved sites
     (ev || nc > 0) || return n
@@ -2285,11 +2289,16 @@ function _pipeline_batch(pipe::F, ros) where {F}
     )
 end
 # the most work items per replica in one launch of the pipeline `D`: the events or the
-# slots, and the tiles of the scan's count and of its compaction
+# slots, the tiles of the scan's count and of its compaction, and the lanes of the race of
+# the weighted creations
 function _batch_items(D)
     lanes = max(D.scan.count_lanes, D.scan.lanes)
-    return max(D.items, D.scan.capacity, _alloc_tiles(D.scan) * lanes)
+    return max(
+        D.items, D.scan.capacity, _alloc_tiles(D.scan) * lanes, _batch_race_lanes(D)
+    )
 end
+_batch_race_lanes(D) = 0
+_batch_race_lanes(D::LifecyclePipeline) = _lcc_race_lanes(D.rec.cr)
 
 # whether the converted arguments of pipeline `D` are those of `D1` moved to record r
 function _pipeline_sliced(D1, D, r, m)
@@ -2400,7 +2409,7 @@ function _brun_lifecycle!(B::_PipelineBatch)
         a2 = _with_round(D.args, _lc_round(rt, p, mcs, 2))
         _blc_round!(B, D, a2, 2, _replicas(B, B.dev[1].ids, n), B.event[1])
     end
-    _blc_create!(B, D.create!, a, reps)
+    _blc_create!(B, D.create!, a, _lcc_race_lanes(D.rec.cr), reps)
     _blc_compact!(B, D, ig.state, a, n, reps)
     for r in on
         x = integs[r]
@@ -2471,14 +2480,14 @@ end
 
 # the creations of the active replicas (`_lcc_apply!`; the CPU counts and runs them only
 # where a rule fires, as `_run_pipeline!`)
-_blc_create!(B, ::Nothing, a, reps) = nothing
-function _blc_create!(B, k!, a, reps)
+_blc_create!(B, ::Nothing, a, lanes, reps) = nothing
+function _blc_create!(B, k, a, lanes, reps)
     integs, on = B.ros.integs, B.ros.running
     fires(r) = !_lcc_quiet(B.ros.backend, integs[r].lcache.device.rec.cr)
     any(fires, on) || return nothing
-    _lcc_apply!(k!, a, reps)
+    n = _lcc_apply!(k, a, lanes, reps)
     for r in on
-        fires(r) && (_stats(integs[r]).launches += 1)
+        fires(r) && (_stats(integs[r]).launches += n)
     end
     return nothing
 end

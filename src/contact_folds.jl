@@ -364,13 +364,14 @@ function _statement_exprs(sys::PottsSystem; observed::Bool = true)
 end
 
 """
-Whether the model's state carries a status word: it has a bounded draw or a fold that can
-fail (`argmax` over nothing, `only` over no element or several).
+Whether the model's state carries a status word: it has a bounded draw, a fold that can
+fail (`argmax` over nothing, `only` over no element or several) or a weighted creation.
 """
 function _has_status_word(sys::PottsSystem)
     return _has_bounded_draw(sys) || _has_checked_fold(sys) ||
         !isempty(_contact_tables(sys)) ||
-        any(eq -> _site_ode_name(eq) !== nothing, _p(sys, :equations))
+        any(eq -> _site_ode_name(eq) !== nothing, _p(sys, :equations)) ||
+        any(r -> r.weight !== nothing, _p(sys, :creates))
 end
 
 function _has_checked_fold(sys::PottsSystem)

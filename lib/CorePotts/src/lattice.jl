@@ -848,7 +848,11 @@ EuclideanBall(r::Real; include_self = false) = EuclideanBall(r, include_self)
 
 """
     Weighted(spec, weight)
+    Weighted(w; within = nothing, radius = 0)
 
+A weight on each offset of a relation, or on each site of a draw.
+
+# The relation `Weighted(spec, weight)`
 The relation `spec` with a weight on each offset.
 
 `weight(o)` receives the Cartesian offset `o`, for example `o -> 1 / sqrt(sum(abs2, o))`
@@ -858,6 +862,28 @@ The weights are stored as `Float32` and must be finite.
 # Arguments
 - `spec::AbstractRelationSpec`: the offsets.
 - `weight`: a function from an offset to a real weight.
+
+# The draw `Weighted(w; within, radius)`
+In a Potts model, the place of a new cell, `@create k when = cond, at = Weighted(w)`. The
+site is drawn at random when the rule fires: site `i` with probability `w_i / Σ w`. The new
+cell is the ball of radius `radius` about that site.
+
+- `w`: the weight of a site, an expression of the site scope (site variables, fields,
+  `position`, `owner`, `kind`, `volume[owner]`, parameters, model variables and `mcs`). It
+  must be finite and at least 0. A site of weight 0 is never drawn. It does not need to be
+  normalized.
+- `within = nothing`: a ball `Sphere(center, r)`. Only sites in it can be drawn. The default
+  is every site of the lattice.
+- `radius = 0`: the radius of the new cell. The default makes a cell of one site.
+
+`within` and `radius` are expressions of the model scope.
+
+```julia
+# one cell of radius 3 per firing, at a site of the shell (`shell` is a site variable), at
+# most 40 from the center
+@create macrophage when = rand() < rate,
+    at = Weighted(shell; within = Sphere((50.0, 50.0), 40.0), radius = 3.0)
+```
 
 # Examples
 ```jldoctest
@@ -879,6 +905,28 @@ See also [`relation`](@ref), [`weight`](@ref).
 struct Weighted{S <: AbstractRelationSpec, F} <: AbstractRelationSpec
     spec::S
     weight::F
+end
+
+"""
+    WeightedSites
+
+What `Weighted(w; within, radius)` returns: a weight per site, the region of the draw (or
+`nothing`) and the radius of the ball about the drawn site. PottsDynamics reads it in
+`@create`; CorePotts' own rules take functions ([`CreateCells`](@ref)).
+"""
+struct WeightedSites{W, B, R}
+    weight::W
+    within::B
+    radius::R
+end
+Weighted(w; within = nothing, radius = 0) = WeightedSites(w, within, radius)
+function Weighted(spec::AbstractRelationSpec; kwargs...)
+    throw(
+        ArgumentError(
+            "`Weighted(spec, weight)` needs the weight of an offset, such as \
+            `Weighted(Moore(), o -> 1 / sqrt(sum(abs2, o)))`"
+        )
+    )
 end
 
 """

@@ -421,6 +421,103 @@ end
     mv_check(sol)
 end
 
+# `@create … at = Weighted(w; within)`: the race on the device draws the sites of the CPU
+# oracle, and a batch those of its solo runs (test/create_weighted_tests.jl has the CPU
+# items). The scan at the end of this file checks the IR of its kernels: no `double` and no
+# call into the Julia runtime.
+@testitem "weighted creation: the race on the device" setup = [
+    GpuSetup, CreateWeightedSetup,
+] tags = [
+    :potts, :gpu, :device,
+] begin
+    using PottsDynamics.CorePotts: CorePotts
+    using SciMLBase: SciMLBase, ReturnCode
+    backend = PottsDevices.device_backend()
+    kw = (; backend, save_everystep = false)
+    # one site per MCS, against the oracle and a run on the CPU
+    n = 200
+    w = cw_weights((8, 8))
+    prob = cw_problem(CWPoint(; name = :cw), w; T = Float32, tspan = (0, n), seed = 3)
+    sol = solve(prob, CW_CB; backend, saveat = 1)
+    @test eltype(sol.u[end].site.w) === Float32
+    sites = [cw_site(u) for u in sol.u[2:end]]
+    key = init(prob, CW_CB; CW_KW...).key
+    @test sites == [cw_oracle(Float32.(w), key, m, 1) for m in 0:(n - 1)]
+    @test sites == first(cw_run(prob, CW_CB, n))
+    # the region, the owner, the position and the MCS in the weight; replicas
+    m = 40
+    prob = cw_problem(
+        CWLog(; name = :cw), cw_weights((12, 10)); T = Float32, tspan = (0, m + 2),
+        capacity = m + 4
+    )
+    # a batch of `probs` against the solo runs on the device, at each save (the CPU refuses
+    # a batch; its host form is in create_weighted_tests.jl)
+    function check_batch(probs, solos; kw...)
+        PottsDevices.on_device() || return nothing
+        # replica 0: an ensemble numbers a trajectory again that has its problem's replica
+        base = remake(first(probs); replica = 0)
+        batch = solve(
+            SciMLBase.EnsembleProblem(base; prob_func = (p, ctx) -> probs[ctx.sim_id]),
+            CW_CB, CorePotts.EnsembleBatched(); trajectories = length(probs), kw...
+        )
+        owners(us) = [Array(u.ownership) for u in us]
+        kinds(us) = [Array(u.cell.kind) for u in us]
+        for (b, x) in zip(batch.u, solos)
+            @test b.retcode == x.retcode
+            @test owners(b.u[end:end]) == owners(x.u[end:end])
+            # a failed run ends at a read point of the status word: its last state only
+            x.retcode == ReturnCode.Failure && continue
+            @test b.t == x.t
+            @test cw_stats(b) == cw_stats(x)
+            @test owners(b.u) == owners(x.u)
+            @test kinds(b.u) == kinds(x.u)
+        end
+        return nothing
+    end
+    # the last replica has negative weights: its run fails, and the others run on
+    probs = cw_replicas(prob)
+    solos = @test_logs (:warn, r"weight of a site") match_mode = :any map(probs) do q
+        solve(q, CW_CB; kw...)
+    end
+    @test [x.retcode == ReturnCode.Success for x in solos] == [1, 1, 1, 1, 1, 0]
+    for (q, x) in zip(probs[1:5], solos)
+        u = solve(q, CW_CB; save_everystep = false).u[end]
+        @test cw_sites(x.u[end], m) == cw_sites(u, m)
+    end
+    check_batch(probs, solos; kw...)
+    # the region and the ball of the new cell (radius > 0), by lattice, at each MCS
+    v = cw_weights((20, 16))
+    @testset "$name" for (name, disc) in CW_DISCS[2:end]
+        prob = cw_problem(
+            CWDisc(; name = :cw, disc...), v; T = Float32, tspan = (0, 40), capacity = 8
+        )
+        probs = [
+            remake(prob; replica = r, p = [:reach => 3.0 + r / 2, :rcell => 1.0 + r / 2])
+                for r in 1:3
+        ]
+        solos = [solve(q, CW_CB; backend, saveat = 1) for q in probs]
+        for (q, x) in zip(probs, solos)
+            c = solve(q, CW_CB; saveat = 1)
+            @test all(>(1), [count(!=(0), Array(u.ownership)) for u in x.u[2:end]])
+            @test [Array(u.ownership) for u in x.u] == [u.ownership for u in c.u]
+            @test [Array(u.cell.kind) for u in x.u] == [u.cell.kind for u in c.u]
+        end
+        check_batch(probs, solos; backend, saveat = 1)
+    end
+    # no weight: no cell; a bad weight: the run fails, and the site is not drawn
+    sol = solve(cw_problem(CWPoint(; name = :cw), zeros(8, 8); T = Float32), CW_CB; kw...)
+    @test sol.stats.lifecycle.create_empty == 100 && sol.retcode == ReturnCode.Success
+    for bad in (-1.0, NaN)
+        w = ones(8, 8)
+        w[1, 1] = bad
+        q = cw_problem(CWPoint(; name = :cw), w; T = Float32, tspan = (0, 3))
+        sol = @test_logs (:warn, r"weight of a site") match_mode = :any solve(
+            q, CW_CB; kw...
+        )
+        @test sol.retcode == ReturnCode.Failure && cw_site(sol.u[end]) > 1
+    end
+end
+
 # D-157, ROCm: no `double` in any kernel this suite compiled (each kernel is checked when
 # it is built; shared/device_ir_scan.jl). It is an item of its own, tagged `:device_scan`:
 # it reports the verdicts after every other device item, in the process that compiled

@@ -366,6 +366,7 @@ where an item says otherwise.
 | `Protrusion` (Act model) | a site variable with `@on_copy`, `@after_mcs` and a geometric-mean drive (see [Drives](@ref manual-drive)). `WortelAct` is a [different law](@ref coming-from-morpheus-protrusion) | Closest |
 | `Haptotaxis` | `@drive Haptotaxis(c; strength = μ, kinds = (k,))` for a site variable or field `c` | Exact |
 | `CellDivision Condition, division-plane` | `@divide cells(k) when = …, along = …`. The names are **opposite**: `major` is `minor_axis()`, and `minor` is `major_axis()` ([details](@ref coming-from-morpheus-division)) | Converted in 2D, except for sites on the plane. Closest in 3D |
+| `AddCell` with `Distribution` (experimental) | `@create k when = …, at = Weighted(w)` ([a random place](@ref manual-create-weighted)), with the `Distribution` as `w`. One rule makes one cell each time it fires | Closest |
 | `ConnectivityConstraint` | `@constraint connectivity(k; rule = Simple())` ([Connectivity](@ref manual-connectivity)) | Exact on hexagonal lattices. Closest on square and cubic ones: on a square lattice, Morpheus also counts a lone corner site as a piece |
 | `FreezeMotion` with `condition` | `@constraint FreezeMotion(k; when = c -> cond)`, `cond` a Boolean (Morpheus tests `condition >= 1`); a static obstacle is a `[frozen]` kind | Exact |
 | `HomophilicAdhesion` | `HomophilicAdhesion(m; strength = -s)`, `m` a cell variable, in a contact term ([sign and filter](@ref coming-from-morpheus-adhesion)) | Converted. `equilibriumConstant`: None |

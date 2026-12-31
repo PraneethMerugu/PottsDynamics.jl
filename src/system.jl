@@ -228,8 +228,9 @@ end
 _p(sys::PottsSystem, f::Symbol) = getfield(getfield(sys, :part), f)
 
 # The expressions of the `@transition`, `@remove` and `@create` rules: their conditions,
-# the values of their state rules, and a creation's ball (read wherever the division
-# expressions are read); and the conditions of `@terminate`, which are no lifecycle rules
+# the values of their state rules, and a creation's ball and weight (read wherever the
+# division expressions are read); and the conditions of `@terminate`, which are no
+# lifecycle rules
 function _event_rule_exprs(sys; terminations::Bool = true)
     ends = terminations ? _p(sys, :terminations) : TerminateRule[]
     return Any[
@@ -2340,8 +2341,7 @@ function Base.show(io::IO, ::MIME"text/plain", sys::PottsSystem)
     for r in _p(sys, :creates)
         println(
             io, "  create  ", _kind_list((r.kind,), _p(sys, :kinds)),
-            _cadence_string(r.every), " when ", r.when, ", at Sphere((",
-            join(r.center, ", "), "), ", r.radius, ")",
+            _cadence_string(r.every), " when ", r.when, ", at ", _create_at_text(r),
             join(", $x => $v" for (x, v) in r.rules)
         )
     end

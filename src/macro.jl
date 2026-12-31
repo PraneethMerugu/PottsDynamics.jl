@@ -2158,11 +2158,40 @@ end
 
 # The site set of `@create … at = Sphere(center, r)` (or `Circle`, `HyperSphere`): its
 # center and radius as symbolic expressions (`PottsDynamics._create_sphere`), since a
-# GeometryBasics sphere holds numbers only
+# GeometryBasics sphere holds numbers only; also as the `within` of `Weighted(w; within)`
 function _create_at(v)
-    v isa Expr && v.head === :call && v.args[1] in (:Sphere, :Circle, :HyperSphere) &&
-        length(v.args) == 3 || return rewrite(v)
+    v isa Expr && v.head === :call || return rewrite(v)
+    v.args[1] === :Weighted && return _create_weighted(v)
+    v.args[1] in (:Sphere, :Circle, :HyperSphere) && length(v.args) == 3 ||
+        return rewrite(v)
     return :(PottsDynamics._create_sphere($(rewrite(v.args[2])), $(rewrite(v.args[3]))))
+end
+function _create_weighted(v::Expr)
+    kws = Any[]
+    ws = Any[]
+    for x in v.args[2:end]
+        if x isa Expr && x.head === :parameters
+            append!(kws, x.args)
+        else
+            push!(x isa Expr && x.head === :kw ? kws : ws, x)
+        end
+    end
+    # `within` alone, as in a call: `within = within`
+    kws = Any[k isa Symbol ? Expr(:kw, k, k) : k for k in kws]
+    ok = all(k -> k isa Expr && k.head === :kw && k.args[1] in (:within, :radius), kws)
+    length(ws) == 1 && ok || throw(
+        ArgumentError(
+            "@create: `Weighted` takes the weight of a site and the keywords `within` and \
+                `radius`, `at = Weighted(w; within = Sphere(center, r), radius = r_cell)`; \
+                got `$v`"
+        )
+    )
+    form(k) = k.args[1] === :within ? _create_at(k.args[2]) : rewrite(k.args[2])
+    given = Any[Expr(:kw, k.args[1], form(k)) for k in kws]
+    return Expr(
+        :call, :(PottsDynamics.CorePotts.Weighted), Expr(:parameters, given...),
+        rewrite(only(ws))
+    )
 end
 
 # The plane of `@divide`: `along = plane` or `normal = v` (D-394). The wrapper `normal(v)`

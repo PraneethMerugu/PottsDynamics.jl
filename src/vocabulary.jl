@@ -3506,6 +3506,7 @@ end
 """
     @create kind [Every(n)] when = cond, at = Sphere(center, r), frozen = :skip,
         x => value, …
+    @create kind [Every(n)] when = cond, at = Weighted(w; within, radius), …
 
 A creation rule (D-345): when the model-scope condition `when` holds, one new cell of kind
 `kind` takes every site of the lattice domain whose position lies in the closed ball
@@ -3534,19 +3535,33 @@ not born (D-066): `stats.lifecycle.create_empty` counts it. A rule that finds no
 number creates nothing and counts in `stats.lifecycle.create_deferred`; the others count in
 `stats.lifecycle.creations`.
 
+With `at = Weighted(w; within = Sphere(center, r), radius = 0)`, the center of the ball is
+a site drawn when the rule fires, site `i` with probability `w_i / Σ w`, and `radius` (a
+model-scope expression) is the radius of the ball. `w` is a site-scope expression, at least
+0, read after the other lifecycle events of the MCS and before its creations. Only the sites
+of the domain within the ball `within` (default: every site) can be drawn, and never a site
+of weight 0. A weight that is negative or not finite fails the run. When every weight is 0,
+the cell is not born. The draw is an exponential race ([`CorePotts.CreateCells`](@ref)): the
+site is the same for every solver and number of threads.
+
 A model with `@create` cannot have compartment clusters or the `pieces` trackers.
 """
 struct CreateRule
     # a kind number, or a kind name resolved against `@kinds` when the model is compiled
     kind::Union{Int, Symbol}
     when::Any
-    # the ball: its center, one expression per lattice axis, and its radius
+    # the ball: its center, one expression per lattice axis, and its radius. With a
+    # `weight`, `center` is the center of the region of the draw (empty: every site)
     center::Vector{Any}
     radius::Any
     rules::Vector{Pair{Any, Any}}
     every::Int
     # the frozen sites in the ball: `:skip` (they keep their owner) or `:overwrite`
     frozen::Symbol
+    # `Weighted(w; within)`: the weight of a site and the radius of the region of the draw
+    # (each `nothing` without one)
+    weight::Any
+    reach::Any
 end
 
 """The ball of `@create … at = Sphere(center, r)` with symbolic parts (the macro's form of
@@ -3565,14 +3580,81 @@ function _create_sphere(center, r)
         )
     )
 end
-_create_ball(b::_CreateBall) = b
-_create_ball(s::HyperSphere) = _CreateBall(Any[s.center...], s.r)
-function _create_ball(at)
-    throw(
+# the parts of a site set: `(; center, radius, weight, reach)` (see `CreateRule`)
+_create_sites(b::_CreateBall) = (; b.center, b.radius, weight = nothing, reach = nothing)
+_create_sites(s::HyperSphere) = _create_sites(_CreateBall(Any[s.center...], s.r))
+function _create_sites(d::CorePotts.WeightedSites)
+    w = _create_weight(d.weight)
+    r = _create_radius(d.radius)
+    d.within === nothing &&
+        return (; center = Any[], radius = r, weight = w, reach = nothing)
+    d.within isa Union{_CreateBall, HyperSphere} || throw(
         ArgumentError(
-            "@create: the site set `at` is a ball, `at = Sphere(center, r)`; got `$at`"
+            "@create: `within` of `Weighted(w; within, radius)` is a ball, `within = \
+                Sphere(center, r)`; got `$(d.within)`"
         )
     )
+    b = _create_sites(d.within)
+    return (; b.center, radius = r, weight = w, reach = _create_reach(b.radius))
+end
+function _create_sites(at)
+    throw(
+        ArgumentError(
+            "@create: the site set `at` is a ball, `at = Sphere(center, r)`, or a ball at \
+                a random site, `at = Weighted(w; within, radius)`; got `$at`"
+        )
+    )
+end
+# a weight is one value per site; a number is finite and at least 0
+function _create_weight(w)
+    _is_site_scalar(w) || throw(
+        ArgumentError(
+            "@create: the weight `w` of `Weighted(w)` is an expression of a site, such as \
+                a site variable, `position[1]` or `owner == 0`; got `$w`"
+        )
+    )
+    v = SymbolicUtils.unwrap_const(_unwrap(w))
+    v isa Real && !(v >= 0 && isfinite(v)) && throw(
+        ArgumentError(
+            "@create: the weight of `Weighted(w)` is finite and at least 0; got `$v`"
+        )
+    )
+    return w
+end
+# whether `w` is one value: no vector quantity, and not the vector `position` itself
+function _is_site_scalar(w)
+    _is_scalar_item(w) || return false
+    x = _unwrap(w)
+    x isa SymbolicUtils.BasicSymbolic || return true
+    SymbolicUtils.is_array_shape(SymbolicUtils.shape(x)) && return false
+    i = info(x)
+    return i === nothing || i.role !== :builtin || i.name !== :position
+end
+# a radius that is a number: at least 0 (the region of the draw can be infinite)
+function _create_reach(r)
+    v = SymbolicUtils.unwrap_const(_unwrap(r))
+    v isa Real && !(v >= 0) && throw(
+        ArgumentError(
+            "@create: the radius of `within = Sphere(center, r)` is at least 0; got `$v`"
+        )
+    )
+    return r
+end
+function _create_radius(r)
+    _is_scalar_item(r) || throw(
+        ArgumentError(
+            "@create: `radius` of `Weighted(w; within, radius)` is the radius of the new \
+                cell, a number or an expression of the model scope; got `$r`"
+        )
+    )
+    v = SymbolicUtils.unwrap_const(_unwrap(r))
+    v isa Real && !(v >= 0 && isfinite(v)) && throw(
+        ArgumentError(
+            "@create: `radius` of `Weighted(w; within, radius)` is finite and at least 0; \
+                got `$v`"
+        )
+    )
+    return r
 end
 
 """
@@ -3587,7 +3669,8 @@ The creation rule of `@create`, for models built without the macro.
 - `Every(n)` or `every = n`: the cadence; the default checks the rule every MCS.
 - `x => value`: the values of the new cell's variables after its sites have moved.
 - `when`: the condition, a model-scope expression. It is required.
-- `at`: the site set, a `HyperSphere` (`Sphere(Point(…), r)`). It is required.
+- `at`: the site set, a `HyperSphere` (`Sphere(Point(…), r)`), or a ball at a random site,
+  [`Weighted`](@ref)`(w; within, radius)`. It is required.
 - `frozen`: the frozen sites in the ball: `:skip` (the default) keeps them with their
   owner, `:overwrite` gives them to the new cell.
 
@@ -3602,7 +3685,13 @@ See also [`PottsDynamics.remove`](@ref), [`PottsDynamics.transition`](@ref).
     experimental name.
 """
 function create(
-        k, args...; when = nothing, at = nothing, frozen = :skip, every = nothing
+        k, args...; when = nothing, at = nothing, frozen = :skip, every = nothing,
+        radius = nothing
+    )
+    radius === nothing || throw(
+        ArgumentError(
+            "@create: `radius` is a keyword of `Weighted`: `at = Weighted(w; radius = r)`"
+        )
     )
     (frozen === :skip || frozen === :overwrite) || throw(
         ArgumentError(
@@ -3633,7 +3722,7 @@ function create(
     k isa Integer && k <= 0 && throw(
         ArgumentError("@create: the kind is the medium; a creation takes a cell kind")
     )
-    ball = _create_ball(at)
+    sites = _create_sites(at)
     n, rest = _rule_cadence("@create", args, every)
     rules = _state_rules("@create", rest)
     for (x, r) in rules
@@ -3645,7 +3734,8 @@ function create(
         )
     end
     return CreateRule(
-        k isa Symbol ? k : Int(k), when, ball.center, ball.radius, rules, n, frozen
+        k isa Symbol ? k : Int(k), when, sites.center, sites.radius, rules, n, frozen,
+        sites.weight, sites.reach
     )
 end
 
@@ -3710,8 +3800,14 @@ function terminate(conds...; when = nothing, check_every = 1)
     return TerminateRule(cond, Int(check_every))
 end
 
-# the expressions of a creation rule: its condition, its ball and its values
-_create_exprs(r::CreateRule) = Any[r.when; r.center; r.radius; [v for (_, v) in r.rules]]
+# the model-scope expressions of a creation rule: its condition, its ball (or the region of
+# its draw and the radius of its ball)
+_create_scope(r::CreateRule) = Any[r.when; r.center; r.radius; something(r.reach, Any[])]
+# the expressions of a creation rule: those, the weight of its draw and its values
+function _create_exprs(r::CreateRule)
+    w = r.weight === nothing ? Any[] : Any[r.weight]
+    return Any[_create_scope(r); w; [v for (_, v) in r.rules]]
+end
 
 # a lifecycle rule without its condition
 function _missing_when(what, domain)
