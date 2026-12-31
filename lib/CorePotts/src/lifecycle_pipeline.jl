@@ -254,7 +254,9 @@ end
 @inline _with_cell(st::CPMState, cell) =
     CPMState(st.ownership, cell, st.site, st.model, st.history)
 
-# `_copy_column!` mapped over the columns: a functor, not a per-call closure
+# `_copy_column!` over the columns: a functor, not a per-call closure. The columns are the
+# model's cell variables, so a tuple of any length: `_map_entries`, not `map`, which is not
+# device code past 31 entries
 struct _CopyColumn{C, D}
     c::C
     d::D
@@ -1794,14 +1796,14 @@ cell and the daughter lose their links (their partners drop them)."""
     _lcc_busy!(a.cr, c, a.mcs)
     d > 0 && _lcc_busy!(a.cr, d, a.mcs)
     if d > 0
-        map(_CopyColumn(c, d), a.cols)
+        _map_entries(_CopyColumn(c, d), a.cols)
         @inbounds st.cell.generation[d] += one(eltype(st.cell.generation))
         s = _lc_ser(a.cl, a, k)
         _birth!(a.births, d, s)
         _lc_log!(a.log, a.births, a.dv.acc, a.mcs, c, d, s)
     end
-    @inbounds(a.rec.removed[k]) && map(_Unlink(c % Int32), a.links)
-    d > 0 && map(_Unlink(d % Int32), a.links)
+    @inbounds(a.rec.removed[k]) && _map_entries(_Unlink(c % Int32), a.links)
+    d > 0 && _map_entries(_Unlink(d % Int32), a.links)
     return nothing
 end
 

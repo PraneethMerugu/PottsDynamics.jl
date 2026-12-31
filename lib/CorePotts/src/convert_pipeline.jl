@@ -793,7 +793,7 @@ end
         @inbounds cell.generation[d] += one(eltype(cell.generation))
         _birth!(a.births, d, _lc_rank(a, k))
         _cv_cluster!(a.clusters, d, r)
-        map(_Unlink(d % Int32), a.links)
+        _map_entries(_Unlink(d % Int32), a.links)
         a.init!(st, a.p, a.ctx, a.key, a.mcs, d % Int32, a.fresh)
     end
     _cv_transfer!(a.transfer!, a, r, c, @inbounds(cv.to[c]), cnt)
