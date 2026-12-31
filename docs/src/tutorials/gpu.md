@@ -149,7 +149,9 @@ fast as all threads of the CPU ([timings of December 2026](@ref performance-ense
     **Choosing yourself.** Pass `EnsembleBatched()` ([experimental](@ref experimental-api)),
     `EnsembleThreads()` or `EnsembleSerial()` after the algorithm. `EnsembleBatched()` also takes
     fewer replicates, larger lattices and models with implicit fields, but then it can be slower than
-    `EnsembleThreads()`. An implicit or `QuasiSteady` field is solved once per replicate, one after
+    `EnsembleThreads()`. Field-heavy models with many explicit field substeps per MCS can also run
+    faster with `EnsembleThreads()` or `EnsembleBatched(; batch_size = ...)` than with the default
+    round size. An implicit or `QuasiSteady` field is solved once per replicate, one after
     another, and a message says so once per session. If the ensemble cannot batch, `EnsembleBatched()`
     throws an error that names the reason. On CUDA the batch is always your choice. On a Tesla T4 it
     was faster for 64 replicates of models of up to 256 × 256 sites, also with fields. It was slower

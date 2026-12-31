@@ -188,6 +188,13 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   not change (D-452).
 - A creation (`CreateCells`) that finds no free cell slot now gives the capacity warning.
   Before, only `stats.lifecycle.create_deferred` counted it.
+- `EnsembleBatched` accepts a lattice with a `domain`. The trajectories of a round share one
+  device copy of the domain mask (do not mutate a shared host mask in place inside `prob_func`).
+  Before, every such ensemble was refused, or ran with `EnsembleThreads()` by default. A
+  trajectory with another lattice or domain than the first in the same round is still refused,
+  and the error now says so. For field-heavy masked models with many substeps per MCS, pass
+  `EnsembleThreads()` or `EnsembleBatched(; batch_size = ...)` if the default round size is
+  slower.
 
 ### Known issues
 

@@ -21,6 +21,9 @@
 # directly in its record (`_ArenaAlloc`), so the phases that do not batch, the lifecycle,
 # the count folds, the saves and the end of the run read and write each trajectory's own
 # arrays as in a solo run. A first `init` of trajectory 1 with plain arrays measures S.
+# The lattice is not in the records: nothing writes its domain mask, so the trajectories of
+# an arena hold one device copy of it (`_SharedLattice`), read in place as the rest of the
+# context.
 #
 # What a batch needs, checked on the host before the first MCS (`_batch_build`): a device
 # backend with an arena (`_arena_supported`), no host callbacks (but the frames of
@@ -28,8 +31,9 @@
 # (`_batch_trait`), and replicas of one type, one time span and one record.
 # The last check is generic: the converted launch arguments of replica r must equal those
 # of replica 1 moved by `_rs`, bit for bit (apart from the key). A per-replica array that
-# is not in the arena (a field runtime, a lattice mask) fails it, and the
-# ensemble runs with `EnsembleThreads()` instead, or is refused.
+# is not in the arena (a field runtime, a flood scratch) fails it, and the
+# ensemble runs with `EnsembleThreads()` instead, or is refused. A trajectory on another
+# lattice (its size, boundary, geometry or domain) is refused before that, in its `init`.
 
 # ---------------------------------------------------------------------------------------
 # The replica slice
@@ -199,23 +203,45 @@ _esize(::Type{T}) where {T} = Base.aligned_sizeof(T)
 _arena_align(::Type{T}) where {T} = lcm(256, max(_esize(T), 1))
 
 """
-    _ArenaAlloc(arena, base, record)
+    _SharedLattice(lattice)
+
+The lattice of the trajectories of one arena: trajectory 1's `lattice` on the host, and its
+one copy on the device (`device`), which the first `init` in the arena makes
+(`_alloc_lattice`). Each arena has its own copy, since a buffer belongs to one queue.
+"""
+mutable struct _SharedLattice
+    const host::Lattice
+    device::Union{Nothing, Lattice}
+end
+_SharedLattice(lattice::Lattice) = _SharedLattice(lattice, nothing)
+
+"""
+    _ArenaAlloc(arena, base, record, lattice = nothing)
 
 The allocations of one trajectory's `init` in a batch's arena: its record starts at byte
 `base` of `arena`, and holds at most `record` bytes. With `arena = nothing` (a sizing run)
 the arrays are plain ones, and `used` and `align` measure the record (`_arena_record`).
-`callback` is the trajectory's `callback` keyword, which its `init` leaves to the batch.
+`lattice` is the arena's `_SharedLattice`, or `nothing`: the trajectory then has a copy of
+its own. `callback` is the trajectory's `callback` keyword, which its `init` leaves to the
+batch.
 """
 mutable struct _ArenaAlloc{A}
     const arena::A
     const base::Int
     const record::Int
+    const lattice::Union{Nothing, _SharedLattice}
     used::Int
     align::Int
     callback::Any
 end
-function _ArenaAlloc(arena, base::Integer, record::Integer)
-    return _ArenaAlloc(arena, Int(base), Int(record), 0, 256, nothing)
+function _ArenaAlloc(arena, base::Integer, record::Integer, lattice = nothing)
+    return _ArenaAlloc(arena, Int(base), Int(record), lattice, 0, 256, nothing)
+end
+
+"""The records of `n` trajectories on `lattice` in `arena`, of `S` bytes each."""
+function _arena_records(arena, n::Integer, S::Integer, lattice::Lattice)
+    shared = _SharedLattice(lattice)
+    return [_ArenaAlloc(arena, (i - 1) * S, S, shared) for i in 1:n]
 end
 
 # the record's next array of `T` and size `dims`: its offset in the record
@@ -286,6 +312,20 @@ function Adapt.adapt_storage(::_ArenaAdaptor, x::AbstractArray)
 end
 
 # `init`'s allocations (`_init`, `CheckerboardCache`): the plain ones without an arena
+_alloc_lattice(::Nothing, backend, lat) = _to_backend(backend, lat)
+_alloc_lattice(a::_ArenaAlloc, backend, lat) = _shared_lattice!(a.lattice, backend, lat)
+_shared_lattice!(::Nothing, backend, lat) = _to_backend(backend, lat)
+function _shared_lattice!(s::_SharedLattice, backend, lat)
+    # `==` compares the sites of the domain, so an equal domain of its own array shares too
+    lat == s.host || throw(
+        _BatchIneligible(
+            "a trajectory's lattice differs from the first's (its size, boundary, geometry \
+                or `domain`): the trajectories of a batch share one lattice"
+        )
+    )
+    s.device === nothing && (s.device = _to_backend(backend, lat))
+    return s.device
+end
 _alloc_state(::Nothing, backend, u0) = _to_backend(backend, deepcopy(u0))
 function _alloc_state(a::_ArenaAlloc, backend, u0)
     return Adapt.adapt(_ArenaAdaptor(a, backend), deepcopy(u0))
@@ -321,9 +361,10 @@ A batch needs:
 - a device backend with batch support (ROCm and CUDA; Metal untested);
 - no `callback` other than a [`FrameWritingCallback`](@ref), and no phase that runs on the
   host (`HostPhase`, an adaptive ODE);
-- trajectories of one type, time span and size: a `prob_func` may change the seed and the
-  parameter values, not the capacity or the parameter types. It may also give each
-  trajectory its own [`checkpoint`](@ref), when all of them are at the same MCS.
+- trajectories of one type, time span and lattice (with the same `domain`): a `prob_func`
+  may change the seed and the parameter values, not the capacity or the parameter types. It
+  may also give each trajectory its own [`checkpoint`](@ref), when all of them are at the
+  same MCS.
 
 Each trajectory is the run that `EnsembleThreads()` makes, with its own random stream. A
 model whose copies read cells that other work items write is not repeatable on a device,
@@ -692,7 +733,7 @@ function _batch_builds(
     parts = [_even_part(n, q, j) for j in 1:q]
     runs = map(parts) do part
         arena = KernelAbstractions.zeros(backend, UInt8, length(part) * S)
-        recs = [_ArenaAlloc(arena, (i - 1) * S, S) for i in eachindex(part)]
+        recs = _arena_records(arena, length(part), S, prob1.lattice)
         igs = map(recs, part) do rec, k
             p, kwk = k == 1 ? (prob1, kw1) : next(k)
             _arena_init(p, alg, rec; kw..., kwk..., backend)
@@ -779,8 +820,8 @@ function _batch_check(
         once === _batch_once(once1, k, m, once.key) || throw(
             _BatchIneligible(
                 "trajectory $k's sweep reads device arrays outside the batch's arena \
-                    (a field runtime, a flood scratch or a lattice mask), or its model \
-                    differs from the first's"
+                    (a field runtime or a flood scratch), or its model differs from the \
+                    first's"
             )
         )
     end
