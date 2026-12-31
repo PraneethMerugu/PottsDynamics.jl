@@ -11,9 +11,9 @@ The runner built each problem on its own thread. In the versions used here, prob
 | Run | What was wrong | C, first record | C, corrected |
 |---|---|---|---|
 | `F12_ER50_s370012` | A term of the field equation. The likely one is the decay, which loses its factor c: the field then builds up and the cells stay compact | 0.891 at 5000 MCS | 0.388 |
-| `F10_CI128_4.5_s351006` | Milder: the bound that sets the number of field substeps. 15 is a minimum here, and at D = 4.5 stability asks for 16. The wrong bound gives 15 | 0.909 at 5000 MCS | 0.936 |
+| `F10_CI128_4.5_s351006` | Milder: the bound that sets the number of field substeps. 15 is a minimum here, and at D = 4.5 the solver's stability bound asks for 16. The wrong bound gives 15 | 0.909 at 5000 MCS | 0.936 |
 
-- **Evidence.** For each run, the serial reruns agree with each other and not with the first record. Problems built at the same time, with the same seed, give the first record exactly: 19 of 264 builds for the first run, and 929 of 2400 for the second. The first run was followed over all its saves.
+- **Evidence.** For each run, the serial reruns agree with each other and not with the first record. Problems built at the same time, with the same seed, reproduce the first record: for the first run, 19 of 264 builds give its values at MCS 150 and one of these, run on, equals it at all 99 later saves; for the second run, 929 of 2400 builds give the first record exactly at both saves.
 - **Wrong term.** It is inferred from the kinds of wrong code that such builds give. The code of the two original runs was not kept.
 - **What was compared.** All 1330 runs were compared with serial reruns, at every save of the record: the 1030 sweep jobs at N and N + 100, and the 300 series runs at all 103 saves up to 5100 MCS. The other 1328 are identical to the last digit. The reruns used commit 784e1548, Julia 1.12.6 and the Manifest of the record.
 - **What changed.** 100 rows of `series.tsv` (150 to 5100 MCS), one row of `sweeps.tsv` and 14 lines of `verdicts.tsv`. `corrections.tsv` keeps every first value beside the corrected one. `job_walls.tsv` still has the times of the first runs.
