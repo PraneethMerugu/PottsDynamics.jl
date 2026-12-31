@@ -2,6 +2,39 @@
 
 The frozen FULL tier of `lib/PottsModels/test/reproductions/01_merks_01b.jl` (D-202, sha256 `62b60427…`), run by `lib/PottsModels/reproductions/data/01/run_full_01b.jl` (sha256 `12dcf0a7…`) at commit 784e1548 (clean tree) on the PC (D-157). The targets are 133 points digitised from 01b Figs 5, 7–10 and 12, Fig 13's Σ ΔH, and 16 shape rows; the digitised files are in `lib/PottsModels/test/reproductions/data/01b/`. The frozen test's record tier recomputes every row from `sweeps.tsv` and `series.tsv`. Shipped as provisional under D-154.
 
+## Correction, 2026-12-30: two runs were wrong
+
+Two of the 1330 runs had wrong generated code. Their serial reruns replace them. **No verdict changes.**
+
+The runner built each problem on its own thread. In the versions used here, problems that are built at the same time can get wrong code, with no error (issue #419).
+
+| Run | What was wrong | C, first record | C, corrected |
+|---|---|---|---|
+| `F12_ER50_s370012` | A term of the field equation. The likely one is the decay, which loses its factor c: the field then builds up and the cells stay compact | 0.891 at 5000 MCS | 0.388 |
+| `F10_CI128_4.5_s351006` | Milder: the bound that sets the number of field substeps. 15 is a minimum here, and at D = 4.5 stability asks for 16. The wrong bound gives 15 | 0.909 at 5000 MCS | 0.936 |
+
+- **Evidence.** For each run, the serial reruns agree with each other and not with the first record. Problems built at the same time, with the same seed, give the first record exactly: 19 of 264 builds for the first run, and 929 of 2400 for the second. The first run was followed over all its saves.
+- **Wrong term.** It is inferred from the kinds of wrong code that such builds give. The code of the two original runs was not kept.
+- **What was compared.** All 1330 runs were compared with serial reruns, at every save of the record: the 1030 sweep jobs at N and N + 100, and the 300 series runs at all 103 saves up to 5100 MCS. The other 1328 are identical to the last digit. The reruns used commit 784e1548, Julia 1.12.6 and the Manifest of the record.
+- **What changed.** 100 rows of `series.tsv` (150 to 5100 MCS), one row of `sweeps.tsv` and 14 lines of `verdicts.tsv`. `corrections.tsv` keeps every first value beside the corrected one. `job_walls.tsv` still has the times of the first runs.
+
+| Row | Check | First record | Corrected | Rule | Result |
+|---|---|---|---|---|---|
+| F10.CI128 | point 4.5 | 0.9017 | 0.9043 | \|C − 0.908\| ≤ 0.03 | PASS |
+| F12.ER50 | point 250.0 | 0.9378 | 0.9377 | \|C − 0.939\| ≤ 0.03 | PASS |
+| F12.ER50 | point 500.0 | 0.863 | 0.8619 | \|C − 0.862\| ≤ 0.03 | PASS |
+| F12.ER50 | point 750.0 | 0.7291 | 0.727 | \|C − 0.718\| ≤ 0.03 | PASS |
+| F12.ER50 | point 1000.0 | 0.6098 | 0.6065 | \|C − 0.601\| ≤ 0.03 | PASS |
+| F12.ER50 | point 1500.0 | 0.5262 | 0.5221 | \|C − 0.517\| ≤ 0.03 | PASS |
+| F12.ER50 | point 2000.0 | 0.4907 | 0.4862 | \|C − 0.483\| ≤ 0.025 | PASS |
+| F12.ER50 | point 3000.0 | 0.4467 | 0.4419 | \|C − 0.443\| ≤ 0.025 | PASS |
+| F12.ER50 | point 4000.0 | 0.4198 | 0.4147 | \|C − 0.416\| ≤ 0.025 | PASS |
+| F12.ER50 | point 5000.0 | 0.3978 | 0.3928 | \|C − 0.397\| ≤ 0.025 | PASS |
+| F10.size | mean C_CI128 − C_CI1024 at D = 4, 4.5, 5 | 0.2502 | 0.2511 | in [0.197, 0.287] | PASS |
+| F12.rate.ER50 | C(5000) − C(2500) | -0.06751 | -0.06807 | -0.063 ± 0.025 | PASS |
+| F13.sign | signs of ΣΔH at 5000 | -3.291, -4.024, 1.246 | -3.22, -4.024, 1.246 | −, −, + | PASS |
+| F13.mag.ER50 | ΣΔH(5000) / paper | 1.028 | 1.006 | in [0.316, 3.16] | PASS |
+
 ## Provenance
 
 - Commit 784e15488dc76745bac46506002fc159e671f7ef; Julia 1.12.6; 24 threads, one job per thread.
@@ -13,6 +46,7 @@ The frozen FULL tier of `lib/PottsModels/test/reproductions/01_merks_01b.jl` (D-
 ## Files
 
 - `sweeps.tsv`, `series.tsv`: the record, in the frozen test's schema.
+- `corrections.tsv`: the first and the corrected values of the two runs replaced on 2026-12-30 (`NA`: `sweeps.tsv` has no ΔH column).
 - `verdicts.tsv`: every point, row and negative control as the runner judged it (169 lines).
 - `job_walls.tsv`: wall time per job.
 - `provenance.toml`: commit, test and runner sha256, machine, threads, seeds, job counts.
@@ -36,7 +70,7 @@ The two failing rows have one cause (details in `deviations.tsv`):
   - The N + 100 clock (I6) does not change this.
   - Under review. Not yet on the open question list.
 
-Every other figure passes. That covers Fig 5 and its midpoint, Figs 8–10 and their shape rows, Fig 12's three arms with order and rates, and Fig 13's sign, order and magnitudes. Fig 13's ratios to the paper are 1.03, 1.00 and 1.05.
+Every other figure passes. That covers Fig 5 and its midpoint, Figs 8–10 and their shape rows, Fig 12's three arms with order and rates, and Fig 13's sign, order and magnitudes. Fig 13's ratios to the paper are 1.01, 1.00 and 1.05.
 
 The inferred set-ups I1–I7 (D-202) remain provisional defaults. Each is a row of page 01's deviations table.
 

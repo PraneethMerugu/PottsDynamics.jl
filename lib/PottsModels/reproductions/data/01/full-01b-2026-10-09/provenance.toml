@@ -32,3 +32,31 @@ rows_pass = 27
 controls_failing_as_required = 7
 controls = 7
 rows_fail = 2
+
+# Added by hand (issue #419): two runs had wrong code from problems built at the same time.
+[correction]
+date = "2026-12-30"
+keys = ["F12_ER50_s370012", "F10_CI128_4.5_s351006"]
+cause = "wrong generated code from problems built on several threads at once (issue #419)"
+original_values = "corrections.tsv"
+verdict_lines_changed = 14
+verdict_results_changed = 0
+rerun_commit = "784e15488dc76745bac46506002fc159e671f7ef"
+rerun_julia = "1.12.6"
+rerun_manifest_sha256 = "417d7576819c5d7b4c0c2d09ed106e3a9021a276e4c6c4904b34810bd6083369"
+rerun_build = "one problem at a time"
+compared = "all 1330 runs at every save of the record; 1328 identical"
+
+[correction.effect]
+"F12_ER50_s370012" = "a term of the field equation, probably the decay without its factor c; 100 rows of series.tsv"
+"F10_CI128_4.5_s351006" = "the bound of the field substeps, 15 in place of 16; 1 row of sweeps.tsv"
+
+[correction.sha256_before]
+"series.tsv" = "4b5ea179946383f3aa9adf9ca27f9043543f292323923332926966e905cb939c"
+"sweeps.tsv" = "5d8c64282b403f2fffdcc579941e6caf97a912f0c2c6cf9ebdc0f01c9ed4eef0"
+"verdicts.tsv" = "4725108821a706feed7a40bec3fbdaac582ace9029095ad8ac6c08e960ce3dac"
+
+[correction.sha256_after]
+"series.tsv" = "7e84c32fcc63dd5ca09bc6fc2e28473d1f9604b602aedfc2f4d44c6072e8b954"
+"sweeps.tsv" = "e832cfa335f96e49054366bd7c6019a1314cd691212cce8cf1a1147f6f2abba1"
+"verdicts.tsv" = "97154339014537d71b9d80be521f80a7f58114e937be8c947257b3b8cb9bd6c2"
