@@ -405,8 +405,9 @@ end
     @test MoriOnDevice.N_ITEMS >= 1
 end
 
-# A model with more than 32 cell variables: the lifecycle's walk over the cell columns is
-# device code past the length that Base's `map` specializes (test/many_cell_vars_tests.jl)
+# A model with 32 or more copied cell columns (`kind` and 31 or more variables): the
+# lifecycle's walk over the columns is device code past the length that Base's `map`
+# specializes (test/many_cell_vars_tests.jl)
 @testitem "many cell variables: divide, remove, transition, create on the device" setup = [
     GpuSetup, ManyCellVarsSetup,
 ] tags = [

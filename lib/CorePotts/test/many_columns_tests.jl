@@ -1,10 +1,10 @@
-# States with more than 32 cell columns: the lifecycle copies every column of a parent to
-# its daughter in the site walk's fold (`_lc_fold!`), and clears the links of a cell in
-# every relationship's column. Base's `map` over a tuple of 32 or more entries builds a
-# `Vector{Any}`, which is not device code, so models past that size did not compile. The
-# random models of the pipelines' tests get extra columns of several element types and
-# shapes, or extra relationships, and are compared with the serial reference after every
-# MCS.
+# States with 32 or more copied cell columns (`kind` and 31 or more variables): the
+# lifecycle copies every column of a parent to its daughter in the site walk's fold
+# (`_lc_fold!`), and clears the links of a cell in every relationship's column. Base's
+# `map` over a tuple of 32 or more entries builds a `Vector{Any}`, which is not device
+# code, so models of that size did not compile. The random models of the pipelines' tests
+# get extra columns of several element types and shapes, or extra relationships, and are
+# compared with the serial reference after every MCS.
 
 @testsetup module CP_many_columns
 using CorePotts, SciMLBase, Random
@@ -24,16 +24,17 @@ function mc_widen(prob, n; T = Float64)
     st = prob.u0
     cap = length(st.cell.kind)
     extra = NamedTuple(Symbol(:x, j) => mc_column(j, cap, T) for j in 1:n)
-    u0 = CPMState(st.ownership, merge(st.cell, extra); st.site, st.model, st.history)
-    return remake(prob; u0)
+    return remake(prob; u0 = mc_state(st, extra))
 end
 """The columns the lifecycle copies in the state `u`."""
 mc_copied(u) = count(CorePotts._lc_copied, keys(u.cell))
-"""The adjacency columns of `n` relationships over `m` cells, with random links."""
-function mc_links(rng, n, m)
+"""The adjacency columns of `n` relationships over `m` cell slots, with the links `first`
+(pairs of slots) and random ones."""
+function mc_links(rng, n, m; first = ())
     cell = (;)
     for j in 1:n
         links = CorePotts.empty_links(3, m)
+        foreach(((a, b),) -> CorePotts.add_link!(links, a, b), first)
         for _ in 1:m
             CorePotts.add_link!(links, rand(rng, 1:m), rand(rng, 1:m))
         end
@@ -42,7 +43,13 @@ function mc_links(rng, n, m)
     end
     return cell
 end
-export mc_widen, mc_copied, mc_links
+"""The state `st` with the cell columns `cell` added."""
+function mc_state(st, cell)
+    return CPMState(
+        st.ownership, merge(st.cell, cell); st.site, st.model, st.history
+    )
+end
+export mc_widen, mc_copied, mc_links, mc_state
 end
 
 @testitem "many cell columns: the lifecycle equals the serial reference" setup = [
@@ -77,35 +84,47 @@ end
     lat = Lattice((36, 36))
     links(u) = [u.cell[k] for k in keys(u.cell) if CorePotts._is_adjacency(k)]
     prob = pl_problem(Xoshiro(64), lat; n = 24, spare = 12, r = (0.05, 0.2, 0.05, 0.05))
-    cell = merge(prob.u0.cell, mc_links(Xoshiro(65), 33, length(prob.u0.cell.kind)))
-    u0 = CPMState(
-        prob.u0.ownership, cell; prob.u0.site, prob.u0.model, prob.u0.history
-    )
+    u0 = mc_state(prob.u0, mc_links(Xoshiro(65), 33, length(prob.u0.cell.kind)))
     x = pl_compare(remake(prob; u0), 10)
     @test x.same && x.recount && x.stats.removals > 0 && x.stats.divisions > 0
     @test length(links(x.integ.state)) == 33
     @test links(x.integ.state) != links(u0)
-    # the same clearing when a conversion pass takes a free slot
-    y = CP_convert_pipeline.cv_compare(
-        CP_convert_pipeline.cv_problem(
-            Xoshiro(66), lat; n = 24, spare = 12, extra = m -> mc_links(Xoshiro(67), 33, m)
-        ), 8
-    )
+    # the same clearing when a conversion pass takes a free slot: every free slot starts
+    # with a link in every relationship, so a slot that is not cleared shows. The pass
+    # clears the relationships it names
+    free = 12
+    CV = CP_convert_pipeline
+    names = Tuple(CorePotts.adjacency_name(Symbol(:r, j)) for j in 1:33)
+    pass = CV.cv_pass(CV.CV_FRESH; links = (:links, names...))
+    @test length(pass.links) == 34
+    conv = CV.cv_problem(Xoshiro(66), lat; n = 24, spare = free, pass)
+    cap = length(conv.u0.cell.kind)
+    stale = [(d, d - free) for d in (cap - free + 1):cap]
+    old = mc_links(Xoshiro(67), 33, cap; first = stale)
+    @test all(L -> all(!iszero, L[1, (cap - free + 1):cap]), old)
+    y = CV.cv_compare(remake(conv; u0 = mc_state(conv.u0, old)), 8)
     @test y.same && y.recount && y.counts.used > 0
 end
 
 @testitem "many cell columns: @create with 33 relationships" setup = [
     CP_create, CP_many_columns,
 ] tags = [:corepotts, :lifecycle] begin
-    lc = Lifecycle(cc_none; create = cc_create(3.0))
-    cell = merge(cc_cells(), mc_links(Xoshiro(68), 33, 2))
-    run(cell) = run_lifecycle(
-        cc_blocks(), Int32[1, 1], Lattice((16, 16)), lc; tspan = (0, 3), cell
-    ).u[end]
-    u, v = run(cell), run(cc_cells())
+    # the free slot 3, which the new cell takes, starts with a link to cell 1 in every
+    # relationship: both ends must go
+    old = mc_links(Xoshiro(68), 33, 6; first = ((3, 1),))
+    @test all(L -> 1 in L[:, 3] && 3 in L[:, 1], old)
+    lat = Lattice((16, 16))
+    st = lc_state(cc_blocks(), Int32[1, 1], lat; capacity = 6, cell = cc_cells())
+    f = CPMFunction(
+        gg_delta_H; commit! = gg_commit!, temperature = gg_temperature,
+        constraint = frozen_dynamics,
+        lifecycle = Lifecycle(cc_none; create = cc_create(3.0))
+    )
+    run(st) = solve(PottsProblem(f, st, lat, (0, 3), gg_params()), SequentialCPM()).u[end]
+    u, v = run(mc_state(st, old)), run(st)
     @test u.ownership == v.ownership && u.cell.tag == v.cell.tag
     @test u.cell.volume[3] > 0
-    @test all(k -> all(iszero, u.cell[k][:, 3]), keys(mc_links(Xoshiro(68), 33, 2)))
+    @test all(k -> all(iszero, u.cell[k][:, 3]) && !(3 in u.cell[k]), keys(old))
 end
 
 @testitem "many cell columns: a batched lifecycle equals its solo runs" setup = [

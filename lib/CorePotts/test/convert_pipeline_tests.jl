@@ -110,11 +110,13 @@ function cv_release(st, c)
     return nothing
 end
 
-function cv_pass(fresh; name = :cvpass, entity = cv_entity, decide = cv_decide)
+function cv_pass(
+        fresh; name = :cvpass, entity = cv_entity, decide = cv_decide, links = (:links,)
+    )
     return ConvertPass(
         entity, decide; init! = cv_init!, transfer! = cv_transfer!,
         writes! = cv_writes!, owner_changed = cv_owner_changed, release = cv_release,
-        fresh, links = (:links,), name,
+        fresh, links, name,
         wcols = ((:cell, :wsum), (:model, :created), (:cell, :tag))
     )
 end
