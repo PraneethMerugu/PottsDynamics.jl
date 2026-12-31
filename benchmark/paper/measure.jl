@@ -328,7 +328,8 @@ function ensemble_mcs(once::F, setup, block_seconds) where {F}
         net = once(k) - t1
     end
     net > 0 || return k
-    return clamp(ceil(Int, block_seconds * (k - 1) / net) + 1, 5, MAX_ENSEMBLE_MCS)
+    target = max(block_seconds, clear)
+    return clamp(ceil(Int, target * (k - 1) / net) + 1, 5, MAX_ENSEMBLE_MCS)
 end
 
 # ---------------------------------------------------------------------------------------

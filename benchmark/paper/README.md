@@ -23,6 +23,7 @@ A smoke run starts as `timeout -s KILL <secs> ~/potts-queue/julia-scoped.sh <fil
 ```sh
 flock -x ~/potts-queue/ab.lock \
     systemd-run --user --scope -q -p MemoryMax=40G -p MemorySwapMax=0 \
+    timeout -s KILL <secs> \
     julia --startup-file=no benchmark/paper/run_all.jl --backend rocm --require-gpu --out <dir>
 ```
 
