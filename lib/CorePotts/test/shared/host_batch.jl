@@ -29,7 +29,7 @@ function host_batch(probs, alg; run = (;), kw...)
     CorePotts._arena_init(first(probs), alg, plan; nosave..., _rng_seeds = false)
     S = CorePotts._arena_record(plan)
     arena = HostArena(zeros(UInt8, S * length(probs)))
-    recs = [CorePotts._ArenaAlloc(arena, (r - 1) * S, S) for r in eachindex(probs)]
+    recs = CorePotts._arena_records(arena, length(probs), S, first(probs).lattice)
     integs = [
         CorePotts._arena_init(q, alg, a; Base.structdiff(nosave, NamedTuple(q.kwargs))...)
             for (a, q) in zip(recs, probs)

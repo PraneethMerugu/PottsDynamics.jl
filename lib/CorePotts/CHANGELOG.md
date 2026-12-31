@@ -188,6 +188,10 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   not change (D-452).
 - A creation (`CreateCells`) that finds no free cell slot now gives the capacity warning.
   Before, only `stats.lifecycle.create_deferred` counted it.
+- `EnsembleBatched` accepts a lattice with a `domain`. The trajectories of a batch share one
+  device copy of the domain mask. Before, every such ensemble was refused, or ran with
+  `EnsembleThreads()` by default. A trajectory with another lattice or domain than the first
+  is still refused, and the error now says so.
 
 ### Known issues
 

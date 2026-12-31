@@ -518,6 +518,86 @@ end
     end
 end
 
+# `EnsembleBatched` on a lattice with a domain: four fields that stop at the domain edge, a
+# stiff component in each cell, a weighted creation, frozen kinds and observables in one
+# batch, bit for bit the solo runs (test/masked_batch_tests.jl has the CPU items)
+@testitem "a batch on a masked domain: a multiscale model on the device" setup = [
+    GpuSetup, MaskedBatchSetup,
+] tags = [
+    :potts, :gpu, :device, :gpu_only,
+] begin
+    CP = CorePotts
+    backend = PottsDevices.device_backend()
+    verdicts() = isdefined(Main, :DeviceIRScan) ?
+        Base.invokelatest(Main.DeviceIRScan.verdicts) : ()
+    compiled = Set(first.(verdicts()))
+    R, N = 8, 30
+    @testset "$(nameof(typeof(geometry)))" for geometry in (Square(), Hexagonal())
+        prob = mb_problem(; geometry, T = Float32)
+        domain = prob.lattice.mask
+        probs = mb_replicas(prob, R)
+        B = CP._batch_build(probs, MB_CB; backend, MB_NOSAVE..., observe = MB_OBSERVE)
+        mask = B.integs[1].ctx.lattice.mask
+        @test !(mask isa Array) && all(ig -> ig.ctx.lattice.mask === mask, B.integs)
+        # the sweep, the fields, the components and the lifecycle, all in batched launches
+        @test B.phases && B.whole
+        entries = mb_entries(B.order)
+        @test !any(e -> e isa CP._ReplicaPhase, entries)
+        @test count(e -> e isa CP.BatchedFieldCache, entries) == 1
+        foreach(_ -> CP._bstep!(B), 1:N)
+        values = CP._batch_observed(B.observer, B.integs)
+        solos = [init(q, MB_CB; backend, MB_NOSAVE...) for q in probs]
+        for (r, (b, s)) in enumerate(zip(B.integs, solos))
+            foreach(_ -> step!(s), 1:N)
+            @test isempty(mb_differ(b.state, s.state))
+            foreach(CP._fold_all!, (b, s))
+            @test mb_counts(b) == mb_counts(s)
+            @test b.stats.committed == s.stats.committed > 0
+            @test Array(b.ctx.mobility.frozen) == Array(s.ctx.mobility.frozen)
+            σ, volume = Array(s.state.ownership), Array(s.state.cell.volume)
+            o = values(r)
+            folds = mb_folds(σ, volume, domain)
+            @test (; medium = o.medium[N], alive = o.alive[N]) == folds
+            @test all(σ[.!domain] .== 0)
+        end
+        total = mapreduce(mb_counts, (a, b) -> map(+, a, b), solos)
+        @test all(>(0), (total.divisions, total.removals))
+        @test all(>(0), (total.transitions, total.creations))
+        # a warm batched MCS allocates nothing of ours
+        stepped(B) = @allocated CP._bstep!(B)
+        C = CP._batch_build(probs, MB_CB; backend, MB_NOSAVE...)
+        foreach(_ -> stepped(C), 1:6)
+        @test PottsDevices.launches_only(minimum(stepped(C) for _ in 1:6))
+    end
+    # `solve`: the trajectories of the ensemble, and a trajectory with another domain
+    prob = mb_problem(; T = Float32)
+    less = copy(prob.lattice.mask)
+    less[findfirst(less)] = false
+    other = mb_problem(; T = Float32, domain = less)
+    alg = CP.EnsembleBatched(; observe = MB_OBSERVE, every = 5)
+    kw = (; backend, trajectories = 4, save_everystep = false)
+    ens = SciMLBase.EnsembleProblem(prob)
+    a = solve(ens, MB_CB, alg; kw...)
+    b = solve(ens, MB_CB, SciMLBase.EnsembleSerial(); kw...)
+    for (x, y) in zip(a.u, b.u)
+        @test x.retcode == y.retcode == ReturnCode.Success
+        @test isempty(mb_differ(x.u[end], y.u[end]))
+        @test x.observables.t == 5:5:30
+    end
+    mixed = SciMLBase.EnsembleProblem(
+        prob; prob_func = (q, ctx) -> ctx.sim_id == 3 ? other : q
+    )
+    @test_throws "lattice differs from the first's" solve(mixed, MB_CB, alg; kw...)
+    # each verdict: the kernel, its lines with `double`, its calls into the Julia runtime
+    if PottsDevices.device_name() in ("rocm", "cuda")
+        mine = filter(r -> !(r[1] in compiled), collect(verdicts()))
+        @test !isempty(mine)
+        @test isempty([r[1] => r[2] for r in mine if !isempty(r[2])])
+        @test isempty([r[1] => r[3] for r in mine if !isempty(r[3])])
+        @info "device IR (a batch on a masked domain)" kernels = length(mine)
+    end
+end
+
 # D-157, ROCm: no `double` in any kernel this suite compiled (each kernel is checked when
 # it is built; shared/device_ir_scan.jl). It is an item of its own, tagged `:device_scan`:
 # it reports the verdicts after every other device item, in the process that compiled
