@@ -829,19 +829,24 @@ function _unknowns_text(name, system)
 end
 # The end of the error about the first quantity of a component that `e` reads in a scope it
 # does not have, or `nothing`: an unknown of a cell component has one value per cell, and an
-# unknown of a model component or a parameter one value for the model.
+# unknown of a model component or a parameter one value for the model. `at` is what a value
+# per cell is read at where the walk is: `:site` (the site of the input), `:fold` (the bound
+# site of a fold) or `:cell` (the bound cell of a fold, whose values are read bare).
 function _component_misread(sys, e)
     isempty(_p(sys, :components)) && return nothing
     quantity(x) = info(x) === nothing ? _component_quantity(sys, x) : nothing
-    function walk(x, percell)
+    function walk(x, at)
         x isa SymbolicUtils.BasicSymbolic && !SymbolicUtils.isconst(x) || return nothing
         q = quantity(x)
         if q !== nothing
-            q.role === :cell && !percell || return nothing
+            q.role === :cell && at !== :cell || return nothing
             r = "$(q.component).$(q.name)"
+            route = at === :fold ?
+                "in a fold over sites, read it at the owner of the fold's site, \
+                    `$r[owner[n]]` for the loop variable `n`" :
+                "read it at the site's owner, `$r[owner]`"
             return "reads `$r` without an index; an unknown of the component \
-                `$(q.component)` has one value per cell: read it at the site's owner, \
-                `$r[owner]`"
+                `$(q.component)` has one value per cell: $route"
         end
         iscall(x) || return nothing
         op, a = operation(x), arguments(x)
@@ -856,18 +861,20 @@ function _component_misread(sys, e)
                 q.role === :model && return "reads `$r` at an index; an unknown of the \
                     model component `$(q.component)` has one value for the model: write \
                     `$r` without an index"
-                return walk(a[2], percell)
+                return walk(a[2], at)
             end
         end
-        # the body of a fold over cells reads the values of its cell bare
-        inner = percell || op === population
-        for y in a
-            r = walk(y, inner)
+        # a fold, `population(n, body, cond)` or `gather(n, anchor, body, cond)`: its body
+        # and condition are read at its bound cell or site
+        inner = op === population && info(a[1]).role === :bound_cell ? :cell :
+            op === population || op === gather ? :fold : at
+        for (j, y) in enumerate(a)
+            r = walk(y, op === gather && j == 2 ? at : inner)
             r === nothing || return r
         end
         return nothing
     end
-    return walk(e, false)
+    return walk(e, :site)
 end
 # `comp.x` of a binding of `@fields`, for a component `comp` of the model
 function _component_read(sys, x::Symbol)

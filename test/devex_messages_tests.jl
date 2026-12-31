@@ -178,11 +178,13 @@ end
     msg = sprint(showerror, dx_build_error(model(:(a(model)))))
     @test occursin("`a` is reserved", msg) && occursin("link", msg) &&
         occursin("`a₀`", msg) && !occursin("pivot", msg) || (println(msg); false)
-    # `pivot` is also a built-in, refused as one in `@potts_model`; a model built without
-    # the macro meets this message
-    msg = PottsDynamics._endpoint_message("variable", :pivot)
-    @test occursin("`pivot` is reserved", msg) && occursin("angle", msg) &&
-        !occursin("`a` and `b`", msg) || (println(msg); false)
+    # the names that an angle term binds give that reason, not the one of a built-in
+    for k in (:pivot, :angle, :curvature)
+        msg = sprint(showerror, dx_build_error(model(:($k(model)))))
+        @test occursin("`$k` is reserved", msg) && occursin("angle terms", msg) &&
+            occursin("`$(k)₀`", msg) && !occursin("`a` and `b`", msg) &&
+            !occursin("built-in", msg) || (println(msg); false)
+    end
 end
 
 @testitem "@divide: an empty plane, `normal = ()` or `along = ()`, is an error at \
@@ -384,6 +386,56 @@ end
             "`centroid(k)`", "`centroid(1)`", "integral("
         )
     end
+    # a rule value, also one inside a fold over cells
+    big = :(volume > 50)
+    for (rule, scope) in (
+            (:(@divide cells(A) when = $big, q => position[1]), "a division rule"),
+            (
+                :(@divide cells(A) when = $big, kind => ifelse(position[1] > 5, A, A)),
+                "a division rule",
+            ),
+            (
+                :(@transition cells(A) => A when = $big, q => position[1]),
+                "a transition rule",
+            ),
+            (
+                :(
+                    @transition cells(A) => A when = $big,
+                        q => sum(position[1] for k in cells)
+                ), "a transition rule",
+            ),
+        )
+        @test says(
+            dx_message(q, rule), "`position` is not available in $scope", "once per cell",
+            "`centroid(1)`", "integral("
+        )
+    end
+    # these rule values compile: a centroid, a sum over the cell's sites, a fold over sites
+    for v in (
+            :(centroid(1)), :(integral(position[1])), :(sum(position[1] for s in sites)),
+            :(sum(centroid(k, 1) for k in cells)), 1.0,
+        )
+        @test dx_message(q, :(@transition cells(A) => A when = $big, q => $v)) === nothing
+    end
+    @test dx_message(q, :(@divide cells(A) when = $big, q => centroid(1))) === nothing
+    # a model update is evaluated once: the body of its fold is what is per cell
+    g = :(@variables g(model) = 0.0)
+    msg = dx_message(g, :(@after_mcs g ~ sum(position[1] for k in cells)))
+    @test says(
+        msg, "`position` is not available in a model update",
+        "the body of a fold over cells is evaluated once per cell", "`centroid(1)`"
+    )
+    @test !occursin("a model update is evaluated", msg)
+    # `sites => …` takes the medium or a cell, so the message proposes no coordinate; its
+    # condition is a cell expression
+    msg = dx_message(:(@remove cells(A) when = $big, sites => position[1]))
+    @test says(msg, "names the medium (`medium`) or a reference of the removed cell")
+    @test !occursin("centroid", msg)
+    m = :(@variables m(cell)::CellRef)
+    to(c) = :(@remove cells(A) when = $big, sites => ifelse($c > 5, m, medium))
+    msg = dx_message(m, to(:(position[1])))
+    @test says(msg, "`sites => …` of @remove", "`centroid(1)`")
+    @test dx_message(m, to(:(centroid(1)))) === nothing
     # an energy has no centroid either: the route is a stored variable
     msg = dx_message(:(@energy cells(A) => position[1]))
     @test says(msg, "`position` is not available in a cell term", "no ΔH", "`@before_mcs`")
@@ -418,6 +470,23 @@ end
         dx_message(hep, fields(:(hep.R))), "reads `hep.R` without an index",
         "`hep.R[owner]`"
     )
+    # in a fold over sites, the owner of the fold's site: `hep.R[owner]` is one cell's value
+    for fold in (
+            :(sum(hep.R for n in Moore(1)(site))),
+            :(count(hep.R > 1 for n in Moore(1)(site))),
+            :(sum(1.0 for n in Moore(1)(site) if hep.R > 1)),
+            :(sum(hep.R for s in sites)),
+        )
+        msg = dx_message(hep, fields(fold))
+        @test says(msg, "reads `hep.R` without an index", "`hep.R[owner[n]]`")
+        @test !occursin("`hep.R[owner]`", msg)
+    end
+    for fold in (
+            :(sum(hep.R[owner[n]] for n in Moore(1)(site))),
+            :(sum(hep.R[owner[s]] for s in sites)), :(sum(hep.R for k in cells)),
+        )
+        @test dx_message(hep, fields(fold)) === nothing
+    end
     pk = :(@components model hep = DxSys.receptor())
     @test says(
         dx_message(pk, fields(:(hep.R[owner]))), "model component `hep`",
@@ -431,6 +500,30 @@ end
     )
     # control: a component that no binding reads can come later
     @test dx_message(fields(:(volume[owner])), hep) === nothing
+end
+
+@testitem "an algebraic `Chemotaxis` strength names the variable to store" setup = [
+    DevexModels,
+] tags = [:potts, :symbolic] begin
+    head = (
+        :(
+            @variables begin
+                c(site) = 0.0
+                y(cell)
+                v(cell) = 0.0
+            end
+        ), :(@equations y ~ 2 * volume),
+    )
+    for drive in (
+            :(@drive Chemotaxis(c; strength = y)),
+            :(@drive Chemotaxis(c; strength = y[new])),
+        )
+        msg = dx_message(head..., drive)
+        @test says(msg, "`y` is defined by an algebraic equation", "`@before_mcs v ~ y`")
+        @test !occursin("read bare", msg)
+    end
+    stored = (:(@before_mcs v ~ y), :(@drive Chemotaxis(c; strength = v)))
+    @test dx_message(head..., stored...) === nothing
 end
 
 @testitem "`cluster` without compartments names `Group` and `overlay`" setup = [

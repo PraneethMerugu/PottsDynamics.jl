@@ -540,6 +540,19 @@ end
 @chemo_model ChemoFoldNew near[new] * sum(χ for k in cells)
 @chemo_model ChemoVolume volume
 @chemo_model ChemoVolumeNew volume[new]
+# (an indexed read stays as written beside a bare one of the same quantity)
+@chemo_model ChemoMixOld χ[old] + χ
+@chemo_model ChemoMixOldNew χ[old] + χ[new]
+@chemo_model ChemoMixNew χ[new] + χ
+@chemo_model ChemoMixNewNew χ[new] + χ[new]
+@chemo_model ChemoMixOwner χ[owner[target]] + χ
+@chemo_model ChemoMixOwnerNew χ[owner[target]] + χ[new]
+@chemo_model ChemoMixVolume volume[old] * volume
+@chemo_model ChemoMixVolumeNew volume[old] * volume[new]
+@chemo_model ChemoMixKind (kind[old] == A) * κ[kind]
+@chemo_model ChemoMixKindNew (kind[old] == A) * κ[kind[new]]
+@chemo_model ChemoMixKinds κ[kind[old]] + κ[kind]
+@chemo_model ChemoMixKindsNew κ[kind[old]] + κ[kind[new]]
 @chemo_model ChemoScalar s
 @chemo_model ChemoNumber 20.0
 @chemo_model ChemoSite c
@@ -724,7 +737,10 @@ end
     pairs = (
         (ChemoBare, ChemoNew), (ChemoBareKinds, ChemoNewKinds), (ChemoKind, ChemoKindNew),
         (ChemoExpr, ChemoExprNew), (ChemoVolume, ChemoVolumeNew),
-        (ChemoFold, ChemoFoldNew),
+        (ChemoFold, ChemoFoldNew), (ChemoMixOld, ChemoMixOldNew),
+        (ChemoMixNew, ChemoMixNewNew), (ChemoMixOwner, ChemoMixOwnerNew),
+        (ChemoMixVolume, ChemoMixVolumeNew), (ChemoMixKind, ChemoMixKindNew),
+        (ChemoMixKinds, ChemoMixKindsNew),
     )
     @testset "$(nameof(A))" for (A, B) in pairs
         @test text(A) == text(B)
@@ -733,6 +749,7 @@ end
     # controls: the losing cell's strength is another term, and stays as written
     @test text(ChemoBare) != text(ChemoOld)
     @test occursin("old", string(code(ChemoOld)))
+    @test text(ChemoMixOld) != text(ChemoMixNew)
     # a scalar strength is the term as before: the drive written out
     @test text(ChemoScalar) == text(ChemoScalarHand)
     @test chemo_problem(ChemoScalar).f.fingerprint ==
@@ -741,6 +758,18 @@ end
     for x in (2, 1.5, PottsDynamics.DSL.Chemotaxis)
         @test PottsDynamics._at_gaining_cell(x) === x
     end
+    # the index of an indexed read is rewritten, the quantity is not
+    B = PottsDynamics.B
+    χ, m = map(
+        x -> PottsDynamics.variable(x, :cell),
+        PottsDynamics.Symbolics.@variables χ(PottsDynamics.t) m(PottsDynamics.t)
+    )
+    at(x, i) = PottsDynamics.value_at(x, i)
+    @test isequal(PottsDynamics._at_gaining_cell(at(χ, m)), at(χ, at(m, B.new)))
+    @test isequal(
+        PottsDynamics._at_gaining_cell(at(χ, at(χ, m)) + χ),
+        at(χ, at(χ, at(m, B.new))) + at(χ, B.new)
+    )
     p = PottsDynamics.parameter(:q, 1.0)
     @test PottsDynamics._at_gaining_cell(p) === p
     # a site variable has no value at a cell

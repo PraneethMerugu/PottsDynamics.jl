@@ -4571,12 +4571,19 @@ end
 # `x` read at the gaining cell of the copy, for a term of one cell (`Chemotaxis`). Unlike
 # `_at_cell`, a quantity already read at a cell (`χ[new]`, `χ[old]`) stays as written.
 _at_gaining_cell(x) = x isa Num ? _bare_at_cell(x, B.new) : x
-# the bare cell quantities of `x` read at the cell `c`; `x` itself when it has none
+# The bare cell quantities of `x` read at the cell `c`; `x` itself when it has none. In
+# `y[i]` the quantity `y` stays and only the index is rewritten: `χ[old] + χ` becomes
+# `χ[old] + χ[c]`, and `χ[m]` becomes `χ[m[c]]`.
 function _bare_at_cell(x::Num, c)
-    sub = Dict{Any, Any}(
-        v => _unwrap(value_at(Symbolics.wrap(v), c)) for v in _bare_cell_quantities(x)
-    )
-    isempty(sub) && return x
+    bare = _bare_cell_quantities(x)
+    isempty(bare) && return x
+    sub = Dict{Any, Any}(v => _unwrap(value_at(Symbolics.wrap(v), c)) for v in bare)
+    # `substitute` looks a node up before it descends, so an indexed read in `sub` is
+    # replaced as a whole
+    for y in _indexed_cell_quantities(x)
+        q, i = arguments(y)
+        sub[y] = _unwrap(value_at(Symbolics.wrap(q), _bare_at_cell(Num(i), c)))
+    end
     return Symbolics.wrap(
         Symbolics.substitute(
             _unwrap(x), sub; fold = Val(false), filterer = _outside_population
@@ -4610,6 +4617,17 @@ function _bare_cell_quantities(x, out = Set{Any}())
     for (j, a) in enumerate(arguments(u))
         (op === value_at && j == 1) || _bare_cell_quantities(a, out)
     end
+    return out
+end
+# the outermost reads `y[i]` of a cell quantity `y` in `x` (outside a fold)
+function _indexed_cell_quantities(x, out = Set{Any}())
+    u = _unwrap(x)
+    (u isa SymbolicUtils.BasicSymbolic && iscall(u)) || return out
+    _cell_quantity(u) && return out
+    op = operation(u)
+    op === population && return out
+    op === value_at && _cell_quantity(arguments(u)[1]) && return push!(out, u)
+    foreach(a -> _indexed_cell_quantities(a, out), arguments(u))
     return out
 end
 # `x` holds `y[i]` for a cell quantity `y` (outside a fold)

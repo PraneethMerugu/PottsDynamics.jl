@@ -28,7 +28,7 @@ vector over cells for cell variables, a number for any scope).
     | `a`, `b` | the two cells of a link: `links(bond) => …`, `@unlink`, `interfaces` and `angles` terms | `a₀`, `alpha` |
     | `pivot`, `angle`, `curvature` | the parts of an `angles(…)` term | `θ`, `bend` |
     | `volume`, `surface`, `kind`, `owner`, `position`, `source`, `target`, `new`, `old`, `mcs`, `time`, `id`, `distance`, `direction`, … | [built-in quantities](#Built-in-quantities) | `V`, `x₀`, `heading` |
-    | `cells`, `contacts`, `links`, `rand`, `count`, `mean`, `var`, `norm`, `integral`, `centroid`, `Volume`, `Chemotaxis`, `Every`, … | words of the model language; `keys(PottsDynamics.DSL)` lists them | `average`, `n_cells` |
+    | `cells`, `contacts`, `links`, `rand`, `count`, `mean`, `var`, `norm`, `integral`, `centroid`, `Volume`, `Chemotaxis`, `Every`, … | words of the model language | `average`, `n_cells` |
     | `name` | the keyword of every model constructor | `label` |
 
     - `a` and `b` are reserved in every model, also in one without links. An `@extend` can add links

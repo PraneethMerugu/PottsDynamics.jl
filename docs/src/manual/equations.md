@@ -857,6 +857,9 @@ s = solve(PottsProblem(dosed, layout(Tiling((5, 5); region = (11:20, 11:20), kin
 s[:pk₊drug][end]
 ```
 
+`compose(model, PottsDynamics.component(:pk, sys, model))` adds the same system outside the
+macro. `PottsDynamics.component` gives it the model's kinds and lattice, which a component must have.
+
 ### [Fields that read a component](@id manual-component-inputs)
 
 A binding of `@fields` reads an unknown of a component at a cell, as it reads a cell variable. Write
@@ -905,9 +908,6 @@ sum(sol[:s][end])
     that falls with `mcs_duration`, and more substeps do not reduce it. To step the components first,
     write `@schedule components, fields, sweep`: the field then reads the value of the same MCS, still
     held over the substeps.
-
-`compose(model, PottsDynamics.component(:pk, sys, model))` adds the same system outside the
-macro. `PottsDynamics.component` gives it the model's kinds and lattice, which a component must have.
 
 ### A `PDESystem` as a namespaced component
 

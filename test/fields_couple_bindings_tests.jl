@@ -172,8 +172,8 @@ module CbPDE
 end
 
 module CbComp
-    using PottsDynamics.ModelingToolkitBase: System, @parameters, @variables, ShiftIndex,
-        t_nounits as t, D_nounits as D
+    using PottsDynamics.ModelingToolkitBase: System, JumpSystem, MassActionJump,
+        @parameters, @variables, ShiftIndex, t_nounits as t, D_nounits as D
     # a receptor that decays, with a quantity given by an algebraic equation
     function ode()
         @variables R(t) = 1.0 total(t)
@@ -185,6 +185,13 @@ module CbComp
         @variables n(t) = 1.0
         k = ShiftIndex(t, 0)
         return System([n(k) ~ 0.8 * n(k - 1) + 0.1], t; name = :ticks)
+    end
+    # a number of molecules that decay, one jump each
+    function jumps()
+        @variables N(t) = 30.0
+        ps = @parameters kd = 0.05
+        decay = MassActionJump(kd, [N => 1], [N => -1]; scale_rates = false)
+        return JumpSystem([decay], t, [N], ps; name = :jumps)
     end
 end
 
@@ -221,6 +228,11 @@ end
 )
 @comp_model CbTicks net.n[owner] * (kind == A)
 @comp_model CbTicksMirror mirror[owner] * (kind == A) (@before_mcs mirror ~ net.n)
+@comp_model CbJumps gene.N[owner] (@components gene = CbComp.jumps())
+@comp_model(
+    CbJumpsMirror, mirror[owner], @components(gene = CbComp.jumps()),
+    @before_mcs(mirror ~ gene.N)
+)
 @comp_model CbCells sum(hep.R[k] for k in cells) * (kind == B)
 @comp_model(
     CbCellsMirror, sum(mirror[k] for k in cells) * (kind == B), @before_mcs(mirror ~ hep.R)
@@ -266,6 +278,7 @@ end
     @testset "$(nameof(A)), $(nameof(typeof(alg))), $T" for (A, B) in (
                 (CbDirect, CbMirror), (CbFold, CbFoldMirror), (CbTicks, CbTicksMirror),
                 (CbCells, CbCellsMirror), (CbObservedMirror, CbDouble),
+                (CbJumps, CbJumpsMirror),
             ),
             (alg, T) in ((SequentialCPM(), Float64), (CheckerboardCPM(), Float32))
 
@@ -277,6 +290,9 @@ end
     # `total ~ 2R` has no stored value: the refusal names the variable that stores it
     @test_throws "cannot index" cb_problem(CbObserved)
     @test_throws "`@before_mcs v ~ comp.y`" cb_problem(CbObserved)
+    # the jumps do fire, and each cell has its own number of molecules
+    N = solve(cb_problem(CbJumps), SequentialCPM(); save_everystep = false)[:gene₊N][end]
+    @test all(n -> 0 <= n < 30 && isinteger(n), N) && !allequal(N)
     # an unknown of a model component and a parameter
     @test maximum(cb_final(CbModel).c) > 0.01
     @test cb_final(CbParam).c == cb_final(CbConst).c
@@ -318,6 +334,7 @@ end
     literals(x) = x isa Float64 ? [x] : Float64[]
     @testset "$(nameof(M))" for (M, copied) in (
             (CbDirect, CbMirror), (CbFold, CbFoldMirror), (CbTicks, CbTicksMirror),
+            (CbJumps, CbJumpsMirror),
         )
         # the read of the component adds none in Float32
         code(M) = literals(generated_code(M(; name = :m); T = Float32))

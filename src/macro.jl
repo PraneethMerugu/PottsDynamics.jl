@@ -178,11 +178,12 @@ end
 # (`_check_reserved_names` applies the same rule to a programmatic `PottsSystem`).
 """Record a declared name; reject built-in names and a second declaration of a name."""
 function _declare!(parts::_Parts, k::Symbol, what::String)
+    # first: `pivot`, `angle` and `curvature` are built-ins too, bound in angle terms only
+    k in _ENDPOINT_NAMES && throw(ArgumentError(_endpoint_message(what, k)))
     k in _reserved_names() &&
         !(what == "structural parameter" && k in _SHADOWABLE_DSL_NAMES) && throw(
         ArgumentError(_reserved_message(what, k))
     )
-    k in _ENDPOINT_NAMES && throw(ArgumentError(_endpoint_message(what, k)))
     # `#…` names are the constructor's hidden locals (`_kw_local`)
     startswith(string(k), '#') &&
         throw(ArgumentError("$what `$k`: a name cannot start with `#`; choose another \
