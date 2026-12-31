@@ -54,6 +54,7 @@ end
 ] tags = [:potts, :symbolic] begin
     using PottsDynamics
     using PottsDynamics.CorePotts: CorePotts, KernelAbstractions
+    using SciMLBase: ReturnCode
     include(
         joinpath(@__DIR__, "..", "lib", "CorePotts", "test", "shared", "host_batch.jl")
     )
@@ -63,34 +64,95 @@ end
             CWLog(; name = :cw), cw_weights((12, 10)); T, tspan = (0, n + 2),
             capacity = n + 4
         )
-        # replicas with their own weights, one of them without a creation
-        probs = [
-            remake(prob; replica = r, p = [:rate => r == 3 ? 0.0 : 1.0r, :rad => 4.0 + r])
-                for r in 1:5
-        ]
+        probs = cw_replicas(prob)
         solo(q, alg) = solve(q, alg; save_everystep = false).u[end]
         seqs = [cw_sites(solo(q, SequentialCPM()), n) for q in probs]
-        @test all(r -> r == 3 ? all(==(0), seqs[r]) : all(>(0), seqs[r]), 1:5)
-        @test allunique(seqs)
-        for (q, s) in zip(probs, seqs)
+        @test all(r -> all(r in (3, 6) ? ==(0) : >(0), seqs[r]), 1:6)
+        @test allunique(seqs[1:5])
+        for (r, (q, s)) in enumerate(zip(probs, seqs))
             u = solo(q, CW_CB)
             @test cw_sites(u, n) == s
-            q === probs[3] || @test u.cell.born[1:n] == 0:(n - 1)
+            r in (3, 6) || @test u.cell.born[1:n] == 0:(n - 1)
         end
         B = host_batch(probs, CW_CB)
         CorePotts._batch_solve!(B)
-        for (b, q, s) in zip(B.integs, probs, seqs)
+        for (r, (b, q, s)) in enumerate(zip(B.integs, probs, seqs))
             @test cw_sites(b.state, n) == s
             x = host_solo(q, CW_CB; CW_KW...)
-            foreach(_ -> step!(x), 1:(n + 2))
+            solve!(x)
+            @test b.retcode == x.retcode
+            @test (b.retcode == ReturnCode.Failure) == (r == 6)
             @test b.state.ownership == x.state.ownership
             @test b.state.cell.born == x.state.cell.born
-            @test cw_stats(b) == cw_stats(x)
+            # a batch reads the status word at its end, a solo run on the CPU after each MCS
+            r == 6 || @test cw_stats(b) == cw_stats(x)
         end
         # the lanes of the race
         for L in (1, 7, 64, 1024)
             u = Base.ScopedValues.with(() -> solo(prob, CW_CB), CorePotts._LCC_LANES => L)
             @test cw_sites(u, n) == cw_sites(solo(prob, SequentialCPM()), n)
+        end
+    end
+end
+
+@testitem "Weighted @create: equal keys go to the lowest site" setup = [
+    CreateWeightedSetup,
+] tags = [:potts, :symbolic] begin
+    using PottsDynamics
+    using PottsDynamics: CorePotts
+    # the quotient `E / w` of the smallest positive weight overflows, so the key of each of
+    # these sites is the largest finite number: every one of them ties, in one lane and
+    # across lanes
+    ties = [19, 20, 23, 41, 60]
+    # a CPU run has Float64 keys; the race by itself has Float32 keys, as on a device
+    small(T) = (w = zeros(T, 8, 8); w[ties] .= nextfloat(zero(T)); w)
+    sys = CWPoint(; name = :cw)
+    for L in (1, 7, 64)
+        for alg in (SequentialCPM(), CW_CB)
+            run(w) = Base.ScopedValues.with(
+                () -> first(cw_run(cw_problem(sys, w), alg, 10)), CorePotts._LCC_LANES => L
+            )
+            @test all(==(19), run(small(Float64)))
+            # an ordinary weight wins against all of them
+            w = small(Float64)
+            w[50] = 1
+            @test all(==(50), run(w))
+        end
+        for T in (Float64, Float32)
+            integ = init(cw_problem(sys, small(T); T), SequentialCPM(); CW_KW...)
+            @test all(m -> cw_race(integ, m; T, L) == 19, 0:9)
+        end
+    end
+end
+
+@testitem "Weighted @create: the race with Float32 keys, as on a device" setup = [
+    CreateWeightedSetup,
+] tags = [:potts, :symbolic] begin
+    using PottsDynamics
+    using PottsDynamics: CorePotts
+    w = cw_weights((8, 8))
+    prob = cw_problem(CWPoint(; name = :cw), w; T = Float32, seed = 3)
+    integ = init(prob, SequentialCPM(); CW_KW...)
+    want = [cw_oracle(Float32.(w), integ.key, m, 1) for m in 0:999]
+    for L in (1, 7, 64)
+        @test [cw_race(integ, m; L) for m in 0:999] == want
+    end
+    # the region, by geometry
+    w = cw_weights((20, 16))
+    @testset "$name" for (name, kw) in CW_DISCS
+        integ = init(
+            cw_problem(CWDisc(; name = :cw, kw...), w; T = Float32, capacity = 8),
+            SequentialCPM(); CW_KW...
+        )
+        region = cw_ball(
+            integ.ctx.lattice, something(get(kw, :spacing, nothing), (1.0, 1.0)),
+            get(kw, :center, (3.0, 8.0)), 4.0
+        )
+        for m in 0:199
+            @test cw_race(integ, m; L = 7) ==
+                cw_oracle(Float32.(w) .* region, integ.key, m, 1)
+            @test cw_race(integ, m; j = 2, L = 7) ==
+                (isodd(m) ? cw_oracle(Float32.(w), integ.key, m, 2) : 0)
         end
     end
 end
@@ -101,14 +163,7 @@ end
     using PottsDynamics
     using PottsDynamics: CorePotts
     w = cw_weights((20, 16))
-    cases = (
-        ("periodic", (;)),
-        ("closed", (; boundary = Closed())),
-        ("hexagonal", (; geometry = Hexagonal(), center = (10.0, 4.0))),
-        ("hexagonal, closed", (; geometry = Hexagonal(), boundary = Closed())),
-        ("spacing", (; spacing = (0.7, 1.3), center = (2.1, 10.4))),
-    )
-    @testset "$name, $T" for (name, kw) in cases, T in (Float64, Float32)
+    @testset "$name, $T" for (name, kw) in CW_DISCS, T in (Float64, Float32)
         prob = cw_problem(CWDisc(; name = :cw, kw...), w; T, capacity = 8)
         integ = init(prob, SequentialCPM(); CW_KW...)
         lat = integ.ctx.lattice
@@ -206,6 +261,16 @@ end
         () -> create(1; when = true, at = ball, radius = 2.0), "keyword of `Weighted`"
     )
     @test says(() -> Weighted(Moore(1)), "weight of an offset")
+    # constant radii, and a weight that is not one value per site
+    at(; kw...) = create(1; when = true, at = Weighted(1.0; kw...))
+    for r in (-1.0, NaN, Inf)
+        @test says(() -> at(; radius = r), "`radius`", "finite and at least 0")
+    end
+    for r in (-1.0, NaN)
+        within = PottsDynamics._create_sphere((4.0, 4.0), r)
+        @test says(() -> at(; within), "`within = Sphere(center, r)` is at least 0")
+    end
+    @test isinf(at(; within = PottsDynamics._create_sphere((4.0, 4.0), Inf)).reach)
     # a model with the site set `at` (an expression), compiled
     function model(at; when = true)
         ex = quote
@@ -234,6 +299,8 @@ end
         CompiledPottsSystem
     @test model(:(Weighted(kind == medium))) isa CompiledPottsSystem
     @test says(() -> model(:(Weighted(w * rand()))), "draws a random number")
+    @test says(() -> model(:(Weighted(position))), "expression of a site", "`position[1]`")
+    @test model(:(Weighted(position[1]))) isa CompiledPottsSystem
     @test says(() -> model(:(Weighted(volume))), "`volume`", "the weight of @create")
     @test says(() -> model(:(Weighted(w; radius = volume))), "the ball of @create")
     @test says(() -> model(:(Weighted(w; radius = w))), "site variable `w` needs a site")

@@ -450,25 +450,59 @@ end
         CWLog(; name = :cw), cw_weights((12, 10)); T = Float32, tspan = (0, m + 2),
         capacity = m + 4
     )
-    probs = [
-        remake(prob; replica = r, p = [:rate => r == 3 ? 0.0 : 1.0r, :rad => 4.0 + r])
-            for r in 1:5
-    ]
-    solos = [solve(q, CW_CB; kw...) for q in probs]
-    for (q, x) in zip(probs, solos)
+    # a batch of `probs` against the solo runs on the device, at each save (the CPU refuses
+    # a batch; its host form is in create_weighted_tests.jl)
+    function check_batch(probs, solos; kw...)
+        PottsDevices.on_device() || return nothing
+        # replica 0: an ensemble numbers a trajectory again that has its problem's replica
+        base = remake(first(probs); replica = 0)
+        batch = solve(
+            SciMLBase.EnsembleProblem(base; prob_func = (p, ctx) -> probs[ctx.sim_id]),
+            CW_CB, CorePotts.EnsembleBatched(); trajectories = length(probs), kw...
+        )
+        owners(us) = [Array(u.ownership) for u in us]
+        kinds(us) = [Array(u.cell.kind) for u in us]
+        for (b, x) in zip(batch.u, solos)
+            @test b.retcode == x.retcode
+            @test owners(b.u[end:end]) == owners(x.u[end:end])
+            # a failed run ends at a read point of the status word: its last state only
+            x.retcode == ReturnCode.Failure && continue
+            @test b.t == x.t
+            @test cw_stats(b) == cw_stats(x)
+            @test owners(b.u) == owners(x.u)
+            @test kinds(b.u) == kinds(x.u)
+        end
+        return nothing
+    end
+    # the last replica has negative weights: its run fails, and the others run on
+    probs = cw_replicas(prob)
+    solos = @test_logs (:warn, r"weight of a site") match_mode = :any map(probs) do q
+        solve(q, CW_CB; kw...)
+    end
+    @test [x.retcode == ReturnCode.Success for x in solos] == [1, 1, 1, 1, 1, 0]
+    for (q, x) in zip(probs[1:5], solos)
         u = solve(q, CW_CB; save_everystep = false).u[end]
         @test cw_sites(x.u[end], m) == cw_sites(u, m)
     end
-    if PottsDevices.on_device()
-        batch = solve(
-            SciMLBase.EnsembleProblem(prob; prob_func = (p, ctx) -> probs[ctx.sim_id]),
-            CW_CB, CorePotts.EnsembleBatched(); trajectories = 5, kw...
+    check_batch(probs, solos; kw...)
+    # the region and the ball of the new cell (radius > 0), by lattice, at each MCS
+    v = cw_weights((20, 16))
+    @testset "$name" for (name, disc) in CW_DISCS[2:end]
+        prob = cw_problem(
+            CWDisc(; name = :cw, disc...), v; T = Float32, tspan = (0, 40), capacity = 8
         )
-        for (b, x) in zip(batch.u, solos)
-            @test Array(b.u[end].ownership) == Array(x.u[end].ownership)
-            @test Array(b.u[end].cell.born) == Array(x.u[end].cell.born)
-            @test cw_stats(b) == cw_stats(x)
+        probs = [
+            remake(prob; replica = r, p = [:reach => 3.0 + r / 2, :rcell => 1.0 + r / 2])
+                for r in 1:3
+        ]
+        solos = [solve(q, CW_CB; backend, saveat = 1) for q in probs]
+        for (q, x) in zip(probs, solos)
+            c = solve(q, CW_CB; saveat = 1)
+            @test all(>(1), [count(!=(0), Array(u.ownership)) for u in x.u[2:end]])
+            @test [Array(u.ownership) for u in x.u] == [u.ownership for u in c.u]
+            @test [Array(u.cell.kind) for u in x.u] == [u.cell.kind for u in c.u]
         end
+        check_batch(probs, solos; backend, saveat = 1)
     end
     # no weight: no cell; a bad weight: the run fails, and the site is not drawn
     sol = solve(cw_problem(CWPoint(; name = :cw), zeros(8, 8); T = Float32), CW_CB; kw...)

@@ -386,8 +386,8 @@ sys = import_morpheusml("M0006_guidance-by-followers_model.xml")   # returns a P
   initialize the new cell.
 - **Cost.** None: one weighted draw over sites, only when a creation fires.
 - **Status.** Done in v0.5 with `@create … at = Weighted(w; within, radius)`. A fractional `Count` below
-  1 is a random condition, and `overwrite` is a factor `owner == 0` in the weight. A `Count` above 1
-  needs one rule per cell.
+  1 is a random condition, and `overwrite = false` is a factor `owner == 0` in the weight. A `Count`
+  above 1 needs one rule per cell.
 
 ```julia
 @create tumor when = rand() < 0.01, birth_time => mcs,

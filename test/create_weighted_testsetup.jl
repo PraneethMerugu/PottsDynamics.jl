@@ -76,6 +76,15 @@ end
     @sweep Metropolis(; temperature = 1.0e-9)
 end
 
+# the lattices of the `CWDisc` tests
+const CW_DISCS = (
+    ("periodic", (;)),
+    ("closed", (; boundary = Closed())),
+    ("hexagonal", (; geometry = Hexagonal(), center = (10.0, 4.0))),
+    ("hexagonal, closed", (; geometry = Hexagonal(), boundary = Closed())),
+    ("spacing", (; spacing = (0.7, 1.3), center = (2.1, 10.4))),
+)
+
 """Weights over three orders of magnitude, with a zero at every third site."""
 cw_weights(dims) = [
     i % 3 == 0 ? 0.0 : 10.0^(3.5 * ((7i) % prod(dims)) / prod(dims) - 1)
@@ -140,6 +149,37 @@ function cw_ball(lat, h, c, r)
             return sum(abs2, CorePotts.embed(lat, x) .* h .- c)
         end <= r^2 * (1 + 1.0e-9)
     end
+end
+
+"""Six replicas of `prob` (`CWLog`) with their own weights and regions: number 3 has no
+positive weight, and number 6 has negative weights, so its run fails."""
+cw_replicas(prob) = map(1:6) do r
+    rate = r == 3 ? 0.0 : r == 6 ? -1.0 : 1.0r
+    return remake(prob; replica = r, p = [:rate => rate, :rad => 4.0 + r])
+end
+
+"""
+The site that weighted rule `j` of the integrator `integ` draws in MCS `mcs` (0: none), by
+the stages' own code on the host, with the buffers of the race in the float type `T` and `L`
+lanes. A device has `T = Float32`; a run on the CPU has `Float64`, also when the problem is
+in `Float32`.
+"""
+function cw_race(integ, mcs; j = 1, T = Float32, L = 1)
+    d = integ.lcache.device.args
+    lat = integ.ctx.lattice
+    M, N = length(lat.dims), CorePotts.nsites(lat)
+    n = length(d.cr.kinds)
+    race = (; key = zeros(T, L, n), site = zeros(Int32, L, n), reach = zeros(T, n))
+    b = (; fire = zeros(Int32, n), geo = zeros(T, M + 1, n), race)
+    cr = (;
+        b, d.cr.kinds, d.cr.trigger, race = merge(d.cr.race, (; per = cld(N, L))),
+    )
+    a = (; st = integ.state, integ.p, integ.ctx, integ.key, mcs, lat, cr)
+    CorePotts._lcc_item!(CorePotts._LccTrigger(), a)
+    foreach(l -> CorePotts._lcc_race_lane!(cr.race, a, l), 1:L)
+    b.fire[j] == 1 && CorePotts._lcc_pick!(cr.race, a, j) || return 0
+    b.geo[M + 1, j] < 0 && return 0
+    return CorePotts.linear_index(lat, ntuple(q -> Int(b.geo[q, j]), M))
 end
 
 # `solve` runs by `CheckerboardCPM` for the device and the CPU

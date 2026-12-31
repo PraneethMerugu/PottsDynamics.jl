@@ -275,18 +275,21 @@ end
 - **Zero weights.** A site with weight 0 is never drawn. When every weight is 0, the rule makes no cell,
   and `create_empty` counts it.
 - **Bad weights.** A weight that is negative, `NaN` or infinite ends the run with `ReturnCode.Failure` and
-  a warning.
+  a warning. On a GPU and in a batch, the run ends at its next save or at its end.
 - **When it is read.** The weights use the state after the removals, transitions and divisions of the
   MCS, and before its creations. The condition, `within` and `radius` use the state before them, as for
   a given ball. Two rules that fire in the same MCS can draw the same site: the second cell cannot
   take the sites of the first.
 - **Frozen sites** can be drawn. Give them the weight 0 if the new cell must not start there.
 - **Reproducibility.** For the same seed and weights, the site is the same with every algorithm, with any
-  number of threads, and in a batch. On a GPU it is the same up to rounding: two sites whose draws are
-  equal to the last digit can change places.
+  number of threads, and in a batch. A GPU computes the draw in `Float32` and the CPU in `Float64`, so
+  two sites whose draws are almost equal can change places between them.
+- **Very small weights.** When every weight is below about `1e-38`, a GPU cannot tell them apart, and the
+  draw prefers the first site. Scale such weights up.
 
-The rule draws one site for each time it fires. The draw goes over the lattice once, only in an MCS where
-the rule fires.
+The rule draws one site for each time it fires. On the CPU, the draw goes over the lattice only in an MCS
+where the rule fires. A GPU starts the draw in every MCS in which the lifecycle runs, and it returns at
+once when the rule does not fire.
 
 ## Site conversion: `@convert_sites`
 

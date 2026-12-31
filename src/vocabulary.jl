@@ -3595,7 +3595,7 @@ function _create_sites(d::CorePotts.WeightedSites)
         )
     )
     b = _create_sites(d.within)
-    return (; b.center, radius = r, weight = w, reach = b.radius)
+    return (; b.center, radius = r, weight = w, reach = _create_reach(b.radius))
 end
 function _create_sites(at)
     throw(
@@ -3605,12 +3605,12 @@ function _create_sites(at)
         )
     )
 end
-# a weight that is a number: finite and at least 0
+# a weight is one value per site; a number is finite and at least 0
 function _create_weight(w)
-    _is_scalar_item(w) || throw(
+    _is_site_scalar(w) || throw(
         ArgumentError(
             "@create: the weight `w` of `Weighted(w)` is an expression of a site, such as \
-                a site variable or `owner == 0`; got `$w`"
+                a site variable, `position[1]` or `owner == 0`; got `$w`"
         )
     )
     v = SymbolicUtils.unwrap_const(_unwrap(w))
@@ -3621,11 +3621,37 @@ function _create_weight(w)
     )
     return w
 end
+# whether `w` is one value: no vector quantity, and not the vector `position` itself
+function _is_site_scalar(w)
+    _is_scalar_item(w) || return false
+    x = _unwrap(w)
+    x isa SymbolicUtils.BasicSymbolic || return true
+    SymbolicUtils.is_array_shape(SymbolicUtils.shape(x)) && return false
+    i = info(x)
+    return i === nothing || i.role !== :builtin || i.name !== :position
+end
+# a radius that is a number: at least 0 (the region of the draw can be infinite)
+function _create_reach(r)
+    v = SymbolicUtils.unwrap_const(_unwrap(r))
+    v isa Real && !(v >= 0) && throw(
+        ArgumentError(
+            "@create: the radius of `within = Sphere(center, r)` is at least 0; got `$v`"
+        )
+    )
+    return r
+end
 function _create_radius(r)
     _is_scalar_item(r) || throw(
         ArgumentError(
             "@create: `radius` of `Weighted(w; within, radius)` is the radius of the new \
                 cell, a number or an expression of the model scope; got `$r`"
+        )
+    )
+    v = SymbolicUtils.unwrap_const(_unwrap(r))
+    v isa Real && !(v >= 0 && isfinite(v)) && throw(
+        ArgumentError(
+            "@create: `radius` of `Weighted(w; within, radius)` is finite and at least 0; \
+                got `$v`"
         )
     )
     return r
