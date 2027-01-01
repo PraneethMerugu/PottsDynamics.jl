@@ -953,6 +953,12 @@ a row is full adds to `contact_overflow` and, when `st.model` has a status word
 [`STATUS_CONTACT_OVERFLOW`](@ref CorePotts.STATUS_CONTACT_OVERFLOW) in it, which fails the
 run (after the MCS on the CPU, at the next host read point on a device).
 
+A rebuild clears only the filled slots of each row, up to the first empty one, so it costs
+the cells and their neighbors and not `maxdeg`. It relies on rows without a gap, which
+`empty_contacts`, this phase, a division and [`with_capacity`](@ref) leave. Among the
+`at_init` phases of [`Phases`](@ref) it clears the whole table first, so a state that you
+supply can hold any rows; a run without it there needs rows without a gap.
+
 # Arguments
 - `relation::Symbol = :contact`: the name of the relation in the run context.
 
@@ -966,9 +972,34 @@ See also [`empty_contacts`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct ContactPhase{R, C} end       # `C`: the values of `contact_columns`
+struct ContactPhase{R, C}       # `C`: the values of `contact_columns`
+    full::Bool                  # clear the whole table first, not only the filled slots
+end
 function ContactPhase(relation::Symbol = :contact; table::Symbol = :contact)
-    return ContactPhase{relation, values(contact_columns(table))}()
+    return ContactPhase{relation, values(contact_columns(table))}(false)
+end
+# a start may hold any rows, so its rebuild clears them whole (`Phases`)
+_at_init(::ContactPhase{R, C}) where {R, C} = ContactPhase{R, C}(true)
+
+# Clear cell a's row up to its first empty slot. That is all of it, since a row has no gap:
+# an insertion claims a slot only after it read every earlier one as taken, the sort keeps
+# the filled slots first, and a daughter copies its parent's whole row. A slot holds a
+# measure or point sums only when it is filled; the medium's point sums have a slot of
+# their own, the last.
+@inline function _contact_clear_body!(a, nbr, measure, medium, overflow, S, rows)
+    # bounds: a ≤ the cells, the columns of every array; k ≤ D = size(nbr, 1) =
+    # size(measure, 1), and S has D + 1 slots
+    D = size(nbr, 1)
+    @inbounds medium[a] = zero(eltype(medium))
+    @inbounds overflow[a] = zero(eltype(overflow))
+    _pt_zero!(S, rows, D + 1, a)
+    for k in 1:D
+        @inbounds(nbr[k, a]) == 0 && break
+        @inbounds nbr[k, a] = zero(eltype(nbr))
+        @inbounds measure[k, a] = zero(eltype(measure))
+        _pt_zero!(S, rows, k, a)
+    end
+    return nothing
 end
 
 # `pt`: `nothing`, or the contact-point sums and the cells' anchors
@@ -1085,7 +1116,7 @@ function (ph::ContactPhase)(st, p, ctx, key, mcs, backend)
     return _contact_table!(ph, st, ctx, backend)
 end
 # the launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`)
-function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
+function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     c = st.cell
     names = _ContactColumns(C)
     rel = getfield(ctx, R)
@@ -1116,11 +1147,16 @@ function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     else
         nothing
     end
-    _device_fill!(launcher, nbr, 0)
-    _device_fill!(launcher, measure, 0)
-    _device_fill!(launcher, medium, 0)
-    _device_fill!(launcher, overflow, 0)
-    pt === nothing || _device_fill!(launcher, pt.sums, 0)
+    sums, rows = pt === nothing ? nothing : pt.sums, _pt_rows(ctx.lattice)
+    if ph.full
+        foreach(x -> _device_fill!(launcher, x, 0), (nbr, measure, medium, overflow))
+        sums === nothing || _device_fill!(launcher, sums, 0)
+    else
+        _run_launch!(
+            launcher, _contact_clear_body!, size(nbr, 2),
+            (nbr, measure, medium, overflow, sums, rows)
+        )
+    end
     _run_launch!(
         launcher, _contact_body!,
         n,
@@ -1135,10 +1171,9 @@ function _contact_table!(::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
         )
     end
     _run_launch!(
-        launcher, _contact_sort_body!, size(nbr, 2),
-        (nbr, measure, pt === nothing ? nothing : pt.sums, _pt_rows(ctx.lattice))
+        launcher, _contact_sort_body!, size(nbr, 2), (nbr, measure, sums, rows)
     )
-    return 6 + (u !== nothing) + (pt !== nothing)
+    return 2 + (ph.full ? 4 + (pt !== nothing) : 1) + (u !== nothing)
 end
 _pt_rows(::Lattice{N}) where {N} = Val(N + 1)
 
@@ -1176,6 +1211,11 @@ end
 @inline function _pt_set!(S, ::Val{M}, k, a, s) where {M}
     ntuple(e -> (@inbounds S[(k - 1) * M + e, a] = s[e]; nothing), Val(M))   # as `_pt_get`
     return nothing
+end
+
+@inline _pt_zero!(::Nothing, ::Val{M}, k, a) where {M} = nothing
+@inline function _pt_zero!(S, rows::Val{M}, k, a) where {M}
+    return _pt_set!(S, rows, k, a, ntuple(_ -> zero(eltype(S)), Val(M)))
 end
 
 # the model status word of `model` (a `NamedTuple`), or `nothing`

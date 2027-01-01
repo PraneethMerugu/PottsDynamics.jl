@@ -157,6 +157,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   notices for wide footprints now name `parts` (#398).
 - The text of the ODE failure status (`STATUS_ODE_STEPS`) also names a non-finite sum over a
   cell (#405).
+- `ContactPhase` clears only the filled slots of each row, in one launch and not four, so
+  the time of a clear does not grow with `maxdeg`. The table is the same bit for bit. Among
+  the `at_init` phases it still clears the whole table.
 
 ### Fixed
 
