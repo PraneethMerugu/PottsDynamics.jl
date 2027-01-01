@@ -17,6 +17,8 @@
 - `test/lock_and_gpu_timing.jl` and `test/ab_harness.jl` — tests of the lock, the
   gate's timing and the A/B harness.
 
+The benchmarks behind Figures 4 and 5 of the paper are in [`paper/`](paper/README.md).
+
 ### Machines and baselines
 
 `baseline.toml` is keyed by machine and backend: `[mac.cpu]`, `[mac.metal]`,

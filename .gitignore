@@ -32,3 +32,6 @@ docs/design/research/author-questions/
 /docs/src/models/*.md
 !/docs/src/models/index.md
 /docs/src/models/scripts/
+
+# results and figures of the paper benchmarks (benchmark/paper): large, and named by machine
+/benchmark/paper/results/
