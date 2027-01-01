@@ -2,12 +2,12 @@
 # overlay `plot`. `<dir>` holds the atlas of a run on "Fake GPU" with gaps, and the rows of
 # `paper_row_checks.jl`:
 #
-#     julia benchmark/test/paper_figure_checks.jl <dir>
+#     julia benchmark/test/helpers/paper_figure_checks.jl <dir>
 #
 # The figures: panels side by side have the same lines, and a host baseline is no GPU.
 using Test
 const DIR = only(ARGS)
-const PAPER_DIR = joinpath(@__DIR__, "..", "paper")
+const PAPER_DIR = joinpath(@__DIR__, "..", "..", "paper")
 
 empty!(ARGS)
 append!(ARGS, [DIR, "--out", joinpath(DIR, "figures")])

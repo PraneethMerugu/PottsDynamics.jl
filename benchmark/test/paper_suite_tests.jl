@@ -516,7 +516,7 @@ SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
         end
         PaperBench.finish(types)
         for part in ("row", "figure")
-            script = joinpath("..", "test", "paper_$(part)_checks.jl")
+            script = joinpath("..", "test", "helpers", "paper_$(part)_checks.jl")
             code, out = run_script(script, [dir])
             code == 0 || println(out)
             @test code == 0
