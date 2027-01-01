@@ -1,14 +1,14 @@
 # Run by `paper_suite_tests.jl` in a process of its own, for it needs the packages of the
 # overlay `cpu`:
 #
-#     julia benchmark/test/paper_row_checks.jl <dir>
+#     julia benchmark/test/helpers/paper_row_checks.jl <dir>
 #
 # The rows of module 07 beside a GPU, made here with the module's own functions on a run
 # that only says that it has a GPU, and the block length of an ensemble. No GPU is used.
 # `paper_figure_checks.jl` draws the rows, which go to `<dir>`.
 using Test
 const DIR = only(ARGS)
-const PAPER_DIR = joinpath(@__DIR__, "..", "paper")
+const PAPER_DIR = joinpath(@__DIR__, "..", "..", "paper")
 
 module Rows
     include(joinpath(Main.PAPER_DIR, "common.jl"))
