@@ -89,6 +89,7 @@ struct CompiledPottsSystem <: ModelingToolkitBase.AbstractSystem
     energy_snapshots::Vector{Pair{Symbol, Any}}
     site_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in site ODEs
     cell_ode_pops::Vector{Pair{Symbol, Any}}          # model slots of folds in cell ODEs
+    model_ode_pops::Vector{Pair{Symbol, Any}}         # model slots of folds in model ODEs
     # discrete components' ticks, folds hoisted
     discrete::Vector{DiscreteBlock}
     # model slots of folds in cell-scope ticks
@@ -1591,6 +1592,20 @@ function _compile_bound(
         )
             for (x, r) in cell_odes
     ]
+    # a model ODE's fold is constant over the step unless it reads a model ODE unknown (the
+    # stage values, `_substitute_locals`) or `time`, which no model slot has (`_hoistable`)
+    model_ode_pops = Pair{Symbol, Any}[]
+    model_unknowns = Set{Symbol}(info(x).name for (x, _) in model_odes)
+    model_odes = Tuple{Any, Any}[
+        (
+            x,
+            _hoist_populations(
+                r, model_ode_pops, gather_names, :__modelodepop;
+                keep = y -> _reads_any(y, model_unknowns)
+            ),
+        )
+            for (x, r) in model_odes
+    ]
     # folds in a cell-scope tick are computed once per tick, before it (as for cell ODEs)
     discrete_pops = Pair{Symbol, Any}[]
     function hoisted(b)
@@ -1639,7 +1654,7 @@ function _compile_bound(
         needs_moments, relations, contact_spec, proposal_spec, gather_names,
         Footprint(; read = radius_read, write = write_radius, source_read, source_write),
         scratch, schedule, pre_snapshots, update_pops, energy_snapshots,
-        site_ode_pops, cell_ode_pops, discrete, discrete_pops,
+        site_ode_pops, cell_ode_pops, model_ode_pops, discrete, discrete_pops,
         contact_trackers, authored, ode_systems, initialization, uses_pieces,
         uses_pieces_full, hex, uses_birth, field_specs, Dict{Any, Bool}()
     )

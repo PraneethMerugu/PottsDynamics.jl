@@ -1935,7 +1935,7 @@ function _initial_state(
             (
                 getfield(c, :update_pops), getfield(c, :energy_snapshots),
                 getfield(c, :site_ode_pops), getfield(c, :cell_ode_pops),
-                getfield(c, :discrete_pops),
+                getfield(c, :model_ode_pops), getfield(c, :discrete_pops),
             )
         )
         push!(model, n => zeros(_slot_type(T, CorePotts.site_index_type(length(σ)), x), 1))

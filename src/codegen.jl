@@ -2178,9 +2178,10 @@ function _phases_parts(
         push!(comps, _site_ode_phase(c, T, dt, odes, solver, k))
     end
     append!(comps, refresh(resummed))
-    isempty(getfield(c, :cell_ode_pops)) ||
-        push!(comps, _slots_phase(T, getfield(c, :cell_ode_pops), rn))
     for scope in (:cell, :model)
+        # the folds of the model's rates see the cells' new values, so after their publish
+        pops = scope === :cell ? getfield(c, :cell_ode_pops) : getfield(c, :model_ode_pops)
+        isempty(pops) || push!(comps, _slots_phase(T, pops, rn))
         ogroups = _ode_groups(
             if scope === :cell
                 getfield(c, :cell_odes)
