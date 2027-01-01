@@ -243,6 +243,10 @@ function ensure_overlay!(
     return env
 end
 
+# `Pkg.resolve` does not install a registry by itself
+const ADD_REGISTRY =
+    "isempty(Pkg.Registry.reachable_registries()) && Pkg.Registry.add(\"General\"); "
+
 """
     install!(env; seeded, quiet = success_logged, shown = success_shown) -> Bool
 
@@ -250,14 +254,16 @@ Resolve, download and precompile the project in `env`. With the versions of the 
 Manifest (`seeded`), the installed packages are tried first, without the registry. That
 attempt can fail for a good reason, so it prints one line then, and its output only when
 the registry does not help either. A fresh clone has no Manifest and asks the registry at
-once.
+once. A fresh Julia has no registry yet, and then that step installs General first.
 """
 function install!(
         env; seeded::Bool, quiet::F = success_logged, shown::G = success_shown
     ) where {F, G}
     # (`instantiate` would precompile too, unseen in the quiet attempt)
     install(offline) = addenv(
-        _julia(env, "using Pkg; Pkg.resolve(); Pkg.instantiate()"),
+        _julia(
+            env, "using Pkg; $(offline ? "" : ADD_REGISTRY)Pkg.resolve(); Pkg.instantiate()"
+        ),
         "JULIA_PKG_OFFLINE" => string(offline), "JULIA_PKG_PRECOMPILE_AUTO" => "0"
     )
     ok, log = seeded ? quiet(install(true)) : (false, "")

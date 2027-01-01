@@ -515,6 +515,45 @@ function row!(
     return run.nrows
 end
 
+"""
+    settled(read; most = 5) -> Int
+
+The first value of `read()` that the next one does not exceed, after `most` readings at the
+latest. `read` releases memory and returns what is free: one pass can leave arrays of the
+last case behind, which the next pass then frees.
+"""
+function settled(read::F; most::Int = 5) where {F}
+    free = read()
+    for _ in 2:most
+        next = read()
+        next > free || return next
+        free = next
+    end
+    return free
+end
+
+"""
+    peak_memory(before, after) -> NamedTuple
+
+The columns of a `peak_device_bytes` row, from the device's free memory before and after a
+case. A fall of zero or less is no measurement: every case holds arrays on the device, so
+memory that was in use at `before` was freed or used again during the case. Such a row is
+`not_available` with the value `NaN`, never 0.
+"""
+function peak_memory(before::Integer, after::Integer)
+    cols = (; metric = "peak_device_bytes", unit = "B")
+    fall = before - after
+    fall > 0 && return (;
+        cols..., status = "ok", value = fall,
+        note = "fall of the device's free memory, with the pool of its package",
+    )
+    return (;
+        cols..., status = "not_available", value = NaN,
+        note = "no valid reading: the device's free memory changed by $(-fall) B, and a \
+        case makes it fall",
+    )
+end
+
 """The columns `backend` and `device` of a row whose algorithm ran on the host's CPU."""
 host_columns() = (; backend = "cpu", device = String(BenchMachine.cpu_model()))
 

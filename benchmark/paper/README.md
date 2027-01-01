@@ -90,6 +90,7 @@ The columns `ms_per_mcs…` hold the median, the quartiles and the range over th
 
 - **`gattempts_per_s`** counts the copy attempts that one MCS stands for, also where `skip_interior` does not make them.
 - **`vram_bytes_per_site`** is the size of the arrays that a run holds. It does not count the compiled code and the allocator's pool. `peak_device_bytes` in module 03 does.
+- **`peak_device_bytes`** is the fall of the device's free memory during a case, in the steps in which the package's pool takes memory (2 MB or more; often 32 MB on CUDA). A fall of zero or less is no measurement. That row is `not_available` with the value `NaN`, and Figure S1 names the model below its panels.
 - **`roofline_pct_peak_bw` is a model, not a measurement.** It is the bandwidth that the attempts would need if each read its whole neighborhood from memory, over the vendor's peak. Caches make the real traffic smaller. Cell arrays and fields make it larger.
 - **An ensemble's `ms_per_mcs`** is for all trajectories together. The time of a 1-MCS `solve` is subtracted, and has a row of its own (`ensemble_setup_s`). `ensemble_setup_share` is its share of the whole block: the larger it is, the less exact is the difference.
 - **`full_run_h`** multiplies the speed at the start of a run by the length of a full run. A growing model becomes slower later. The column `basis` says what the length is: `paper`, `reproduction` (our run), `pilot` or `example` (from the model's documentation, which can be shorter than the paper's).

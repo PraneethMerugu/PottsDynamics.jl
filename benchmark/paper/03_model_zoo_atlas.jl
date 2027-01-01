@@ -4,7 +4,8 @@
 #     julia benchmark/paper/03_model_zoo_atlas.jl --backend rocm --require-gpu
 #
 # Rows per model and algorithm: the time per MCS; the peak memory of the device
-# (`peak_device_bytes`, only where the package can tell); and the length of a full run
+# (`peak_device_bytes`, only where the package can tell, and `not_available` when the
+# reading is not valid: `peak_memory` in common.jl); and the length of a full run
 # (`full_run_h`), the time per MCS times the MCS of the published run. That length has the
 # status `projected`: the time is measured at the start of the run, and a model whose cells
 # grow in number becomes slower later. The column `basis` says whether the start is
@@ -30,8 +31,8 @@ end
 function atlas_case(run, e, alg)
     T = float_type(run)
     cols = (; FIG..., case = "$(e.id) $(e.model)", model = e.model, variant = e.id)
-    release!(run)
-    free0 = raw_free(run)
+    free0 = raw_free(run) === nothing ? release!(run) :
+        PaperBench.settled(() -> (release!(run); raw_free(run)))
     r = guarded(run; cols..., algorithm = alg_name(alg)) do
         prob = (run.smoke ? e.small : e.full)(T, run.seed)
         bench_solo!(
@@ -41,13 +42,8 @@ function atlas_case(run, e, alg)
     end
     r === nothing && return nothing
     e_cols = (; r.cols..., basis = something(e.length, ""))
-    if free0 !== nothing
-        row!(
-            run; r.cols..., metric = "peak_device_bytes", unit = "B",
-            value = max(free0 - raw_free(run), 0),
-            note = "fall of the device's free memory, with the pool of its package"
-        )
-    end
+    free0 === nothing ||
+        row!(run; r.cols..., PaperBench.peak_memory(free0, raw_free(run))...)
     if e.mcs === nothing
         row!(
             run; e_cols..., status = "not_available", metric = "full_run_h", value = NaN,

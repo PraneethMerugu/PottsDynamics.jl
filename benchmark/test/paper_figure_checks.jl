@@ -68,4 +68,31 @@ end
     texts = [String(l.text[]) for l in fig.content if l isa Label]
     @test any(contains("region 3 (ROCm, Fake GPU, Float32): 3 of 8"), texts)
 end
+# every legend and label of a figure lies inside it
+function inside_figure(fig)
+    (w, h) = size(fig.scene)
+    return all(filter(x -> x isa Union{Legend, Label}, fig.content)) do x
+        (a, b), (c, d) = extrema(x.layoutobservables.computedbbox[])
+        a >= 0 && b >= 0 && c <= w && d <= h
+    end
+end
+@testset "legends" begin
+    # four long names do not fit in one row of a figure
+    names = ["CPU, A Processor With a Long Name $i, Float32" for i in 1:4]
+    fig = Figure(; size = (760, 200))
+    Axis(fig[1, 1]; ylabel = "y")
+    l = row_legend!(fig[2, 1], marker_of.(1:4), names)
+    @test l.nbanks[] == 2 && inside_figure(fig)
+    @test row_legend!(fig[3, 1], marker_of.(1:2), ["a", "b"]).nbanks[] == 1
+    # the number types say which device is which
+    fig = figure_s4(OUT)
+    @test count(==("ROCm, Fake GPU"), legend_labels(fig)) == 1
+    @test any(startswith("CPU, "), legend_labels(fig))
+    for f in (figure4, figure5, figure_s1, figure_s2, figure_s3, figure_s4)
+        @test inside_figure(f(OUT))
+    end
+    # a model without a valid peak memory is named
+    texts = [String(x.text[]) for x in figure_s1(OUT).content if x isa Label]
+    @test any(endswith("peak device memory: C (ROCm, Fake GPU)"), texts)
+end
 println("all figure checks passed")

@@ -113,6 +113,9 @@ end
             pre = contains(last(cmd.exec), "Pkg.precompile")
             pre || @test env["JULIA_PKG_PRECOMPILE_AUTO"] == "0"
             off = get(env, "JULIA_PKG_OFFLINE", "") == "true"
+            # a new Julia has no registry, and only the step that may ask for one adds it
+            adds = contains(last(cmd.exec), "Pkg.Registry.add(\"General\")")
+            @test adds == (!pre && !off)
             push!(ran, pre ? "precompile" : off ? "offline" : "online")
             return pre ? precompile : off ? offline : online
         end
@@ -272,6 +275,25 @@ end
         @test t["git_sha"] == "a"^40 && t["git_dirty"]
         @test any(contains("moved to another commit"), t["notes"])
     end
+end
+
+@testset "peak device memory" begin
+    ok = PaperBench.peak_memory(1000, 400)
+    @test (ok.status, ok.value) == ("ok", 600)
+    # no fall is no measurement: not 0, and not `ok`
+    for after in (1000, 1500)
+        bad = PaperBench.peak_memory(1000, after)
+        @test bad.status == "not_available" && isnan(bad.value)
+        @test contains(bad.note, "changed by $(after - 1000) B")
+    end
+    # the baseline is read when nothing more comes free
+    reads(v) = (i = Ref(0); (() -> v[i[] += 1], i))
+    for (v, free, n) in (([5, 5], 5, 2), ([5, 7, 7], 7, 3), ([5, 7, 6], 6, 3))
+        f, i = reads(v)
+        @test PaperBench.settled(f) == free && i[] == n
+    end
+    f, i = reads(1:9)
+    @test PaperBench.settled(f) == 5 && i[] == 5
 end
 
 @testset "a finished run is not replaced" begin
@@ -458,7 +480,7 @@ SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
         atlas = fake_run(
             dir; name = "03_model_zoo_atlas", backend = "rocm", device = "Fake GPU"
         )
-        # C has no memory, B no length of a full run and D only a length
+        # C has no valid peak memory, B no length of a full run and D only a length
         models = ["A", "B", "C", "D"]
         for (i, model) in enumerate(models)
             cols = (;
@@ -469,8 +491,9 @@ SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
                 atlas; blocks = [0.1i, 0.1i], mcs = 10, attempts = 1000,
                 vram_bytes_per_site = 10i, cols...
             )
-            model in ("C", "D") || PaperBench.row!(
-                atlas; metric = "peak_device_bytes", value = 1.0e6 * 10i, cols...
+            model == "D" || PaperBench.row!(
+                atlas; cols...,
+                PaperBench.peak_memory(10^9, 10^9 - (model == "C" ? 0 : 10^7 * i))...
             )
             model == "B" || PaperBench.row!(
                 atlas; status = "projected", metric = "full_run_h", value = 10.0i, cols...,
@@ -478,6 +501,20 @@ SMOKE_ON && @testset "a GPU run's host rows, and the lines of the panels" begin
             )
         end
         PaperBench.finish(atlas)
+        # the number types on the GPU, with a row of the host
+        types = fake_run(
+            dir; name = "06_compiler_ablation_and_remake", backend = "rocm",
+            device = "Fake GPU"
+        )
+        cols = (; figure = "S4", panel = "precision", case = "c", dims = "32x32")
+        PaperBench.row!(types; blocks = [0.1, 0.1], mcs = 10, variant = "Float32", cols...)
+        for (variant, where_) in
+            (("double-single fold", (;)), ("plain sum", PaperBench.host_columns()))
+            PaperBench.row!(
+                types; metric = "rel_error", value = 1.0e-6, variant, cols..., where_...
+            )
+        end
+        PaperBench.finish(types)
         for part in ("row", "figure")
             script = joinpath("..", "test", "paper_$(part)_checks.jl")
             code, out = run_script(script, [dir])

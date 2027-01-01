@@ -390,14 +390,13 @@ function figure4(out)
             style_names = nothing
         )
     end
-    isempty(es) || Legend(
+    isempty(es) || row_legend!(
         a[2, 1:2],
         [
             LineElement(; color = INK2, linewidth = 1.5, linestyle = at(STYLES, j))
                 for j in eachindex(es)
         ],
-        [with_threads(e, sweeps, engine) for e in es]; tellwidth = false,
-        tellheight = true
+        [with_threads(e, sweeps, engine) for e in es]
     )
     panel_letter!(a, "A")
 
@@ -537,13 +536,23 @@ function lost_runs()
     return "Runs that did not reach half of their elongation, left out: $(join(out, "; "))"
 end
 
-function device_legend!(pos, rows, f = device)
+function device_legend!(pos, rows, f = device; width = WIDE)
     ds = filter(in(f.(rows)), unique([typed_devices(rows); f.(rows)]))
-    length(ds) > 1 && Legend(
-        pos, [marker_of(slot(d, i)) for (i, d) in enumerate(ds)], ds;
-        orientation = :horizontal, tellwidth = false
+    length(ds) > 1 && row_legend!(
+        pos, [marker_of(slot(d, i)) for (i, d) in enumerate(ds)], ds; width
     )
     return nothing
+end
+
+# A legend below panels: one row, or as many as its entries need to stay within `width`.
+# (A legend is not cut to its cell, so a long row runs over the edge of the figure)
+const WIDE = 600
+function row_legend!(pos, entries, labels; width = WIDE)
+    l = Legend(pos, entries, labels; orientation = :horizontal, tellwidth = false)
+    while l.layoutobservables.autosize[][1] > width && l.nbanks[] < length(labels)
+        l.nbanks[] += 1
+    end
+    return l
 end
 
 # The bias of the stiff cell's boundary against the time per MCS, one dot per arm
@@ -609,17 +618,34 @@ function figure_s1(out)
     for (j, (rows, x, title, xlabel)) in enumerate(panels)
         dots_panel!(fig[1, j], rows; kw..., x, title, xlabel, labels = j == 1)
     end
-    length(ss) > 1 && Legend(
+    length(ss) > 1 && row_legend!(
         fig[2, 1:4], [marker_of(slot(s, i)) for (i, s) in enumerate(ss)],
-        [with_threads(s, atlas, engine) for s in ss];
-        orientation = :horizontal, nbanks = 2, tellwidth = false
+        [with_threads(s, atlas, engine) for s in ss]
     )
     Label(
         fig[3, 1:4], "* synthetic start, no published length.  The full run has the length \
         of the paper's run, of our reproduction (†), or of a pilot or example (‡)";
         fontsize = 8, color = INK2, tellwidth = false
     )
+    unread = no_peak()
+    isempty(unread) || Label(
+        fig[4, 1:4], unread; fontsize = 8, color = INK2, tellwidth = false, word_wrap = true
+    )
     return save_figure(fig, "figureS1", out)
+end
+
+# The models that ran but have no valid peak memory. (Older results say 0 and `ok`)
+function no_peak()
+    rs = filter(
+        r -> r[:metric] == "peak_device_bytes" && !r[:twin] && !(r[:value] > 0) &&
+            r[:status] in ("ok", "not_available"), ROWS
+    )
+    isempty(rs) && return ""
+    per = [
+        "$(join(unique(r[:model] for r in rs if device(r) == d), ", ")) ($d)"
+            for d in unique(device.(rs))
+    ]
+    return "No valid reading of the peak device memory: $(join(per, "; "))"
 end
 
 function figure_s2(out)
@@ -726,7 +752,7 @@ function queue_gain(rows)
 end
 
 function figure_s4(out)
-    fig = Figure(; size = (760, 620))
+    fig = Figure(; size = (760, 690))
     a = fig[1, 1] = GridLayout()
     dots_panel!(
         a, metric("speedup"; panel = "skip_interior");
@@ -763,12 +789,14 @@ function figure_s4(out)
         series = device, x = r -> max(val(r), 1.0e-9), title = "Error of a population mean",
         xlabel = "Relative error (floor 10⁻⁹)", legend = nothing
     )
+    device_legend!(d[3, 1], [p; e]; width = 300)
+    rowsize!(fig.layout, 2, Auto(1.5))      # two panels and a legend
     panel_letter!(d, "D")
     # two panels that only some machines have
     compiler = timed(; panel = "cuda")
     several = timed(; panel = "devices")
     isempty(compiler) && isempty(several) && return save_figure(fig, "figureS4", out)
-    resize!(fig, 760, 860)
+    resize!(fig, 760, 940)
     e = fig[3, 1] = GridLayout()
     dots_panel!(
         e, compiler; row = r -> r[:model], series = r -> r[:variant], x = ms, lo = q25,
