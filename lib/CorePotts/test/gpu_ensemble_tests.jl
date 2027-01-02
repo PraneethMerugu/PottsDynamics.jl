@@ -199,7 +199,19 @@
             end
         end
 
-        @testset "batched cell reductions, contact table and ring fills" begin
+        # 3-D: a weighted relation of 26 offsets, whose owners and weight units fill the
+        # registers of the contact table's kernel
+        @testset "batched cell reductions, contact table and ring fills" for (
+                d, side, slots, kw,
+            ) in (
+                ((96, 96), 6, 12, (;)),
+                (
+                    (24, 24, 24), 5, 40,
+                    (; contact = Weighted(Moore(1), o -> 1 / sqrt(sum(abs2, o)))),
+                ),
+            )
+            dσ, dk = blocks(d, side)            # not the σ of the other testsets
+            m = length(dk)
             site(st, p, ctx, key, mcs, i) = p.T * Float32(i % 7) + 0.1f0
             one32(st, p, ctx, key, mcs, i) = Int32(1)
             ph = (
@@ -214,26 +226,26 @@
                 ),
                 CP.HistoryFill(:x_hist => (:cell, :x); filled = :filled),
             )
-            sc = CP.reduce_scratch(n; outputs = 2)
-            gen = initial_state(σ, kinds).cell.generation
+            sc = CP.reduce_scratch(m; outputs = 2)
+            gen = initial_state(dσ, dk).cell.generation
             st0 = initial_state(
-                σ, kinds;
+                dσ, dk;
                 cell = (;
-                    x = zeros(Float32, n), k = zeros(Int32, n), hi = zeros(Float32, n),
-                    x1 = zeros(Float32, n), x2 = zeros(Float32, n),
-                    sc.cell..., CP.empty_contacts(12, n; T = Float32)...,
+                    x = zeros(Float32, m), k = zeros(Int32, m), hi = zeros(Float32, m),
+                    x1 = zeros(Float32, m), x2 = zeros(Float32, m),
+                    sc.cell..., CP.empty_contacts(slots, m; T = Float32)...,
                 ),
                 model = (; sc.model...),
                 # every stamp starts stale, so the first fill writes every slot
                 history = (;
-                    x_hist = history_buffer(zeros(Float32, n), 2),
+                    x_hist = history_buffer(zeros(Float32, m), 2),
                     filled = gen .+ one(eltype(gen)),
                 )
             )
             f = CPMFunction(
                 gg_delta_H; temperature = gg_temperature, phases = Phases(; after_mcs = ph)
             )
-            prob = PottsProblem(f, st0, lat, (0, 100), pf(0.0f0); seed = 10)
+            prob = PottsProblem(f, st0, Lattice(d), (0, 100), pf(0.0f0); seed = 10, kw...)
             probs = [remake(rep(prob, r); p = pf(0.0f0, 9.0f0 + r)) for r in 1:4]
             B = compare(probs; nmcs = 10)
             @test B.phases && B.whole
@@ -246,6 +258,7 @@
                 end
                 @test b.history == h.history
                 @test b.cell.k == b.cell.volume && any(!=(0), b.cell.contact_nbr)
+                @test all(iszero, b.cell.contact_overflow)
             end
             stepped(B) = @allocated CP._bstep!(B)
             foreach(_ -> stepped(B), 1:3)

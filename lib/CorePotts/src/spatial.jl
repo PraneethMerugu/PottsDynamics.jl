@@ -1288,7 +1288,11 @@ end
 # per link. A sum of unit weights is a count, and a sum of weight units is exact, so the
 # table is the same. The host keeps the loop over the links, which takes 15 % less time
 # there and keeps the neighbors of a row that overflows.
-const _CONTACT_LINKS_MAX = 32       # offsets, each a register
+#
+# The most offsets: Base's `map` over a tuple of 32 or more entries goes through a
+# `Vector{Any}`, which is not device code (D-461). A longer relation, such as 3D
+# `NeighborOrder(4)` with 32 offsets, takes the loop over the links.
+const _CONTACT_LINKS_MAX = 31
 @inline function _contact_links_body!(
         i, nbr, measure, medium, overflow, filled, σ, lat, r::Relation{N, K}, u, sc, status
     ) where {N, K}

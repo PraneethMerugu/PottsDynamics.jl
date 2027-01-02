@@ -82,8 +82,11 @@
             @test same && table(h) == table(d)
         end
     end
-    @testset "3-D, $(length(relation(rel, Lattice((16, 16, 12))))) offsets" for rel in (
-            Moore(1), Moore(2),
+    # 32 offsets are one more than the body that reads every owner first can take
+    @testset "3-D, $(nameof(typeof(rel))), $(length(relation(rel, Lattice((16, 16, 12))))) \
+        offsets" for rel in (
+            Moore(1), Moore(2), NeighborOrder(4), Weighted(Moore(1), distance),
+            Weighted(NeighborOrder(4), distance),
         )
         lat = Lattice((16, 16, 12))
         σs = [owners(Xoshiro(s), (16, 16, 12), 4, n, nothing) for s in 1:2]

@@ -31,6 +31,7 @@ end
 cc_table(st) = map(k -> copy(getfield(st.cell, k)), filter(in(keys(st.cell)), cc_names()))
 cc_names() = values(contact_columns())
 cc_full(ph) = CorePotts._at_init(ph)
+struct CCDevice end             # a backend that is not the host, to ask which body it takes
 """Whether `#contact_filled` says of every row whether it holds a neighbor."""
 function cc_flags(cell)
     return cell[contact_columns().filled] == Int32.(cell.contact_nbr[1, :] .!= 0)
@@ -163,6 +164,59 @@ end
             )
             @test cc_table(d) == cc_table(st) && cc_flags(d.cell)
         end
+    end
+end
+
+# Base's `map` over 32 entries gives a `Vector{Any}` inside, which no device compiles: a
+# relation of 32 offsets takes the loop over the links.
+@testitem "contact table: 32 offsets take a body without allocations" setup = [
+    CP_contact_clear,
+] tags = [:corepotts, :spatial] begin
+    dims, n = (12, 12, 12), 20
+    lat = Lattice(dims)
+    links_first(r, u) = CorePotts._reads_links_first(CCDevice(), r, u, nothing, Float32)
+    bytes(f::F, args...) where {F} = @allocated f(args...)
+    # the helpers of the body that reads every owner first, at its longest relation
+    K = CorePotts._CONTACT_LINKS_MAX
+    owners, q = ntuple(k -> Int32(k % 5), K), ntuple(Int64, K)
+    for (f, args) in (
+            (CorePotts._next_owner, (owners, Int32(1), Int32(-1))),
+            (CorePotts._links, (owners, Int32(2))),
+            (CorePotts._links_weight, ((; q), owners, Int32(2), Float32)),
+        )
+        @test isconcretetype(only(Base.return_types(f, typeof.(args))))
+        bytes(f, args...)
+        @test bytes(f, args...) == 0
+    end
+    @test K == 31 && links_first(relation(Moore(1), lat), nothing)
+    for spec in (NeighborOrder(4), Weighted(NeighborOrder(4), cc_inverse_distance))
+        r = relation(spec, lat)
+        u = CorePotts._units_for(Float32, r, prod(dims), CPU())
+        @test length(r) == 32 && !links_first(r, u)
+        σ = repeat(rand(Xoshiro(2), Int32.(0:n), 4, 4, 4); inner = (3, 3, 3))
+        st = initial_state(σ, ones(Int32, n); cell = empty_contacts(n, n))
+        ctx = (; lattice = lat, contact = r)
+        ContactPhase()(st, nothing, ctx, CC_KEY, 0, CPU())
+        g = contact_graph(σ, lat, r, n)
+        nbr, m = st.cell.contact_nbr, st.cell.contact_measure
+        for a in 1:n
+            row = filter(!=(0), nbr[:, a])
+            @test row == CorePotts.contact_neighbors(g, a)
+            @test m[eachindex(row), a] ≈
+                [CorePotts.contact_measure(g, a, b) for b in row]
+            @test st.cell.contact_medium[a] ≈ CorePotts.contact_measure(g, a, 0)
+        end
+        @test any(!=(0), nbr) && all(iszero, st.cell.contact_overflow)
+        # the body that a device takes at 32 offsets
+        c = NamedTuple{keys(contact_columns())[1:8]}(map(k -> st.cell[k], cc_names()[1:8]))
+        sc = u === nothing ? nothing : (; c.acc, c.lo, c.hi)
+        args = (
+            findfirst(!=(0), vec(σ)), c.nbr, c.measure, c.medium, c.overflow, c.filled, σ,
+            lat, r, u, sc, nothing, nothing,
+        )
+        @test only(Base.return_types(CorePotts._contact_body!, typeof.(args))) === Nothing
+        bytes(CorePotts._contact_body!, args...)
+        @test bytes(CorePotts._contact_body!, args...) == 0
     end
 end
 

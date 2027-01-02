@@ -165,7 +165,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 - The other atomic updates of the package do the same, except the two that a later step of
   the same launch relies on. No result changes.
 - On a device, `ContactPhase` makes one atomic add per site and neighboring cell, not one per
-  link. In a row that overflows, other neighbors than before can stay.
+  link, for a neighborhood of at most 31 sites. In a row that overflows, other neighbors than
+  before can stay.
 - `ContactPhase` reads no row of a cell without neighbors, such as a free cell slot. The
   table is the same bit for bit. It needs the new column `#contact_filled` of
   `empty_contacts`.
