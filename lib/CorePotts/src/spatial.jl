@@ -1367,25 +1367,29 @@ end
 @inline function _ct_add!(u::NamedTuple, sc, col, I, s, a, w)
     return _cr_add!(sc, (a - 1) * size(sc.acc, 1) + s, w, u.paired)
 end
-# cell a's measures from their units, the scratch cleared (s ≤ maxdeg + 1 = size(sc.acc, 1))
-@inline function _contact_fold_body!(a, measure, medium, sc, u)
+# cell a's measures from their units, the scratch cleared. The units of a slot are 0 unless
+# it is filled, so the walk ends at the first empty slot, unless the table may have come
+# with any scratch (`full`).
+@inline function _contact_fold_body!(a, nbr, measure, medium, sc, u, full)
     M = size(sc.acc, 1)
-    for s in 1:M
-        j = (a - 1) * M + s
-        v = _wvalue(eltype(measure), _cr_acc(sc, j, u.paired), u.e)
-        if s < M
-            # bounds: s ≤ M = size(measure, 1); a ≤ capacity = size(measure, 2)
-            @inbounds measure[s, a] = v
-        else
-            @inbounds medium[a] = v
-        end
-        @inbounds begin
-            sc.acc[j] = 0
-            sc.lo[j] = 0
-            sc.hi[j] = 0
-        end
+    # bounds: s < M = size(nbr, 1) + 1 = size(measure, 1) + 1; a ≤ the columns of both, the
+    # length of medium; _contact_units!: s ≤ M
+    for s in 1:(M - 1)
+        full || @inbounds(nbr[s, a]) != 0 || break
+        @inbounds measure[s, a] = _contact_units!(eltype(measure), sc, a, s, M, u)
     end
+    @inbounds medium[a] = _contact_units!(eltype(medium), sc, a, M, M, u)
     return nothing
+end
+@inline function _contact_units!(::Type{T}, sc, a, s, M, u) where {T}
+    j = (a - 1) * M + s
+    v = _wvalue(T, _cr_acc(sc, j, u.paired), u.e)
+    @inbounds begin                             # j ≤ M · cells, the length of each column
+        sc.acc[j] = 0
+        sc.lo[j] = 0
+        sc.hi[j] = 0
+    end
+    return v
 end
 
 function (ph::ContactPhase)(st, p, ctx, key, mcs, backend)
@@ -1444,7 +1448,8 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     end
     if u !== nothing
         _run_launch!(
-            launcher, _contact_fold_body!, size(measure, 2), (measure, medium, sc, u)
+            launcher, _contact_fold_body!, size(measure, 2),
+            (nbr, measure, medium, sc, u, ph.full)
         )
     end
     if Exec.ishost(_launcher_backend(launcher)) || pt !== nothing
