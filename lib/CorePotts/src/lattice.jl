@@ -1402,8 +1402,9 @@ end
     f = !in_domain(lat, i) || (s != 0 && _in_kinds(@inbounds(kind[s]), kinds))
     if f != @inbounds(frozen[i])
         @inbounds frozen[i] = f
-        Atomix.@atomic counter[2] += f ? -one(eltype(counter)) : one(eltype(counter))
-        Atomix.@atomic counter[3] += one(eltype(counter))
+        Atomix.@atomic :monotonic counter[2] +=
+            f ? -one(eltype(counter)) : one(eltype(counter))
+        Atomix.@atomic :monotonic counter[3] += one(eltype(counter))
     end
     return nothing
 end

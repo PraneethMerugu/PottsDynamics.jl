@@ -100,7 +100,7 @@ Add `v` to `a[I...]` atomically: one atomic add for an array, two 32-bit atomic 
 """
 @inline function _atomic_add!(a::AbstractArray, I::Tuple, v)
     k = _linear(a, I)
-    @inbounds Atomix.@atomic a[k] += v                   # bounds: k is a[I...], I in bounds
+    @inbounds Atomix.@atomic :monotonic a[k] += v      # bounds: k is a[I...], I in bounds
     return nothing
 end
 @inline function _atomic_add!(a::_PairedArray, I::Tuple, v)
@@ -109,9 +109,9 @@ end
     lo = _paired_lo(q)
     hi = _paired_hi(q)
     k = _linear(a.lo, I)                                 # a.hi has the size of a.lo
-    new = @inbounds Atomix.@atomic a.lo[k] += lo         # bounds: k is a.lo[I...]
+    new = @inbounds Atomix.@atomic :monotonic a.lo[k] += lo        # bounds: k is a.lo[I...]
     hi += (new < lo) % Int32                              # the low word's carry
-    hi != 0 && @inbounds Atomix.@atomic a.hi[k] += hi    # bounds: as above
+    hi != 0 && @inbounds Atomix.@atomic :monotonic a.hi[k] += hi    # bounds: as above
     return nothing
 end
 
@@ -127,7 +127,7 @@ end
 """
 @inline function _key_min!(a::AbstractArray, I::Tuple, k)
     j = _linear(a, I)
-    @inbounds Atomix.@atomic a[j] min k                  # bounds: j is a[I...], I in bounds
+    @inbounds Atomix.@atomic :monotonic a[j] min k     # bounds: j is a[I...], I in bounds
     return nothing
 end
 
@@ -138,7 +138,7 @@ The first pass of a 64-bit key minimum: the high word of `a[I...]` lowered to `k
 """
 @inline function _key_min_high!(a::_PairedArray, I::Tuple, k::Int64)
     j = _linear(a.hi, I)
-    @inbounds Atomix.@atomic a.hi[j] min _paired_hi(k)   # bounds: j is a.hi[I...]
+    @inbounds Atomix.@atomic :monotonic a.hi[j] min _paired_hi(k)  # bounds: j is a.hi[I...]
     return nothing
 end
 
@@ -151,7 +151,8 @@ The second pass of a 64-bit key minimum, in a launch after the first: the low wo
 @inline function _key_min_low!(a::_PairedArray, I::Tuple, k::Int64)
     # bounds: I is in bounds of both words (the caller's), so j is a.lo[I...]
     j = _linear(a.lo, I)
-    _key_admits(@inbounds(a.hi[j]), k) && @inbounds Atomix.@atomic a.lo[j] min _paired_lo(k)
+    _key_admits(@inbounds(a.hi[j]), k) &&
+        @inbounds Atomix.@atomic :monotonic a.lo[j] min _paired_lo(k)
     return nothing
 end
 

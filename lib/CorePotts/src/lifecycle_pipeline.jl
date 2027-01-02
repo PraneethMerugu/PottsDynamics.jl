@@ -230,7 +230,7 @@ end
         @inbounds log.rows[_LOG_PARENT, j] = b.col[c]
         @inbounds log.rows[_LOG_DAUGHTER, j] = b.col[d]
     else
-        Atomix.@atomic acc[_ACC_LOG_LOST] += Int32(1)
+        Atomix.@atomic :monotonic acc[_ACC_LOG_LOST] += Int32(1)
     end
     return nothing
 end
@@ -1195,7 +1195,7 @@ dividing cluster, its root's too, so the cluster waits whole for the second roun
     b = rt.b
     _event(a.ruled, raw) == EVENT_REMOVE || return nothing
     t, lost = _lc_resolve(b, a, c)
-    lost && Atomix.@atomic a.dv.acc[_ACC_UNRESOLVED] += Int32(1)
+    lost && Atomix.@atomic :monotonic a.dv.acc[_ACC_UNRESOLVED] += Int32(1)
     # bounds: k ≤ the listed events ≤ the capacity, the length of tgt and the records
     @inbounds b.tgt[k] = t
     t > Int32(0) || return nothing
@@ -1209,7 +1209,7 @@ dividing cluster, its root's too, so the cluster waits whole for the second roun
     # bounds: t is a cell id ≤ the capacity (`_lc_resolve`), the length of events
     et = _event(a.ruled, @inbounds a.events[t])
     if et != EVENT_NONE && _alloc_proceeds(a.proceed, t)
-        Atomix.@atomic b.held[t] max Int32(1)
+        Atomix.@atomic :monotonic b.held[t] max Int32(1)
         _divides_with_cluster(et) && _lc_hold_root!(a.cl, a, b, t)
     end
     return nothing
@@ -1218,7 +1218,7 @@ end
 @inline function _lc_hold_root!(cl, a, b, t)
     # bounds: t is a cell id, and so is its cluster label r
     r = @inbounds a.st.cell.cluster[t]
-    _alloc_proceeds(a.proceed, r) && Atomix.@atomic b.held[r] max Int32(1)
+    _alloc_proceeds(a.proceed, r) && Atomix.@atomic :monotonic b.held[r] max Int32(1)
     return nothing
 end
 
@@ -1336,7 +1336,7 @@ root (without clusters counted, thrown on the host; at a member dropped)."""
     ruled = a.ruled
     e = _event(ruled, raw)
     if _bad_transition(e)
-        Atomix.@atomic a.dv.acc[_ACC_BADTRANS] += Int32(1)
+        Atomix.@atomic :monotonic a.dv.acc[_ACC_BADTRANS] += Int32(1)
         e = _base_event(e)
         raw = _with_rule(ruled, e, raw)
     end
@@ -1355,13 +1355,13 @@ function _lc_undivided(::Val{false}, dv, ruled, raw)
     e = _event(ruled, raw)
     b = _base_event(e)
     ((b == EVENT_DIVIDE) | (b == EVENT_DIVIDE_CLUSTER)) || return raw
-    Atomix.@atomic dv.acc[_ACC_NOMOMENTS] += Int32(1)
+    Atomix.@atomic :monotonic dv.acc[_ACC_NOMOMENTS] += Int32(1)
     return _with_rule(ruled, _undivided(e), raw)
 end
 @inline _lc_root(::Nothing, st, c) = false
 @inline _lc_root(cl, st, c) = @inbounds(st.cell.cluster[c]) == c
 @inline function _lc_nocluster!(::Nothing, dv)
-    Atomix.@atomic dv.acc[_ACC_NOCLUSTER] += Int32(1)
+    Atomix.@atomic :monotonic dv.acc[_ACC_NOCLUSTER] += Int32(1)
     return nothing
 end
 @inline _lc_nocluster!(cl, dv) = nothing
@@ -1430,7 +1430,7 @@ component drops it too and is counted, and the host throws (`DivisionNormalError
         return raw
     end
     i = code == _NORMAL_ZERO ? _ACC_ZERO_NORMAL : _ACC_BAD_NORMAL
-    Atomix.@atomic a.dv.acc[i] += Int32(1)
+    Atomix.@atomic :monotonic a.dv.acc[i] += Int32(1)
     return _with_rule(a.ruled, _undivided(_event(a.ruled, raw)), raw)
 end
 
@@ -1880,12 +1880,12 @@ walked leaves a gap in the serials and a hole in the log."""
 @inline function _lc_round!(a, ok, E, m)
     acc = a.dv.acc
     if !ok
-        Atomix.@atomic acc[_ACC_INVALID] += Int32(1)
+        Atomix.@atomic :monotonic acc[_ACC_INVALID] += Int32(1)
         return nothing
     end
-    Atomix.@atomic acc[_ACC_DEFERRED] += E - m % Int32
+    Atomix.@atomic :monotonic acc[_ACC_DEFERRED] += E - m % Int32
     listed = @inbounds a.stotals[_ALLOC_LISTED]
-    listed > m && Atomix.@atomic acc[_ACC_REGIONS] += listed - m % Int32
+    listed > m && Atomix.@atomic :monotonic acc[_ACC_REGIONS] += listed - m % Int32
     # bounds: the scan's totals have 7 entries
     taken = @inbounds a.stotals[_ALLOC_TAKEN]
     _lc_advance!(a.births, taken)
@@ -1928,17 +1928,18 @@ at its root)."""
     acc = a.dv.acc
     if _transitions(e)
         @inbounds st.cell.kind[c] = a.rec.kn[k]
-        Atomix.@atomic acc[_ACC_TRANSITIONS] += Int32(1)
+        Atomix.@atomic :monotonic acc[_ACC_TRANSITIONS] += Int32(1)
     end
-    e == EVENT_REMOVE && Atomix.@atomic acc[_ACC_REMOVALS] += Int32(1)
+    e == EVENT_REMOVE && Atomix.@atomic :monotonic acc[_ACC_REMOVALS] += Int32(1)
     if d > 0
         @inbounds st.cell.kind[d] = a.rec.kd[k]
-        Atomix.@atomic acc[_ACC_DIVISIONS] += Int32(1)
-        @inbounds(st.cell.volume[d]) == 0 && Atomix.@atomic acc[_ACC_EMPTY] += Int32(1)
+        Atomix.@atomic :monotonic acc[_ACC_DIVISIONS] += Int32(1)
+        @inbounds(st.cell.volume[d]) == 0 &&
+            Atomix.@atomic :monotonic acc[_ACC_EMPTY] += Int32(1)
         _lc_divide!(a.cl, a, c, d, raw)
     elseif _lc_waits(a.cl, st, c, e)
         # a division listed without its daughter (transitioning, or its cluster's): it waits
-        Atomix.@atomic acc[_ACC_DEFERRED] += Int32(1)
+        Atomix.@atomic :monotonic acc[_ACC_DEFERRED] += Int32(1)
     end
     _lc_root_died!(a.cl, st.cell, c, d, e)
     return nothing
@@ -2094,13 +2095,13 @@ sets the re-root flag when its root is dead, and joins its cluster's member list
         return nothing
     end
     r = @inbounds cell.cluster[c]
-    Atomix.@atomic b.nlive[r] += Int32(1)
+    Atomix.@atomic :monotonic b.nlive[r] += Int32(1)
     @inbounds(cell.volume[r]) == 0 && (@inbounds b.flag[1] = Int32(1))
     if _divides_with_cluster(_event(a.ruled, @inbounds a.events[r]))
-        prev = Atomix.@atomicswap b.head[r] = c
+        prev = Atomix.@atomicswap :monotonic b.head[r] = c
         @inbounds b.nxt[c] = prev
         _event(a.ruled, @inbounds a.events[c]) != EVENT_REMOVE &&
-            Atomix.@atomic b.nmem[r] += Int32(1)
+            Atomix.@atomic :monotonic b.nmem[r] += Int32(1)
     end
     return nothing
 end
@@ -2151,8 +2152,8 @@ new root (the lowest of the dead root's kind, and the lowest of any kind)."""
     @inbounds b.ok[c] = ok
     if !ok
         @inbounds(cell.kind[c]) == @inbounds(cell.kind[r]) &&
-            Atomix.@atomic b.root_a[r] min c
-        Atomix.@atomic b.root_b[r] min c
+            Atomix.@atomic :monotonic b.root_a[r] min c
+        Atomix.@atomic :monotonic b.root_b[r] min c
     end
     return nothing
 end
@@ -2351,12 +2352,13 @@ counters for the next round.
     @inbounds q.out[1, r] = E
     @inbounds q.out[2, r] = f
     if E != Int32(0)
-        k = @inbounds Atomix.@atomic q.cnt[1] += Int32(1)
+        k = @inbounds Atomix.@atomic :monotonic q.cnt[1] += Int32(1)
         @inbounds q.ids[k] = r % Int32
     elseif f != Int32(0)
-        k = @inbounds Atomix.@atomic q.cnt[2] += Int32(1)
+        k = @inbounds Atomix.@atomic :monotonic q.cnt[2] += Int32(1)
         @inbounds q.quiet[k] = r % Int32
     end
+    # not `:monotonic`: the last item must see every other item's adds before it clears them
     done = @inbounds Atomix.@atomic :acquire_release q.cnt[3] += Int32(1)
     if done == reps.R
         @inbounds q.cnt[1] = Int32(0)

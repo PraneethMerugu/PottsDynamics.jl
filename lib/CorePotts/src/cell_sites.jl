@@ -98,7 +98,8 @@ end
     while i <= last(run)
         j = _same_owner(σ, i, last(run))
         c = @inbounds σ[i]
-        c != 0 && @inbounds Atomix.@atomic cursor[c] += (j - i + 1) % eltype(cursor)
+        c != 0 &&
+            @inbounds Atomix.@atomic :monotonic cursor[c] += (j - i + 1) % eltype(cursor)
         i = j + 1
     end
     return nothing
@@ -142,7 +143,7 @@ end
         if c != 0
             m = (j - i + 1) % I
             # the first of the m positions that this piece claims
-            q = @inbounds(Atomix.@atomic cursor[c] += m) - m
+            q = @inbounds(Atomix.@atomic :monotonic cursor[c] += m) - m
             for s in i:j
                 @inbounds sites[q + (s - i)] = s % I
             end

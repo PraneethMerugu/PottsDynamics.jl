@@ -213,9 +213,10 @@ _identity(::typeof(min), T) = typemax(T)
         _atomic!(op, dst, c, v)
     end
 end
-@inline _atomic!(::typeof(+), a, c, v) = (Atomix.@atomic a[c] += v; nothing)
+@inline _atomic!(::typeof(+), a, c, v) = (Atomix.@atomic :monotonic a[c] += v; nothing)
 @inline function _atomic!(op::Union{typeof(max), typeof(min)}, a, c, v::Integer)
-    op === max ? (Atomix.@atomic a[c] max v) : (Atomix.@atomic a[c] min v)
+    op === max ? (Atomix.@atomic :monotonic a[c] max v) :
+        (Atomix.@atomic :monotonic a[c] min v)
     return nothing
 end
 # floats: a CAS loop that writes `op(old, v)` and stops when that equals `old` (`isequal`: a
@@ -226,7 +227,7 @@ end
     while true
         new = op(old, v)
         isequal(new, old) && break
-        old, ok = Atomix.@atomicreplace a[c] old => new
+        old, ok = Atomix.@atomicreplace :monotonic :monotonic a[c] old => new
         ok && break
     end
     return nothing
@@ -477,7 +478,7 @@ _cr_run_length(backend) = Exec.ishost(backend) ? _CR_RUN_HOST[] : _CR_RUN_DEVICE
 @inline function _cr_exp_flush!(sc, c, b)
     # an atomic (monotonic) load: a stale value only adds an atomic; c ≤ capacity
     (c != 0 && b > (@inbounds Atomix.@atomic :monotonic sc.exp[c])) &&
-        Atomix.@atomic sc.exp[c] max b
+        Atomix.@atomic :monotonic sc.exp[c] max b
     return nothing
 end
 @inline function _cr_exp_body!(j, k, f::F, dst, sc, st, p, ctx, key, mcs, part) where {F}
@@ -492,7 +493,7 @@ end
         w = _cr_value(f, eltype(dst), part, st, p, ctx, key, mcs, i)
         if !isfinite(w)
             # (rare: no local form)
-            Atomix.@atomic sc.flag[c] |= _nonfinite_flag(w)
+            Atomix.@atomic :monotonic sc.flag[c] |= _nonfinite_flag(w)
         elseif !iszero(w)
             b = max(b, _cr_biased(w))
         end
@@ -571,7 +572,8 @@ end
     fl = @inbounds sc.flag[j]
     v = _cr_result(T, fl, @inbounds(sc.exp[j]), _cr_acc(sc, j, paired), L)
     # finite terms, sum out of T's range: the bit and the column's position
-    fl == 0 && isinf(v) && Atomix.@atomic sc.status[1] max ((col << 8) | STATUS_SUM_RANGE)
+    fl == 0 && isinf(v) &&
+        Atomix.@atomic :monotonic sc.status[1] max ((col << 8) | STATUS_SUM_RANGE)
     # bounds: c ≤ capacity = length(dst)
     @inbounds dst[c] = _set_part(@inbounds(dst[c]), part, v)
     return nothing
@@ -707,7 +709,7 @@ end
     ntuple(Val(N)) do n
         w = ws[n]
         isfinite(w) ||
-            (Atomix.@atomic sc.flag[_crn_at(c, n, Val(N))] |= _nonfinite_flag(w))
+            (Atomix.@atomic :monotonic sc.flag[_crn_at(c, n, Val(N))] |= _nonfinite_flag(w))
         nothing
     end
     return nothing

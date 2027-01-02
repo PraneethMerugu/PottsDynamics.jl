@@ -480,7 +480,8 @@ See also [`gaussian`](@ref), [`MODEL_STATUS`](@ref CorePotts.MODEL_STATUS).
 end
 @inline _set_status!(::Nothing, bit) = nothing
 # bounds: a status word has 1 entry (`@inbounds`: no throw in a kernel)
-@inline _set_status!(status, bit) = (@inbounds Atomix.@atomic status[1] |= bit; nothing)
+@inline _set_status!(status, bit) =
+    (@inbounds Atomix.@atomic :monotonic status[1] |= bit; nothing)
 """
     fold_failed!(status) -> nothing
 
@@ -534,7 +535,7 @@ PottsDynamics' generated code calls it for its diagnostic counters
 
 See also [`atomic_add!`](@ref).
 """
-@inline bump!(cnt, j) = (Atomix.@atomic cnt[j] += one(eltype(cnt)); nothing)
+@inline bump!(cnt, j) = (Atomix.@atomic :monotonic cnt[j] += one(eltype(cnt)); nothing)
 """
     atomic_add!(a, j, v) -> nothing
 
@@ -568,7 +569,8 @@ See also [`bump!`](@ref).
 """
 @inline function atomic_add!(a, j, v)
     # bound checked here
-    ((0 < j) & (j <= length(a))) && (@inbounds Atomix.@atomic a[j] += convert(eltype(a), v))
+    ((0 < j) & (j <= length(a))) &&
+        (@inbounds Atomix.@atomic :monotonic a[j] += convert(eltype(a), v))
     return nothing
 end
 # the model's status word (`_check_failures!`); 0 without one

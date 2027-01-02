@@ -979,6 +979,7 @@ until its first barrier, after which every lane has read the flag.
 """
 @inline function _alloc_tile_done!(p, lds)
     # bounds: done has 1 entry; lds at least 1 row, 1 counter and 2 buffers
+    # not `:monotonic`: the last workgroup reads the plain counts that the others wrote
     n = Atomix.@atomic :acquire_release p.done[1] += Int32(1)
     fin = n == p.tiles % Int32
     fin && (@inbounds p.done[1] = Int32(0))

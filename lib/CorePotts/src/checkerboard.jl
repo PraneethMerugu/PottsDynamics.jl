@@ -202,7 +202,7 @@ end
     i = @inbounds sl.filled[blk] += UInt32(1)
     # bounds: i ≤ cap, so (blk - 1) * cap + i ≤ nblocks * cap = length(lid)
     @inbounds sl.lid[(blk - 1) * sl.cap + i] = lid
-    @inbounds Atomix.@atomic sl.count[1] += UInt32(1)    # count has one entry
+    @inbounds Atomix.@atomic :monotonic sl.count[1] += UInt32(1)    # count has one entry
     return nothing
 end
 
@@ -237,12 +237,12 @@ end
     T = typeof(temperature)
     dH = _effective_dH(f, dH0, temperature, st, p, prop, ctx)
     if !isfinite(dH)
-        @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
+        @inbounds Atomix.@atomic :monotonic status[1] |= STATUS_NONFINITE     # 1 entry
         return nothing
     end
     q = _probability(law, p, T(dH), temperature)
     if !_valid_probability(q)
-        @inbounds Atomix.@atomic status[1] |= STATUS_NONFINITE     # status has 1 entry
+        @inbounds Atomix.@atomic :monotonic status[1] |= STATUS_NONFINITE     # 1 entry
         return nothing
     end
     _accept(law, q, st.ownership, ctx, prop, T(dH), temperature, uniform(T, ra)) ||
@@ -260,7 +260,8 @@ end
         end
         if code != GLOBAL_PASS
             # bounds: deferred has one entry
-            code == GLOBAL_WINDOW && @inbounds Atomix.@atomic sl.deferred[1] += UInt32(1)
+            code == GLOBAL_WINDOW &&
+                @inbounds Atomix.@atomic :monotonic sl.deferred[1] += UInt32(1)
             return nothing
         end
     end
