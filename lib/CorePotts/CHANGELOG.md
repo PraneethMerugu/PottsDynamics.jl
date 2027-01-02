@@ -162,6 +162,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   the `at_init` phases it still clears the whole table.
 - The atomic updates of `ContactPhase` no longer order the memory around them, which costs a
   device its caches. The table is the same bit for bit.
+- On a device, `ContactPhase` makes one atomic add per site and neighboring cell, not one per
+  link. In a row that overflows, other neighbors than before can stay.
 - `CellReduce(a, b, …)` joins up to `CorePotts.MAX_JOINED_SUMS` (4) sums into one phase, with
   the launches and site passes of one sum and the same results bit for bit. The state needs
   `reduce_scratch(ncell; outputs = n)` (experimental).
