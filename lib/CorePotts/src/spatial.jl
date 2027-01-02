@@ -101,7 +101,13 @@ See also [`is_boundary_site`](@ref).
 end
 
 """
+The most sums that one [`CellReduce`](@ref) joins: its kernels take the arguments of each.
+"""
+const MAX_JOINED_SUMS = 4
+
+"""
     CellReduce((:cell, :name), f; op = +)
+    CellReduce(a::CellReduce, b::CellReduce, more::CellReduce...)
 
 Construct a phase that reduces a site function over every cell's sites:
 `st.cell.name[c] = op_{i ∈ c} f(st, p, ctx, key, mcs, i)`.
@@ -145,6 +151,13 @@ A float or `Dual` sum needs the reduction scratch in the state. Merge
 `initial_state(σ, kinds; cell = (; …, sc.cell...), model = sc.model)`. PottsDynamics adds it
 to every model with an `integral`.
 
+`CellReduce(a, b, more...)` joins up to $(MAX_JOINED_SUMS) sums into one phase: the launches
+and the two passes over the sites of one sum, for all of them. Each sum keeps its own scale
+and accumulator, so its result is the same bit for bit. The scratch must hold them:
+`reduce_scratch(ncell; outputs = n)`. The phases are `+` reductions whose `f` read none of
+the destination columns. Columns that are not all of one float or `Dual` type are reduced
+one after another.
+
 # Arguments
 - `(:cell, :name)`: the destination cell column.
 - `f`: the site function, `f(st, p, ctx, key, mcs, i)`.
@@ -159,12 +172,32 @@ See also [`reduce_scratch`](@ref), [`REDUCE_STATUS`](@ref).
     deprecation. The Experimental API page of the PottsDynamics docs lists every
     experimental name.
 """
-struct CellReduce{D <: Part, F, O}
-    dst::D
+struct CellReduce{D <: Union{Part, Tuple{Vararg{Part}}}, F, O}
+    dst::D          # joined sums: the destinations, and in `f` their functions
     f::F
     op::O
 end
 CellReduce(dst::Tuple{Symbol, Symbol}, f; op = +) = CellReduce(Part(dst), f, op)
+const _OneReduce = CellReduce{<:Part}
+const _JoinedReduce = CellReduce{<:Tuple}
+function CellReduce(a::CellReduce, b::CellReduce, more::CellReduce...)
+    phs = (a, b, more...)
+    all(ph -> ph isa _OneReduce && ph.op === (+), phs) ||
+        throw(ArgumentError("CellReduce: only single `+` reductions join into one phase"))
+    length(phs) <= MAX_JOINED_SUMS || throw(
+        ArgumentError(
+            "CellReduce: at most $MAX_JOINED_SUMS sums join into one phase; got \
+                $(length(phs))"
+        )
+    )
+    dst = map(ph -> ph.dst, phs)
+    allunique(dst) ||
+        throw(ArgumentError("CellReduce: two of the joined sums have the same column"))
+    return CellReduce(dst, map(ph -> ph.f, phs), +)
+end
+"""The phases that a [`CellReduce`](@ref) joins, or the phase itself, as a tuple."""
+_each_reduce(ph::_OneReduce) = (ph,)
+_each_reduce(ph::_JoinedReduce) = map((d, f) -> CellReduce(d, f, ph.op), ph.dst, ph.f)
 
 _identity(::typeof(+), T) = zero(T)
 _identity(::typeof(max), T) = typemin(T)
@@ -203,7 +236,7 @@ end
 # (`backend` may be a batch: `_run_launch!`)
 function _launch_reduce!(
         ph::CellReduce{D, F, O}, st, p, ctx, key, mcs, backend
-    ) where {D, F, O}
+    ) where {D <: Part, F, O}
     return _cell_reduce!(ph.op, ph.f, ph.dst(st), D, st, p, ctx, key, mcs, backend)
 end
 
@@ -268,7 +301,7 @@ column's number type (`0x00000001`).
 const STATUS_SUM_RANGE = UInt32(1)
 
 """
-    reduce_scratch(ncell) -> (; cell, model)
+    reduce_scratch(ncell; outputs = 1) -> (; cell, model)
 
 Return the state that a float-sum [`CellReduce`](@ref) needs.
 
@@ -278,6 +311,10 @@ division daughter never copies them. The scratch is zero between reductions.
 
 # Arguments
 - `ncell::Integer`: the number of cell slots.
+
+# Keywords
+- `outputs::Integer = 1`: the most sums that one `CellReduce` of the model joins. Above 1
+  each column has `outputs` rows.
 
 # Returns
 - `(; cell, model)`: two `NamedTuple`s of arrays, to merge into the cell and the model
@@ -293,12 +330,18 @@ julia> length(sc.cell), sc.model
 (5, (var"#cr_status" = UInt32[0x00000000],))
 ```
 """
-function reduce_scratch(ncell::Integer)
+function reduce_scratch(ncell::Integer; outputs::Integer = 1)
+    1 <= outputs <= MAX_JOINED_SUMS || throw(
+        ArgumentError(
+            "reduce_scratch: `outputs` is in 1:$MAX_JOINED_SUMS; got $outputs"
+        )
+    )
+    dims = outputs == 1 ? (ncell,) : (outputs, ncell)
     return (;
         cell = NamedTuple{(_CR_ACC, _CR_LO, _CR_HI, _CR_EXP, _CR_FLAG)}(
             (
-                zeros(Int64, ncell), zeros(UInt32, ncell),
-                zeros(Int32, ncell), zeros(Int32, ncell), zeros(Int32, ncell),
+                zeros(Int64, dims), zeros(UInt32, dims),
+                zeros(Int32, dims), zeros(Int32, dims), zeros(Int32, dims),
             )
         ),
         model = NamedTuple{(REDUCE_STATUS,)}((zeros(UInt32, 1),)),
@@ -514,9 +557,16 @@ end
 end
 
 @inline function _cr_final_body!(c, dst, L, sc, paired::Val, col::UInt32, part::Val)
+    return _cr_store!(dst, c, c, L, sc, paired, col, part)
+end
+# part `part` of `dst[c]` from the scratch entry `j` (`c`, or `_crn_at`)
+@inline function _cr_store!(
+        dst, c, j, L, sc, paired::Val, col::UInt32, part::Val
+    )
     T = _part_type(eltype(dst))
-    fl = @inbounds sc.flag[c]
-    v = _cr_result(T, fl, @inbounds(sc.exp[c]), _cr_acc(sc, c, paired), L)
+    # bounds: j ≤ the length of the scratch columns
+    fl = @inbounds sc.flag[j]
+    v = _cr_result(T, fl, @inbounds(sc.exp[j]), _cr_acc(sc, j, paired), L)
     # finite terms, sum out of T's range: the bit and the column's position
     fl == 0 && isinf(v) && Atomix.@atomic sc.status[1] max ((col << 8) | STATUS_SUM_RANGE)
     # bounds: c ≤ capacity = length(dst)
@@ -531,19 +581,29 @@ function _cell_reduce!(
     ) where {F, T, D}
     (T <: _PartFloat && _FLOAT_ATOMICS[]) &&
         return _cell_reduce_atomic!(+, f, dst, st, p, ctx, key, mcs, backend)
-    _has_reduce_scratch(st) || throw(
+    _has_reduce_scratch(st) || _no_reduce_scratch(T, _part_name(D), 1)
+    col = _sum_column(D, st)
+    return _cr_parts!(T, f, dst, col, st, p, ctx, key, mcs, backend)
+end
+@noinline function _no_reduce_scratch(T, name, outputs)
+    call = outputs == 1 ? "reduce_scratch(ncell)" :
+        "reduce_scratch(ncell; outputs = $outputs)"
+    throw(
         ArgumentError(
             string(
-                "the cell sum into the ", T, " column `", _part_name(D),
+                "the cell sum into the ", T, " column `", name,
                 "` (`CellReduce`) needs the reduction scratch in the ",
-                "state: merge `sc = CorePotts.reduce_scratch(ncell)` into it \
+                "state: merge `sc = CorePotts.", call, "` into it \
                     (`initial_state(σ, kinds; cell = (; …, sc.cell...), ",
                 "model = sc.model)`)"
             )
         )
     )
-    # for the range warning
-    col = UInt32(something(findfirst(==(_part_name(D)), keys(st.cell)), 0))
+end
+# the position of the column of `D` in the cell state, for the range warning
+_sum_column(::Type{D}, st) where {D} =
+    UInt32(something(findfirst(==(_part_name(D)), keys(st.cell)), 0))
+function _cr_parts!(::Type{T}, f::F, dst, col, st, p, ctx, key, mcs, backend) where {T, F}
     parts = ntuple(Val, Val(_nparts(T)))
     return if _paired(_launcher_backend(backend))
         sum(map(_CrPart(f, dst, st, p, ctx, key, mcs, backend, col, Val(true)), parts))
@@ -552,8 +612,29 @@ function _cell_reduce!(
     end
 end
 
+# Joined sums. Columns of one type with float parts take the launches of one sum; any others
+# are reduced one after another.
+function _launch_reduce!(ph::_JoinedReduce, st, p, ctx, key, mcs, backend)
+    dsts = map(d -> d(st), ph.dst)
+    T = _joined_type(dsts)
+    (T === Nothing || (T <: _PartFloat && _FLOAT_ATOMICS[])) && return sum(
+        map(x -> _launch_reduce!(x, st, p, ctx, key, mcs, backend), _each_reduce(ph))
+    )
+    N = length(dsts)
+    (
+        _has_reduce_scratch(st) &&
+            length(getfield(st.cell, _CR_ACC)) >= N * length(first(dsts))
+    ) || _no_reduce_scratch(T, _part_name(typeof(first(ph.dst))), N)
+    cols = map(d -> _sum_column(typeof(d), st), ph.dst)
+    return _cr_parts!(T, ph.f, dsts, cols, st, p, ctx, key, mcs, backend)
+end
+# the element type of columns that sum in one launch, or `Nothing`
+_joined_type(dsts::Tuple) = Nothing
+_joined_type(::Tuple{AbstractArray{T}, Vararg{AbstractArray{T}}}) where {T} =
+    _nparts(T) === nothing ? Nothing : T
+
 # the launches of one part of a cell sum: zero, exponent, sum, final
-struct _CrPart{F, A, S, P, C, K, M, B, Q}
+struct _CrPart{F, A, S, P, C, K, M, B, I, Q}
     f::F
     dst::A
     st::S
@@ -562,7 +643,7 @@ struct _CrPart{F, A, S, P, C, K, M, B, Q}
     key::K
     mcs::M
     backend::B
-    col::UInt32
+    col::I
     paired::Q
 end
 function (r::_CrPart)(part::Val)
@@ -586,9 +667,130 @@ function (r::_CrPart)(part::Val)
     return 4
 end
 
+# The same four launches for `N` joined sums. Sum `n` of cell `c` has the scratch entry
+# `(c - 1) N + n` (`_crn_at`), so one launch over the entries clears them, and the helpers
+# of one sum take an entry in place of a cell. The functions are a tuple of at most
+# `MAX_JOINED_SUMS`, and every value made from them is an `NTuple` of one type.
+function (r::_CrPart{<:Tuple})(part::Val)
+    (; f, dst, st, p, ctx, key, mcs, backend, col, paired) = r
+    sc = _cr(st)
+    n = length(st.ownership)
+    L = _reduce_bits(n)
+    ncap = length(first(dst))
+    k = _cr_run_length(_launcher_backend(backend))
+    _run_launch!(backend, _cr_zero_body!, length(dst) * ncap, (sc,))
+    _run_launch!(
+        backend, _crn_exp_body!, _cr_runs(n, k), (
+            k, f, dst, sc, st, p, ctx, key, mcs, part,
+        )
+    )
+    _run_launch!(
+        backend, _crn_sum_body!, _cr_runs(n, k),
+        (k, f, dst, L, sc, st, p, ctx, key, mcs, paired, part)
+    )
+    _run_launch!(backend, _crn_final_body!, ncap, (dst, L, sc, paired, col, part))
+    return 4
+end
+
+@inline _crn_at(c, n, ::Val{N}) where {N} = (Int(c) - 1) * N + n
+@inline function _crn_values(fs::F, ::Type{T}, part, st, p, ctx, key, mcs, i) where {F, T}
+    return map(f -> _cr_value(f, T, part, st, p, ctx, key, mcs, i), fs)
+end
+@inline _crn_max(b::Int32, w) =
+    isfinite(w) && !iszero(w) ? max(b, _cr_biased(w)) : b
+# bounds of the entries: 0 < c ≤ capacity and n ≤ N, so an entry is ≤ N capacity, which the
+# scratch holds (`_launch_reduce!`)
+@inline function _crn_flags!(sc, c, ws::NTuple{N, Any}) where {N}
+    ntuple(Val(N)) do n
+        w = ws[n]
+        isfinite(w) ||
+            (Atomix.@atomic sc.flag[_crn_at(c, n, Val(N))] |= _nonfinite_flag(w))
+        nothing
+    end
+    return nothing
+end
+@inline function _crn_exp_flush!(sc, c, bs::NTuple{N, Int32}) where {N}
+    c == 0 && return nothing
+    ntuple(n -> _cr_exp_flush!(sc, _crn_at(c, n, Val(N)), bs[n]), Val(N))
+    return nothing
+end
+@inline function _crn_exp_body!(
+        j, k, fs::F, dsts::Tuple, sc, st, p, ctx, key, mcs, part
+    ) where {F <: Tuple}
+    σ = st.ownership
+    T = eltype(first(dsts))
+    outputs = Val(length(dsts))
+    cur = zero(eltype(σ))
+    bs = ntuple(Returns(Int32(0)), outputs)
+    for i in _cr_run(j, length(σ), k)
+        # bounds: i ≤ length(σ), from the run's range
+        c = @inbounds σ[i]
+        if c != cur
+            _crn_exp_flush!(sc, cur, bs)
+            cur = c
+            bs = ntuple(Returns(Int32(0)), outputs)
+        end
+        c == 0 && continue
+        ws = _crn_values(fs, T, part, st, p, ctx, key, mcs, i)
+        _crn_flags!(sc, c, ws)
+        bs = map(_crn_max, bs, ws)
+    end
+    _crn_exp_flush!(sc, cur, bs)
+    return nothing
+end
+
+@inline function _crn_sum_flush!(sc, c, qs::NTuple{N, Int64}, paired::Val) where {N}
+    c == 0 && return nothing
+    ntuple(n -> _cr_add!(sc, _crn_at(c, n, Val(N)), qs[n], paired), Val(N))
+    return nothing
+end
+@inline function _crn_shifts(::Type{W}, sc, c, L, ::Val{N}) where {W, N}
+    c == 0 && return ntuple(Returns(0), Val(N))
+    return ntuple(
+        n -> _cr_shift(W, @inbounds(sc.exp[_crn_at(c, n, Val(N))]), L), Val(N)
+    )
+end
+@inline function _crn_sum_body!(
+        j, k, fs::F, dsts::Tuple, L, sc, st, p, ctx, key, mcs, paired::Val, part::Val
+    ) where {F <: Tuple}
+    σ = st.ownership
+    T = eltype(first(dsts))
+    W = _cr_work(_part_type(T))
+    outputs = Val(length(dsts))
+    cur = zero(eltype(σ))
+    qs = ntuple(Returns(Int64(0)), outputs)
+    es = ntuple(Returns(0), outputs)
+    for i in _cr_run(j, length(σ), k)
+        # bounds: i ≤ length(σ), from the run's range
+        c = @inbounds σ[i]
+        if c != cur
+            _crn_sum_flush!(sc, cur, qs, paired)
+            cur = c
+            qs = ntuple(Returns(Int64(0)), outputs)
+            es = _crn_shifts(W, sc, c, L, outputs)
+        end
+        c == 0 && continue
+        ws = _crn_values(fs, T, part, st, p, ctx, key, mcs, i)
+        qs = map(+, qs, map(_cr_term, ws, es))
+    end
+    _crn_sum_flush!(sc, cur, qs, paired)
+    return nothing
+end
+
+@inline function _crn_final_body!(
+        c, dsts::NTuple{N, AbstractArray}, L, sc, paired::Val, cols, part::Val
+    ) where {N}
+    ntuple(Val(N)) do n
+        _cr_store!(dsts[n], c, _crn_at(c, n, Val(N)), L, sc, paired, cols[n], part)
+    end
+    return nothing
+end
+
 """The setup check of a cell sum (`phase_context`, once per integrator): a sum into a
 column without float parts that is not an integer column is refused."""
-function phase_context(ph::CellReduce{D, F, typeof(+)}, st, p, backend) where {D, F}
+function phase_context(
+        ph::CellReduce{D, F, typeof(+)}, st, p, backend
+    ) where {D <: Part, F}
     _check_sum_type(eltype(ph.dst(st)), "the cell sum (`CellReduce`)", _part_name(D))
     return (;)
 end
@@ -596,7 +798,7 @@ end
 # `Dual` has no such atomic, and its order would drop the partials of a tie)
 function phase_context(
         ph::CellReduce{D, F, <:Union{typeof(max), typeof(min)}}, st, p, backend
-    ) where {D, F}
+    ) where {D <: Part, F}
     T = eltype(ph.dst(st))
     T <: Union{Integer, _PartFloat} && return (;)
     throw(
@@ -610,6 +812,10 @@ function phase_context(
             )
         )
     )
+end
+function phase_context(ph::_JoinedReduce, st, p, backend)
+    foreach(x -> phase_context(x, st, p, backend), _each_reduce(ph))
+    return (;)
 end
 _part_name(::Type{Part{A, B}}) where {A, B} = B
 

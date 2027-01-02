@@ -2243,12 +2243,15 @@ function _convert_layout(st::CorePotts.CPMState, c::CompiledPottsSystem)
 end
 
 # The scratch of the cell sums of stored integrals (`CorePotts.reduce_scratch`: exact
-# Int64 fixed-point sums), made where the state lives; a state that has it, or a model
-# without a stored integral (`maximum` and `minimum` need none), is returned as is
+# Int64 fixed-point sums), made where the state lives; a state that has it in the size of
+# the model's joined sums, or a model without a stored integral (`maximum` and `minimum`
+# need none), is returned as is
 function _reduce_layout(st::CorePotts.CPMState, c::CompiledPottsSystem)
-    sums = any(y -> operation(y) === cell_integral, _integrals(getfield(c, :sys)))
-    (!sums || haskey(st.model, CorePotts.REDUCE_STATUS)) && return st
-    sc = CorePotts.reduce_scratch(length(st.cell.kind))
+    ints = _integrals(getfield(c, :sys))
+    any(y -> operation(y) === cell_integral, ints) || return st
+    sc = CorePotts.reduce_scratch(length(st.cell.kind); outputs = _joined_outputs(ints))
+    all(n -> haskey(st.cell, n) && size(st.cell[n]) == size(sc.cell[n]), keys(sc.cell)) &&
+        haskey(st.model, CorePotts.REDUCE_STATUS) && return st
     # zeros, where the state lives
     dev(a) = fill!(similar(st.ownership, eltype(a), size(a)), zero(eltype(a)))
     return CorePotts.CPMState(

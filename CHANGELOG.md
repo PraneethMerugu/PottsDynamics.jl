@@ -228,6 +228,8 @@ least one minor release. Names marked experimental are exempt.
   model ODE unknown or `time` stays in the rate. The value of the fold is the same. The last
   bits of a rate of three or more terms can move, and the fingerprint of such a model changes,
   so its older checkpoints do not load.
+- Adjacent `integral(…)` refreshes share their passes over the sites, up to four in one phase.
+  The values are the same bit for bit.
 
 ### Fixed
 

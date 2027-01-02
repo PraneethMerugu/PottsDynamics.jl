@@ -205,14 +205,22 @@
             ph = (
                 CellReduce((:cell, :x), site), CellReduce((:cell, :k), one32),
                 CellReduce((:cell, :hi), site; op = max), CP.ContactPhase(),
+                CellReduce(
+                    CellReduce((:cell, :x1), site),
+                    CellReduce(
+                        (:cell, :x2),
+                        (st, p, ctx, key, mcs, i) -> site(st, p, ctx, key, mcs, i)^2
+                    )
+                ),
                 CP.HistoryFill(:x_hist => (:cell, :x); filled = :filled),
             )
-            sc = CP.reduce_scratch(n)
+            sc = CP.reduce_scratch(n; outputs = 2)
             gen = initial_state(σ, kinds).cell.generation
             st0 = initial_state(
                 σ, kinds;
                 cell = (;
                     x = zeros(Float32, n), k = zeros(Int32, n), hi = zeros(Float32, n),
+                    x1 = zeros(Float32, n), x2 = zeros(Float32, n),
                     sc.cell..., CP.empty_contacts(12, n; T = Float32)...,
                 ),
                 model = (; sc.model...),

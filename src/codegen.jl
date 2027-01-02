@@ -1779,11 +1779,12 @@ end
 
 """The phases recomputing every stored `integral(x)`, `maximum(x)` and `minimum(x)` (or every
 one, with `observed = true`): the hoisted folds (`_integral_hoist`), then one `CellReduce`
-for each (the site expression `x` reduced over each cell)."""
+for each (the site expression `x` reduced over each cell), adjacent sums joined."""
 function _integral_phases(c::CompiledPottsSystem, T; observed = false)
     reduces, folds = _integral_reduces(c, T; observed)
     return _integral_refresh(
-        T, getfield(c, :gather_names), reduces, folds, eachindex(reduces)
+        T, getfield(c, :gather_names), _integrals(getfield(c, :sys); observed), reduces,
+        folds, eachindex(reduces)
     )
 end
 
@@ -1803,9 +1804,38 @@ function _integral_reduces(c::CompiledPottsSystem, T; observed = false)
         folds
 end
 
+# The most sums that one `CellReduce` of a model with the integrals `ints` joins: the rows
+# of its scratch (`CorePotts.reduce_scratch`)
+function _joined_outputs(ints)
+    return clamp(count(_joins, ints), 1, CorePotts.MAX_JOINED_SUMS)
+end
+# Whether an integral can share the site passes of others: a sum whose operand reads no
+# reduction, which the phase before would have to write first
+_joins(::Nothing) = false                                       # a contact table
+function _joins(y)
+    return operation(y) === cell_integral && !_has_cell_reduction(arguments(y)[1])
+end
+# The reductions `js` in order, with each run of adjacent sums in phases of up to
+# `CorePotts.MAX_JOINED_SUMS`
+function _join_sums(ints, reduces, js)
+    out = Any[]
+    run = Any[]
+    function flush!()
+        isempty(run) || push!(out, length(run) == 1 ? run[1] : CorePotts.CellReduce(run...))
+        return empty!(run)
+    end
+    for j in js
+        joins = _joins(ints[j])
+        (joins && length(run) < CorePotts.MAX_JOINED_SUMS) || flush!()
+        push!(joins ? run : out, reduces[j])
+    end
+    flush!()
+    return out
+end
+
 # The refresh of the integrals `js`: their hoisted folds (one model phase, each fold once),
 # then their reductions.
-function _integral_refresh(T, rn, reduces, folds, js)
+function _integral_refresh(T, rn, ints, reduces, folds, js)
     # the contact table (#172) first: hoisted folds and integrands may read it
     js = sort(collect(js); by = j -> !(reduces[j] isa CorePotts.ContactPhase))
     slots = Pair{Symbol, Any}[]
@@ -1813,10 +1843,8 @@ function _integral_refresh(T, rn, reduces, folds, js)
         any(q -> q.first === sl.first, slots) || push!(slots, sl)
     end
     return Any[
-        (isempty(slots) ? () : (_slots_phase(T, slots, rn),))..., (
-            reduces[j]
-                for j in js
-        )...,
+        (isempty(slots) ? () : (_slots_phase(T, slots, rn),))...,
+        _join_sums(ints, reduces, js)...,
     ]
 end
 
@@ -1887,7 +1915,19 @@ function _phases_parts(
         tables[r] = length(ints)
     end
     rd(xs) = _integrals_read(xs, ints, tables)
-    refresh(js) = _integral_refresh(T, rn, reduces, folds, js)
+    refresh(js) = _integral_refresh(T, rn, ints, reduces, folds, js)
+    # the refreshes of `js` in order, those of neighbors without hoisted folds as one (their
+    # sums join); a fold can read an integral refreshed before its own
+    function refresh_runs(js)
+        out = Any[]
+        run = Int[]
+        for j in js
+            isempty(folds[j]) && (push!(run, j); continue)
+            append!(out, refresh(run), refresh((j,)))
+            empty!(run)
+        end
+        return append!(out, refresh(run))
+    end
     order = _phase_order(s)
     groups = Dict{Symbol, Vector{Any}}(n => Any[] for n in order)
     # Integrals (D-042, D-120): fresh at every MCS boundary (and at init); the sweep and a
@@ -2034,23 +2074,23 @@ function _phases_parts(
         build && append!(dst, refresh(first_js))
         setdiff!(stale, first_js)
         for stage in getfield(c, :schedule)[phase]
-            for j in rd(
+            js = filter(
+                in(stale), rd(
                     Any[
                         (u.eq.rhs for u in stage.updates)...,
                         (x for (_, x) in stage.pops)...,
                     ]
                 )
-                j in stale || continue
-                build && append!(
-                    dst,
-                    if stage.every == 1
-                        refresh((j,))
-                    else
-                        [_Gated(stage.every, ph) for ph in refresh((j,))]
-                    end
-                )
-                stage.every == 1 && delete!(stale, j)      # a gated refresh leaves it stale
-            end
+            )
+            build && append!(
+                dst,
+                if stage.every == 1
+                    refresh_runs(js)
+                else
+                    [_Gated(stage.every, ph) for ph in refresh_runs(js)]
+                end
+            )
+            stage.every == 1 && setdiff!(stale, js)        # a gated refresh leaves it stale
             if build
                 if !isempty(stage.pops)
                     ph = _slots_phase(T, stage.pops, rn)

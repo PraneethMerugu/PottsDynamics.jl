@@ -244,12 +244,10 @@ end
             ),
             PottsDynamics._resolve_solvers(c)
         )
-        function reduces(t)
-            return count(
-                x -> x isa CorePotts.CellReduce ||
-                    (x isa PottsDynamics._Gated && x.phase isa CorePotts.CellReduce),
-                t
-            )
+        # the integrals refreshed (a phase can join several)
+        reduces(t) = sum(t; init = 0) do x
+            x isa PottsDynamics._Gated && (x = x.phase)
+            x isa CorePotts.CellReduce ? length(CorePotts._each_reduce(x)) : 0
         end
         @test reduces(ph.before_mcs) == 1                  # w written, sb reads it
         @test reduces(ph.after_mcs) == 3
@@ -318,12 +316,17 @@ end
         ph = PottsDynamics._phases(
             c, Float64, Dict{Any, Any}(), PottsDynamics._resolve_solvers(c)
         )
-        reduces(t) = count(x -> x isa CorePotts.CellReduce, t)
+        # the integrals refreshed (a phase can join several)
+        reduces(t) = sum(t; init = 0) do x
+            x isa CorePotts.CellReduce ? length(CorePotts._each_reduce(x)) : 0
+        end
         # the boundary refresh serves `sb`
         @test reduces(ph.before_mcs) == 0
         # Pre(w), Pre(v) at the start (read by the after block); w after its writer. Pre(x)
         # is read only by the before block: fresh from the previous boundary (D-120)
         @test reduces(ph.after_mcs) == 3
+        # Pre(w) and Pre(v) in one phase
+        @test count(x -> x isa CorePotts.CellReduce, ph.after_mcs) == 2
         i1 = findfirst(x -> x isa CorePotts.CellReduce, ph.after_mcs)
         # refreshed before the snapshot copy
         @test i1 < findfirst(x -> x isa CorePotts.CopyPhase, ph.after_mcs)
@@ -825,5 +828,88 @@ end
             PottsDynamics._integrals(getfield(c, :sys); observed = true),
             PottsDynamics._integrals(getfield(c, :sys))
         )
+    end
+end
+
+# Adjacent sums of a refresh share their passes over the sites. `integral` of an operand
+# that reads another integral starts after it, and `maximum` has its own pass.
+@testitem "adjacent integrals share one phase and keep their values" setup = [
+    SymbolicSetup,
+] tags = [:potts, :symbolic] begin
+    @potts_model JoinedIntegrals begin
+        @kinds medium A B
+        @variables begin
+            w(site) = 0.0
+            s(cell) = 0.0
+            r(cell) = 0.0
+        end
+        @lattice Lattice((20, 20))
+        @energy cells => (volume - 16)^2
+        @after_mcs begin
+            w ~ 0.9 * w + sin(1.3 * site) / 3
+            s ~ integral(w) + 2 * integral(w^2) + 3 * integral(w^3) + 4 * integral(exp(w)) +
+                5 * integral(1.0e-6 * w) + maximum(w)
+            r ~ integral(w * sum(integral(w) * (id == owner) for c in cells))
+        end
+        @observed q(cell) ~ integral(w) + integral(w + 1) + integral(w + 2)
+        @sweep Metropolis(; temperature = 4.0)
+    end
+    include(joinpath(@__DIR__, "shared", "call_allocs.jl"))
+    joined(t) = [
+        length(CorePotts._each_reduce(x)) for x in t if x isa CorePotts.CellReduce
+    ]
+    σ = zeros(Int32, 20, 20)
+    σ[3:6, 3:6] .= 1
+    σ[7:10, 3:6] .= 2
+    σ[12:15, 12:15] .= 3
+    for T in (Float64, Float32), alg in (SequentialCPM(), CheckerboardCPM())
+        prob = PottsProblem(
+            JoinedIntegrals(; name = :ji), [ownership => σ, kind => [:A, :B, :A]], (0, 6);
+            T, seed = 2
+        )
+        phases = prob.f.phases
+        # five sums that read no reduction, `maximum`, and the nested sum
+        @test sum(joined(phases.end_mcs)) == 7
+        @test maximum(joined(phases.end_mcs)) <= CorePotts.MAX_JOINED_SUMS
+        @test length(joined(phases.end_mcs)) < 7
+        # the same in the update block, before the stage that reads them
+        @test sum(joined(phases.after_mcs)) == 7 && length(joined(phases.after_mcs)) < 7
+        cell = prob.u0.cell
+        @test size(getfield(cell, Symbol("#cr_acc"))) ==
+            (CorePotts.MAX_JOINED_SUMS, length(cell.kind))
+        sol = solve(prob, alg; saveat = 0:6)
+        for u in sol.u
+            # the boundary refresh, sum by sum in the scratch of one
+            st = deepcopy(u)
+            cols = filter(n -> occursin(r"^(integral|maximum)_", string(n)), keys(st.cell))
+            @test length(cols) == 7
+            foreach(n -> fill!(st.cell[n], 0), cols)
+            ctx, key = (; lattice = prob.lattice), CorePotts.RNGKey(0)
+            for ph in phases.end_mcs
+                xs = ph isa CorePotts.CellReduce ? CorePotts._each_reduce(ph) : (ph,)
+                foreach(x -> x(st, prob.p, ctx, key, 0, CorePotts.CPU()), xs)
+            end
+            @test all(n -> st.cell[n] == u.cell[n], cols)
+            @test any(n -> any(!iszero, u.cell[n]), cols)
+        end
+        integ = init(prob, alg; save_everystep = false)
+        foreach(_ -> step!(integ), 1:3)
+        @test [call_allocated(step!, integ) for _ in 1:3] == [0, 0, 0]
+        # an observed quantity joins its own sums, and leaves the state as it was
+        before = deepcopy(sol.u[end])
+        q = observe(sol, :q)[end]
+        u = sol.u[end]
+        @test before.cell == u.cell && before.model == u.model
+        w = Float64.(u.site.w)
+        @test q ≈ [sum(3 .* w[u.ownership .== c] .+ 3) for c in 1:3] rtol = 50 * eps(T)
+        # a state laid out for single sums is laid out again
+        one_ = CorePotts.reduce_scratch(length(cell.kind)).cell
+        old = CorePotts.CPMState(
+            sol.u[3].ownership, merge(sol.u[3].cell, one_), sol.u[3].site, sol.u[3].model,
+            sol.u[3].history
+        )
+        a = solve(remake(prob; u0 = old, tspan = (2, 6)), alg).u[end]
+        b = solve(remake(prob; u0 = sol.u[3], tspan = (2, 6)), alg).u[end]
+        @test a.cell == b.cell && a.ownership == b.ownership
     end
 end

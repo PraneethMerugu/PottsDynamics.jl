@@ -211,10 +211,11 @@ end
         frozen[:, 1:2] .= true
         v = Float32[i + j for i in 1:32, j in 1:32]
         n = length(kz)
-        sc = CorePotts.reduce_scratch(n)
+        sc = CorePotts.reduce_scratch(n; outputs = 2)
+        z() = zeros(Float32, n)
         st = initial_state(
             σz, kz; site = (; v),
-            cell = (; vsum = zeros(Float32, n), vmax = zeros(Float32, n), sc.cell...),
+            cell = (; vsum = z(), vmax = z(), vj = z(), vsq = z(), sc.cell...),
             model = sc.model
         )
         ph = Phases(
@@ -223,6 +224,11 @@ end
                 CellReduce(
                     (:cell, :vmax), (st, p, ctx, key, mcs, i) -> st.site.v[i];
                     op = max
+                ),
+                # two sums in one phase
+                CellReduce(
+                    CellReduce((:cell, :vj), (st, p, ctx, key, mcs, i) -> st.site.v[i]),
+                    CellReduce((:cell, :vsq), (st, p, ctx, key, mcs, i) -> st.site.v[i]^2)
                 ),
             )
         )
@@ -235,10 +241,12 @@ end
             backend
         ).u[end]
         @test u.ownership[frozen] == σz[frozen]
+        @test u.cell.vj == u.cell.vsum                         # bit for bit
         for c in 1:n
             owned = findall(==(c), u.ownership)
             isempty(owned) && continue
             @test u.cell.vsum[c] ≈ sum(v[owned]) rtol = 1.0e-5
+            @test u.cell.vsq[c] ≈ sum(abs2, v[owned]) rtol = 1.0e-5
             @test u.cell.vmax[c] == maximum(v[owned])
         end
     end
