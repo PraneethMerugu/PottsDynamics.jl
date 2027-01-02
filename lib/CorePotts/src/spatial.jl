@@ -853,15 +853,19 @@ function _weight_units(rel::Relation{N, K}, n::Integer) where {N, K}
     return (; e, q = ntuple(k -> round(Int64, ldexp(Float64(weight(rel, k)), e)), Val(K)))
 end
 # the units of a sum into a column of type T: float columns of a weighted relation (and
-# Float16, whose integers are exact only to 2048), else nothing (atomic adds)
-_units_for(::Type{T}, rel, n, backend) where {T} = nothing
-function _units_for(::Type{T}, rel, n, backend) where {T <: AbstractFloat}
-    _FLOAT_ATOMICS[] && return nothing                    # negative controls only (tests)
-    u = _weight_units(rel, n)
-    if u === nothing
-        T <: Float16 || return nothing
-        u = _unit_weights(rel, n)
-    end
+# Float16, whose integers are exact only to 2048), else nothing (atomic adds). The types of
+# `T` and `rel` decide between the two.
+_sum_units(::Type{T}, rel, n) where {T} = nothing
+_sum_units(::Type{T}, rel, n) where {T <: AbstractFloat} = _weight_units(rel, n)
+_sum_units(::Type{Float16}, rel, n) = _weight_units(rel, n)
+_sum_units(::Type{Float16}, rel::Relation{N, K, Nothing}, n) where {N, K} =
+    _unit_weights(rel, n)
+# the same with the form of the sums, which the backend decides at run time: the type of the
+# result is not inferred
+function _units_for(::Type{T}, rel, n, backend) where {T}
+    u = _sum_units(T, rel, n)
+    # `_FLOAT_ATOMICS`: negative controls only (tests)
+    (u === nothing || _FLOAT_ATOMICS[]) && return nothing
     return (; u.e, u.q, paired = Val(_paired(backend)))
 end
 """
@@ -1417,8 +1421,21 @@ end
 function (ph::ContactPhase)(st, p, ctx, key, mcs, backend)
     return _contact_table!(ph, st, ctx, backend)
 end
-# the launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`)
+# The launches of the contact table on `launcher`: a backend, or a batch (`_run_launch!`).
+# One branch per form of the sums, each with units of a concrete type (`_units_for` has
+# none): a launch whose argument types are not inferred boxes them in every step.
 function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
+    T = eltype(getfield(st.cell, _ContactColumns(C).measure))
+    u = _sum_units(T, getfield(ctx, R), length(st.ownership))
+    return if u === nothing || _FLOAT_ATOMICS[]             # the controls of the tests
+        _contact_launches!(ph, st, ctx, launcher, nothing)
+    elseif _paired(_launcher_backend(launcher))
+        _contact_launches!(ph, st, ctx, launcher, (; u.e, u.q, paired = Val(true)))
+    else
+        _contact_launches!(ph, st, ctx, launcher, (; u.e, u.q, paired = Val(false)))
+    end
+end
+function _contact_launches!(ph::ContactPhase{R, C}, st, ctx, launcher, u) where {R, C}
     c = st.cell
     names = _ContactColumns(C)
     rel = getfield(ctx, R)
@@ -1435,7 +1452,6 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
         )
     )
     filled = getfield(c, names.filled)
-    u = _units_for(eltype(measure), rel, n, _launcher_backend(launcher))
     u === nothing || haskey(c, names.acc) || throw(
         ArgumentError(
             string(

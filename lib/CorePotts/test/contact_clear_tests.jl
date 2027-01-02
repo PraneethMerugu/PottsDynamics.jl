@@ -31,7 +31,15 @@ end
 cc_table(st) = map(k -> copy(getfield(st.cell, k)), filter(in(keys(st.cell)), cc_names()))
 cc_names() = values(contact_columns())
 cc_full(ph) = CorePotts._at_init(ph)
-struct CCDevice end             # a backend that is not the host, to ask which body it takes
+# A backend that is not the host and launches nothing: it tells which body a device takes,
+# and what the host allocates for the launches.
+struct CCDevice end
+const CC_SEEN = Ref(0)
+# not inlined and it reads its arguments, so the compiler cannot drop a boxed one
+@noinline function CorePotts._run_launch!(::CCDevice, body::F, n, args) where {F}
+    CC_SEEN[] += n + length(args[1])
+    return nothing
+end
 """Whether `#contact_filled` says of every row whether it holds a neighbor."""
 function cc_flags(cell)
     return cell[contact_columns().filled] == Int32.(cell.contact_nbr[1, :] .!= 0)
@@ -217,6 +225,34 @@ end
         @test only(Base.return_types(CorePotts._contact_body!, typeof.(args))) === Nothing
         bytes(CorePotts._contact_body!, args...)
         @test bytes(CorePotts._contact_body!, args...) == 0
+    end
+end
+
+# The weight units of a relation must have a concrete type where the launches are made, or
+# each launch boxes its arguments (a warm `step!` allocates nothing).
+@testitem "contact table: the host allocates nothing for the launches" setup = [
+    CP_contact_clear,
+] tags = [:corepotts, :spatial] begin
+    bytes(ph, st, ctx) = @allocated CorePotts._contact_table!(ph, st, ctx, CCDevice())
+    for dims in ((16, 16), (12, 12, 12)), T in (Float32, Float16), points in (0, 1),
+            spec in (Moore(1), Weighted(Moore(1), cc_inverse_distance)),
+            paired in (false, true)
+
+        lat, N = Lattice(dims), length(dims)
+        ctx = (; lattice = lat, contact = relation(spec, lat))
+        st = initial_state(
+            zeros(Int32, dims), ones(Int32, 4); cell = (;
+                anchor = ones(Int32, N, 4),
+                empty_contacts(4, 4; T, points = points * N)...,
+            )
+        )
+        CorePotts._FORCE_PAIRED[] = paired
+        try
+            bytes(ContactPhase(), st, ctx)
+            @test bytes(ContactPhase(), st, ctx) == 0
+        finally
+            CorePotts._FORCE_PAIRED[] = false
+        end
     end
 end
 

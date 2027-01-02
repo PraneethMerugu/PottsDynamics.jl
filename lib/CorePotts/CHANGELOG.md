@@ -176,6 +176,8 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
 
 ### Fixed
 
+- A warm step of a model with a contact table over a weighted relation allocates nothing. It
+  allocated 0.9 to 3.6 kB in the runs measured, solo and in a batch.
 - A declared 64-bit site minimum (`SiteMin`) is no longer below its true value (#291).
 - `init` refuses a state whose contact pair store does not match its cells (#209).
 - On CUDA, a `deepcopy` of an integrator with a field no longer writes into the original's

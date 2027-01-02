@@ -260,6 +260,10 @@
                 @test b.cell.k == b.cell.volume && any(!=(0), b.cell.contact_nbr)
                 @test all(iszero, b.cell.contact_overflow)
             end
+            warm(s) = @allocated step!(s)
+            s = solo(first(probs))
+            foreach(_ -> warm(s), 1:3)
+            @test warm(s) == 0
             stepped(B) = @allocated CP._bstep!(B)
             foreach(_ -> stepped(B), 1:3)
             @test stepped(B) == 0
