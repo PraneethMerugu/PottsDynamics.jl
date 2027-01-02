@@ -148,14 +148,17 @@ end
         probs = [remake(prob; replica = UInt32(r)) for r in 1:3]
         B = host_batch(probs, alg; group = 0)
         @test B.phases
-        foreach(_ -> CorePotts._bstep!(B), 1:5)
-        map(zip(B.integs, probs)) do (b, q)
-            s = init(q, alg; save_start = false, save_everystep = false)
-            foreach(_ -> step!(s), 1:5)
-            @test b.state.ownership == s.state.ownership
-            @test all(k -> b.state.cell[k] == s.state.cell[k], JS_NAMES)
-            @test b.stats.launches == s.stats.launches
-            (; cols = map(k -> copy(s.state.cell[k]), JS_NAMES), s.stats.launches)
+        # (the states are views of memory that only the batch holds)
+        GC.@preserve B begin
+            foreach(_ -> CorePotts._bstep!(B), 1:5)
+            map(zip(B.integs, probs)) do (b, q)
+                s = init(q, alg; save_start = false, save_everystep = false)
+                foreach(_ -> step!(s), 1:5)
+                @test b.state.ownership == s.state.ownership
+                @test all(k -> b.state.cell[k] == s.state.cell[k], JS_NAMES)
+                @test b.stats.launches == s.stats.launches
+                (; cols = map(k -> copy(s.state.cell[k]), JS_NAMES), s.stats.launches)
+            end
         end
     end
     for (a, b) in zip(runs...)
