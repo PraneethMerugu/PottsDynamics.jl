@@ -511,7 +511,8 @@ end
 end
 
 @inline function _cr_add!(sc, c, q, ::Val{false})
-    q != 0 && Atomix.@atomic sc.acc[c] += q
+    # (relaxed: the sum is read by the next launch only)
+    q != 0 && Atomix.@atomic :monotonic sc.acc[c] += q
     return nothing
 end
 # the paired 32-bit form (`_PairedArray`) of the (lo, hi) columns
