@@ -1211,6 +1211,12 @@ _at_init(::ContactPhase{R, C}) where {R, C} = ContactPhase{R, C}(true)
 end
 
 # `pt`: `nothing`, or the contact-point sums and the cells' anchors
+#
+# The atomics are `:monotonic`. The adds are sums that no work item reads before the next
+# launch, and a slot is written once: a claim that read a stale 0 fails and returns the
+# owner. The default order makes a device wait for its stores and drop its caches after each
+# atomic, so the reads that follow miss (on ROCm, 42 % of this kernel's time in a model of
+# 128 replicas of 200² sites).
 @inline function _contact_body!(
         i, nbr, measure, medium, overflow, σ, lat, r, u, sc, status, pt
     )
@@ -1236,13 +1242,15 @@ end
                 if cur == b
                     slot = s
                 elseif cur == 0
-                    old, ok = Atomix.@atomicreplace nbr[s, a] Int32(0) => b
+                    old, ok = Atomix.@atomicreplace(
+                        :monotonic, :monotonic, nbr[s, a], Int32(0) => b
+                    )
                     (ok || old == b) && (slot = s)
                 end
                 slot != 0 && break
             end
             if slot == 0
-                Atomix.@atomic overflow[a] += Int32(1)
+                Atomix.@atomic :monotonic overflow[a] += Int32(1)
                 _set_status!(status, STATUS_CONTACT_OVERFLOW)
             else
                 _ct_add!(u, sc, measure, CartesianIndex(slot, a), slot, a, w)
@@ -1262,10 +1270,10 @@ end
     S = pt.sums
     # bounds: slot ≤ maxdeg + 1, so r + N + 1 ≤ the rows of the sums; a ≤ capacity
     ntuple(Val(N)) do e
-        @inbounds Atomix.@atomic S[r + e, a] += (2 * δ[e] + d[e]) % Int32
+        @inbounds Atomix.@atomic :monotonic S[r + e, a] += (2 * δ[e] + d[e]) % Int32
         nothing
     end
-    @inbounds Atomix.@atomic S[r + N + 1, a] += Int32(1)
+    @inbounds Atomix.@atomic :monotonic S[r + N + 1, a] += Int32(1)
     return nothing
 end
 
@@ -1295,7 +1303,8 @@ end
 
 # a weight into the table: an atomic add, or its units into row `s` of column `a` of the
 # scratch
-@inline _ct_add!(::Nothing, sc, col, I, s, a, w) = (Atomix.@atomic col[I] += w; nothing)
+@inline _ct_add!(::Nothing, sc, col, I, s, a, w) =
+    (Atomix.@atomic :monotonic col[I] += w; nothing)
 @inline function _ct_add!(u::NamedTuple, sc, col, I, s, a, w)
     return _cr_add!(sc, (a - 1) * size(sc.acc, 1) + s, w, u.paired)
 end
