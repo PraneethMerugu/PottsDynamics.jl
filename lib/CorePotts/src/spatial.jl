@@ -179,7 +179,9 @@ struct CellReduce{D <: Union{Part, Tuple{Vararg{Part}}}, F, O}
 end
 CellReduce(dst::Tuple{Symbol, Symbol}, f; op = +) = CellReduce(Part(dst), f, op)
 const _OneReduce = CellReduce{<:Part}
-const _JoinedReduce = CellReduce{<:Tuple}
+# (the bound of the field: with a wider one the alias is no subtype of `CellReduce`, and a
+# method for every `CellReduce` can win over one for the joined sums)
+const _JoinedReduce = CellReduce{<:Tuple{Vararg{Part}}}
 function CellReduce(a::CellReduce, b::CellReduce, more::CellReduce...)
     phs = (a, b, more...)
     all(ph -> ph isa _OneReduce && ph.op === (+), phs) ||

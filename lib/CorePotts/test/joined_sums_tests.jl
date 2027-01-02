@@ -105,6 +105,11 @@ end
     js_run(st, (CellReduce(small, phs[1]),))
     w = st.model[REDUCE_STATUS][1]
     @test w & STATUS_SUM_RANGE != 0 && keys(st.cell)[w >> 8] === :a
+    # the launch size check at the start of a device run counts the longest launch
+    st = js_state(σ, v, n, types)
+    @test CorePotts._JoinedReduce <: CellReduce && joined isa CorePotts._JoinedReduce
+    @test CorePotts._site_items(joined, st, CPU()) ==
+        CorePotts._site_items(phs[1], st, CPU()) > 0
     # a setup check of each column
     bad = js_state(σ, v, n, (Float64, Rational{Int}, Float64, Float64))
     @test_throws "Rational" CorePotts.phase_context(joined, bad, (;), CPU())
