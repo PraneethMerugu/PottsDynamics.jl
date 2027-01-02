@@ -836,7 +836,7 @@ end
             CorePotts.relation(rel, lat0), 2, 2
         )
         @test haskey(cols, Symbol("#ct_acc")) == scratch
-        @test haskey(cols, :contact_nbr)
+        @test haskey(cols, :contact_nbr) && haskey(cols, Symbol("#contact_filled"))
     end
     # between sweeps it builds: updates, observed, lifecycle conditions
     @test build(:(@after_mcs x ~ $fold)) isa PottsDynamics.CompiledPottsSystem
@@ -1102,5 +1102,77 @@ end
         @test perim[c] ≈ m + sum(ws; init = 0.0)
         cbest = isempty(nb) ? 0 : nb[argmax(ws)]
         @test best[c] == (m > 0 && (isempty(ws) || m >= maximum(ws)) ? 0 : cbest)
+    end
+end
+
+# Divisions, removals and creations change the rows and the free slots between two rebuilds
+# of the contact table, which skips the rows without a neighbor (`#contact_filled`).
+@testitem "neighbors: the contact table through a lifecycle" setup = [
+    NeighborFoldsSetup,
+] tags = [:potts, :neighbor_folds] begin
+    using PottsDynamics: CorePotts
+    using PottsDynamics.CorePotts: contact_columns, empty_contacts
+    @potts_model NFLife begin
+        @structural_parameters hood = Moore(1)
+        @kinds medium A B
+        @variables begin
+            w(site) = 1.0
+            vt(cell) = 20.0
+            x(cell) = 0.0
+        end
+        @lattice Lattice((30, 30))
+        @neighborhoods contact = hood
+        @energy begin
+            cells => 2.0 * (volume - vt)^2
+            contacts => 4.0 * (kind != neighbor_kind)
+        end
+        @after_mcs begin
+            x ~ sum(common_surface_area(id, n) for n in neighbors(id))
+            vt ~ vt + 0.4
+        end
+        @remove cells(A, B) when = (volume > 8) && (rand() < 0.05)
+        @divide cells(A) when = volume >= 28, along = RandomPlane(), vt => Halve()
+        @create B when = mcs % 3 == 1, at = Weighted(w; radius = 1.5), vt => 15.0
+        @sweep Metropolis(; temperature = 6.0)
+    end
+    σ = zeros(Int32, 30, 30)
+    for (c, J) in enumerate(CartesianIndices((2:7:23, 2:7:23)))
+        σ[J:(J + CartesianIndex(4, 4))] .= c
+    end
+    kinds = [isodd(c) ? :A : :B for c in 1:16]
+    names_ = contact_columns()
+    for hood in (Moore(1), CorePotts.Weighted(Moore(1), o -> 1 / sqrt(sum(abs2, o)))),
+            alg in (SequentialCPM(), CheckerboardCPM())
+
+        prob = PottsProblem(
+            NFLife(; name = :life, hood), [ownership => σ, kind => kinds], (0, 30);
+            seed = 4, capacity = 60
+        )
+        integ = init(prob, alg)
+        ctx = integ.ctx
+        ph = CorePotts.ContactPhase()
+        flags = tables = true
+        for _ in 1:30
+            step!(integ)
+            u = integ.u
+            # after the lifecycle: each row still has its own flag
+            flags &= u.cell[names_.filled] == (u.cell.contact_nbr[1, :] .!= 0)
+            # the next rebuild, in the table as the lifecycle left it and in an empty one
+            old = CorePotts.CPMState(
+                u.ownership, map(copy, u.cell), u.site, map(copy, u.model), u.history
+            )
+            T, slots = eltype(u.cell.contact_measure), size(u.cell.contact_nbr, 1)
+            empty = empty_contacts(slots, length(u.cell.kind); T)
+            new = CorePotts.CPMState(
+                u.ownership, merge(map(copy, u.cell), empty), u.site, map(copy, u.model),
+                u.history
+            )
+            foreach(s -> ph(s, nothing, ctx, integ.key, 0, CorePotts.CPU()), (old, new))
+            tables &= all(k -> old.cell[k] == new.cell[k], values(names_)[1:5])
+        end
+        @test flags && tables
+        s = integ.stats.lifecycle
+        @test s.divisions > 0 && s.removals > 0
+        @test any(==(0), integ.u.cell[names_.filled])
     end
 end

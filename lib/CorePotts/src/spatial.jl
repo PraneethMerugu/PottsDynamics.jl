@@ -1075,6 +1075,8 @@ The columns are:
 - `contact_medium[c]`: the interface with the medium.
 - `contact_overflow[c]`: the bonds dropped because `c`'s row was full. A nonzero value
   means `maxdeg` is too small; which bonds were dropped then depends on the order.
+- `#contact_filled[c]`: 1 when slot 1 of `c`'s row holds a neighbor, 0 for an empty row, so
+  a rebuild reads no row of a cell without neighbors.
 - The `#ct_` columns: the scratch of a weighted relation's exact sums, in integer weight
   units.
 - `#contact_point[r, c]` (with `points = N`): the sums of the contact points, read by
@@ -1106,10 +1108,10 @@ function empty_contacts(
     names = contact_columns(table)
     arrays = (
         zeros(Int32, maxdeg, ncell), zeros(T, maxdeg, ncell), zeros(T, ncell),
-        zeros(Int32, ncell), zeros(Int64, maxdeg + 1, ncell),
+        zeros(Int32, ncell), zeros(Int32, ncell), zeros(Int64, maxdeg + 1, ncell),
         zeros(UInt32, maxdeg + 1, ncell), zeros(Int32, maxdeg + 1, ncell),
     )
-    t = NamedTuple{values(names)[1:7]}(arrays)
+    t = NamedTuple{values(names)[1:8]}(arrays)
     points == 0 && return t
     sums = zeros(Int32, (points + 1) * (maxdeg + 1), ncell)
     return merge(t, NamedTuple{(names.point,)}((sums,)))
@@ -1118,29 +1120,31 @@ end
     contact_columns(table = :contact) -> NamedTuple
 
 The names of the columns of contact table `table` ([`empty_contacts`](@ref)): `nbr`,
-`measure`, `medium`, `overflow`, the scratch `acc`, `lo` and `hi` of a weighted relation,
-and `point`. For the table `:contact` they are `contact_nbr`, `contact_measure`,
-`contact_medium`, `contact_overflow`, `#ct_acc`, `#ct_lo`, `#ct_hi` and `#contact_point`.
+`measure`, `medium`, `overflow`, `filled`, the scratch `acc`, `lo` and `hi` of a weighted
+relation, and `point`. For the table `:contact` they are `contact_nbr`, `contact_measure`,
+`contact_medium`, `contact_overflow`, `#contact_filled`, `#ct_acc`, `#ct_lo`, `#ct_hi` and
+`#contact_point`.
 """
 function contact_columns(table::Symbol = :contact)
     table === :contact && return _ContactColumns(
         (
-            :contact_nbr, :contact_measure, :contact_medium, :contact_overflow, _CT_ACC,
-            _CT_LO, _CT_HI, Symbol("#contact_point"),
+            :contact_nbr, :contact_measure, :contact_medium, :contact_overflow,
+            Symbol("#contact_filled"), _CT_ACC, _CT_LO, _CT_HI, Symbol("#contact_point"),
         )
     )
-    # the scratch columns keep the `#ct_` prefix (`_is_scratch_column`)
+    # the scratch columns keep the `#ct_` prefix (`_is_scratch_column`). `filled` has none:
+    # a daughter takes its parent's row, so it takes the flag of the row too
     s(k) = Symbol("#ct_", table, "_", k)
     n(k) = Symbol("#", table, "_contact_", k)
     return _ContactColumns(
         (
-            n("nbr"), n("measure"), n("medium"), n("overflow"), s("acc"), s("lo"), s("hi"),
-            n("point"),
+            n("nbr"), n("measure"), n("medium"), n("overflow"), n("filled"), s("acc"),
+            s("lo"), s("hi"), n("point"),
         )
     )
 end
 const _ContactColumns = NamedTuple{
-    (:nbr, :measure, :medium, :overflow, :acc, :lo, :hi, :point),
+    (:nbr, :measure, :medium, :overflow, :filled, :acc, :lo, :hi, :point),
 }
 const _CT_ACC = Symbol("#ct_acc")         # row maxdeg + 1: the medium
 const _CT_LO = Symbol("#ct_lo")
@@ -1165,10 +1169,12 @@ a row is full adds to `contact_overflow` and, when `st.model` has a status word
 run (after the MCS on the CPU, at the next host read point on a device).
 
 A rebuild clears only the filled slots of each row, up to the first empty one, so it costs
-the cells and their neighbors and not `maxdeg`. It relies on rows without a gap, which
-`empty_contacts`, this phase, a division and [`with_capacity`](@ref) leave. Among the
-`at_init` phases of [`Phases`](@ref) it clears the whole table first, so a state that you
-supply can hold any rows; a run without it there needs rows without a gap.
+the cells and their neighbors and not `maxdeg`. It reads no row of a cell without
+neighbors, as most free cell slots are (the column `#contact_filled`). It relies on rows
+without a gap and on that column, which `empty_contacts`, this phase, a division and
+[`with_capacity`](@ref) leave right. Among the `at_init` phases of [`Phases`](@ref) it
+clears the whole table first, so a state that you supply can hold any rows; a run without it
+there needs a table that one of these four left.
 
 # Arguments
 - `relation::Symbol = :contact`: the name of the relation in the run context.
@@ -1197,13 +1203,20 @@ _at_init(::ContactPhase{R, C}) where {R, C} = ContactPhase{R, C}(true)
 # the filled slots first, and a daughter copies its parent's whole row. A slot holds a
 # measure or point sums only when it is filled; the medium's point sums have a slot of
 # their own, the last.
-@inline function _contact_clear_body!(a, nbr, measure, medium, overflow, S, rows)
+#
+# `filled[a]` says whether the row holds a neighbor. The rows are far apart in memory, so on
+# a device even one read per row costs time, and most slots of a run with a large capacity
+# are free. The volume does not tell: a cell that died since the last rebuild has volume 0
+# and a filled row.
+@inline function _contact_clear_body!(a, nbr, measure, medium, overflow, filled, S, rows)
     # bounds: a ≤ the cells, the columns of every array; k ≤ D = size(nbr, 1) =
     # size(measure, 1), and S has D + 1 slots
     D = size(nbr, 1)
     @inbounds medium[a] = zero(eltype(medium))
     @inbounds overflow[a] = zero(eltype(overflow))
     _pt_zero!(S, rows, D + 1, a)
+    @inbounds(filled[a]) == 0 && return nothing
+    @inbounds filled[a] = zero(eltype(filled))
     for k in 1:D
         @inbounds(nbr[k, a]) == 0 && break
         @inbounds nbr[k, a] = zero(eltype(nbr))
@@ -1213,16 +1226,18 @@ _at_init(::ContactPhase{R, C}) where {R, C} = ContactPhase{R, C}(true)
     return nothing
 end
 
-# The slot of neighbor `b` in cell `a`'s row, claimed if it is new; 0 when the row is full
-@inline function _contact_claim!(nbr, a, b)
+# The slot of neighbor `b` in cell `a`'s row, claimed if it is new; 0 when the row is full.
+# The one work item that claims slot 1 sets `filled[a]`, which only later launches read.
+@inline function _contact_claim!(nbr, filled, a, b)
     for s in 1:size(nbr, 1)
-        # bounds: s ≤ the slots; a ≤ capacity, the columns of nbr
+        # bounds: s ≤ the slots; a ≤ capacity, the columns of nbr and the length of filled
         cur = @inbounds nbr[s, a]
         cur == b && return s
         if cur == 0
             old, ok = @inbounds Atomix.@atomicreplace(
                 :monotonic, :monotonic, nbr[s, a], Int32(0) => b
             )
+            ok && s == 1 && (@inbounds filled[a] = one(eltype(filled)))
             (ok || old == b) && return s
         end
     end
@@ -1237,7 +1252,7 @@ end
 # atomic, so the reads that follow miss (on ROCm, 42 % of this kernel's time in a model of
 # 128 replicas of 200² sites).
 @inline function _contact_body!(
-        i, nbr, measure, medium, overflow, σ, lat, r, u, sc, status, pt
+        i, nbr, measure, medium, overflow, filled, σ, lat, r, u, sc, status, pt
     )
     # bounds: i ≤ nsites = length(σ); a ≤ capacity, the columns of nbr and measure
     a = @inbounds σ[i]
@@ -1255,7 +1270,7 @@ end
                 _pt_add!(pt, lat, x, (@inbounds r.offsets[k]), maxdeg + 1, a)
                 continue
             end
-            slot = _contact_claim!(nbr, a, b)
+            slot = _contact_claim!(nbr, filled, a, b)
             if slot == 0
                 Atomix.@atomic :monotonic overflow[a] += Int32(1)
                 _set_status!(status, STATUS_CONTACT_OVERFLOW)
@@ -1275,7 +1290,7 @@ end
 # there and keeps the neighbors of a row that overflows.
 const _CONTACT_LINKS_MAX = 32       # offsets, each a register
 @inline function _contact_links_body!(
-        i, nbr, measure, medium, overflow, σ, lat, r::Relation{N, K}, u, sc, status
+        i, nbr, measure, medium, overflow, filled, σ, lat, r::Relation{N, K}, u, sc, status
     ) where {N, K}
     # bounds: as in `_contact_body!`; `shift` returns a site of the lattice
     a = @inbounds σ[i]
@@ -1293,7 +1308,7 @@ const _CONTACT_LINKS_MAX = 32       # offsets, each a register
         if b == 0
             _ct_add!(u, sc, medium, a, M, a, w)
         else
-            slot = _contact_claim!(nbr, a, b)
+            slot = _contact_claim!(nbr, filled, a, b)
             if slot == 0
                 @inbounds Atomix.@atomic :monotonic overflow[a] += _links(owners, b)
                 _set_status!(status, STATUS_CONTACT_OVERFLOW)
@@ -1370,17 +1385,18 @@ end
     return _cr_add!(sc, (a - 1) * size(sc.acc, 1) + s, w, u.paired)
 end
 # cell a's measures from their units, the scratch cleared. The units of a slot are 0 unless
-# it is filled, so the walk ends at the first empty slot, unless the table may have come
-# with any scratch (`full`).
-@inline function _contact_fold_body!(a, nbr, measure, medium, sc, u, full)
+# it is filled, so the walk ends at the first empty slot and an empty row has none, unless
+# the table may have come with any scratch (`full`). The medium has units without a row.
+@inline function _contact_fold_body!(a, nbr, measure, medium, filled, sc, u, full)
     M = size(sc.acc, 1)
     # bounds: s < M = size(nbr, 1) + 1 = size(measure, 1) + 1; a ≤ the columns of both, the
-    # length of medium; _contact_units!: s ≤ M
+    # length of medium and filled; _contact_units!: s ≤ M
+    @inbounds medium[a] = _contact_units!(eltype(medium), sc, a, M, M, u)
+    full || @inbounds(filled[a]) != 0 || return nothing
     for s in 1:(M - 1)
         full || @inbounds(nbr[s, a]) != 0 || break
         @inbounds measure[s, a] = _contact_units!(eltype(measure), sc, a, s, M, u)
     end
-    @inbounds medium[a] = _contact_units!(eltype(medium), sc, a, M, M, u)
     return nothing
 end
 @inline function _contact_units!(::Type{T}, sc, a, s, M, u) where {T}
@@ -1405,6 +1421,16 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     n = length(st.ownership)
     nbr, measure = getfield(c, names.nbr), getfield(c, names.measure)
     medium, overflow = getfield(c, names.medium), getfield(c, names.overflow)
+    haskey(c, names.filled) || throw(
+        ArgumentError(
+            string(
+                "the contact table (`ContactPhase`) over the relation `", R, "` needs the \
+                    column `", names.filled, "`: build the table with \
+                    `empty_contacts(maxdeg, ncell; T)` and merge all of its columns"
+            )
+        )
+    )
+    filled = getfield(c, names.filled)
     u = _units_for(eltype(measure), rel, n, _launcher_backend(launcher))
     u === nothing || haskey(c, names.acc) || throw(
         ArgumentError(
@@ -1431,16 +1457,18 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     end
     sums, rows = pt === nothing ? nothing : pt.sums, _pt_rows(ctx.lattice)
     if ph.full
-        foreach(x -> _device_fill!(launcher, x, 0), (nbr, measure, medium, overflow))
+        foreach(
+            x -> _device_fill!(launcher, x, 0), (nbr, measure, medium, overflow, filled)
+        )
         sums === nothing || _device_fill!(launcher, sums, 0)
     else
         _run_launch!(
             launcher, _contact_clear_body!, size(nbr, 2),
-            (nbr, measure, medium, overflow, sums, rows)
+            (nbr, measure, medium, overflow, filled, sums, rows)
         )
     end
     args = (
-        nbr, measure, medium, overflow, st.ownership, ctx.lattice, rel, u, sc,
+        nbr, measure, medium, overflow, filled, st.ownership, ctx.lattice, rel, u, sc,
         _model_status_word(st.model),
     )
     if _reads_links_first(launcher, rel, u, pt, eltype(measure))
@@ -1451,26 +1479,28 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
     if u !== nothing
         _run_launch!(
             launcher, _contact_fold_body!, size(measure, 2),
-            (nbr, measure, medium, sc, u, ph.full)
+            (nbr, measure, medium, filled, sc, u, ph.full)
         )
     end
     if Exec.ishost(_launcher_backend(launcher)) || pt !== nothing
         _run_launch!(
-            launcher, _contact_sort_body!, size(nbr, 2), (nbr, measure, sums, rows)
+            launcher, _contact_sort_body!, size(nbr, 2), (nbr, measure, filled, sums, rows)
         )
     else
-        _run_launch!(launcher, _contact_rank_body!, size(nbr, 2), (nbr, measure))
+        _run_launch!(launcher, _contact_rank_body!, size(nbr, 2), (nbr, measure, filled))
     end
-    return 2 + (ph.full ? 4 + (pt !== nothing) : 1) + (u !== nothing)
+    return 2 + (ph.full ? 5 + (pt !== nothing) : 1) + (u !== nothing)
 end
 _pt_rows(::Lattice{N}) where {N} = Val(N + 1)
 
 # cell a's row in increasing neighbor number (an insertion sort of its filled slots, which
 # precede the empty ones), so a fold over the row runs in an order that does not depend
 # on the order of the insertions
-@inline function _contact_sort_body!(a, nbr, measure, S, rows)
+@inline function _contact_sort_body!(a, nbr, measure, filled, S, rows)
     D = size(nbr, 1)
-    # bounds: j, k ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both
+    # bounds: j, k ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both, the
+    # length of filled
+    @inbounds(filled[a]) == 0 && return nothing
     for j in 2:D
         b = @inbounds nbr[j, a]
         b == 0 && break
@@ -1494,12 +1524,14 @@ end
 # is read at once, in registers, and each entry goes to the slot of its rank: the neighbors
 # of a row are distinct. On ROCm 8 slots took less time than 12, 16 or 24.
 const _CONTACT_RANK_SLOTS = 8
-@inline function _contact_rank_body!(a, nbr, measure)
+@inline function _contact_rank_body!(a, nbr, measure, filled)
     D, W = size(nbr, 1), _CONTACT_RANK_SLOTS
-    # bounds: every slot is ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both
+    # bounds: every slot is ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both,
+    # the length of filled
+    @inbounds(filled[a]) == 0 && return nothing
     (D > 1 && @inbounds(nbr[2, a]) != 0) || return nothing
     D > W && @inbounds(nbr[W + 1, a]) != 0 &&
-        return _contact_sort_body!(a, nbr, measure, nothing, Val(1))
+        return _contact_sort_body!(a, nbr, measure, filled, nothing, Val(1))
     ids = ntuple(k -> k <= D ? @inbounds(nbr[k, a]) : zero(eltype(nbr)), Val(W))
     ms = ntuple(k -> k <= D ? @inbounds(measure[k, a]) : zero(eltype(measure)), Val(W))
     ntuple(Val(W)) do k

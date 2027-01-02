@@ -166,6 +166,9 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   the same launch relies on. No result changes.
 - On a device, `ContactPhase` makes one atomic add per site and neighboring cell, not one per
   link. In a row that overflows, other neighbors than before can stay.
+- `ContactPhase` reads no row of a cell without neighbors, such as a free cell slot. The
+  table is the same bit for bit. It needs the new column `#contact_filled` of
+  `empty_contacts`.
 - `CellReduce(a, b, …)` joins up to `CorePotts.MAX_JOINED_SUMS` (4) sums into one phase, with
   the launches and site passes of one sum and the same results bit for bit. The state needs
   `reduce_scratch(ncell; outputs = n)` (experimental).
