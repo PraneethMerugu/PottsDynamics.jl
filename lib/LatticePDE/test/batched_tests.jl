@@ -66,18 +66,39 @@ function membrane()
     )
 end
 
+# two coupled fields on an irregular domain: a site outside keeps its value
+@variables insideb(..)::Bool [input = true]
+const insidee = insideb(t, x, y)
+function lobule()
+    return PDESystem(
+        [
+            D(ube) ~ Db * laplacian(ube) + ab * celle - kb * ube,
+            D(vbe) ~ 0.5 * Db * laplacian(vbe) + gb * celle * exp(-t) - kb * vbe,
+        ],
+        [ub(0, x, y) ~ x * y, vb(0, x, y) ~ 1 - x], box(), [t, x, y],
+        [ube, vbe, celle, insidee], [Db, kb, ab, gb]; name = :lobule
+    )
+end
+
 const NB = 20
+# (whole rows and single sites outside)
+lobules() = [
+    (i - 10.5)^2 + (j - 10.5)^2 < 70 && (i, j) != (9, 9) && j != 14 for i in 1:NB, j in 1:NB
+]
 cells(r) = [isodd((i ÷ 3 + j ÷ (r + 1))) for i in 1:NB, j in 1:NB]
 owners(r) = [Int32(1 + (i > 8 + r % 4) + 2 * (j > 10)) for i in 1:NB, j in 1:NB]
 frames() = [i in (1, NB) || j in (1, NB) for i in 1:NB, j in 1:NB]
 function inputs(sys)
     sys === :grayscott && return []
     sys === :membrane && return [owne => owners(1)]
+    sys === :lobule && return [celle => cells(1), insidee => lobules()]
     return [celle => cells(1), framee => frames()]
 end
 disc(sys, backend) = LFP.field_problem(
     discretize(
-        sys(), LatticeDiscretization(Grid((NB, NB)); T = Float32, backend);
+        sys(), LatticeDiscretization(
+            Grid((NB, NB)); T = Float32, backend, domain = sys === lobule ? insidee : nothing
+        );
         inputs = inputs(nameof(sys))
     )
 )
@@ -114,6 +135,8 @@ function batch_against_solo(sys, backend; R = 6, nw = 5, dt = 0.05, device = not
             a = st.bufs[LFP.fieldid(prog, f.key)][1]
             v = if startswith(f.key, "own")
                 owners(r)
+            elseif startswith(f.key, "inside")
+                lobules()
             else
                 startswith(f.key, "cell") ? cells(r) : frames()
             end
@@ -149,6 +172,31 @@ function batch_against_solo(sys, backend; R = 6, nw = 5, dt = 0.05, device = not
     end
     return same, ns
 end
+"""
+The runtime of `lobule` with `n` substeps, its parameters and a function that reads the
+fields of a slot. The start values are not constant across the domain's edge.
+"""
+function lobule_steps(backend, n; dt = 0.05)
+    prob = disc(lobule, backend)
+    g, alg = prob.group, ExplicitEuler(; substeps = n)
+    prog = LFP.group_program(g, alg)
+    st = LFP.FieldStore(backend, prog; E = Float32)
+    put!(k, v) = copyto!(st.bufs[LFP.fieldid(prog, k)][1], vec(v))
+    for (j, k) in enumerate(g.spec.state)
+        put!(k, Float32[(1 + sinpi(j * i / 77)) / 3 for i in 1:(NB^2)])
+    end
+    for f in g.spec.inputs
+        a = st.bufs[LFP.fieldid(prog, f.key)][1]
+        copyto!(a, eltype(a).(vec(startswith(f.key, "cell") ? cells(2) : lobules())))
+    end
+    p = [get(vary(2), string(q), 0.0) for q in g.spec.params]
+    rt = LFP.bind_group(
+        g, alg, st, p; n, dt, c = 0.0f0, ends_in = :slot1, backend,
+        options = prob.options, V = Float32
+    )
+    fields(slot) = [Array(st.bufs[LFP.fieldid(prog, k)][slot]) for k in g.spec.state]
+    return rt, p, fields
+end
 # dense arrays as one `Array` per replica, for PoCL's device arrays
 function host_stores(prog, R)
     arrays, _ = LFP.batch_stores(KA.CPU(), prog, R; E = Float32)
@@ -168,7 +216,7 @@ end
     LP_batched,
 ] tags = [:latticepde] begin
     @testset "$sys, batched kernels = $(device === true)" for
-        sys in (secretion, driven, grayscott, membrane), device in (nothing, true)
+        sys in (secretion, driven, grayscott, membrane, lobule), device in (nothing, true)
         same, ns = batch_against_solo(sys, KA.CPU(); device)
         @test all(same)
         # the counts follow the diffusion constants
@@ -194,9 +242,76 @@ end
         using AMDGPU: AMDGPU
         AMDGPU.ROCBackend()
     end
-    @testset "$sys" for sys in (secretion, driven, grayscott, membrane)
+    @testset "$sys" for sys in (secretion, driven, grayscott, membrane, lobule)
         same, ns = batch_against_solo(sys, dev; R = 12)
         @test all(same)
         @test sys === grayscott || length(unique(ns)) > 1
+    end
+    # a later substep skips the sites outside the domain; a hook before each substep turns
+    # that off, and the plain bodies run
+    @testset "sites outside the domain, $n substeps" for n in (1, 2, 3, 4)
+        skip, _, fields = lobule_steps(dev, n)
+        full, _, reference = lobule_steps(dev, n)
+        host, _, onhost = lobule_steps(KA.CPU(), n)
+        bodies = [l.launch.params[1] for s in skip.steps for l in s.launches]
+        @test !isempty(bodies) && all(b -> b isa LFP._OutsideSkip, bodies)
+        for w in 0:2
+            LFP.advance!(skip, (0.05 * w, w))
+            LFP.advance!(full, (0.05 * w, w), n, 0.05, (slot, t) -> nothing)
+            LFP.advance!(host, (0.05 * w, w))
+        end
+        KA.synchronize(dev)
+        @test fields(1) == reference(1) == onhost(1)
+    end
+end
+
+@testitem "a settled substep skips the sites outside the domain" setup = [LP_batched] tags = [
+    :latticepde,
+] begin
+    backend = KA.CPU()
+    # the launches that skip: every store keeps the value outside the domain
+    wrapped(rt) = [
+        LFP._OutsideFuse(rt.program, rt.store)(l, [1 for _ in rt.store.cur]) !== nothing
+            for l in rt.step.launches
+    ]
+    @testset "$sys" for sys in (secretion, driven, grayscott, membrane)
+        prob = disc(sys, backend)
+        alg = ExplicitEuler(; substeps = 2)
+        prog = LFP.group_program(prob.group, alg)
+        rt = LFP.bind_group(
+            prob.group, alg, LFP.FieldStore(backend, prog; E = Float32),
+            [0.1 for _ in prob.group.spec.params]; n = 2, dt = 0.05, c = 0.0f0, backend,
+            options = prob.options, V = Float32
+        )
+        @test !any(wrapped(rt))
+    end
+    outside = .!vec(lobules())
+    @testset "$n substeps" for n in (2, 3, 4)
+        plain, _, reference = lobule_steps(backend, n)
+        @test !any(l -> l.launch.params[1] isa LFP._OutsideSkip, plain.steps[1].launches)
+        rt, p, fields = lobule_steps(backend, n)
+        @test all(wrapped(rt))
+        steps = map((1, 2)) do slot
+            LFP.BoundStep(
+                backend, rt.program, rt.step, rt.store, p;
+                cur = LFP._cur(rt.store, rt.swaps, slot, true), c = 0.0f0,
+                fuse = LFP._OutsideFuse(rt.program, rt.store)
+            )
+        end
+        start, h = fields(1), 0.05 / n
+        for j in 0:(n - 1)
+            steps[1 + j % 2]((j * h, h, 0, j > 0))
+            plain.steps[1 + j % 2]((j * h, h, 0))
+            @test fields(1 + (j + 1) % 2) == reference(1 + (j + 1) % 2)
+        end
+        @test all(map((a, b) -> a[outside] == b[outside] && a != b, fields(1), start))
+        # the control: the first substep has to write the sites outside
+        late, q, unwritten = lobule_steps(backend, n)
+        LFP.BoundStep(
+            backend, late.program, late.step, late.store, q;
+            cur = LFP._cur(late.store, late.swaps, 1, true), c = 0.0f0,
+            fuse = LFP._OutsideFuse(late.program, late.store)
+        )((0.0, h, 0, true))
+        @test all(a -> all(iszero, a[outside]) && any(!iszero, a), unwritten(2))
     end
 end

@@ -4,12 +4,24 @@
 
 """
 A prebuilt launch whose `G.rt` is set at each call: `l(rt)` enqueues it. `rt = (t, dt)`, or
-`(t, dt, k)` with the clock's step index `k`, which this launch does not read.
+`(t, dt, k)` with the clock's step index `k`, which this launch does not read, or
+`(t, dt, k, settled)`: whether both slots of a field already agree outside the domain
+(`_OutsideSkip`).
 """
 struct Timed{L}
     launch::L
 end
-(x::Timed)(rt) = (retime(x.launch, (rt[1], rt[2]))(); nothing)
+(x::Timed)(rt) = (_settle(retime(x.launch, (rt[1], rt[2])), _settled(rt))(); nothing)
+
+_settled(rt::Tuple{Any, Any, Any, Bool}) = rt[4]
+_settled(rt::Tuple) = false
+# launch `l` with the flag of its body set (a body without one: `l`)
+function _settle(l::Exec.Launch{K, WG}, settled::Bool) where {K, WG}
+    body, args, n = l.params
+    params = (_settle(body, settled), args, n)
+    return Exec.Launch{K, WG, typeof(params)}(l.kernel, params, l.ndrange)
+end
+_settle(body, ::Bool) = body
 
 """
 A prebuilt launch whose parameters are derived again at each launch (a hoisted value reads
@@ -26,11 +38,12 @@ end
 function (x::TimedDerived)(rt)
     S, _, G = x.launch.params[2]
     k = length(rt) >= 3 ? rt[3] : nothing
-    rebind(
+    l = rebind(
         x.launch, (
             S, x.derive(x.Praw, x.c, rt[1], k), typeof(G)(G.n, G.dims, (rt[1], rt[2])),
         )
-    )()
+    )
+    _settle(l, _settled(rt))()
     return nothing
 end
 

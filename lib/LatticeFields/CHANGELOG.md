@@ -38,6 +38,9 @@ unregistered development versions `0.1.0-DEV`. The old names have no deprecation
 
 ### Changed
 
+- On a device, an explicit group with an irregular domain skips the sites outside it from the
+  second substep of a window on. The fields are the same bit for bit. A call with a `before` hook
+  still visits them, and so does the host.
 - `RowOperator` has a trailing field `skew` for biased two-sided face operators (#394).
 - On CUDA, the workgroup kernels of the PCG and multigrid solvers (`Schedule._workgroups!`) are
   compiled with every call inlined. A `BackwardEuler` field model at 200² takes `0.736` to
