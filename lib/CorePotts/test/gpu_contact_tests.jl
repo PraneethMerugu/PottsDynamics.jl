@@ -90,8 +90,8 @@
         h, d, same = last(compare(σs, n, n, rel, lat))
         @test same && table(h) == table(d) && any(!=(0), h.cell.contact_nbr)
     end
-    # rows shorter than, as long as and longer than the rows sorted in registers
-    @testset "a row of $k neighbors" for k in (1, 2, 23, 24, 25, 40)
+    # rows shorter than, as long as and longer than the ones sorted in registers
+    @testset "a row of $k neighbors" for k in (1, 2, 7, 8, 9, 40)
         big = (2k + 8, 8)
         for rel in (Moore(1), Weighted(Moore(1), distance)), slots in (k, k + 3, 64)
             h, d, same = only(compare([star(big, k)], k + 1, slots, rel, Lattice(big)))

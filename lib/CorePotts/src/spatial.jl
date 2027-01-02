@@ -1447,9 +1447,13 @@ function _contact_table!(ph::ContactPhase{R, C}, st, ctx, launcher) where {R, C}
             launcher, _contact_fold_body!, size(measure, 2), (measure, medium, sc, u)
         )
     end
-    _run_launch!(
-        launcher, _contact_sort_body!, size(nbr, 2), (nbr, measure, sums, rows)
-    )
+    if Exec.ishost(_launcher_backend(launcher)) || pt !== nothing
+        _run_launch!(
+            launcher, _contact_sort_body!, size(nbr, 2), (nbr, measure, sums, rows)
+        )
+    else
+        _run_launch!(launcher, _contact_rank_body!, size(nbr, 2), (nbr, measure))
+    end
     return 2 + (ph.full ? 4 + (pt !== nothing) : 1) + (u !== nothing)
 end
 _pt_rows(::Lattice{N}) where {N} = Val(N + 1)
@@ -1475,6 +1479,31 @@ _pt_rows(::Lattice{N}) where {N} = Val(N + 1)
         @inbounds nbr[k, a] = b
         @inbounds measure[k, a] = m
         _pt_set!(S, rows, k, a, s)
+    end
+    return nothing
+end
+# The same sort on a device, without contact points. The insertion sort is a chain of reads
+# that wait for each other, and a wave of work items waits for its longest row. A short row
+# is read at once, in registers, and each entry goes to the slot of its rank: the neighbors
+# of a row are distinct. On ROCm 8 slots took less time than 12, 16 or 24.
+const _CONTACT_RANK_SLOTS = 8
+@inline function _contact_rank_body!(a, nbr, measure)
+    D, W = size(nbr, 1), _CONTACT_RANK_SLOTS
+    # bounds: every slot is ≤ D = size(nbr, 1) = size(measure, 1); a ≤ the columns of both
+    (D > 1 && @inbounds(nbr[2, a]) != 0) || return nothing
+    D > W && @inbounds(nbr[W + 1, a]) != 0 &&
+        return _contact_sort_body!(a, nbr, measure, nothing, Val(1))
+    ids = ntuple(k -> k <= D ? @inbounds(nbr[k, a]) : zero(eltype(nbr)), Val(W))
+    ms = ntuple(k -> k <= D ? @inbounds(measure[k, a]) : zero(eltype(measure)), Val(W))
+    ntuple(Val(W)) do k
+        b = ids[k]
+        # the filled slots precede the empty ones, so a rank is ≤ their number ≤ D
+        r = 1 + foldl(+, map(x -> Int32((x != 0) & (x < b)), ids))
+        if b != 0 && r != k
+            @inbounds nbr[r, a] = b
+            @inbounds measure[r, a] = ms[k]
+        end
+        nothing
     end
     return nothing
 end
