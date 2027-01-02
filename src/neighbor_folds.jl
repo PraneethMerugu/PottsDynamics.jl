@@ -214,7 +214,7 @@ function _contact_columns(t, ::Type{T}, rel, ncell, N) where {T}
     )
     CorePotts.contact_scratch(T, rel) && return cols
     names = CorePotts.contact_columns(t.relation)
-    keep = (values(names)[1:4]..., (t.points ? (names.point,) : ())...)
+    keep = (values(names)[1:4]..., names.filled, (t.points ? (names.point,) : ())...)
     return NamedTuple{keep}(map(k -> getfield(cols, k), keep))
 end
 

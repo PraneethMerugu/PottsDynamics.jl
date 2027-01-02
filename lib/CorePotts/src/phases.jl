@@ -671,7 +671,7 @@ PottsDynamics' `@schedule` builds one. `step!` unrolls the order at compile time
   pushes, derived quantities).
 - `at_init = ()`: phases run once when an integrator is created (derived quantities of the
   initial state). A [`FieldPhase`](@ref) clamp in it runs only on a fresh state, not at
-  `init` from a checkpoint.
+  `init` from a checkpoint. A [`ContactPhase`](@ref) in it clears its whole table first.
 - `mcs = nothing`: the MCS order, a tuple whose entries are tuples of phases,
   [`Repeat`](@ref)s and the sentinels [`SweepPhase`](@ref)`()` and
   [`LifecyclePhase`](@ref)`()`. Each sentinel appears exactly once (the sweep may be in a
@@ -702,13 +702,16 @@ struct Phases{B, A, E, I, M}
     at_init::I
     mcs::M
     function Phases(
-            before_mcs::B, after_mcs::A, end_mcs::E,
-            at_init::I, mcs::M
-        ) where {B, A, E, I, M}
+            before_mcs::B, after_mcs::A, end_mcs::E, at_init, mcs::M
+        ) where {B, A, E, M}
         _check_order(mcs)
-        return new{B, A, E, I, M}(before_mcs, after_mcs, end_mcs, at_init, mcs)
+        init = _at_init(at_init)
+        return new{B, A, E, typeof(init), M}(before_mcs, after_mcs, end_mcs, init, mcs)
     end
 end
+# a phase as it runs at the start of a run (a `ContactPhase` clears its whole table)
+_at_init(ph) = ph
+_at_init(phases::Tuple) = map(_at_init, phases)
 function Phases(before_mcs, after_mcs, end_mcs, at_init)
     return Phases(
         before_mcs, after_mcs, end_mcs, at_init,

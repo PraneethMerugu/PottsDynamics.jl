@@ -74,7 +74,8 @@ struct ReplicaLaunch{K, B, SA <: Tuple, ST <: Tuple, P, G, RT, VA, D, N}
 end
 
 # What a launch of the batch covers: `count` replicas of `order` from `lo + 1`, at substep
-# `j` of the window that starts at `t` with clock step `k`
+# `j` of the window that starts at `t` with clock step `k`. `settled`: both slots of the
+# fields already agree outside the domain (`_OutsideSkip`)
 struct _Substep{O, E}
     backend::Any
     order::O
@@ -86,7 +87,9 @@ struct _Substep{O, E}
     t::Float64
     j::Int
     k::Int
+    settled::Bool
 end
+_Substep(args::Vararg{Any, 10}) = _Substep(args..., false)
 _first(w::_Substep) = Int(w.horder[w.lo + 1])
 
 function (l::ReplicaLaunch)(w::_Substep)
@@ -97,7 +100,8 @@ function (l::ReplicaLaunch)(w::_Substep)
     l.kernel(
         _replica_item!,
         (
-            l.body, l.S, l.strides, P, _with_time(l.G, w.t + w.j * h, h), rt, l.vals,
+            _settle(l.body, w.settled), l.S, l.strides, P,
+            _with_time(l.G, w.t + w.j * h, h), rt, l.vals,
             w.order, w.ended, w.lo, l.dims,
         ), n; ndrange = (n, w.count), workgroupsize = (min(n, Exec.BATCH_GROUP), 1)
     )
@@ -479,7 +483,9 @@ function _advance_batch!(
         while ns[order[c]] <= j
             c -= 1                      # order[1] has nmax > j substeps, so c ≥ 1
         end
-        w = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, j, k)
+        # (`before` may write the domain, so with it every substep writes the sites outside)
+        settled = j > 0 && before === nothing
+        w = _Substep(b.backend, d.order, ended, order, b.hs, 0, c, t, j, k, settled)
         before === nothing || before(iseven(j) ? 1 : 2, t + j * b.hs[order[1]])
         iseven(j) ? d.odd(w) : d.even(w)
         launches += length(d.odd.launches)

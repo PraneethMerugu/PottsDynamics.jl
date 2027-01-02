@@ -157,9 +157,27 @@ unregistered development versions `0.3.0-DEV`. The old names have no deprecation
   notices for wide footprints now name `parts` (#398).
 - The text of the ODE failure status (`STATUS_ODE_STEPS`) also names a non-finite sum over a
   cell (#405).
+- `ContactPhase` clears only the filled slots of each row, in one launch and not four, so
+  the time of a clear does not grow with `maxdeg`. The table is the same bit for bit. Among
+  the `at_init` phases it still clears the whole table.
+- The atomic updates of `ContactPhase` no longer order the memory around them, which costs a
+  device its caches. The table is the same bit for bit.
+- The other atomic updates of the package do the same, except the two that a later step of
+  the same launch relies on. No result changes.
+- On a device, `ContactPhase` makes one atomic add per site and neighboring cell, not one per
+  link, for a neighborhood of at most 31 sites. In a row that overflows, other neighbors than
+  before can stay.
+- `ContactPhase` reads no row of a cell without neighbors, such as a free cell slot. The
+  table is the same bit for bit. It needs the new column `#contact_filled` of
+  `empty_contacts`.
+- `CellReduce(a, b, …)` joins up to `CorePotts.MAX_JOINED_SUMS` (4) sums into one phase, with
+  the launches and site passes of one sum and the same results bit for bit. The state needs
+  `reduce_scratch(ncell; outputs = n)` (experimental).
 
 ### Fixed
 
+- A warm step of a model with a contact table over a weighted relation allocates nothing. It
+  allocated 0.9 to 3.6 kB in the runs measured, solo and in a batch.
 - A declared 64-bit site minimum (`SiteMin`) is no longer below its true value (#291).
 - `init` refuses a state whose contact pair store does not match its cells (#209).
 - On CUDA, a `deepcopy` of an integrator with a field no longer writes into the original's

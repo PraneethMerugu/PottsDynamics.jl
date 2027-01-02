@@ -195,8 +195,11 @@ function _fresh_integrals(::Type{T}, u, p, ctx, t, phases, names) where {T}
             fill!(similar(u.cell.kind, T), zero(T))
         end
     end
-    # the cell sums' scratch is made fresh, so the saved state's own is left unchanged
-    sc = CorePotts.reduce_scratch(length(u.cell.kind))
+    # the cell sums' scratch is made fresh, so the saved state's own is left unchanged; it
+    # holds any joined sums
+    sc = CorePotts.reduce_scratch(
+        length(u.cell.kind); outputs = CorePotts.MAX_JOINED_SUMS
+    )
     cell = merge(u.cell, NamedTuple(n => fresh(n) for n in names), sc.cell)
     # the integrals' hoisted folds write their model slots: copies, so `u` is left unchanged
     model = merge(

@@ -1248,10 +1248,9 @@ function _brun_phase!(B::_EnsembleBatch, ph::ModelPhase{F}, part) where {F}
     return _brun_launch!(B, _model_phase_body!, ph.f!, 1)
 end
 # a cell reduction: the solo run's launches, each for every replica
-function _brun_phase!(B::_EnsembleBatch, ph::CellReduce{D, F, O}, part) where {D, F, O}
-    n = _cell_reduce!(
-        ph.op, ph.f, ph.dst(_batch_st(B)), D, _batch_st(B), _batch_p(B), _batch_ctx(B),
-        _batch_key(B), _batch_mcs(B), B
+function _brun_phase!(B::_EnsembleBatch, ph::CellReduce, part)
+    n = _launch_reduce!(
+        ph, _batch_st(B), _batch_p(B), _batch_ctx(B), _batch_key(B), _batch_mcs(B), B
     )
     _count_launches!(B, n)
     return nothing

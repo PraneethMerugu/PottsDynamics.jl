@@ -115,7 +115,8 @@ function _sentinel_probe(prob; drop = nothing)
     return out
 end
 
-# helpers, kind tables, integrals, gathers, folds
+# helpers, kind tables, integrals, gathers, folds: the site folds read the unknown `g`, so
+# they stay in the rate; the count over cells is hoisted into a model slot
 @potts_model SentinelA begin
     @kinds medium A B
     @parameters begin
@@ -137,7 +138,7 @@ end
             0.01 * w[max(id - 1, 1)] +
             0.001 * g + 0.001 * surface + 0.001 * major_length
         D(g) ~
-            -0.1 * g + 0.001 * sum(h for s in sites) + 0.01 * count(true for c in cells(B))
+            -0.1 * g + 0.001 * sum(h * g for s in sites) + 0.01 * count(true for c in cells(B))
     end
     @sweep Metropolis(; temperature = 1.0)
 end
@@ -160,7 +161,7 @@ end
             0.01 * y[max(id - 1, 1)] +
             0.01 * sum(v[owner[n]] * kind[n] for n in Moore(1)(64) if owner[n] != id)
         D(z) ~ -0.2 * z
-        D(g) ~ -0.1 * g + 0.01 * lag(gm, 1) + 0.001 * sum(kind == 1 for s in sites)
+        D(g) ~ -0.1 * g + 0.01 * lag(gm, 1) + 0.001 * sum((kind == 1) * g for s in sites)
     end
     @after_mcs gm ~ gm + 1
     @sweep Metropolis(; temperature = 1.0)
@@ -509,6 +510,8 @@ end
         @test issubset((:anchor, :m1, :m2, :w, :surface, :kind, :volume), rs[:cell].cell) &&
             rs[:cell].model == (:g,)
         @test rs[:model].site == (:h,) && !rs[:model].ownership
+        # the hoisted count: its slot, and no cell column
+        @test :__modelodepop1 in rs[:model].model && isempty(rs[:model].cell)
         rs = Dict(ph.scope => ph.reads for (_, ph) in _sentinel_probe(pb))
         # the owner gather
         @test rs[:cell].ownership && issubset((:kind, :v), rs[:cell].cell)

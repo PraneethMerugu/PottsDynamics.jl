@@ -450,7 +450,7 @@ lowest site of `c` cleared; a live cell holds its cluster's slot; an entity with
     t = _live_slot(vol, t) ? t % Int32 : Int32(0)
     t == f && return nothing
     @inbounds cv.eto[c] = t
-    Atomix.@atomic cv.src[f] max c % Int32
+    Atomix.@atomic :monotonic cv.src[f] max c % Int32
     _cv_aim!(cv.pc, t, a.stamp)
     return nothing
 end
@@ -578,7 +578,7 @@ target becomes itself (it keeps its sites) and it is counted."""
     _cv_reached(cv.pc, a, t) && return (t, true)
     @inbounds cv.to[c] = c % Int32
     @inbounds cv.kt[c] = @inbounds(a.st.cell.kind[c]) % Int32
-    Atomix.@atomic cv.wait[2] += Int32(1)
+    Atomix.@atomic :monotonic cv.wait[2] += Int32(1)
     return (Int32(0), false)
 end
 @inline _cv_reached(::Nothing, a, t) = true
@@ -642,8 +642,9 @@ the target's hit."""
     _cv_low_first!(cv.low, c, i % eltype(cv.low))
     # bounds: the flags have 2 entries (`convert_scratch`), _FLAG_CONVERTED = 1 and
     # _FLAG_ALLOCATE = 2
-    @inbounds Atomix.@atomic a.flag[_FLAG_CONVERTED] += one(eltype(a.flag))
-    t == 0 && @inbounds Atomix.@atomic a.flag[_FLAG_ALLOCATE] += one(eltype(a.flag))
+    @inbounds Atomix.@atomic :monotonic a.flag[_FLAG_CONVERTED] += one(eltype(a.flag))
+    t == 0 &&
+        @inbounds Atomix.@atomic :monotonic a.flag[_FLAG_ALLOCATE] += one(eltype(a.flag))
     return nothing
 end
 
@@ -713,8 +714,8 @@ end
     # slot 1), the length of seen; wn has 1 entry; the list has the capacity's length and
     # takes each slot once, so q ≤ the capacity
     if @inbounds(cv.seen[idx]) == 0 &&
-            (@inbounds Atomix.@atomicswap cv.seen[idx] = Int32(1)) == 0
-        q = @inbounds Atomix.@atomic cv.wn[1] += Int32(1)
+            (@inbounds Atomix.@atomicswap :monotonic cv.seen[idx] = Int32(1)) == 0
+        q = @inbounds Atomix.@atomic :monotonic cv.wn[1] += Int32(1)
         @inbounds cv.list[q] = idx % Int32
     end
     return cv_write!(w.m, Val(j), dst, idx, v)
@@ -738,7 +739,7 @@ empties its box (the event list does not walk it)."""
     # bounds: c ≤ the capacity, the length of events and cnt
     e = @inbounds cv.events[c]
     ((e == Int32(1)) | (e == Int32(2))) && _cv_valid(a) && !_walk_touched(a, c) &&
-        Atomix.@atomic cv.wait[1] += Int32(1)
+        Atomix.@atomic :monotonic cv.wait[1] += Int32(1)
     off = (e > Int32(0)) & (@inbounds(cv.cnt[c]) == Int32(0)) & !_cv_hit(cv.pc, c, a.stamp)
     off && _walk_box_clear!(a.boxes, c)
     return nothing
@@ -784,7 +785,7 @@ end
     # a target-only entry and an event that waits (its target is itself) convert nothing
     (cnt > 0 && @inbounds(cv.to[c]) != c) || return nothing
     st = a.st
-    Atomix.@atomic cv.gate[1] max Int32(1)
+    Atomix.@atomic :monotonic cv.gate[1] max Int32(1)
     r = @inbounds cv.ent[c]
     d = _lc_daughter(a, k)
     if d > 0

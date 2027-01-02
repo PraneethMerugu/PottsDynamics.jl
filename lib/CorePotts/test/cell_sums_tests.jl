@@ -286,7 +286,7 @@ end
                 CorePotts._FLOAT_ATOMICS[] = ctl
                 try
                     @test ContactPhase(:touch)(st, nothing, ctx, RNGKey(0), 0, CPU()) ==
-                        (ctl ? 6 : 7)
+                        (ctl ? 3 : 4)
                 finally
                     CorePotts._FLOAT_ATOMICS[] = false
                 end
@@ -323,9 +323,10 @@ end
                     contact_measure = zeros(Float32, 12, k),
                     contact_medium = zeros(Float32, k),
                     contact_overflow = zeros(Int32, k),
+                    CorePotts.contact_columns().filled => zeros(Int32, k),
                 )
             )
-            @test_throws ArgumentError ContactPhase(:touch)(
+            @test_throws "#ct_" ContactPhase(:touch)(
                 bare, nothing, ctx, RNGKey(0), 0, CPU()
             )
         end

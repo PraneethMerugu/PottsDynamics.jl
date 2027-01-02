@@ -1512,7 +1512,7 @@ event cell: the fold takes its own deltas, the join then adds its events' (see
         end
         u = abs(code)
         # u in 1:capacity (`_walk_code!`), the length of top
-        prev = Atomix.@atomicswap tg.top[u] = k % Int32
+        prev = Atomix.@atomicswap :monotonic tg.top[u] = k % Int32
         @inbounds tg.next[k] = prev
         @inbounds tg.lead[k] = prev == Int32(0)
         # a second event on the target: both must add. `prev == 0` (the first push) is
@@ -2406,7 +2406,7 @@ end
     δ = ifelse(h.q != h.n, _kind_bit(mask, h.kn), Int32(0)) - _kind_bit(mask, h.kc)
     # bounds: q ≠ 0 (the caller's test) is an owner from the ownership, ≤ the capacity =
     # length(count)
-    δ != Int32(0) && @inbounds Atomix.@atomic count[h.q] += δ % eltype(count)
+    δ != Int32(0) && @inbounds Atomix.@atomic :monotonic count[h.q] += δ % eltype(count)
     return nothing
 end
 
@@ -2506,9 +2506,9 @@ most pairs meet a cell already listed)."""
     # bounds: q ≤ the capacity, the length of mark and list; n has 1 entry, and each
     # cell is listed once, so n ≤ the capacity
     @inbounds(w3.mark[q]) != Int32(0) && return nothing
-    prev = @inbounds Atomix.@atomicswap w3.mark[q] = Int32(1)
+    prev = @inbounds Atomix.@atomicswap :monotonic w3.mark[q] = Int32(1)
     if prev == Int32(0)
-        j = @inbounds Atomix.@atomic w3.n[1] += Int32(1)
+        j = @inbounds Atomix.@atomic :monotonic w3.n[1] += Int32(1)
         @inbounds w3.list[j] = q
     end
     return nothing
@@ -3362,7 +3362,7 @@ end
 end
 @inline function _walk_fold_deep_max!(deep, idx, v, ::Val)
     # bounds: idx ∈ 1:2, deep has 2 words (the caller passes `b % 2 + 1`, `b ≥ 0`)
-    @inbounds Atomix.@atomic deep[idx] max v
+    @inbounds Atomix.@atomic :monotonic deep[idx] max v
     return nothing
 end
 
@@ -3688,9 +3688,9 @@ end
 end
 @inline function _walk_label_site!(::_LabelRoots, s, a)
     @inbounds(a.lab[s.i]) == s.i || return nothing
-    Atomix.@atomic a.count[s.q] += Int32(1)
+    Atomix.@atomic :monotonic a.count[s.q] += Int32(1)
     # the largest column holds Int32: a larger piece reads as typemax(Int32)
-    Atomix.@atomic a.largest[s.q] max _sat(Int32(0), @inbounds(a.cnt[s.i]))
+    Atomix.@atomic :monotonic a.largest[s.q] max _sat(Int32(0), @inbounds(a.cnt[s.i]))
     return nothing
 end
 
@@ -3718,7 +3718,7 @@ other parent, so no join is lost. Each turn lowers the larger root, so the loop 
     while a != b
         lo, hi = min(a, b), max(a, b)
         # bounds: hi is a site, ≤ the length of lab
-        old = (Atomix.@atomic lab[hi] min lo).first
+        old = (Atomix.@atomic :monotonic lab[hi] min lo).first
         old == hi && return nothing
         a = _walk_label_root(lab, lo)
         b = _walk_label_root(lab, old)

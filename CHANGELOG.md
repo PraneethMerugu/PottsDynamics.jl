@@ -223,6 +223,13 @@ least one minor release. Names marked experimental are exempt.
 - Clearer refusals: a reserved name says what it means, `position` in a cell update or rule
   names `centroid(k)`, a `cluster` entry without compartments names `overlay`, and `@fields`
   above the `@components` that it reads names the order.
+- A population fold in the rate of a model ODE (`D(M) ~ sum(y for c in cells) - M`) is
+  computed once per MCS, before the step, and not at every solver stage. A fold that reads a
+  model ODE unknown or `time` stays in the rate. The value of the fold is the same. The last
+  bits of a rate of three or more terms can move, and the fingerprint of such a model changes,
+  so its older checkpoints do not load.
+- Adjacent `integral(…)` refreshes share their passes over the sites, up to four in one phase.
+  The values are the same bit for bit.
 
 ### Fixed
 

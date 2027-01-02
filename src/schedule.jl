@@ -10,9 +10,10 @@
 # - A bare `y` written in the same block is y's new value: the reader runs after y's
 #   writer. Updates are ordered by these dependencies (cycles are errors) and grouped into
 #   stages of one scope and cadence, each one phase.
-# - Population folds inside cell and site updates (and cell ODEs) are hoisted into
+# - Population folds inside cell and site updates (and ODEs) are hoisted into
 #   model-scope slots computed just before their stage: one O(N) fold instead of one per
-#   cell or site, and no reads of values the stage is writing.
+#   cell or site (and, in an ODE, per solver stage), and no reads of values the stage is
+#   writing.
 #
 # Population folds inside energies are snapshots: computed at initialization and after the
 # before-MCS updates (just before the sweep), constant during the sweep, so the derived ΔH
@@ -133,10 +134,11 @@ end
 # Replace hoistable population folds in `x` by model slots (named `prefix1`, `prefix2`, … in
 # statement order and, within `x`, in canonical order (`_symkey`, D-107); equal folds share
 # a slot). Folds inside `integral(…)` stay: the integral's own refresh computes them
-# (`_integral_hoist`).
+# (`_integral_hoist`). So do the folds for which `keep` is true.
 function _hoist_populations(
-        x, slots::Vector{Pair{Symbol, Any}}, rn, prefix::Symbol; strict = false
-    )
+        x, slots::Vector{Pair{Symbol, Any}}, rn, prefix::Symbol; strict = false,
+        keep::K = Returns(false)
+    ) where {K}
     pops = Any[]
     function visit(y)
         y = _unwrap(y)
@@ -150,6 +152,7 @@ function _hoist_populations(
     length(pops) > 1 && (pops = pops[sortperm(map(_symkey, pops))])
     sub = Dict{Any, Any}()
     for p in pops
+        keep(p) && continue
         if !_hoistable(p, rn)
             strict || continue
             throw(

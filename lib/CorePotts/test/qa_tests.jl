@@ -305,3 +305,71 @@ end
         qa_check_bounds_control()
     end
 end
+
+# Every `Atomix` atomic of the sources names its memory order (D-416). The default order is
+# sequentially consistent: on a device each such atomic waits for the stores before it and
+# empties the caches.
+@testitem "QA: atomics name their memory order (CorePotts)" setup = [CP_qa] tags = [
+    :corepotts,
+    :qa,
+] begin
+    orders = (:monotonic, :acquire, :release, :acquire_release)
+    isorder(x) = x isa QuoteNode && x.value in orders
+    # the number of orders that each macro takes: a compare-and-swap names the order of a
+    # success and that of a failure
+    needed = Dict(
+        Symbol("@atomic") => 1, Symbol("@atomicswap") => 1, Symbol("@atomicreplace") => 2
+    )
+    """The `Atomix` atomics in `ex`, as `(line, macro, whether it names its orders)`."""
+    function atomics!(found, ex)
+        ex isa Expr || return found
+        if Meta.isexpr(ex, :macrocall)
+            f = ex.args[1]
+            if Meta.isexpr(f, :., 2) && f.args[1] === :Atomix && f.args[2] isa QuoteNode
+                name = f.args[2].value
+                args = filter(x -> !(x isa LineNumberNode), ex.args[2:end])
+                n = needed[name]                # a new atomic macro is an error here
+                push!(
+                    found,
+                    (ex.args[2].line, name, length(args) > n && all(isorder, args[1:n]))
+                )
+            end
+        end
+        foreach(x -> atomics!(found, x), ex.args)
+        return found
+    end
+    scan(text, file) = atomics!([], Meta.parseall(text; filename = file))
+    bad(found) = [(line, name) for (line, name, ok) in found if !ok]
+
+    @testset "QA: atomics name their memory order (CorePotts)" begin
+        src = joinpath(pkgdir(CorePotts), "src")
+        files = [
+            joinpath(dir, f) for (dir, _, fs) in walkdir(src) for f in fs
+                if endswith(f, ".jl")
+        ]
+        total = 0
+        for file in files
+            found = scan(read(file, String), file)
+            total += length(found)
+            @test (relpath(file, src), bad(found)) == (relpath(file, src), [])
+        end
+        @test total > 100                       # the scan finds the atomics
+        # the controls: each form without its orders is found
+        for (text, ok) in (
+                "Atomix.@atomic a[i] += v" => false,
+                "Atomix.@atomic :monotonic a[i] += v" => true,
+                "f(a) = (@inbounds(Atomix.@atomic a[1] max 2); nothing)" => false,
+                "Atomix.@atomic :acquire_release a[i] += v" => true,
+                "Atomix.@atomic :sequentially_consistent a[i] += v" => false,
+                "Atomix.@atomic a[i]" => false,
+                "Atomix.@atomicswap a[i] = v" => false,
+                "Atomix.@atomicswap :monotonic a[i] = v" => true,
+                "Atomix.@atomicreplace a[i] old => new" => false,
+                "Atomix.@atomicreplace :monotonic a[i] old => new" => false,
+                "Atomix.@atomicreplace(:monotonic, :monotonic, a[i], old => new)" => true,
+            )
+            @test isempty(bad(scan(text, "control"))) == ok
+            @test length(scan(text, "control")) == 1
+        end
+    end
+end

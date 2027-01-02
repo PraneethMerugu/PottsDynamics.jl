@@ -198,7 +198,7 @@ end
 @inline _euler_in_domain(::Nothing, i) = true
 @inline _euler_in_domain(m, i) = @inbounds m[i]   # i in 1:nsites (`_euler_owner`)
 
-@inline _euler_add!(col, c, s) = (c > 0 && (Atomix.@atomic col[c] += s); nothing)
+@inline _euler_add!(col, c, s) = (c > 0 && (Atomix.@atomic :monotonic col[c] += s); nothing)
 
 # corner `v` plus the 0/1 pattern `e` (bit d-1 ↔ axis d), signed
 @inline function _euler_offset(v::NTuple{N, Int}, e::Int, sgn::Int) where {N}

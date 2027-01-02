@@ -1991,6 +1991,8 @@ _site_items(ph, u0, backend) = 0
 _site_items(::Union{SitePhase, ContactPhase, MembraneFill}, u0, backend) =
     length(u0.ownership)
 _site_items(ph::Union{CopyPhase, HistoryPush}, u0, backend) = length(ph.src(u0))
+_site_items(ph::_JoinedReduce, u0, backend) =
+    maximum(x -> _site_items(x, u0, backend), _each_reduce(ph))
 function _site_items(ph::CellReduce, u0, backend)
     n = length(u0.ownership)
     # a float sum takes a run of sites per work item (`_CrPart`)

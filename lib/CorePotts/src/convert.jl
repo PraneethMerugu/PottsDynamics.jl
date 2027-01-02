@@ -256,11 +256,11 @@ See also [`ConvertPass`](@ref).
         else
             Int32(4)
         end
-        @inbounds Atomix.@atomic m.sc.wflag[r] |= bit
+        @inbounds Atomix.@atomic :monotonic m.sc.wflag[r] |= bit
     elseif !iszero(v)
         b = _cr_biased(v)
         b > (@inbounds Atomix.@atomic :monotonic m.sc.wexp[r]) &&
-            @inbounds Atomix.@atomic m.sc.wexp[r] max b
+            @inbounds Atomix.@atomic :monotonic m.sc.wexp[r] max b
     end
     return nothing
 end

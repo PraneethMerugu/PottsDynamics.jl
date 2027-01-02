@@ -239,7 +239,7 @@ function refresh_phases(M)
             PottsDynamics._resolve_solvers(c)
         )
 end
-# a refresh phase, gated or not, and the cell column it writes
+# a refresh phase, gated or not, and the cell column a single reduction writes
 function refresh_reduce(x)
     if x isa CorePotts.CellReduce
         return x
@@ -250,11 +250,13 @@ function refresh_reduce(x)
     end
 end
 refresh_dst(r) = typeof(r.dst).parameters[2]
-"""Names of the integral columns refreshed by the phases `t`, in order (with repeats)."""
+"""Names of the integral columns refreshed by the phases `t`, in order (with repeats). One
+phase can join several sums."""
 function refresh_refreshed(t)
     return Symbol[
         refresh_dst(r)
-            for r in map(refresh_reduce, collect(t)) if r !== nothing
+            for ph in map(refresh_reduce, collect(t)) if ph !== nothing
+            for r in CorePotts._each_reduce(ph)
     ]
 end
 tuples(ph) = (ph.before_mcs, ph.after_mcs, ph.end_mcs, ph.at_init)

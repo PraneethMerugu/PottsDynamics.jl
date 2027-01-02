@@ -1649,9 +1649,11 @@ function _cur(st::FieldStore, swaps, parity, all_state::Bool)
 end
 
 function _bind_steps(backend, prog, sp::StepPlan, st, p, swaps, all_state, c)
+    # (a device skips the sites outside the domain; the host keeps the plain body)
+    fuse = Exec.ishost(backend) ? nothing : _OutsideFuse(prog, st)
     return (
-        BoundStep(backend, prog, sp, st, p; cur = _cur(st, swaps, 1, all_state), c),
-        BoundStep(backend, prog, sp, st, p; cur = _cur(st, swaps, 2, all_state), c),
+        BoundStep(backend, prog, sp, st, p; cur = _cur(st, swaps, 1, all_state), c, fuse),
+        BoundStep(backend, prog, sp, st, p; cur = _cur(st, swaps, 2, all_state), c, fuse),
     )
 end
 function _bind_masks(backend, prog, ip::StepPlan, st, p, swaps, all_state, c, ids)
@@ -2493,12 +2495,14 @@ function _substeps!(::Any, rt::GroupRuntime, t::Float64, h::Float64, k::Int, n::
     st = rt.store
     n == 0 && rt.steps[_parity(rt)]((t, h, k))
     for j in 0:(n - 1)
-        rt.steps[_parity(rt)]((t + j * h, h, k))
+        # (from the second substep on, the slots agree outside the domain: `_OutsideSkip`)
+        rt.steps[_parity(rt)]((t + j * h, h, k, j > 0))
         _swap!(st.cur, rt.swaps)
     end
     return nothing
 end
-# … with a call `before(slot, t)` ahead of each launch of the step
+# … with a call `before(slot, t)` ahead of each launch of the step. It may write any input,
+# the domain too, so every substep writes the sites outside.
 function _hooked_substeps!(
         ::Nothing, rt::GroupRuntime, t::Float64, h::Float64, k::Int, n::Integer, before::F
     ) where {F}
@@ -2732,6 +2736,90 @@ function (mf::_MaskFuse)(l, cur)
             for (c, r) in zip(lane, rs)
     )
     return (lane, f -> _MaskClamp(f, vals))
+end
+
+# Outside the domain a step keeps the value: it stores `select(inside, new, old)`, so the
+# work item reads every array of the kernel to copy one value from slot to slot. The first
+# substep of a window has to make that copy. From then on both slots hold the value, and the
+# domain does not change within a window, so a later substep returns at once at such a site
+# (`settled`). In the domain the body runs as it is, so the results are the same bit for bit.
+# The domain is an extra lane of the launch's arrays, as the clamp's masks are.
+struct _OutsideSkip{F}
+    body::F
+    settled::Bool
+end
+function (w::_OutsideSkip)(x, S, P, G)
+    w.settled && _is_outside(last(S)[1], _site(x, G.dims[1])) && return nothing
+    w.body(x, S, P, G)
+    return nothing
+end
+# i ≤ length(domain): the launch covers the sites (`_OutsideFuse`), 0 is a padded work item
+_is_outside(domain, i) = i == 0 || @inbounds(domain[i]) == 0
+_settle(w::_OutsideSkip, settled::Bool) = _OutsideSkip(w.body, settled)
+
+# `fuse(spec, cur)` of `BoundStep` for the step plan: the domain lane and the body wrapper
+# of a launch all of whose stores keep the value outside the domain
+struct _OutsideFuse{G, S}
+    prog::G
+    st::S
+end
+function (sf::_OutsideFuse)(l, cur)
+    prog, st = sf.prog, sf.st
+    m = prog.hierarchy[1].grid.domain
+    m == 0 && return nothing
+    dom = prog.masks[m].field
+    _keeps_outside(prog, l.kernel, dom) || return nothing
+    domain = array(st, dom, :cur)
+    length(domain) == prod(leveldims(prog, 0)) || return nothing
+    # the copy of the first substep is exact only when the compute type holds the field's
+    all(l.kernel.kernel.stores) do s
+        E = eltype(st.bufs[s.access.field][1])
+        promote_type(E, l.kernel.T) == l.kernel.T
+    end || return nothing
+    return ((domain,), f -> _OutsideSkip(f, false))
+end
+# whether every store of kernel `ck` is `select(inside, u, c)` into the other slot of a
+# field, with `c` the field's own value and `inside` the domain's test at the site
+function _keeps_outside(prog::Program, ck::CompiledKernel, dom)
+    k = ck.kernel
+    k.space.kind == IR.FULL && k.space.level == 0 && k.gate == 0 &&
+        isempty(k.reductions) && !isempty(k.stores) || return false
+    return all(k.stores) do s
+        prog.fields[s.access.field].buffers == 2 && s.law === :owned || return false
+        i = _uncast(k, s.value)
+        k.nodes[i].op == IR.SELECT || return false
+        inside, _, c = IR.args(k, i)
+        return _tests_domain(k, inside, dom) && _reads_own(k, _uncast(k, c), s.access)
+    end
+end
+function _uncast(k, i)
+    while k.nodes[i].op == IR.CAST
+        i = only(IR.args(k, i))
+    end
+    return i
+end
+# a load of the site's own value of the field and component that access `a` names
+function _reads_own(k, i, a)
+    k.nodes[i].op == LOAD || return false
+    b = k.accesses[k.nodes[i].imm]
+    return b.field == a.field && b.comp == a.comp && b.comp.cond == 0 && b.level == 0 &&
+        b.offset.cond == 0 && all(iszero, b.offset.a)
+end
+# `!(domain[site] == 0)`, the domain's test (LatticePDE's `_indomain`)
+function _tests_domain(k, i, dom)
+    k.nodes[i].op == IR.NOT || return false
+    e = only(IR.args(k, i))
+    k.nodes[e].op == IR.EQ || return false
+    zero_ = j -> k.nodes[j].op == IR.CONST && k.consts[k.nodes[j].imm] == 0
+    function own(j)
+        n = k.nodes[_uncast(k, j)]
+        n.op == LOAD || return false
+        a = k.accesses[n.imm]
+        return a.field == dom && a.level == 0 && a.offset.cond == 0 &&
+            all(iszero, a.offset.a)
+    end
+    x, y = IR.args(k, e)
+    return (own(x) && zero_(y)) || (own(y) && zero_(x))
 end
 
 # a device: one kernel per field (components: the mask holds for each one), compiled with
